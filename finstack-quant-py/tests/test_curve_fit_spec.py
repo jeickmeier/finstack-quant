@@ -51,8 +51,19 @@ def test_specs_that_differ_are_not_equal() -> None:
 @pytest.mark.parametrize(
     ("path", "value", "fragment"),
     [
-        (("terms", 0, "knots", "values"), [1.0, 3.0, 2.0], "strictly increasing"),
-        (("terms", 0, "knots", "values"), [1.0, 2.0], "at least three"),
+        (
+            ("terms", 0, "knots"),
+            {"kind": "fixed", "values": [1.0, 3.0, 2.0]},
+            "fixed knots must be strictly increasing",
+        ),
+        (
+            ("terms", 0, "knots"),
+            {"kind": "fixed", "values": [1.0, 2.0]},
+            "fixed knots need at least three values, found 2",
+        ),
+        (("terms", 0, "knots", "candidates"), [1.0, 3.0, 2.0], "candidate knots must be strictly increasing"),
+        (("terms", 0, "knots", "candidates"), [1.0, 2.0], "candidate knots need at least three values, found 2"),
+        (("terms", 0, "knots", "min_count"), 0, "min_count must be at least 1"),
         (("terms", 1, "name"), "base", "more than once"),
         (("search", "values", "lambda_a"), {"scalar": -1.0}, "not negative"),
         (("loss", "burn_in"), 400, "burn_in"),
@@ -95,9 +106,15 @@ def test_a_shared_term_belongs_to_a_joint_fit_and_takes_one_weight() -> None:
     assert json.loads(spec.to_json()) == shared
     assert spec != ModelSpec(example())
 
-    # A weight per cohort belongs to a term each cohort owns.
+    # A shared spline has one set of knots, so they cannot be chosen cohort
+    # by cohort.
     spline = copy.deepcopy(shared)
     spline["terms"][0]["scope"] = "shared"
+    with pytest.raises(ValueError, match="support knots are chosen for each cohort and need the scope 'per_cohort'"):
+        ModelSpec(spline)
+
+    # A weight per cohort belongs to a term each cohort owns.
+    spline["terms"][0]["knots"] = {"kind": "fixed", "values": [1.0, 5.0, 10.0]}
     with pytest.raises(ValueError, match="'lambda_s' weights a penalty of the shared term 'base'"):
         ModelSpec(spline)
     spline["search"]["values"]["lambda_s"] = {"scalar": 5.0}
@@ -193,7 +210,7 @@ def test_the_strict_loader_reports_contract_findings() -> None:
     assert [finding["code"] for finding in structure.value.report] == ["contract/structure-invalid"]
 
     invalid = example()
-    invalid["terms"][0]["knots"]["values"] = [1.0, 1.0, 2.0]
+    invalid["terms"][0]["knots"]["candidates"] = [1.0, 1.0, 2.0]
     with pytest.raises(ContractValidationError, match="strictly increasing") as semantic:
         ModelSpec.from_json(json.dumps(invalid))
     assert [finding["code"] for finding in semantic.value.report] == ["contract/semantic-invalid"]

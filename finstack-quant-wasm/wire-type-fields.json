@@ -3961,7 +3961,7 @@
   "ItemStatus": [],
   "IvControls": ["max_iterations", "max_vol", "price_abs_tol", "price_rel_tol", "vol_tol"],
   "JsonInput": [],
-  "Knots": ["kind", "values"],
+  "Knots": ["kind"],
   "KyleLambdaModel": ["lambda"],
   "LatentFactorKindClass": ["prototype"],
   "LatentFactorSpec": ["type"],

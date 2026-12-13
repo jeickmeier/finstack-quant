@@ -15,6 +15,11 @@ fn load(value: &Value) -> Result<ModelSpec, ContractError> {
     ModelSpec::from_slice_strict(value.to_string().as_bytes(), &LoadLimits::default())
 }
 
+/// Fixed knots at `values`.
+fn fixed_knots(values: &[f64]) -> Value {
+    json!({ "kind": "fixed", "values": values })
+}
+
 /// The example with one JSON pointer replaced.
 fn with(pointer: &str, replacement: Value) -> Value {
     let mut value = example();
@@ -199,19 +204,34 @@ fn every_invalid_spec_is_a_validation_error() {
             "more than once",
         ),
         (
-            "knots that decrease",
-            with("/terms/0/knots/values", json!([1.0, 3.0, 2.0])),
-            "strictly increasing",
+            "fixed knots that decrease",
+            with("/terms/0/knots", fixed_knots(&[1.0, 3.0, 2.0])),
+            "fixed knots must be strictly increasing",
         ),
         (
-            "knots that repeat",
-            with("/terms/0/knots/values", json!([1.0, 2.0, 2.0])),
-            "strictly increasing",
+            "fixed knots that repeat",
+            with("/terms/0/knots", fixed_knots(&[1.0, 2.0, 2.0])),
+            "fixed knots must be strictly increasing",
         ),
         (
-            "two knots",
-            with("/terms/0/knots/values", json!([1.0, 2.0])),
-            "at least three",
+            "two fixed knots",
+            with("/terms/0/knots", fixed_knots(&[1.0, 2.0])),
+            "fixed knots need at least three values, found 2",
+        ),
+        (
+            "candidate knots that decrease",
+            with("/terms/0/knots/candidates", json!([1.0, 3.0, 2.0])),
+            "candidate knots must be strictly increasing",
+        ),
+        (
+            "two candidate knots",
+            with("/terms/0/knots/candidates", json!([1.0, 2.0])),
+            "candidate knots need at least three values, found 2",
+        ),
+        (
+            "a support count of zero",
+            with("/terms/0/knots/min_count", json!(0)),
+            "min_count must be at least 1",
         ),
         (
             "a negative hyperparameter",
@@ -332,12 +352,24 @@ fn every_invalid_spec_is_a_validation_error() {
         (
             "a per-cohort weight on a shared term",
             {
-                // The example gives the spline's weight per cohort.
+                // The example gives the spline's weight per cohort. A shared
+                // spline has one set of knots, so they are fixed here.
                 let mut value = with("/cohort/mode", json!("joint"));
                 value["terms"][0]["scope"] = json!("shared");
+                value["terms"][0]["knots"] = fixed_knots(&[1.0, 5.0, 10.0]);
                 value
             },
             "must be a scalar",
+        ),
+        (
+            "support knots on a shared spline",
+            {
+                let mut value = with("/cohort/mode", json!("joint"));
+                value["terms"][0]["scope"] = json!("shared");
+                value["search"]["values"]["lambda_s"] = json!({ "scalar": 3.0 });
+                value
+            },
+            "need the scope 'per_cohort'",
         ),
         (
             "a joint fit with a cohort declared twice",

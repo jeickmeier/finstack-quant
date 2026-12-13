@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
+import math
 from pathlib import Path
 import pickle
 from typing import Any
@@ -469,6 +470,51 @@ def test_an_undeclared_cohort_is_an_error_and_a_thin_one_is_an_outcome() -> None
     thin = pd.concat([frame, frame.head(3).assign(rating="BBB", x=4.0)], ignore_index=True)
     outcomes = [summary["outcome"] for summary in fit(spec, thin).get_diagnostics().cohorts]
     assert outcomes == [{"status": "converged"}, {"status": "unidentified", "check": "distinct_x"}]
+
+
+def test_support_knots_are_chosen_for_each_cohort_from_its_own_rows() -> None:
+    # `A` holds eight rows around each of 1, 2, 3 and 5; `BBB` around each of
+    # 3, 5, 7 and 10; `BB` holds two rows around each of 3, 5 and 7.
+    centers = {"A": [1.0, 2.0, 3.0, 5.0], "BBB": [3.0, 5.0, 7.0, 10.0], "BB": [3.0, 5.0, 7.0]}
+    rows = [
+        (rating, center + 0.05 * (index - (count - 1) / 2))
+        for rating, count in [("A", 8), ("BBB", 8), ("BB", 2)]
+        for center in centers[rating]
+        for index in range(count)
+    ]
+    frame = pd.DataFrame({
+        "rating": [rating for rating, _ in rows],
+        "x": [x for _, x in rows],
+        "y": [100.0 + 20.0 * math.log1p(x) + math.sin(7.0 * x) for _, x in rows],
+        "w": [1.0] * len(rows),
+        "level": ["USD", "EUR"] * (len(rows) // 2),
+    })
+    spec = spec_dict()
+    spec["cohort"] = {"mode": "independent", "column": "rating", "levels": ["A", "BBB", "BB"]}
+    spec["terms"][0]["knots"] = {
+        "kind": "support",
+        "candidates": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0],
+        "min_count": 5,
+    }
+    model = fit(ModelSpec(spec), frame)
+    outcomes = [summary["outcome"] for summary in model.get_diagnostics().cohorts]
+    assert outcomes == [
+        {"status": "converged"},
+        {"status": "converged"},
+        {"status": "unidentified", "check": "knots"},
+    ]
+
+    # The nodes are the knots a cohort kept and the two ends of its rows. A
+    # candidate with too few rows around it, or outside the rows, is not one.
+    curves = {cohort["summary"]["cohort"]: cohort["curve"] for cohort in model.publish("2026-06-30").cohorts}
+    assert [node["x"] for node in curves["A"]["nodes"]] == pytest.approx([0.825, 1.0, 2.0, 3.0, 5.0, 5.175])
+    assert [node["x"] for node in curves["BBB"]["nodes"]] == pytest.approx([2.825, 3.0, 5.0, 7.0, 10.0, 10.175])
+    assert curves["BB"] is None
+
+    # A lower count keeps the thin cohort's three candidates.
+    spec["terms"][0]["knots"]["min_count"] = 2
+    lenient = fit(ModelSpec(spec), frame)
+    assert lenient.get_diagnostics().cohorts[2]["outcome"] == {"status": "converged"}
 
 
 def test_predict_names_what_it_cannot_serve() -> None:

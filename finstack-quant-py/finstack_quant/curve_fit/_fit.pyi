@@ -24,8 +24,9 @@ class Diagnostics(_FactoryOnly):
     reported, and the other cohorts are fitted as usual. Under the ``joint``
     cohort mode the cohorts with enough data share one solve, so a rejected
     pivot or an exhausted iteration budget is the outcome of all of them; a
-    cohort with no rows, or with fewer than two distinct ``x``, is left out
-    of that solve and reported on its own. Diagnostics compare equal by
+    cohort with no rows, with fewer than two distinct ``x``, or whose rows
+    support fewer than three candidate knots is left out of that solve and
+    reported on its own. Diagnostics compare equal by
     value.
 
     Construct via :meth:`FittedModel.get_diagnostics` or :meth:`from_json`.
@@ -79,7 +80,10 @@ class Diagnostics(_FactoryOnly):
             pooled label); ``outcome`` (``{"status": "converged"}``,
             ``{"status": "not_converged"}`` when the iteration budget ran
             out, ``{"status": "unidentified", "check": "distinct_x" |
-            "pivot"}`` when the data cannot identify the coefficients, or
+            "knots" | "pivot"}`` when the data cannot identify the
+            coefficients (``"distinct_x"``: fewer than two distinct ``x``;
+            ``"knots"``: under ``support`` knots, the rows support fewer
+            than three candidates; ``"pivot"``: a solve was rejected), or
             ``{"status": "no_data"}``); ``observations`` (training rows);
             ``weight_sum`` (sum of the weight column as given);
             ``effective_sample_size`` (Kish ``(sum w)^2 / sum w^2``, zero for
@@ -554,7 +558,8 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
 
     Under the ``"independent"`` and ``"pooled"`` cohort modes each cohort is
     fitted on its own. Under ``"joint"`` every cohort with at least two
-    distinct ``x`` is fitted in one problem: a ``"per_cohort"`` term has one
+    distinct ``x`` and, under ``support`` knots, at least three kept knots
+    is fitted in one problem: a ``"per_cohort"`` term has one
     set of coefficients per cohort and a ``"shared"`` term one set for all,
     estimated from the rows of every fitted cohort. The Huber scale and
     threshold stay one per cohort. Those cohorts share one solve, so a

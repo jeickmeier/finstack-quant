@@ -4,7 +4,8 @@
  * Expected values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
  * Python outputs of one synthetic fit, of the same rows fitted jointly with a
- * shared term, and of that joint fit held to constraints, and is asserted by
+ * shared term, of that joint fit held to constraints, and of the first fit
+ * with each cohort's knots chosen by support, and is asserted by
  * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
  * cross-host golden: both hosts call the same Rust entry point.
  *
@@ -152,6 +153,43 @@ test('a joint fit with a shared term returns the Python results', () => {
     }
   } finally {
     model.free();
+  }
+});
+
+test('a fit on support knots returns the Python results', () => {
+  const model = curve_fit.fit(GOLDEN.support_spec, GOLDEN.data);
+  try {
+    assertMatches(model.getDiagnostics(), EXPECTED.support.diagnostics);
+    assertMatches(model.predict(GOLDEN.probe), EXPECTED.support.predicted);
+    const curve = model.publish(GOLDEN.as_of);
+    try {
+      assertMatches(JSON.parse(curve.toJson()), EXPECTED.support.published);
+      assert.deepEqual(curve.spec, GOLDEN.support_spec);
+      // The two fitted cohorts kept different candidates.
+      const [first, second] = curve.cohorts.map((cohort) => cohort.curve?.nodes.length);
+      assert.deepEqual([first, second], [9, 6]);
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
+
+  // At a stricter count neither cohort keeps three knots.
+  const sparse = curve_fit.fit(GOLDEN.sparse_spec, GOLDEN.data);
+  try {
+    assertMatches(sparse.getDiagnostics(), EXPECTED.support.sparse_diagnostics);
+    assert.deepEqual(
+      sparse.getDiagnostics().cohorts.map((cohort) => cohort.outcome),
+      [
+        { status: 'unidentified', check: 'knots' },
+        { status: 'unidentified', check: 'knots' },
+        { status: 'unidentified', check: 'distinct_x' },
+        { status: 'no_data' },
+      ]
+    );
+  } finally {
+    sparse.free();
   }
 });
 

@@ -3616,7 +3616,8 @@ export interface CurveFitNamespace {
    * The spec and the whole table are checked before any cohort is fitted.
    * Under the `"independent"` and `"pooled"` cohort modes the cohorts are then
    * fitted one at a time, in the order the spec declares them. Under `"joint"`
-   * every cohort with at least two distinct `x` is fitted in one problem: a
+   * every cohort with at least two distinct `x` and, under `support` knots, at
+   * least three kept knots is fitted in one problem: a
    * `"per_cohort"` term has one set of coefficients per cohort and a
    * `"shared"` term one set for all, estimated from the rows of every fitted
    * cohort, while the Huber scale and threshold stay one per cohort. The fit
@@ -3660,9 +3661,10 @@ export interface CurveFitNamespace {
    * field is defaulted, and an unknown field is rejected at every level.
    *
    * A spec breaks a rule when it has: an empty name; duplicate cohort levels
-   * or term names; no spline term or more than one; fixed knots that are not
-   * strictly increasing or fewer than three; a penalty kind its term does not
-   * take; a hyperparameter that is negative, named but not supplied, or
+   * or term names; no spline term or more than one; fixed or candidate knots
+   * that are not strictly increasing or fewer than three; a `min_count` of
+   * zero; support knots on a `"shared"` spline; a penalty kind its term does
+   * not take; a hyperparameter that is negative, named but not supplied, or
    * supplied but not named; per-cohort values whose keys are not exactly the
    * declared cohorts; a Huber `multiple` or `floor` that is not positive;
    * `burn_in` not below `max_iterations`; `max_iterations` of zero; a
@@ -3676,6 +3678,17 @@ export interface CurveFitNamespace {
    * are fewer than the pairing needs, a step that is not positive, or a
    * ladder that repeats a cohort or a level or orders nothing.
    *
+   * The spline's `knots` are `{ kind: "fixed", values }`, the same knots for
+   * every cohort, or `{ kind: "support", candidates, min_count }`, which
+   * chooses them for each cohort from where its training rows lie. Each
+   * candidate owns the cell of `x` from the midpoint with the candidate below
+   * it up to, not including, the midpoint with the one above; the first and
+   * last cells are open-ended. A cohort keeps a candidate that lies inside
+   * the range of `x` of its rows, ends included, and whose cell holds at
+   * least `min_count` of its rows, counted as rows whatever their weights. A
+   * cohort that keeps fewer than three is `unidentified` with the check
+   * `"knots"`. Support knots need the scope `"per_cohort"`.
+   *
    * A constraint compares two hypothetical observations on the fitting
    * scale. A side is `{ kind: "row", cohort, effects }`, with one effect per
    * categorical term (`average`, `level` or `mix`), or `{ kind: "constant",
@@ -3683,7 +3696,8 @@ export interface CurveFitNamespace {
    * `"ge"`) or equal to it (`"eq"`) at every point of its `grid`, whose
    * points are `fixed` or `stepped` over the `overlap` or the `union` of the
    * two sides' supported ranges (both ends of the span, each end of a side's
-   * range and each knot inside it, and a point every `step`), read at the
+   * range and each knot of either side's cohort inside it, and a point every
+   * `step`), read at the
    * `same` point on both sides or at `consecutive` points. `ordered_ladder` stands for the `"ge"`
    * comparisons of an order across the cohorts in `across` and, inside each,
    * across the levels in `within` (`null` for cohorts alone, and still

@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. Built on proposal N5 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed.
 
-**Implementation status:** Observed. The basis, the penalty and the clamp are implemented for fixed knots. Knots chosen from the data (`Knots::Support`, note N1) are not implemented.
+**Implementation status:** Observed. The basis, the penalty and the clamp are implemented on a cohort's knots. The knots are the spec's fixed knots, or those chosen for the cohort by support ([CURVE-FIT-010](10-support-based-knots.md)), which was added after this record was written.
 
 **Validation status:** Checks executed on 2026-12-12: the crate's unit tests and the `mgcv` reference fixture pass. See Evidence.
 
@@ -10,13 +10,13 @@
 
 ## Proposed decision
 
-1. The base curve of a cohort is a natural cubic spline on the spec's fixed knots, written in knot-value form: its coefficients are its values at the knots.
+1. The base curve of a cohort is a natural cubic spline on the cohort's knots, written in knot-value form: its coefficients are its values at the knots.
 2. Its roughness penalty is the exact integral of the squared second derivative over the knot span, `lambda * g' K g`, with no rescaling of `K`.
 3. A cohort's supported range is the smallest and largest `x` among its training rows. Every evaluation clamps `x` to that range first, so the fitted curve is flat outside it. This is the crate's only extrapolation rule, and fitting and prediction share it.
 
 ## Scope and actual selection
 
-`Basis::NaturalCubic` with `Knots::Fixed` is the only basis a spec can name. Knots are finite, strictly increasing and at least three; `ModelSpec::validate` rejects anything else before any data is read. A spec has exactly one spline term. The same knots serve every cohort; the supported range is per cohort.
+`Basis::NaturalCubic` is the only basis a spec can name. Fixed knots are finite, strictly increasing and at least three; `ModelSpec::validate` rejects anything else before any data is read. A spec has exactly one spline term. Under `Knots::Fixed` the same knots serve every cohort; under `Knots::Support` each cohort's knots are chosen by CURVE-FIT-010. The supported range is per cohort.
 
 The scope is a generic numeric curve. `x` and the response carry no unit the crate interprets.
 

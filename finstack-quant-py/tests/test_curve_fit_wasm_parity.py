@@ -7,7 +7,10 @@ meets. It also holds the same rows fitted jointly, with the sector effect
 shared by the cohorts, and that joint fit held to constraints: an order
 across the cohorts that binds, a curve that may not fall, a gap between two
 levels of the shared term, a comparison that is skipped, and a pair of
-constraints no fit satisfies. This module pins Python to that file and
+constraints no fit satisfies. Last it holds the first fit with each cohort's
+knots chosen by support, at a count that leaves the two fitted cohorts on
+different knots and at one that leaves neither with three. This module pins
+Python to that file and
 ``finstack-quant-wasm/tests/facade/curve_fit_parity.test.mjs`` pins the WASM
 ``curve_fit`` namespace to the same file, so each case is a cross-host
 golden: both hosts call the same Rust entry point.
@@ -97,6 +100,23 @@ def joint_spec() -> dict[str, Any]:
     joint["cohort"]["mode"] = "joint"
     joint["terms"][1]["scope"] = "shared"
     return joint
+
+
+def support_spec(min_count: int) -> dict[str, Any]:
+    """The same model with each cohort's knots chosen from where its rows lie.
+
+    At a count of four cohort ``A`` keeps all seven candidates and ``BBB``
+    keeps 2, 3, 5 and 7: the candidate 1 lies below its rows and 9 above
+    them. Rows of ``BBB`` sit exactly on the midpoints 1.5 and 2.5, and count
+    for the candidate above. At a count of nine each keeps only 5 and 7.
+    """
+    chosen = spec("zero")
+    chosen["terms"][0]["knots"] = {
+        "kind": "support",
+        "candidates": [1.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0],
+        "min_count": min_count,
+    }
+    return chosen
 
 
 def fin_row(cohort: str, sector: str = "FIN") -> dict[str, Any]:
@@ -263,6 +283,8 @@ def compute() -> dict[str, Any]:
     strict = fit(ModelSpec(spec("error")), frame(data)).publish(AS_OF)
     joint = fit(ModelSpec(joint_spec()), frame(data))
     constrained = fit(ModelSpec(constrained_spec()), frame(data))
+    support = fit(ModelSpec(support_spec(4)), frame(data))
+    sparse = fit(ModelSpec(support_spec(9)), frame(data))
     queries = [
         {"query": query, "value": published.value(query)}
         for cohort in ("A", "BBB")
@@ -281,6 +303,8 @@ def compute() -> dict[str, Any]:
         "joint_spec": joint_spec(),
         "constrained_spec": constrained_spec(),
         "infeasible_spec": infeasible_spec(),
+        "support_spec": support_spec(4),
+        "sparse_spec": support_spec(9),
         "data": data,
         "probe": probe,
         "tolerance": {
@@ -319,6 +343,12 @@ def compute() -> dict[str, Any]:
                 "published": json.loads(constrained.publish(AS_OF).to_json()),
                 "predicted": constrained.predict(frame(probe)),
                 "infeasible": fit_failure(infeasible_spec(), frame(data)),
+            },
+            "support": {
+                "diagnostics": json.loads(support.get_diagnostics().to_json()),
+                "published": json.loads(support.publish(AS_OF).to_json()),
+                "predicted": support.predict(frame(probe)),
+                "sparse_diagnostics": json.loads(sparse.get_diagnostics().to_json()),
             },
         },
     }
@@ -443,6 +473,33 @@ def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None
     assert golden["expected"]["diagnostics"]["shared_degrees_of_freedom"] is None
     assert [cohort["outcome"] for cohort in expected["diagnostics"]["cohorts"]] == [
         cohort["outcome"] for cohort in golden["expected"]["diagnostics"]["cohorts"]
+    ]
+
+
+def test_the_support_knot_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None:
+    relative = golden["tolerance"]["relative"]
+    expected = golden["expected"]["support"]
+    support = fit(ModelSpec(golden["support_spec"]), frame(golden["data"]))
+    assert_matches(json.loads(support.get_diagnostics().to_json()), expected["diagnostics"], relative)
+    assert_matches(json.loads(support.publish(golden["as_of"]).to_json()), expected["published"], relative)
+    assert_matches(support.predict(frame(golden["probe"])), expected["predicted"], relative)
+
+    # Each cohort's nodes are the candidates it kept and the ends of its
+    # rows: the two cohorts are fitted on different knots.
+    first, second = (
+        [node["x"] for node in cohort["curve"]["nodes"]] for cohort in expected["published"]["cohorts"][:2]
+    )
+    assert first == [0.6, 1.0, 2.0, 3.0, 5.0, 7.0, 9.0, 11.0, 11.4]
+    assert second == [1.5, 2.0, 3.0, 5.0, 7.0, 8.5]
+
+    # At a stricter count neither cohort keeps three knots.
+    sparse = fit(ModelSpec(golden["sparse_spec"]), frame(golden["data"]))
+    assert_matches(json.loads(sparse.get_diagnostics().to_json()), expected["sparse_diagnostics"], relative)
+    assert [cohort["outcome"] for cohort in expected["sparse_diagnostics"]["cohorts"]] == [
+        {"status": "unidentified", "check": "knots"},
+        {"status": "unidentified", "check": "knots"},
+        {"status": "unidentified", "check": "distinct_x"},
+        {"status": "no_data"},
     ]
 
 

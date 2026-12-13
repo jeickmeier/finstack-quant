@@ -152,8 +152,9 @@ pub enum GridPoints {
     },
     /// Points generated from the supported ranges of the two sides once the
     /// data is known: both ends of the span; every end of a side's range
-    /// and every knot strictly inside it, which are the points where a
-    /// served curve changes its form; and a point every `step` from its
+    /// and every knot of either side's cohort strictly inside it, which are
+    /// the points where a served curve changes its form; and a point every
+    /// `step` from its
     /// lower end. A point closer than `1e-6` of the span to one already
     /// taken, in that order, is not added. More than 10,000 points is an
     /// error.

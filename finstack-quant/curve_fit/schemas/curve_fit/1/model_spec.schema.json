@@ -243,7 +243,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Points generated from the supported ranges of the two sides once the\ndata is known: both ends of the span; every end of a side's range\nand every knot strictly inside it, which are the points where a\nserved curve changes its form; and a point every `step` from its\nlower end. A point closer than `1e-6` of the span to one already\ntaken, in that order, is not added. More than 10,000 points is an\nerror.",
+          "description": "Points generated from the supported ranges of the two sides once the\ndata is known: both ends of the span; every end of a side's range\nand every knot of either side's cohort strictly inside it, which are\nthe points where a served curve changes its form; and a point every\n`step` from its\nlower end. A point closer than `1e-6` of the span to one already\ntaken, in that order, is not added. More than 10,000 points is an\nerror.",
           "properties": {
             "kind": {
               "const": "stepped",
@@ -320,27 +320,62 @@
       ]
     },
     "Knots": {
-      "additionalProperties": false,
       "description": "Where a spline's knots come from.",
-      "properties": {
-        "kind": {
-          "const": "fixed",
-          "type": "string"
-        },
-        "values": {
-          "description": "Knot positions in the units of the spline's `x` column: finite,\nstrictly increasing, at least three.",
-          "items": {
-            "format": "double",
-            "type": "number"
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The knots as given, the same for every cohort.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            },
+            "values": {
+              "description": "Knot positions in the units of the spline's `x` column: finite,\nstrictly increasing, at least three.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
           },
-          "type": "array"
+          "required": [
+            "kind",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Knots chosen for each cohort from a list of candidates, by where the\ncohort's training rows lie.\n\nEach candidate has a cell: the values of `x` from the midpoint with\nthe candidate below it up to, and not including, the midpoint with\nthe candidate above it. The first cell has no lower end and the last\nno upper end. The cells come from the list as declared and do not\ndepend on the data. A cohort keeps a candidate when the candidate\nlies inside the range of `x` of the cohort's training rows, ends\nincluded, and its cell holds at least `min_count` of those rows.\nRows are counted, whatever their weights. A cohort that keeps fewer\nthan three candidates is not fitted: its outcome is `unidentified`\nwith the check `knots`.\n\nEvery kept knot lies inside the cohort's supported range. Not valid\non a spline of scope `shared`, which has one set of knots for every\ncohort.",
+          "properties": {
+            "candidates": {
+              "description": "Candidate knot positions in the units of the spline's `x`\ncolumn: finite, strictly increasing, at least three.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "support",
+              "type": "string"
+            },
+            "min_count": {
+              "description": "Fewest training rows of a cohort a candidate's cell must hold\nfor the cohort to keep the candidate. At least one.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "candidates",
+            "min_count"
+          ],
+          "type": "object"
         }
-      },
-      "required": [
-        "kind",
-        "values"
-      ],
-      "type": "object"
+      ]
     },
     "Loss": {
       "description": "Loss applied to residuals on the fitting scale.",
@@ -965,8 +1000,8 @@
           "basis": "natural_cubic",
           "kind": "spline",
           "knots": {
-            "kind": "fixed",
-            "values": [
+            "candidates": [
+              0.5,
               1.0,
               2.0,
               3.0,
@@ -974,8 +1009,11 @@
               7.0,
               10.0,
               15.0,
-              20.0
-            ]
+              20.0,
+              30.0
+            ],
+            "kind": "support",
+            "min_count": 5
           },
           "name": "base",
           "penalties": [

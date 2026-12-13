@@ -227,14 +227,14 @@ Value of one hyperparameter: finite and not negative. Zero switches the
 penalty off.
 """
 
-IdentifiabilityCheck: TypeAlias = Literal["distinct_x", "pivot"]
+IdentifiabilityCheck: TypeAlias = Literal["distinct_x", "pivot", "knots"]
 """
 An identifiability check a cohort can fail.
 """
 
-class Knots(TypedDict):
+class KnotsFixed(TypedDict):
     """
-    Where a spline's knots come from.
+    The knots as given, the same for every cohort.
     """
 
     kind: Literal["fixed"]
@@ -243,6 +243,44 @@ class Knots(TypedDict):
     Knot positions in the units of the spline's `x` column: finite,
     strictly increasing, at least three.
     """
+
+class KnotsSupport(TypedDict):
+    """
+    Knots chosen for each cohort from a list of candidates, by where the
+    cohort's training rows lie.
+
+    Each candidate has a cell: the values of `x` from the midpoint with
+    the candidate below it up to, and not including, the midpoint with
+    the candidate above it. The first cell has no lower end and the last
+    no upper end. The cells come from the list as declared and do not
+    depend on the data. A cohort keeps a candidate when the candidate
+    lies inside the range of `x` of the cohort's training rows, ends
+    included, and its cell holds at least `min_count` of those rows.
+    Rows are counted, whatever their weights. A cohort that keeps fewer
+    than three candidates is not fitted: its outcome is `unidentified`
+    with the check `knots`.
+
+    Every kept knot lies inside the cohort's supported range. Not valid
+    on a spline of scope `shared`, which has one set of knots for every
+    cohort.
+    """
+
+    candidates: list[float]
+    """
+    Candidate knot positions in the units of the spline's `x`
+    column: finite, strictly increasing, at least three.
+    """
+    kind: Literal["support"]
+    min_count: int
+    """
+    Fewest training rows of a cohort a candidate's cell must hold
+    for the cohort to keep the candidate. At least one.
+    """
+
+Knots: TypeAlias = KnotsFixed | KnotsSupport
+"""
+Where a spline's knots come from.
+"""
 
 class LossSquared(TypedDict):
     """
@@ -604,8 +642,9 @@ class CohortCurve(TypedDict):
     """
     nodes: list[CurvePoint]
     """
-    The base curve at its nodes, `x` strictly ascending: every knot, plus
-    each range end that is not within `1e-6` of the node span of a node
+    The base curve at its nodes, `x` strictly ascending: every knot of
+    the cohort (under `support` knots, the candidates it kept), plus each
+    range end that is not within `1e-6` of the node span of a node
     already present. A node outside `[x_min, x_max]` is an interpolation
     node only; the curve is never served there.
     """
@@ -727,8 +766,9 @@ class GridPointsStepped(TypedDict):
     """
     Points generated from the supported ranges of the two sides once the
     data is known: both ends of the span; every end of a side's range
-    and every knot strictly inside it, which are the points where a
-    served curve changes its form; and a point every `step` from its
+    and every knot of either side's cohort strictly inside it, which are
+    the points where a served curve changes its form; and a point every
+    `step` from its
     lower end. A point closer than `1e-6` of the span to one already
     taken, in that order, is not added. More than 10,000 points is an
     error.

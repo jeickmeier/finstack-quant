@@ -52,7 +52,9 @@ curve carries one date as a label, and nothing is computed from it. Errors are
   "weights": { "kind": "effective_sample_size", "column": "weight" },
   "terms": [
     { "kind": "spline", "name": "base", "x": "duration", "basis": "natural_cubic",
-      "knots": { "kind": "fixed", "values": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] },
+      "knots": { "kind": "support",
+                 "candidates": [0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0],
+                 "min_count": 5 },
       "scope": "per_cohort",
       "penalties": [{ "kind": "curvature", "weight": "lambda_s" }] },
     { "kind": "categorical", "name": "currency", "column": "currency", "unseen": "error",
@@ -87,7 +89,7 @@ The column names and numbers above are illustrative, not a calibrated model.
 | `cohort` | `independent`: one fit per declared level of a string column, in the declared order. `joint`: the same cohorts fitted in one problem, so that a term can be `shared`. `pooled`: one fit over every row, named by `label` |
 | `response` | The numeric response column, its transform to the fitting scale (`identity`), and a unit label carried to the outputs |
 | `weights` | `raw`: the weight column as given. `effective_sample_size`: rescaled per cohort to sum to the Kish effective sample size |
-| `terms` | Exactly one `spline` (natural cubic, knot-value coefficients, carries the level) and any number of `categorical` effects. Each states its `scope`: `per_cohort` for coefficients of the cohort's own, `shared` for one set every cohort of a joint fit uses |
+| `terms` | Exactly one `spline` (natural cubic, knot-value coefficients, carries the level) and any number of `categorical` effects. The spline's `knots` are `fixed`, or chosen for each cohort by `support`; see Knots below. Each states its `scope`: `per_cohort` for coefficients of the cohort's own, `shared` for one set every cohort of a joint fit uses |
 | `loss` | `squared`, or `huber` with threshold `max(floor, multiple * scale)` and the scale frozen after `burn_in` reweighted solves |
 | `search` | `fixed`: the value of every hyperparameter a penalty names, as one `scalar` or one value `per_cohort` |
 | `control` | Convergence `tolerance`, `max_iterations`, the smallest scaled Cholesky pivot `min_pivot`, and the `feasibility_tolerance` within which a constraint row counts as satisfied and as binding |
@@ -98,7 +100,9 @@ Rules checked before any data is read:
 - Every name, column and label is nonempty; cohort levels and term names are
   unique.
 - Exactly one term is a spline.
-- Fixed knots are finite, strictly increasing, and at least three.
+- Fixed knots and candidate knots are finite, strictly increasing, and at
+  least three. `min_count` is at least one. Knots chosen by `support` need
+  the `per_cohort` scope.
 - A spline takes only `curvature` penalties; a categorical takes only `ridge`.
 - Every hyperparameter a penalty names is supplied, and no other. Each value
   is finite and not negative; zero switches the penalty off. A `per_cohort`
@@ -133,8 +137,8 @@ the table as given, row order included.
   before fitting.
 - **A thin cohort is an outcome, not an error.** Each declared cohort ends
   as `converged`, `not_converged` (the iteration budget ran out),
-  `unidentified` (fewer than two distinct `x`, or a scaled Cholesky pivot
-  below `min_pivot`) or `no_data`. The other cohorts are fitted as usual.
+  `unidentified` (fewer than two distinct `x`, fewer than three supported
+  knots, or a scaled Cholesky pivot below `min_pivot`) or `no_data`. The other cohorts are fitted as usual.
   Only a converged cohort is predicted.
 - **Range.** `predict` clamps `x` to the range of `x` the row's cohort was
   fitted on, so the curve is flat outside it. This is the crate's only
@@ -145,6 +149,41 @@ the table as given, row order included.
 - **Units.** A penalty weight is not scale-free: it depends on the weight
   scheme and on the units of `x`. The response is fitted in the unit it is
   given in.
+
+### Knots
+
+The spline's `knots` are the same for every cohort, or chosen for each
+cohort from where its own rows lie.
+
+- **`fixed`** lists the knots in `values`. Every cohort is fitted on them,
+  wherever its rows lie.
+- **`support`** lists `candidates` and a `min_count`. Each candidate owns a
+  cell of `x`: from the midpoint with the candidate below it up to, but not
+  including, the midpoint with the candidate above. The first cell has no
+  lower end and the last has no upper end. A cohort keeps a candidate that
+  lies inside the range of `x` of the cohort's rows, ends included, and
+  whose cell holds at least `min_count` of those rows.
+- **Rows are counted, not weighted.** A row counts once whatever its weight.
+- **The cells do not move.** They are cut once from the whole candidate
+  list. The rows in a dropped candidate's cell are not handed to a
+  neighbor: they are fitted, and they support no knot.
+- **Fewer than three kept knots is an outcome.** The cohort ends as
+  `unidentified` with the check `knots`, and the other cohorts are fitted as
+  usual.
+- **Support knots are per cohort.** Each cohort then has its own number of
+  spline coefficients. A `shared` spline has one set of knots and takes
+  `fixed` knots only.
+- **The kept knots are read from the published curve.** A cohort's nodes
+  are its knots and the two ends of its range. The diagnostics do not list
+  them.
+
+The candidates and the count in the example spec are illustrative, not
+recommended values. The owner approved four points of this rule: rows are
+counted, a cell runs from midpoint to midpoint, a candidate outside the
+cohort's rows is dropped, and a candidate is kept at `min_count` rows, with
+fewer than three kept knots reported as `unidentified`. The other details
+are proposals; see
+[the record](../../docs/decisions/financial/curve-fit/10-support-based-knots.md).
 
 ### Joint fits
 
@@ -161,9 +200,9 @@ Huber loss; the mode exists for the terms the cohorts share.
   fitted cohort held.
 - **A shared spline** is one curve for every cohort. Each cohort is still
   served on the range of its own `x`, flat beyond it.
-- **A cohort without enough data is left out.** A cohort with no rows, or
-  with fewer than two distinct `x`, gets its outcome and takes no part in
-  the problem: its rows do not move a shared term, and the other cohorts are
+- **A cohort without enough data is left out.** A cohort with no rows, with
+  fewer than two distinct `x`, or with fewer than three supported knots gets
+  its outcome and takes no part in the problem: its rows do not move a shared term, and the other cohorts are
   fitted as if those rows were not in the table.
 - **The fitted cohorts share one outcome.** One matrix is factored and one
   stop test is applied. A pivot below `min_pivot` makes every fitted cohort
@@ -220,7 +259,8 @@ never coefficients. `compare` asks that `high - low` be at least `gap`
 - **Grids.** `fixed` uses the listed points. `stepped` builds the points
   from the data, over the `overlap` or the `union` of the two sides'
   supported ranges: both ends of the span; each end of a side's range and
-  each knot strictly inside it, where a served curve changes its form; and
+  each knot of either side's cohort strictly inside it, where a served curve
+  changes its form; and
   a point every `step` from the lower end. A point closer than `1e-6` of
   the span to one already taken is not added. More than 10,000 points is an
   error.
@@ -364,8 +404,8 @@ is stored and served on its own, without the training data. Its JSON carries
 the marker `"finstack_quant.curve_fit_published_curve/1"`, and equal fits
 published under equal dates give equal bytes.
 
-- **Nodes.** The base curve is stored as its values at every knot plus the
-  two ends of the cohort's supported range. A range end closer to a knot than
+- **Nodes.** The base curve is stored as its values at every knot of the
+  cohort plus the two ends of the cohort's supported range. A range end closer to a knot than
   `1e-6` of the node span is not added; the exact end stays in `x_min` or
   `x_max`.
 - **Serving.** `value` clamps `x` to `[x_min, x_max]`, evaluates the natural
@@ -484,9 +524,11 @@ the spline basis, penalty and range rule; the categorical coding; the weight
 schemes; the Huber loop with its measured burn-in behavior; the checked
 solve with the calibration of `min_pivot`; the tabulation and serving of
 a published curve with the measured cost of the merge tolerance; joint fits
-and shared terms; the constrained minimum and the choice of its solver; and
-comparisons, ladders and the constrained fit. Every record there is a draft
-built on a proposal that has not been confirmed.
+and shared terms; the constrained minimum and the choice of its solver;
+comparisons, ladders and the constrained fit; and knots chosen by support.
+Every record there is a draft. The owner has approved four points of the
+support-knot rule; every other choice is a proposal that has not been
+confirmed.
 
 Reference fits from R are described in
 [`tests/data/reference`](tests/data/reference/README.md), and timings and

@@ -13,7 +13,7 @@
 1. Each cohort is solved densely from its penalized normal equations `(H' W Omega H + P) theta = H' W Omega z`, with `H` the design, `W` the fitting weights, `Omega` the robustness weights and `P` the penalty with its hyperparameters applied. Cohorts are fitted serially.
 2. The matrix is scaled symmetrically by the diagonal it has at unit robustness weights, once per system: per cohort, or once for the fitted cohorts of a joint fit.
 3. The scaled matrix is factored by Cholesky with the coefficients eliminated in the order of diagonal pivoting: at each step the largest remaining diagonal, the lowest index winning a tie.
-4. A cohort is `unidentified` when its rows hold fewer than two distinct `x`, when a coefficient has neither data nor penalty behind it, when the factorization is rejected, or when the smallest pivot of the scaled matrix is below `control.min_pivot`. Nothing is repaired: no jitter, no pseudo-inverse, no dropped column.
+4. A cohort is `unidentified` when its rows hold fewer than two distinct `x`, when a coefficient has neither data nor penalty behind it, when the factorization is rejected, or when the smallest pivot of the scaled matrix is below `control.min_pivot`. Nothing is repaired: no jitter, no pseudo-inverse, no dropped column. A cohort whose rows support fewer than three candidate knots is also `unidentified`, by a check added later and made before any solve ([CURVE-FIT-010](10-support-based-knots.md)).
 5. What the data cannot identify is an outcome of that cohort. It does not fail the fit, and the other cohorts are fitted as usual.
 6. The effective degrees of freedom are `trace((H' W~ H + P)^-1 H' W~ H)` at the final weights `W~ = W Omega`, by one triangular solve per coefficient against the factor.
 

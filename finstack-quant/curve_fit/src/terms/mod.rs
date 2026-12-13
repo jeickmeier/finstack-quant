@@ -3,13 +3,16 @@
 //! they are fitted on.
 //!
 //! Each term is prepared once from its training rows, which freezes the
-//! spline's supported range and a categorical's levels and shares. The
-//! range is always one cohort's; the levels and shares are one cohort's, or
-//! those of every fitted cohort for a term shared in a joint fit. Design
-//! rows are then built the same way for training rows and for new rows.
+//! spline's knots and supported range and a categorical's levels and
+//! shares. The range is always one cohort's, and so are knots chosen by
+//! support; the levels and shares are one cohort's, or those of every fitted
+//! cohort for a term shared in a joint fit. Design rows are then built the
+//! same way for training rows and for new rows.
 
 mod categorical;
+mod knots;
 mod spline;
 
 pub(crate) use categorical::CategoricalState;
+pub(crate) use knots::KnotPolicy;
 pub(crate) use spline::{NaturalCubic, SplineState};

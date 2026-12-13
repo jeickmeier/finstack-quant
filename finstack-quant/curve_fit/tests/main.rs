@@ -21,6 +21,8 @@ mod fit;
 mod identifiability;
 #[path = "joint.rs"]
 mod joint;
+#[path = "knots.rs"]
+mod knots;
 #[path = "reference.rs"]
 mod reference;
 #[path = "robust.rs"]

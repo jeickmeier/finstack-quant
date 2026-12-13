@@ -13,7 +13,11 @@
       "name": "base",
       "x": "duration",
       "basis": "natural_cubic",
-      "knots": { "kind": "fixed", "values": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] },
+      "knots": {
+        "kind": "support",
+        "candidates": [0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0],
+        "min_count": 5
+      },
       "scope": "per_cohort",
       "penalties": [{ "kind": "curvature", "weight": "lambda_s" }]
     },

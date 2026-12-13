@@ -209,6 +209,31 @@ pub enum Knots {
         /// strictly increasing, at least three.
         values: Vec<f64>,
     },
+    /// Knots chosen for each cohort from a list of candidates, by where the
+    /// cohort's training rows lie.
+    ///
+    /// Each candidate has a cell: the values of `x` from the midpoint with
+    /// the candidate below it up to, and not including, the midpoint with
+    /// the candidate above it. The first cell has no lower end and the last
+    /// no upper end. The cells come from the list as declared and do not
+    /// depend on the data. A cohort keeps a candidate when the candidate
+    /// lies inside the range of `x` of the cohort's training rows, ends
+    /// included, and its cell holds at least `min_count` of those rows.
+    /// Rows are counted, whatever their weights. A cohort that keeps fewer
+    /// than three candidates is not fitted: its outcome is `unidentified`
+    /// with the check `knots`.
+    ///
+    /// Every kept knot lies inside the cohort's supported range. Not valid
+    /// on a spline of scope `shared`, which has one set of knots for every
+    /// cohort.
+    Support {
+        /// Candidate knot positions in the units of the spline's `x`
+        /// column: finite, strictly increasing, at least three.
+        candidates: Vec<f64>,
+        /// Fewest training rows of a cohort a candidate's cell must hold
+        /// for the cohort to keep the candidate. At least one.
+        min_count: u32,
+    },
 }
 
 /// A quadratic penalty on one term's coefficients.
@@ -365,8 +390,10 @@ impl ModelSpec {
     ///
     /// Returns [`Error::Validation`] naming the first failure: an empty
     /// column name, cohort label, term name or unit; duplicate cohort levels
-    /// or term names; no spline term or more than one; fixed knots that are
-    /// not finite, not strictly increasing or fewer than three; a penalty
+    /// or term names; no spline term or more than one; fixed or candidate
+    /// knots that are not finite, not strictly increasing or fewer than
+    /// three; support knots with a `min_count` of zero or on a `shared`
+    /// spline; a penalty
     /// kind its term does not support; a `shared` term under a cohort mode
     /// other than `joint`; a hyperparameter that is negative, not finite,
     /// named by a penalty but not supplied, or supplied but not named; a
@@ -458,12 +485,13 @@ impl ModelSpec {
                 Term::Spline {
                     x,
                     knots,
+                    scope,
                     penalties,
                     ..
                 } => {
                     splines += 1;
                     nonempty(&format!("term '{name}': x"), x)?;
-                    knots.validate(name)?;
+                    knots.validate(name, *scope)?;
                     for penalty in penalties {
                         if !matches!(penalty, Penalty::Curvature { .. }) {
                             return Err(invalid(format!(
@@ -629,11 +657,29 @@ impl Penalty {
 }
 
 impl Knots {
-    fn validate(&self, term: &str) -> Result<()> {
-        let Self::Fixed { values } = self;
+    fn validate(&self, term: &str, scope: Scope) -> Result<()> {
+        let (what, values) = match self {
+            Self::Fixed { values } => ("fixed knots", values),
+            Self::Support {
+                candidates,
+                min_count,
+            } => {
+                if scope == Scope::Shared {
+                    return Err(invalid(format!(
+                        "term '{term}': support knots are chosen for each cohort and need the scope 'per_cohort'"
+                    )));
+                }
+                if *min_count == 0 {
+                    return Err(invalid(format!(
+                        "term '{term}': min_count must be at least 1"
+                    )));
+                }
+                ("candidate knots", candidates)
+            }
+        };
         if values.len() < 3 {
             return Err(invalid(format!(
-                "term '{term}': fixed knots need at least three values, found {}",
+                "term '{term}': {what} need at least three values, found {}",
                 values.len()
             )));
         }
@@ -644,7 +690,7 @@ impl Knots {
         }
         if values.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(invalid(format!(
-                "term '{term}': fixed knots must be strictly increasing"
+                "term '{term}': {what} must be strictly increasing"
             )));
         }
         Ok(())

@@ -123,6 +123,10 @@ pub enum IdentifiabilityCheck {
     /// The penalized matrix was rejected by the factorization, or its
     /// smallest scaled pivot fell below `control.min_pivot`.
     Pivot,
+    /// The cohort's rows support fewer than three of the spline's candidate
+    /// knots, so no natural cubic spline can be built on them. Only under
+    /// `support` knots.
+    Knots,
 }
 
 /// What one comparison of the spec's constraints came to.

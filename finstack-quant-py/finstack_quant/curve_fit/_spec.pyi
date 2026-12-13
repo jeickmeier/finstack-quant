@@ -16,6 +16,18 @@ class ModelSpec:
     constraints the fitted curves are held to. Equal specs serialize to equal
     JSON, and two specs compare equal exactly when every field does.
 
+    The spline's ``knots`` are ``{"kind": "fixed", "values"}``, the same
+    knots for every cohort, or ``{"kind": "support", "candidates",
+    "min_count"}``, which chooses them for each cohort from where its
+    training rows lie. Each candidate owns the cell of ``x`` from the
+    midpoint with the candidate below it up to, not including, the midpoint
+    with the one above; the first and last cells are open-ended. A cohort
+    keeps a candidate that lies inside the range of ``x`` of its rows, ends
+    included, and whose cell holds at least ``min_count`` of its rows,
+    counted as rows whatever their weights. A cohort that keeps fewer than
+    three is ``unidentified`` with the check ``"knots"``. Support knots need
+    the scope ``"per_cohort"``.
+
     A constraint is an order, a bound or a pin on the fitting scale. It
     compares two hypothetical observations, never coefficients. Each side is
     ``{"kind": "row", "cohort", "effects"}``, a cohort with the way every
@@ -32,8 +44,8 @@ class ModelSpec:
     "values"}`` or ``{"kind": "stepped", "over": "overlap" | "union",
     "step"}``; a stepped grid is built from the data, over the overlap or the
     union of the two sides' supported ranges: both ends of the span, each end
-    of a side's range and each knot inside it, and a point every ``step``
-    from the lower end, without a point closer than ``1e-6`` of the span to
+    of a side's range and each knot of either side's cohort inside it, and a
+    point every ``step`` from the lower end, without a point closer than ``1e-6`` of the span to
     one already taken. Pairing ``"same"`` reads both sides at each
     point. Pairing ``"consecutive"`` reads the high side at each point and
     the low side at the point before it, which with one template on both
@@ -137,7 +149,8 @@ class ModelSpec:
             unchanged); ``weights`` (``{"kind": "raw" |
             "effective_sample_size", "column"}``); ``terms`` (exactly one
             ``"spline"`` with ``name``, ``x``, ``basis`` ``"natural_cubic"``,
-            ``knots`` ``{"kind": "fixed", "values"}``, ``scope`` and
+            ``knots`` ``{"kind": "fixed", "values"}`` or ``{"kind":
+            "support", "candidates", "min_count"}``, ``scope`` and
             ``curvature`` penalties, plus any number of ``"categorical"``
             terms with ``name``, ``column``, ``unseen`` ``"error" |
             "zero"``, ``scope`` and ``ridge`` penalties; ``scope`` is
@@ -167,9 +180,10 @@ class ModelSpec:
             If the mapping does not match the wire shape (a missing or
             unknown key, a wrong type, an unknown tag, a non-finite float),
             or the spec breaks a rule: an empty name; duplicate cohort levels
-            or term names; no spline term or more than one; fixed knots that
-            are not strictly increasing or fewer than three; a penalty kind
-            its term does not take; a ``"shared"`` term under a cohort mode
+            or term names; no spline term or more than one; fixed or
+            candidate knots that are not strictly increasing or fewer than
+            three; a ``min_count`` of zero; support knots on a ``"shared"``
+            spline; a penalty kind its term does not take; a ``"shared"`` term under a cohort mode
             other than ``"joint"``; a hyperparameter that is negative, named
             but not supplied, or supplied but not named; per-cohort values
             whose keys are not exactly the declared cohorts, or that weight

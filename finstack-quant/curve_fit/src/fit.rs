@@ -16,7 +16,7 @@ use crate::publish::{
 };
 use crate::solve::{Block, Fit, System, solve_problem};
 use crate::spec::{Knots, ModelSpec, Scope, Term};
-use crate::terms::{CategoricalState, NaturalCubic};
+use crate::terms::{CategoricalState, KnotPolicy, NaturalCubic};
 use crate::weights::{fitting_weights, summarize};
 
 /// A spec fitted to a table: per-cohort term states, coefficients and
@@ -56,13 +56,14 @@ struct Member<'a> {
     rows: &'a [usize],
     /// The weights the cohort is fitted with.
     weights: Vec<f64>,
+    /// The spline basis on the cohort's knots.
+    basis: NaturalCubic,
 }
 
 /// What every problem of a fit reads.
 #[derive(Debug)]
 struct Inputs<'a> {
     spec: &'a ModelSpec,
-    basis: &'a NaturalCubic,
     frame: &'a Frame<'a>,
     /// The declared cohort labels.
     labels: &'a [&'a str],
@@ -96,8 +97,9 @@ struct Outputs {
 /// What the data of one cohort cannot support is not an error. A cohort with
 /// no rows, a cohort the data cannot identify and a fit that runs out of
 /// iterations each get an outcome in [`FittedModel::get_diagnostics`]. A
-/// cohort with no rows or with fewer than two distinct `x` never enters a
-/// solve, and the other cohorts are fitted as usual. In a joint fit the
+/// cohort with no rows, with fewer than two distinct `x`, or whose rows
+/// support fewer than three candidate knots never enters a solve, and the
+/// other cohorts are fitted as usual. In a joint fit the
 /// cohorts that do enter share one solve, so a rejected pivot or an
 /// exhausted budget is the outcome of all of them.
 ///
@@ -138,7 +140,7 @@ struct Outputs {
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
     let frame = Frame::training(spec, data)?;
-    let basis = NaturalCubic::new(spline_knots(spec)?)?;
+    let knots = KnotPolicy::new(spline_knots(spec)?)?;
     let labels = spec.cohort.labels();
     let mut rows: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
     for (row, cohort) in frame.cohort.iter().enumerate() {
@@ -147,13 +149,14 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     let mut summaries = Vec::with_capacity(labels.len());
     let mut members = Vec::new();
     for (cohort, (label, rows)) in labels.iter().zip(&rows).enumerate() {
-        let (summary, weights) = admit(spec, &frame, label, rows);
+        let (summary, admitted) = admit(spec, &knots, &frame, label, rows)?;
         summaries.push(summary);
-        if let Some(weights) = weights {
+        if let Some(Admitted { weights, basis }) = admitted {
             members.push(Member {
                 cohort,
                 rows,
                 weights,
+                basis,
             });
         }
     }
@@ -161,7 +164,6 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     let comparisons = spec.comparisons();
     let inputs = Inputs {
         spec,
-        basis: &basis,
         frame: &frame,
         labels: &labels,
         comparisons: &comparisons,
@@ -200,15 +202,26 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     })
 }
 
-/// The summary a cohort starts with and, when its rows can carry a fit, the
-/// weights it is fitted with. A cohort with no rows, or with fewer than two
-/// distinct `x`, gets its outcome here and never enters a solve.
+/// What a cohort whose rows can carry a fit is fitted with.
+#[derive(Debug)]
+struct Admitted {
+    /// The fitting weights of the cohort's rows, in row order.
+    weights: Vec<f64>,
+    /// The spline basis on the cohort's knots.
+    basis: NaturalCubic,
+}
+
+/// The summary a cohort starts with and, when its rows can carry a fit,
+/// what it is fitted with. A cohort with no rows, with fewer than two
+/// distinct `x`, or whose rows support fewer than three candidate knots
+/// gets its outcome here and never enters a solve.
 fn admit(
     spec: &ModelSpec,
+    knots: &KnotPolicy<'_>,
     frame: &Frame<'_>,
     label: &str,
     rows: &[usize],
-) -> (CohortSummary, Option<Vec<f64>>) {
+) -> Result<(CohortSummary, Option<Admitted>)> {
     let raw: Vec<f64> = rows.iter().map(|row| frame.weights[*row]).collect();
     let weight_summary = summarize(&raw);
     let mut summary = CohortSummary {
@@ -227,7 +240,7 @@ fn admit(
         tabulation_error: None,
     };
     if rows.is_empty() {
-        return (summary, None);
+        return Ok((summary, None));
     }
     // A curvature penalty leaves a straight line unpenalized, and a line
     // needs two distinct points.
@@ -240,10 +253,16 @@ fn admit(
         check: IdentifiabilityCheck::DistinctX,
     };
     if low >= high {
-        return (summary, None);
+        return Ok((summary, None));
     }
+    let Some(basis) = knots.basis(rows.iter().map(|row| frame.x[*row]))? else {
+        summary.outcome = Outcome::Unidentified {
+            check: IdentifiabilityCheck::Knots,
+        };
+        return Ok((summary, None));
+    };
     let weights = fitting_weights(&spec.weights, &raw, weight_summary);
-    (summary, Some(weights))
+    Ok((summary, Some(Admitted { weights, basis })))
 }
 
 /// Fit the cohorts `problem` in one solve under the comparisons that name
@@ -259,7 +278,6 @@ fn fit_problem(
 ) -> Result<Option<f64>> {
     let Inputs {
         spec,
-        basis,
         frame,
         labels,
         comparisons,
@@ -273,7 +291,14 @@ fn fit_problem(
     let designs: Vec<CohortDesign> = problem
         .iter()
         .map(|member| {
-            CohortDesign::prepare(spec, basis, frame, member.rows, &member.weights, &shared)
+            CohortDesign::prepare(
+                spec,
+                &member.basis,
+                frame,
+                member.rows,
+                &member.weights,
+                &shared,
+            )
         })
         .collect();
     let index = CoefficientIndex::new(spec, &designs);
@@ -326,7 +351,6 @@ fn fit_problem(
     };
     let held = Problem {
         spec,
-        basis,
         labels: problem.iter().map(|member| labels[member.cohort]).collect(),
         designs: &designs,
         index: &index,
@@ -534,15 +558,12 @@ impl FittedModel {
     }
 }
 
-/// The fixed knots of the spec's spline term.
-fn spline_knots(spec: &ModelSpec) -> Result<&[f64]> {
+/// Where the spec's spline term takes its knots from.
+fn spline_knots(spec: &ModelSpec) -> Result<&Knots> {
     spec.terms
         .iter()
         .find_map(|term| match term {
-            Term::Spline {
-                knots: Knots::Fixed { values },
-                ..
-            } => Some(values.as_slice()),
+            Term::Spline { knots, .. } => Some(knots),
             Term::Categorical { .. } => None,
         })
         .ok_or_else(|| {

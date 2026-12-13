@@ -73,8 +73,9 @@ fn example_spec() -> ModelSpec {
                 name: "base".into(),
                 x: "duration".into(),
                 basis: Basis::NaturalCubic,
-                knots: Knots::Fixed {
-                    values: vec![1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0],
+                knots: Knots::Support {
+                    candidates: vec![0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0],
+                    min_count: 5,
                 },
                 scope: Scope::PerCohort,
                 penalties: vec![Penalty::Curvature {

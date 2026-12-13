@@ -26,7 +26,6 @@ use crate::index::CoefficientIndex;
 use crate::publish::NODE_MERGE;
 use crate::solve::{Refusal, Row};
 use crate::spec::{ModelSpec, Term};
-use crate::terms::NaturalCubic;
 
 /// Most points the stepped grid of one comparison may have.
 const GRID_LIMIT: u32 = 10_000;
@@ -40,8 +39,6 @@ const FINE_STEPS: u32 = 8;
 pub(crate) struct Problem<'a> {
     /// The spec being fitted.
     pub(crate) spec: &'a ModelSpec,
-    /// The spline basis every cohort is prepared with.
-    pub(crate) basis: &'a NaturalCubic,
     /// Label of each cohort of the problem, in problem order.
     pub(crate) labels: Vec<&'a str>,
     /// The prepared terms of each cohort, in problem order.
@@ -217,6 +214,14 @@ impl Problem<'_> {
         }
     }
 
+    /// The knots of a side's cohort; none for a constant.
+    fn knots(&self, side: &Resolved) -> &[f64] {
+        match side {
+            Resolved::Row { cohort, .. } => self.designs[*cohort].knots(),
+            Resolved::Constant(_) => &[],
+        }
+    }
+
     /// Append the rows of one comparison to `rows`, or say why it has none.
     fn rows(
         &self,
@@ -233,7 +238,15 @@ impl Problem<'_> {
         let union = ranges().fold((f64::INFINITY, f64::NEG_INFINITY), |held, range| {
             (held.0.min(range.0), held.1.max(range.1))
         });
-        let grid = grid_points(comparison, overlap, union, self.basis.knots())?;
+        // The knots of both sides: each is where one side's curve can turn.
+        let mut knots: Vec<f64> = [&high, &low]
+            .into_iter()
+            .flat_map(|side| self.knots(side))
+            .copied()
+            .collect();
+        knots.sort_by(f64::total_cmp);
+        knots.dedup();
+        let grid = grid_points(comparison, overlap, union, &knots)?;
         let points: Vec<(f64, f64)> = match comparison.grid.pairing {
             Pairing::Same => grid.iter().map(|x| (*x, *x)).collect(),
             Pairing::Consecutive => grid.windows(2).map(|pair| (pair[1], pair[0])).collect(),
@@ -337,7 +350,8 @@ impl Problem<'_> {
 /// The points of a comparison's grid, ascending and distinct. `overlap` and
 /// `union` are the two spans a stepped grid may cover, each lower end first;
 /// an overlap whose lower end is above its upper end is empty. Between
-/// them they hold both ends of each side's supported range.
+/// them they hold both ends of each side's supported range. `knots` are
+/// the knots of both sides' cohorts, ascending.
 ///
 /// A stepped grid holds both ends of its span; then each end of a side's
 /// range and each knot strictly inside it, which are the points where a

@@ -1,7 +1,8 @@
 //! The terms of a spec prepared for one cohort.
 //!
 //! Preparing is the only step that looks at training data: it freezes the
-//! spline's supported range and each categorical's levels and shares. After
+//! spline's supported range, on the basis the cohort's knots give, and each
+//! categorical's levels and shares. After
 //! that, fitting and prediction build every design row through
 //! [`CohortDesign::row`], so calibration and prediction are one code path.
 //!
@@ -70,10 +71,10 @@ impl CohortDesign {
     /// one cohort's training rows and carry the fitting weights `weights`.
     /// `rows` is not empty.
     ///
-    /// `shared` has one entry per categorical term, in term order: the
-    /// state a shared term was prepared with on the rows of every cohort it
-    /// is shared by, or `None` for a term the cohort prepares from its own
-    /// rows.
+    /// `basis` is the spline basis on the cohort's knots. `shared` has one
+    /// entry per categorical term, in term order: the state a shared term
+    /// was prepared with on the rows of every cohort it is shared by, or
+    /// `None` for a term the cohort prepares from its own rows.
     pub(crate) fn prepare(
         spec: &ModelSpec,
         basis: &NaturalCubic,
@@ -131,6 +132,18 @@ impl CohortDesign {
     /// the range the spline is clamped to.
     pub(crate) fn range(&self) -> (f64, f64) {
         self.range
+    }
+
+    /// The knots of the cohort's spline, ascending; empty when the spec has
+    /// no spline term, which a validated spec always has.
+    pub(crate) fn knots(&self) -> &[f64] {
+        self.terms
+            .iter()
+            .find_map(|state| match state {
+                TermState::Spline(spline) => Some(spline.basis().knots()),
+                TermState::Categorical(_) => None,
+            })
+            .unwrap_or(&[])
     }
 
     /// The prepared terms with the index of each one's first coefficient.

@@ -53,8 +53,25 @@ test('an object of the wrong shape or breaking a rule is a validation error', ()
   assert.throws(() => curve_fit.modelSpecNew(missing), validation(/control/));
 
   const invalid = example();
-  invalid.terms[0].knots.values = [1, 1, 2];
-  assert.throws(() => curve_fit.modelSpecNew(invalid), validation(/strictly increasing/));
+  invalid.terms[0].knots.candidates = [1, 1, 2];
+  assert.throws(
+    () => curve_fit.modelSpecNew(invalid),
+    validation(/candidate knots must be strictly increasing/)
+  );
+
+  const fixed = example();
+  fixed.terms[0].knots = { kind: 'fixed', values: [1, 2] };
+  assert.throws(
+    () => curve_fit.modelSpecNew(fixed),
+    validation(/fixed knots need at least three values, found 2/)
+  );
+
+  const uncounted = example();
+  uncounted.terms[0].knots.min_count = 0;
+  assert.throws(
+    () => curve_fit.modelSpecNew(uncounted),
+    validation(/min_count must be at least 1/)
+  );
 
   const burnIn = example();
   burnIn.loss.burn_in = 400;
@@ -73,9 +90,17 @@ test('a shared term belongs to a joint fit and takes one weight', () => {
   shared.cohort.mode = 'joint';
   assert.deepEqual(curve_fit.modelSpecNew(shared), shared);
 
-  // A weight per cohort belongs to a term each cohort owns.
+  // A shared spline has one set of knots, so they cannot be chosen cohort
+  // by cohort.
   const spline = structuredClone(shared);
   spline.terms[0].scope = 'shared';
+  assert.throws(
+    () => curve_fit.modelSpecNew(spline),
+    validation(/support knots are chosen for each cohort and need the scope 'per_cohort'/)
+  );
+
+  // A weight per cohort belongs to a term each cohort owns.
+  spline.terms[0].knots = { kind: 'fixed', values: [1, 5, 10] };
   assert.throws(
     () => curve_fit.modelSpecNew(spline),
     validation(/'lambda_s' weights a penalty of the shared term 'base'/)
@@ -179,7 +204,7 @@ test('JSON text goes through the strict loader and reports contract findings', (
   );
 
   const invalid = example();
-  invalid.terms[0].knots.values = [1, 1, 2];
+  invalid.terms[0].knots.candidates = [1, 1, 2];
   assert.throws(
     () => curve_fit.modelSpecNew(JSON.stringify(invalid)),
     (error) =>
@@ -557,6 +582,77 @@ const JOINT = JSON.parse(
     'utf8'
   )
 );
+
+test('support knots are chosen for each cohort from its own rows', () => {
+  // `A` holds eight rows around each of 1, 2, 3 and 5; `BBB` around each of
+  // 3, 5, 7 and 10; `BB` holds two rows around each of 3, 5 and 7.
+  const centers = { A: [1, 2, 3, 5], BBB: [3, 5, 7, 10], BB: [3, 5, 7] };
+  const rows = [
+    ['A', 8],
+    ['BBB', 8],
+    ['BB', 2],
+  ].flatMap(([rating, count]) =>
+    centers[rating].flatMap((center) =>
+      Array.from({ length: count }, (_, index) => [
+        rating,
+        center + 0.05 * (index - (count - 1) / 2),
+      ])
+    )
+  );
+  const table = {
+    row_count: rows.length,
+    columns: [
+      strings(
+        'rating',
+        rows.map(([rating]) => rating)
+      ),
+      floats(
+        'x',
+        rows.map(([, x]) => x)
+      ),
+      floats(
+        'y',
+        rows.map(([, x]) => 100 + 20 * Math.log1p(x) + Math.sin(7 * x))
+      ),
+      floats(
+        'w',
+        rows.map(() => 1)
+      ),
+      strings(
+        'level',
+        rows.map((_, index) => ['USD', 'EUR'][index % 2])
+      ),
+    ],
+  };
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB', 'BB'] };
+  spec.terms[0].knots = {
+    kind: 'support',
+    candidates: [1, 2, 3, 5, 7, 10, 15],
+    min_count: 5,
+  };
+  assert.deepEqual(curve_fit.modelSpecNew(spec), spec);
+
+  const model = curve_fit.fit(spec, table);
+  try {
+    assert.deepEqual(
+      model.getDiagnostics().cohorts.map((cohort) => cohort.outcome),
+      [{ status: 'converged' }, { status: 'converged' }, { status: 'unidentified', check: 'knots' }]
+    );
+    // The nodes are the knots a cohort kept and the two ends of its rows.
+    const curve = model.publish('2026-06-30');
+    try {
+      const nodes = curve.cohorts.map((cohort) => cohort.curve?.nodes.map((node) => node.x));
+      withinRelative(nodes[0], [0.825, 1, 2, 3, 5, 5.175], 1e-12, 'A');
+      withinRelative(nodes[1], [2.825, 3, 5, 7, 10, 10.175], 1e-12, 'BBB');
+      assert.equal(nodes[2], undefined);
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
+});
 
 test('a joint fit equals the reference and counts its shared term once', () => {
   const { inputs, expected } = JOINT;

@@ -70,7 +70,7 @@ export type Outcome =
 /**
  * An identifiability check a cohort can fail.
  */
-export type IdentifiabilityCheck = "distinct_x" | "pivot";
+export type IdentifiabilityCheck = "distinct_x" | "pivot" | "knots";
 /**
  * Which point of the high side meets which point of the low side.
  */
@@ -269,6 +269,31 @@ export type Hyperparameter =
       };
     };
 /**
+ * Where a spline's knots come from.
+ */
+export type Knots =
+  | {
+      kind: "fixed";
+      /**
+       * Knot positions in the units of the spline's `x` column: finite,
+       * strictly increasing, at least three.
+       */
+      values: number[];
+    }
+  | {
+      /**
+       * Candidate knot positions in the units of the spline's `x`
+       * column: finite, strictly increasing, at least three.
+       */
+      candidates: number[];
+      kind: "support";
+      /**
+       * Fewest training rows of a cohort a candidate's cell must hold
+       * for the cohort to keep the candidate. At least one.
+       */
+      min_count: number;
+    };
+/**
  * Loss applied to residuals on the fitting scale.
  */
 export type Loss =
@@ -430,8 +455,9 @@ export interface CohortCurve {
    */
   effects: Effect[];
   /**
-   * The base curve at its nodes, `x` strictly ascending: every knot, plus
-   * each range end that is not within `1e-6` of the node span of a node
+   * The base curve at its nodes, `x` strictly ascending: every knot of
+   * the cohort (under `support` knots, the candidates it kept), plus each
+   * range end that is not within `1e-6` of the node span of a node
    * already present. A node outside `[x_min, x_max]` is an interpolation
    * node only; the curve is never served there.
    */
@@ -759,17 +785,6 @@ export interface Diagnostics {
    * joint fit that converged.
    */
   shared_degrees_of_freedom?: number | null;
-}
-/**
- * Where a spline's knots come from.
- */
-export interface Knots {
-  kind: "fixed";
-  /**
-   * Knot positions in the units of the spline's `x` column: finite,
-   * strictly increasing, at least three.
-   */
-  values: number[];
 }
 /**
  * Declarative specification of a penalized additive curve fit.

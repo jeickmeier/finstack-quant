@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **666 review items across 32 source scopes with open items**
+This backlog consolidates **668 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,11 +24,11 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (12): a financial convention, supported domain, approximation,
+- **Decision** (13): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (41): a particular primary-reference, empirical-calibration,
+- **Evidence** (42): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 19 |
+| [Curve fit](#curve-fit) | 21 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1493,7 +1493,7 @@ product consequences remain in their product scope.
 
 [Scope inventory](curve-fit/README.md).
 
-- **Decision — Confirm the toolkit's open choices.** The crate is built on the proposals of the [toolkit specification](../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md): closed serde enums for terms, losses and penalties, dense serial solves, per-cohort fit outcomes that are data and not errors, a strict loader that returns the value alone, and the reference sources for the numerical fixtures. None is confirmed by the owner. Each record in the scope names the proposal it rests on; confirming or changing a proposal reopens the records that cite it.
+- **Decision — Confirm the toolkit's open choices.** The crate is built on the proposals of the [toolkit specification](../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md): closed serde enums for terms, losses and penalties, dense serial solves, per-cohort fit outcomes that are data and not errors, a strict loader that returns the value alone, and the reference sources for the numerical fixtures. The owner has decided one item, the four points of the support-knot rule (note N1, [record 010](curve-fit/10-support-based-knots.md)), on 2026-12-13. No other proposal is confirmed. Each record in the scope names the proposal it rests on; confirming or changing a proposal reopens the records that cite it.
 
 - **Decision — Confirm the flat range rule and enter it in the invariant catalogue.** Every evaluation clamps `x` to the smallest and largest training `x` of the row's cohort (specification note N5). The alternative is the linear extension the natural spline has beyond its boundary knots. The rule is a cross-cutting behavior that belongs in `INVARIANTS.md` with a row in the invariant map, but that catalogue admits only clauses that correspond to accepted decisions. Once the record is accepted, add the clause and its map row. Records: [001](curve-fit/01-natural-cubic-spline-and-curvature-penalty.md).
 
@@ -1530,6 +1530,9 @@ product consequences remain in their product scope.
 - **Evidence — A constrained fit has no independent reference.** The rows are checked against direct evaluation of the served curves and the fit against the unconstrained fit it starts from; no outside quadratic-programming solver was run on any constrained fit, and the R package that would serve is not installed. The iteration counts are two synthetic designs; the rate at which the constrained reweighting contracts was counted and not derived, and close to the pivot threshold it needed 7,745 solves at a tolerance of `1e-10` where a well-conditioned design needs 33. No host test raises the computation error. Cost was measured at 5 and 20 cohorts on one machine, without a warm start. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
 
 - **Observed — A published curve does not say which constraints held.** It embeds the spec, so the constraints it was fitted under, and each cohort's count of binding rows. Which comparisons were skipped, their rows and `max_violation` are in the fit's diagnostics only, so a reader of a stored curve cannot tell an order that was enforced from one skipped because a cohort did not fit. The specification's published contract does not list them. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
+- **Decision — Confirm the details the support-knot rule leaves open, and supply the candidates and the count.** The owner decided four points of note N1: rows are counted, a candidate's interval runs from midpoint to midpoint, a candidate outside the cohort's rows is dropped, and a candidate is kept at `min_count` rows with fewer than three kept knots reported as `unidentified`. The crate adds rules those points do not state: the intervals are cut once from the whole list, so the rows in a dropped candidate's interval support no knot; the end intervals are open outward; a row on a midpoint counts for the candidate above; a candidate on an end of the range is inside it; a `shared` spline may not state support knots; the outcome has its own check, `knots`; and a stepped constraint grid holds the knots of both sides' cohorts. Each needs confirming or changing. Three more choices are open: whether the diagnostics should list the knots a cohort kept, which today are read from the published nodes; the candidate list and the count of the production configuration, since those in the crate's example are illustrative and come from no methodology; and whether the specification's own example, which still shows fixed knots, is to be changed. Record: [010](curve-fit/10-support-based-knots.md).
+
+- **Evidence — Knots chosen by support have no outside reference and no measure of stability.** The rule is checked against counts made by hand, and a fit on chosen knots is shown equal to the fixed-knot fit on the same knots, which carries the earlier reference evidence. No other implementation of the rule was compared. One row added or removed can keep or drop a knot, which changes the number of coefficients and the curve at once; how far a curve moves from one data set to the next was not measured, on synthetic or real cohorts. The pivot threshold was calibrated on fixed-knot designs and not on chosen knots. Record: [010](curve-fit/10-support-based-knots.md).
 
 ## Arrow interchange
 

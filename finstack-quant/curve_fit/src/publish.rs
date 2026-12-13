@@ -5,8 +5,9 @@
 //! categorical effects. It embeds the spec that produced it, so it is served
 //! on its own: [`PublishedCurve::value`] never needs the training data.
 //!
-//! The base curve is tabulated at **nodes**: every knot plus the two ends of
-//! the cohort's supported range. Serving evaluates the natural cubic
+//! The base curve is tabulated at **nodes**: every knot of the cohort (under
+//! `support` knots, the candidates it kept) plus the two ends of the
+//! cohort's supported range. Serving evaluates the natural cubic
 //! interpolant through the nodes, on the fitting scale, with the same basis
 //! code the fit uses and the nodes as its knots. That interpolant is the
 //! fitted curve, not an approximation of it. The fitted curve is a natural
@@ -100,8 +101,9 @@ pub struct CohortCurve {
     /// Largest `x` among the cohort's training rows; the curve is flat above
     /// it.
     pub x_max: f64,
-    /// The base curve at its nodes, `x` strictly ascending: every knot, plus
-    /// each range end that is not within `1e-6` of the node span of a node
+    /// The base curve at its nodes, `x` strictly ascending: every knot of
+    /// the cohort (under `support` knots, the candidates it kept), plus each
+    /// range end that is not within `1e-6` of the node span of a node
     /// already present. A node outside `[x_min, x_max]` is an interpolation
     /// node only; the curve is never served there.
     pub nodes: Vec<CurvePoint>,

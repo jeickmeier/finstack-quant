@@ -208,8 +208,9 @@ class PublishedCurve(_FactoryOnly):
     ``finstack_quant.curve_fit_published_curve/1``. Equal fits published with
     equal dates give equal JSON, and published curves compare equal by value.
 
-    The nodes are every knot, plus each end of the cohort's range of ``x``
-    that is not within ``1e-6`` of the node span of a node already present.
+    The nodes are every knot of the cohort (under ``support`` knots, the
+    candidates it kept), plus each end of the cohort's range of ``x`` that is
+    not within ``1e-6`` of the node span of a node already present.
     Reading the curve interpolates the node values with the natural cubic
     spline the fit itself uses, so the served curve is the fitted curve, not
     an approximation of it. Outside the cohort's range the curve is flat.
