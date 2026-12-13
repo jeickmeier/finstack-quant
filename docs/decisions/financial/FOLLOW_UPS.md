@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **648 review items across 32 source scopes with open items**
+This backlog consolidates **653 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,11 +24,11 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (3): a financial convention, supported domain, approximation,
+- **Decision** (6): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (35): a particular primary-reference, empirical-calibration,
+- **Evidence** (37): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 1 |
+| [Curve fit](#curve-fit) | 6 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1494,6 +1494,16 @@ product consequences remain in their product scope.
 [Scope inventory](curve-fit/README.md).
 
 - **Decision — Confirm the toolkit's open choices.** The crate is built on the proposals of the [toolkit specification](../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md): closed serde enums for terms, losses and penalties, dense serial solves, per-cohort fit outcomes that are data and not errors, a strict loader that returns the value alone, and the reference sources for the numerical fixtures. None is confirmed by the owner. Each record in the scope names the proposal it rests on; confirming or changing a proposal reopens the records that cite it.
+
+- **Decision — Confirm the flat range rule and enter it in the invariant catalogue.** Every evaluation clamps `x` to the smallest and largest training `x` of the row's cohort (specification note N5). The alternative is the linear extension the natural spline has beyond its boundary knots. The rule is a cross-cutting behavior that belongs in `INVARIANTS.md` with a row in the invariant map, but that catalogue admits only clauses that correspond to accepted decisions. Once the record is accepted, add the clause and its map row. Records: [001](curve-fit/01-natural-cubic-spline-and-curvature-penalty.md).
+
+- **Decision — Confirm the identifiability gate: elimination order and threshold.** The specification proposes the smallest pivot of an unpivoted Cholesky factorization. Measured against independent eigenvalues that pivot is not rank-revealing, so the crate eliminates in diagonal-pivoting order and keeps the threshold's meaning. Confirm the order, and confirm `1e-10` as the documented threshold given where it cuts the three continuous families the record tabulates: a curvature penalty beyond about `1e10` times the data term is reported `unidentified` although its limit is a well-defined line. Records: [005](curve-fit/05-penalized-solve-and-identifiability.md).
+
+- **Decision — Choose the Huber burn-in and iteration budget.** The specification leaves `burn_in`, `multiple`, `floor` and `max_iterations` to the spec with no default (notes N3, N4). The measurements show a burn-in that is too short freezes a contaminated scale while the cohort reports `converged`, that the burn-in needed grows with the logarithm of the contamination, and that a small heavily contaminated cohort needs a budget in the hundreds at a tolerance of `1e-8`. Decide what production specs set, and whether a reported scale far above the spread of the data should be flagged. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
+
+- **Evidence — The Huber scale and the weight rescaling have no independent reference.** The R loop the Huber fixture compares with follows the same written procedure; only the minimizer of the objective at the frozen threshold is independent, and it says nothing about the scale. The Kish rescaling is checked against its definition. An independent robust-regression implementation with a matching scale rule, or a published worked example, would qualify both. Records: [003](curve-fit/03-observation-weights.md), [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
+
+- **Evidence — The fit is qualified on synthetic data only.** The identifiability threshold is calibrated on synthetic designs of up to sixty coefficients, and the iteration counts and burn-in table come from synthetic cohorts. Neither has been checked on real cohorts, whose knot placement, weight spread and contamination set the pivots and the solve counts. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md), [005](curve-fit/05-penalized-solve-and-identifiability.md).
 
 ## Arrow interchange
 

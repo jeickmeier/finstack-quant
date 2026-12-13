@@ -30,7 +30,7 @@ for this crate.
 | `core/` | `pub` | Most files (45), though `valuations/` is larger by line count: `dates/`, `market_data/` (with `curves/`), `math/`, `credit/`, plus `config.rs`, `currency.rs`, `money.rs`, `types.rs`, `rating_scales.rs`, `table.rs`, `schema.rs` |
 | `calibration/` | `pub` | Calibration envelopes, diagnostics, schema registry, and explicit model-calibration helpers |
 | `covenants/` | `pub` | `report.rs` (`PyCovenantReport`) plus JSON spec/report validators in `mod.rs` |
-| `curve_fit/` | `pub` | `spec.rs` (`PyModelSpec`: the checked constructor and the strict JSON loader) |
+| `curve_fit/` | `pub` | `spec.rs` (`PyModelSpec`: the checked constructor and the strict JSON loader), `fit.rs` (`fit` over the DataFrame columns the spec names, `PyFittedModel`, `PyDiagnostics`) |
 | `features/` | `pub` | Single file; all transforms are free functions on `mod.rs` |
 | `margin/` | `pub` | `calculators.rs`, `im.rs`, `regulatory.rs`, `xva.rs`, `metrics.rs`, `types.rs`, `sensitivity_frame.rs`, `schema.rs` |
 | `models/` | `pub` | Analytical, Fourier, SABR, credit, correlation, and factor bindings plus `monte_carlo/` (`engine.rs`, `pricers.rs`, `greeks.rs`, `analytical.rs`, `results.rs`, `time_grid.rs`) |

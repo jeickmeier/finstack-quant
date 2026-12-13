@@ -1632,7 +1632,10 @@ rust_crate = "finstack-quant-curve_fit"
 rust_lib   = "finstack-quant/curve_fit/src/lib.rs"
 python_package = "finstack_quant.curve_fit"
 public = [
+    "Diagnostics",
+    "FittedModel",
     "ModelSpec",
+    "fit",
 ]
 
 [crates.curve_fit.modules]
@@ -1642,6 +1645,10 @@ schema = { python = "finstack_quant.curve_fit.schema", status = "missing", note 
 # gen_curve_fit_schemas). The Python constructor checks the spec in Rust
 # (ModelSpec::validate), so its WASM twin is the checked factory modelSpecNew,
 # which runs the strict loader on JSON text as ModelSpec.from_json does.
+# FittedModel is a class in both hosts: an in-memory handle with no wire form.
+# Diagnostics is a class in Python and the generated plain object in WASM.
+# fit takes a pandas or Polars DataFrame in Python, where the binding converts
+# the columns ModelSpec::get_columns names, and a TableEnvelope in WASM.
 
 [crates.features]
 rust_crate = "finstack-quant-features"
@@ -2243,7 +2250,7 @@ excluded = { breaches_table = "arrow", reports_table = "arrow" }
 [parity.modules."finstack_quant.curve_fit"]
 js = "curve_fit"
 constructors = { ModelSpec = "curve_fit.modelSpecNew" }
-types = { ModelSpec = "ModelSpec" }
+types = { Diagnostics = "Diagnostics", ModelSpec = "ModelSpec" }
 
 [parity.modules."finstack_quant.features"]
 js = "features"

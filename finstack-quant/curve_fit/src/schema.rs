@@ -14,8 +14,9 @@ use finstack_quant_core::schema::{SchemaArtifact, example};
 use serde_json::Value;
 
 use crate::{
-    Basis, Cohort, Hyperparameter, Knots, Loss, ModelSpec, ModelSpecSchema, Penalty, ResponseSpec,
-    Search, SolveControl, Term, Transform, Unseen, Weights,
+    Basis, Cohort, CohortSummary, Diagnostics, Hyperparameter, IdentifiabilityCheck, Knots, Loss,
+    ModelSpec, ModelSpecSchema, Outcome, Penalty, ResponseSpec, Search, SolveControl, Term,
+    Transform, Unseen, Weights,
 };
 
 /// One independent fit per rating: a base curve in duration plus a currency
@@ -81,7 +82,7 @@ fn example_spec() -> ModelSpec {
         },
         control: SolveControl {
             tolerance: 1e-8,
-            max_iterations: 100,
+            max_iterations: 400,
             min_pivot: 1e-10,
         },
     }
@@ -94,15 +95,69 @@ fn model_spec_examples() -> Result<Vec<Value>> {
     example(&spec)
 }
 
+/// Diagnostics of a fit of three declared cohorts under a Huber loss: one
+/// that converged, one whose rows share a single `x`, and one with no rows.
+/// The numbers are illustrative.
+fn diagnostics_examples() -> Result<Vec<Value>> {
+    let unsolved =
+        |cohort: &str, outcome: Outcome, observations: usize, weight: f64| CohortSummary {
+            cohort: cohort.into(),
+            outcome,
+            observations,
+            weight_sum: weight,
+            effective_sample_size: weight,
+            iterations: 0,
+            degrees_of_freedom: None,
+            scale: None,
+            threshold: None,
+            min_pivot: None,
+        };
+    example(&Diagnostics {
+        cohorts: vec![
+            CohortSummary {
+                cohort: "A".into(),
+                outcome: Outcome::Converged {},
+                observations: 148,
+                weight_sum: 3250.5,
+                effective_sample_size: 96.4,
+                iterations: 9,
+                degrees_of_freedom: Some(5.2),
+                scale: Some(11.8),
+                threshold: Some(15.871),
+                min_pivot: Some(0.31),
+            },
+            unsolved(
+                "BBB",
+                Outcome::Unidentified {
+                    check: IdentifiabilityCheck::DistinctX,
+                },
+                3,
+                3.0,
+            ),
+            unsolved("BB", Outcome::NoData {}, 0, 0.0),
+        ],
+    })
+}
+
 /// The crate's complete schema registry.
-pub const ARTIFACTS: &[SchemaArtifact] = &[finstack_quant_core::schema_artifact!(
-    ModelSpec,
-    "curve_fit",
-    "model_spec",
-    Input,
-    "Declarative specification of a penalized additive curve fit."
-)
-.with_examples(model_spec_examples)];
+pub const ARTIFACTS: &[SchemaArtifact] = &[
+    finstack_quant_core::schema_artifact!(
+        Diagnostics,
+        "curve_fit",
+        "diagnostics",
+        Output,
+        "Per-cohort outcomes and diagnostics of a curve fit."
+    )
+    .with_examples(diagnostics_examples),
+    finstack_quant_core::schema_artifact!(
+        ModelSpec,
+        "curve_fit",
+        "model_spec",
+        Input,
+        "Declarative specification of a penalized additive curve fit."
+    )
+    .with_examples(model_spec_examples),
+];
 
 #[cfg(test)]
 mod tests {

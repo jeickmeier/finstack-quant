@@ -1,0 +1,146 @@
+//! `fit`, and the fitted model it returns.
+
+use super::spec::load_model_spec;
+use crate::utils::input::{from_js_json, invalid_type};
+use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_core::Error;
+use finstack_quant_core::table::TableEnvelope;
+use finstack_quant_curve_fit::FittedModel;
+use wasm_bindgen::prelude::*;
+
+/// A table from a native `TableEnvelope` object or from its JSON text.
+///
+/// A native object is read directly, so a non-finite number reaches the Rust
+/// check that names its column and row; the JSON walker would refuse it
+/// first.
+fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
+    if value.is_string() {
+        return from_js_json(&value, label);
+    }
+    if !value.is_object() {
+        return Err(invalid_type(
+            label,
+            "expected a TableEnvelope object or its JSON text",
+        ));
+    }
+    serde_wasm_bindgen::from_value(value)
+        .map_err(|error| to_js_err(Error::Validation(format!("{label}: {error}"))))
+}
+
+/// A model spec fitted to a table.
+///
+/// Holds, for every cohort that converged, the prepared terms and the
+/// coefficients, and for every declared cohort its diagnostics. It predicts
+/// rows of a converged cohort. It is an in-memory handle with no wire form:
+/// build it with `fit` and release it with `free()`.
+///
+/// @example
+/// ```typescript
+/// import init, { curve_fit } from "finstack-quant-wasm";
+/// await init();
+/// const duration = [1, 2, 3, 5, 8, 10];
+/// const model = curve_fit.fit(
+///   {
+///     schema: "finstack_quant.curve_fit_spec/1",
+///     cohort: { mode: "pooled", label: "ALL" },
+///     response: { column: "spread", transform: "identity", unit: "bp" },
+///     weights: { kind: "raw", column: "weight" },
+///     terms: [
+///       {
+///         kind: "spline",
+///         name: "base",
+///         x: "duration",
+///         basis: "natural_cubic",
+///         knots: { kind: "fixed", values: [1, 5, 10] },
+///         penalties: [{ kind: "curvature", weight: "lambda" }],
+///       },
+///     ],
+///     loss: { kind: "squared" },
+///     search: { kind: "fixed", values: { lambda: { scalar: 1 } } },
+///     control: { tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10 },
+///   },
+///   {
+///     row_count: 6,
+///     columns: [
+///       { name: "duration", data: { type: "float64", values: duration } },
+///       { name: "spread", data: { type: "float64", values: duration.map((x) => 50 + 2 * x) } },
+///       { name: "weight", data: { type: "float64", values: duration.map(() => 1) } },
+///     ],
+///   },
+/// );
+/// console.log(model.getDiagnostics().cohorts[0].outcome.status); // "converged"
+/// const predicted = model.predict({
+///   row_count: 2,
+///   columns: [{ name: "duration", data: { type: "float64", values: [4, 12] } }],
+/// });
+/// console.log(predicted[0].toFixed(6), predicted[1].toFixed(6)); // "58.000000" "70.000000"
+/// model.free();
+/// ```
+#[wasm_bindgen(js_name = FittedModel)]
+#[derive(Clone, Debug)]
+pub struct JsFittedModel {
+    pub(crate) inner: FittedModel,
+}
+
+#[wasm_bindgen(js_class = FittedModel)]
+impl JsFittedModel {
+    /// Predict one value per row, on the response's own scale.
+    ///
+    /// Each row is predicted from its own cohort's fit: the spline at the
+    /// row's `x`, clamped to the range of `x` the cohort was fitted on, plus
+    /// the effect of the row's level in each categorical term. A level the
+    /// cohort's training rows did not hold contributes zero when the term's
+    /// `unseen` policy is `"zero"`.
+    ///
+    /// @param data - Rows to predict, as a `TableEnvelope` object or its JSON text. The cohort column (when cohorts are independent), the spline's `x` and each categorical's column are read, with the column types `fit` takes. The response and weight columns are not needed, and other columns are ignored.
+    /// @returns One prediction per row of `data`, in row order, in the response's unit.
+    /// @throws A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column is absent or has another type; a value is null, non-finite, an empty level or an undeclared cohort; a row's cohort has no converged fit; or a row holds a level its cohort did not see in a term whose `unseen` policy is `"error"`. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+    #[wasm_bindgen]
+    pub fn predict(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "TableEnvelope | string")] data: JsValue,
+    ) -> Result<Vec<f64>, JsValue> {
+        let table = load_table(data, "data")?;
+        self.inner.predict(&table).map_err(to_js_err)
+    }
+
+    /// What the fit recorded about each declared cohort.
+    ///
+    /// @returns `Diagnostics` with one summary per declared cohort, in declared order: its outcome (`converged`, `not_converged`, `unidentified` with the failed check, or `no_data`), row count, weight sum, Kish effective sample size, iteration count, effective degrees of freedom, Huber scale and threshold, and smallest scaled Cholesky pivot. A field that does not apply to the cohort is `null`.
+    /// @throws If the diagnostics cannot be serialized.
+    #[wasm_bindgen(js_name = getDiagnostics, unchecked_return_type = "generated.curve_fit.Diagnostics")]
+    pub fn get_diagnostics(&self) -> Result<JsValue, JsValue> {
+        to_js_value(self.inner.get_diagnostics())
+    }
+}
+
+/// Fit a model spec to a table, one cohort at a time.
+///
+/// The spec and the whole table are checked before any cohort is fitted.
+/// Cohorts are then fitted in the order the spec declares them. The fit is a
+/// deterministic function of the rows as given, row order included. Nothing
+/// is dropped: clean the data before fitting.
+///
+/// What the data of one cohort cannot support is not an error. A cohort with
+/// no rows, a cohort the data cannot identify and a cohort that runs out of
+/// iterations each get an outcome in `FittedModel.getDiagnostics()`, and the
+/// other cohorts are fitted as usual.
+///
+/// (Python takes a pandas or Polars DataFrame and converts the columns the
+/// spec names; here the caller supplies the typed table.)
+///
+/// @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
+/// @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
+/// @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
+/// @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+#[wasm_bindgen(js_name = curveFit)]
+pub fn fit(
+    #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.ModelSpec | string")] spec: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "TableEnvelope | string")] data: JsValue,
+) -> Result<JsFittedModel, JsValue> {
+    let spec = load_model_spec(&spec, "spec")?;
+    let table = load_table(data, "data")?;
+    finstack_quant_curve_fit::fit(&spec, &table)
+        .map(|inner| JsFittedModel { inner })
+        .map_err(to_js_err)
+}

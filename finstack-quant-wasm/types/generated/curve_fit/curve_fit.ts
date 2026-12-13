@@ -31,6 +31,30 @@ export type Cohort =
       mode: "pooled";
     };
 /**
+ * How a cohort's fit ended.
+ */
+export type Outcome =
+  | {
+      status: "converged";
+    }
+  | {
+      status: "not_converged";
+    }
+  | {
+      /**
+       * The identifiability check that failed.
+       */
+      check: IdentifiabilityCheck;
+      status: "unidentified";
+    }
+  | {
+      status: "no_data";
+    };
+/**
+ * An identifiability check a cohort can fail.
+ */
+export type IdentifiabilityCheck = "distinct_x" | "pivot";
+/**
  * Value of one hyperparameter: finite and not negative. Zero switches the
  * penalty off.
  */
@@ -173,6 +197,71 @@ export type Weights =
     };
 
 /**
+ * What a fit recorded about one cohort.
+ */
+export interface CohortSummary {
+  /**
+   * The cohort's label: a declared level, or the pooled label.
+   */
+  cohort: string;
+  /**
+   * Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
+   * observation weights times the final robustness weights. Present only
+   * for a converged cohort.
+   */
+  degrees_of_freedom?: number | null;
+  /**
+   * Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's
+   * weights; zero for a cohort with no rows.
+   */
+  effective_sample_size: number;
+  /**
+   * Number of reweighted solves run. Zero under squared loss, and for a
+   * cohort that was not solved.
+   */
+  iterations: number;
+  /**
+   * Smallest Cholesky pivot of the penalized matrix, scaled to a unit
+   * diagonal and eliminated with diagonal pivoting, over every solve of
+   * the cohort. For an unidentified cohort it is the pivot that failed,
+   * which is negative when the factorization met a negative diagonal.
+   * Absent for a cohort that was not solved.
+   */
+  min_pivot?: number | null;
+  /**
+   * Number of training rows in the cohort.
+   */
+  observations: number;
+  /**
+   * How the cohort's fit ended.
+   */
+  outcome: Outcome;
+  /**
+   * Residual scale the Huber threshold was last set from, on the fitting
+   * scale: 1.4826 times the weighted median absolute deviation. Absent
+   * under squared loss and for a cohort whose first solve was rejected.
+   */
+  scale?: number | null;
+  /**
+   * Huber threshold `max(floor, multiple * scale)` on the fitting scale.
+   * Absent whenever `scale` is.
+   */
+  threshold?: number | null;
+  /**
+   * Sum of the weight column over the cohort's rows, as given.
+   */
+  weight_sum: number;
+}
+/**
+ * Per-cohort outcomes and diagnostics of a curve fit.
+ */
+export interface Diagnostics {
+  /**
+   * One summary per declared cohort, in the order the spec declares them.
+   */
+  cohorts: CohortSummary[];
+}
+/**
  * Where a spline's knots come from.
  */
 export interface Knots {
@@ -229,8 +318,9 @@ export interface SolveControl {
    */
   max_iterations: number;
   /**
-   * Smallest Cholesky pivot accepted for the penalized matrix after it is
-   * scaled to a unit diagonal. A cohort below it is reported as
+   * Smallest Cholesky pivot accepted for the penalized matrix, after it
+   * is scaled to a unit diagonal and with its coefficients eliminated in
+   * the order of diagonal pivoting. A cohort below it is reported as
    * unidentified. Strictly between zero and one.
    */
   min_pivot: number;

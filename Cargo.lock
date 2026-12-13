@@ -828,7 +828,10 @@ dependencies = [
 name = "finstack-quant-curve_fit"
 version = "0.11.0"
 dependencies = [
+ "criterion",
  "finstack-quant-core",
+ "indexmap",
+ "nalgebra",
  "schemars",
  "serde",
  "serde_json",

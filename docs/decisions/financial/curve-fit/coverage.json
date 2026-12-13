@@ -2,7 +2,33 @@
   "scope": "curve-fit",
   "source_revision": "the commit that last changed this file",
   "audit_date": "2026-12-12",
-  "records": [],
+  "records": [
+    {
+      "id": "CURVE-FIT-001",
+      "title": "Natural cubic knot-value spline, curvature penalty and the flat range rule",
+      "path": "01-natural-cubic-spline-and-curvature-penalty.md"
+    },
+    {
+      "id": "CURVE-FIT-002",
+      "title": "Weighted sum-to-zero coding of categorical effects",
+      "path": "02-categorical-sum-to-zero-coding.md"
+    },
+    {
+      "id": "CURVE-FIT-003",
+      "title": "Observation weights: raw, and rescaled to the Kish effective sample size",
+      "path": "03-observation-weights.md"
+    },
+    {
+      "id": "CURVE-FIT-004",
+      "title": "Huber loss by iterative reweighting, with a weighted-MAD scale frozen after a burn-in",
+      "path": "04-huber-scale-threshold-and-reweighting.md"
+    },
+    {
+      "id": "CURVE-FIT-005",
+      "title": "Penalized normal equations, symmetric scaling and the diagonal-pivoting identifiability gate",
+      "path": "05-penalized-solve-and-identifiability.md"
+    }
+  ],
   "files": [
     {
       "path": "finstack-quant/curve_fit/src/bin/gen_schemas.rs",
@@ -12,25 +38,133 @@
       "sha256": "6314b6d7e74ce6024a4b140b182345fec86a84725d081393617d78311f58711e"
     },
     {
+      "path": "finstack-quant/curve_fit/src/data.rs",
+      "classification": "support",
+      "records": [
+        "CURVE-FIT-003"
+      ],
+      "reason": "Reads the columns a spec names from a table and rejects nulls, non-finite numbers, non-positive weights, empty levels and undeclared cohorts with the column and row; no numerical method.",
+      "sha256": "e55e5bc77d05be37dd30126bdafcd87e2c05a97daad77295d830bc1eb4f56336"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/design.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-001",
+        "CURVE-FIT-002"
+      ],
+      "reason": "Prepares each term from a cohort's training rows and builds every design row and penalty block for fitting and prediction alike.",
+      "sha256": "6fe2bd7d863babc0595c5e67b824c86b9b54c959a87279842dc45f4cfa9ea3b5"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/diagnostics.rs",
+      "classification": "support",
+      "records": [
+        "CURVE-FIT-005"
+      ],
+      "reason": "Wire types of the per-cohort outcomes and diagnostics.",
+      "sha256": "853b3eac8cfe373449d172d01b6a3f87f90a4c0ef132e89782f33808a2b96453"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/fit.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-001",
+        "CURVE-FIT-003",
+        "CURVE-FIT-005"
+      ],
+      "reason": "Splits the table into cohorts, applies the distinct-x check, fits each cohort serially, assembles the diagnostics and predicts from the row's own cohort.",
+      "sha256": "2f2530144112d5ec9a28079fc0cef858f461a91b7ed93cc0ef8de7ba77ebd060"
+    },
+    {
       "path": "finstack-quant/curve_fit/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Crate documentation and re-exports.",
-      "sha256": "a83898ba494580cdc474c7400ea11bcc3dfbc7c08c243df0240a766db39567fa"
+      "sha256": "a35bc7dd488e7e6e643189a3a9623e7e9418e063b7ce305f01de33af79852b9f"
     },
     {
       "path": "finstack-quant/curve_fit/src/schema.rs",
       "classification": "support",
       "records": [],
-      "reason": "Schema artifact registry and the published model-spec example.",
-      "sha256": "0e25149a1845e5a17eab631e1601c74ed8ab30e9c278c34ca2f1ba32bd8bcf12"
+      "reason": "Schema artifact registry and the published model-spec and diagnostics examples.",
+      "sha256": "236fab20e77521ce8e3d015477fdb01298387066f3ff6bd666e48f2bbbfde29d"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/solve/irls.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-004",
+        "CURVE-FIT-005"
+      ],
+      "reason": "Squared-loss solve and Huber iteratively reweighted least squares with the burn-in, the frozen scale, the stop test and the per-cohort outcome.",
+      "sha256": "eeab82c643585311277b69a6026617bbb7a07ef82ae9c55f9e4628938ff1d384"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/solve/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module declarations and re-exports of the solver.",
+      "sha256": "ffd99491c1bfc50e0618330a7645908642baf3fadc1da46d58c6e0c9edecdb22"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/solve/scale.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-004"
+      ],
+      "reason": "Lower weighted median and the weighted median-absolute-deviation residual scale.",
+      "sha256": "be00485e76719974060ddd69ccea90242501e705291612dc232351ec564f44bf"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/solve/system.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-005"
+      ],
+      "reason": "Penalized normal equations, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate and effective degrees of freedom.",
+      "sha256": "c89533c9ff238ccb82a071e137512f0ac167ef9d836ccc17b70b538bb632f5f5"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",
       "classification": "support",
       "records": [],
-      "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet; selects no numerical method.",
-      "sha256": "9c1e938982322a8602ac11c3c9c0c371fa1d605c631170260e2b69ec4ae9a968"
+      "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet; names the methods a spec can select and implements none.",
+      "sha256": "9789f8b69973a01cf2a7d53c53626b0eff99f1c1e2e9c923f1a548d907151601"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/terms/categorical.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-002"
+      ],
+      "reason": "Weighted sum-to-zero coding of level effects, the dependent-level rule, the ridge over every level and the unseen-level policy.",
+      "sha256": "1de2eda4eca4aa414dd6df1e507bcf81491ad3884420f5ed88fc910ef77cc659"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/terms/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Module declarations and re-exports of the term implementations.",
+      "sha256": "49a275155030e73cfb381b3722f05271947902a79a550ff04a10076bd7fb3972"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/terms/spline.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-001"
+      ],
+      "reason": "Natural cubic knot-value basis, its exact curvature penalty and the clamp to a cohort's supported range.",
+      "sha256": "321c0a7c157f13b5cf51c601a65a08fe4aac0cc094c8493621a8bc19c58c0289"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/weights.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-003"
+      ],
+      "reason": "Kish effective sample size and the raw and rescaled fitting weights.",
+      "sha256": "cb3c86b9fe8b5cc0568213113e9bc068983625ddb6c156855fbaa47782978d11"
     }
   ]
 }

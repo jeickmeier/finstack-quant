@@ -1,0 +1,406 @@
+"""Fitting a model spec to a table: ``fit``, the fitted model and its diagnostics."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pandas as pd
+import polars as pl
+
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.curve_fit._spec import ModelSpec
+
+class Diagnostics(_FactoryOnly):
+    """
+    What a fit recorded about each declared cohort.
+
+    One summary per cohort the spec declares, in declared order, whether or
+    not the cohort was fitted. What the data of one cohort cannot support is
+    an outcome here, not an exception: a cohort with no rows, a cohort the
+    data cannot identify and a cohort that ran out of iterations are each
+    reported, and the other cohorts are fitted as usual. Diagnostics compare
+    equal by value.
+
+    Construct via :meth:`FittedModel.get_diagnostics` or :meth:`from_json`.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant.curve_fit import Diagnostics
+    >>> diagnostics = Diagnostics.from_json(
+    ...     json.dumps({
+    ...         "cohorts": [
+    ...             {
+    ...                 "cohort": "BB",
+    ...                 "outcome": {"status": "no_data"},
+    ...                 "observations": 0,
+    ...                 "weight_sum": 0.0,
+    ...                 "effective_sample_size": 0.0,
+    ...                 "iterations": 0,
+    ...                 "degrees_of_freedom": None,
+    ...                 "scale": None,
+    ...                 "threshold": None,
+    ...                 "min_pivot": None,
+    ...             }
+    ...         ]
+    ...     })
+    ... )
+    >>> diagnostics.cohorts[0]["outcome"]
+    {'status': 'no_data'}
+    >>> diagnostics == Diagnostics.from_json(diagnostics.to_json())
+    True
+    """
+
+    @property
+    def cohorts(self) -> list[dict[str, Any]]:
+        """
+        One summary per declared cohort, in the order the spec declares them.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Each summary has the keys ``cohort`` (the declared level, or the
+            pooled label); ``outcome`` (``{"status": "converged"}``,
+            ``{"status": "not_converged"}`` when the iteration budget ran
+            out, ``{"status": "unidentified", "check": "distinct_x" |
+            "pivot"}`` when the data cannot identify the coefficients, or
+            ``{"status": "no_data"}``); ``observations`` (training rows);
+            ``weight_sum`` (sum of the weight column as given);
+            ``effective_sample_size`` (Kish ``(sum w)^2 / sum w^2``, zero for
+            no rows); ``iterations`` (reweighted solves run; zero under
+            squared loss); ``degrees_of_freedom`` (effective degrees of
+            freedom, ``None`` unless converged); ``scale`` and ``threshold``
+            (the Huber residual scale, 1.4826 times the weighted median
+            absolute deviation, and the threshold set from it, both on the
+            fitting scale; ``None`` under squared loss and for a cohort
+            whose first solve was rejected); and ``min_pivot`` (the smallest
+            Cholesky pivot of the penalized matrix scaled to a unit
+            diagonal, over every solve; for an unidentified cohort the pivot
+            that failed; ``None`` for a cohort that was not solved).
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize to compact JSON that :meth:`from_json` loads.
+
+        Returns
+        -------
+        str
+            JSON document with the single key ``cohorts``.
+
+        Raises
+        ------
+        ValueError
+            If a value cannot be represented in JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> Diagnostics:
+        """
+        Load diagnostics from JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON document in the ``Diagnostics`` wire shape: ``{"cohorts":
+            [...]}`` with every key of each summary present. An unknown key
+            is rejected.
+
+        Returns
+        -------
+        Diagnostics
+            The loaded diagnostics.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed, a key is missing or unknown, or a
+            value has the wrong type.
+
+        Examples
+        --------
+        >>> from finstack_quant.curve_fit import Diagnostics
+        >>> Diagnostics.from_json('{"cohorts": []}').cohorts
+        []
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """
+        Pickle support via the JSON wire form.
+
+        Returns
+        -------
+        tuple
+            ``(from_json, (json,))`` reconstructor pair.
+
+        Raises
+        ------
+        ValueError
+            If a value cannot be represented in JSON.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __repr__(self) -> str: ...
+
+class FittedModel(_FactoryOnly):
+    """
+    A spec fitted to a table.
+
+    Holds, for every cohort that converged, the prepared terms and the
+    coefficients, and for every declared cohort its diagnostics. It predicts
+    rows of a converged cohort. It is an in-memory result: it has no wire
+    form, is not picklable and does not compare by value.
+
+    Construct via :func:`fit`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from finstack_quant.curve_fit import ModelSpec, fit
+    >>> spec = ModelSpec({
+    ...     "schema": "finstack_quant.curve_fit_spec/1",
+    ...     "cohort": {"mode": "pooled", "label": "ALL"},
+    ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+    ...     "weights": {"kind": "raw", "column": "weight"},
+    ...     "terms": [
+    ...         {
+    ...             "kind": "spline",
+    ...             "name": "base",
+    ...             "x": "duration",
+    ...             "basis": "natural_cubic",
+    ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+    ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+    ...         }
+    ...     ],
+    ...     "loss": {"kind": "squared"},
+    ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    ... })
+    >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
+    >>> training = pd.DataFrame({
+    ...     "duration": duration,
+    ...     "spread": [50.0 + 2.0 * x for x in duration],
+    ...     "weight": [1.0] * 6,
+    ... })
+    >>> model = fit(spec, training)
+    >>> model
+    FittedModel(cohorts=1, converged=1)
+    >>> [round(value, 6) for value in model.predict(pd.DataFrame({"duration": [4.0, 12.0]}))]
+    [58.0, 70.0]
+    """
+
+    def predict(self, data: pd.DataFrame | pl.DataFrame | Any) -> list[float]:
+        """
+        Predict one value per row, on the response's own scale.
+
+        Each row is predicted from its own cohort's fit: the spline at the
+        row's ``x``, clamped to the range of ``x`` the cohort was fitted on,
+        plus the effect of the row's level in each categorical term. A level
+        the cohort's training rows did not hold contributes zero when the
+        term's ``unseen`` policy is ``"zero"``.
+
+        Parameters
+        ----------
+        data : pd.DataFrame | pl.DataFrame | Any
+            Rows to predict: a pandas DataFrame, a Polars DataFrame or an
+            Arrow table. The cohort column (when cohorts are independent),
+            the spline's ``x`` and each categorical's column are read, each
+            converted as :func:`fit` converts it. The response and weight
+            columns are not needed, and other columns are ignored.
+
+        Returns
+        -------
+        list[float]
+            One prediction per row of ``data``, in row order, in the
+            response's unit.
+
+        Raises
+        ------
+        TypeError
+            If ``data`` is not a data frame or Arrow table, or a column the
+            spec names holds neither numbers nor text.
+        ValueError
+            If a column is absent or has the wrong type; a value is missing,
+            non-finite, an empty level or an undeclared cohort; a row's
+            cohort has no converged fit; or a row holds a level its cohort
+            did not see in a term whose ``unseen`` policy is ``"error"``.
+            The message names the column and the first offending row,
+            counted from zero.
+
+        Examples
+        --------
+        >>> import polars as pl
+        >>> from finstack_quant.curve_fit import ModelSpec, fit
+        >>> spec = ModelSpec({
+        ...     "schema": "finstack_quant.curve_fit_spec/1",
+        ...     "cohort": {"mode": "pooled", "label": "ALL"},
+        ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+        ...     "weights": {"kind": "raw", "column": "weight"},
+        ...     "terms": [
+        ...         {
+        ...             "kind": "spline",
+        ...             "name": "base",
+        ...             "x": "duration",
+        ...             "basis": "natural_cubic",
+        ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+        ...         }
+        ...     ],
+        ...     "loss": {"kind": "squared"},
+        ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ... })
+        >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
+        >>> training = pl.DataFrame({
+        ...     "duration": duration,
+        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "weight": [1.0] * 6,
+        ... })
+        >>> model = fit(spec, training)
+        >>> [round(value, 6) for value in model.predict(pl.DataFrame({"duration": [0.0, 4.0]}))]
+        [52.0, 58.0]
+        """
+        ...
+
+    def get_diagnostics(self) -> Diagnostics:
+        """
+        Return what the fit recorded about each declared cohort.
+
+        Returns
+        -------
+        Diagnostics
+            One summary per declared cohort, in declared order.
+
+        Notes
+        -----
+        This accessor does not raise.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from finstack_quant.curve_fit import ModelSpec, fit
+        >>> spec = ModelSpec({
+        ...     "schema": "finstack_quant.curve_fit_spec/1",
+        ...     "cohort": {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]},
+        ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+        ...     "weights": {"kind": "raw", "column": "weight"},
+        ...     "terms": [
+        ...         {
+        ...             "kind": "spline",
+        ...             "name": "base",
+        ...             "x": "duration",
+        ...             "basis": "natural_cubic",
+        ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+        ...         }
+        ...     ],
+        ...     "loss": {"kind": "squared"},
+        ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ... })
+        >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
+        >>> training = pd.DataFrame({
+        ...     "rating": ["A"] * 6,
+        ...     "duration": duration,
+        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "weight": [1.0] * 6,
+        ... })
+        >>> summaries = fit(spec, training).get_diagnostics().cohorts
+        >>> [(summary["cohort"], summary["outcome"]["status"]) for summary in summaries]
+        [('A', 'converged'), ('BBB', 'no_data')]
+        """
+        ...
+
+    def __repr__(self) -> str: ...
+
+def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel:
+    """
+    Fit a model spec to a table, one cohort at a time.
+
+    The whole table is checked before any cohort is fitted. Cohorts are then
+    fitted in the order the spec declares them. The fit is a deterministic
+    function of the rows as given, row order included. Nothing is dropped:
+    clean the data before fitting.
+
+    What the data of one cohort cannot support is not an exception. A cohort
+    with no rows, a cohort the data cannot identify and a cohort that runs
+    out of iterations each get an outcome in
+    :meth:`FittedModel.get_diagnostics`, and the other cohorts are fitted as
+    usual.
+
+    Parameters
+    ----------
+    spec : ModelSpec
+        The model to fit.
+    data : pd.DataFrame | pl.DataFrame | Any
+        Training rows: a pandas DataFrame, a Polars DataFrame or an Arrow
+        table. Only the columns the spec names are read: the cohort column
+        (when cohorts are independent), the response, the weights, the
+        spline's ``x`` and each categorical's column. The response, weight
+        and ``x`` columns must be numeric (an integer is read as a float);
+        the cohort and categorical columns must be text. A missing number is
+        read as not-a-number, and a missing text cell as null; both are
+        rejected. Units are never converted: the response is fitted in the
+        unit it is given in.
+
+    Returns
+    -------
+    FittedModel
+        The fitted model, with one outcome per declared cohort.
+
+    Raises
+    ------
+    TypeError
+        If ``spec`` is not a :class:`ModelSpec`, ``data`` is not a data
+        frame or Arrow table, or a column the spec names holds neither
+        numbers nor text.
+    ValueError
+        If a column the spec names is absent or has the wrong type, or a
+        value is missing, non-finite, a weight that is not positive, an
+        empty level or an undeclared cohort. The message names the column
+        and the first offending row, counted from zero.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from finstack_quant.curve_fit import ModelSpec, fit
+    >>> spec = ModelSpec({
+    ...     "schema": "finstack_quant.curve_fit_spec/1",
+    ...     "cohort": {"mode": "pooled", "label": "ALL"},
+    ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+    ...     "weights": {"kind": "raw", "column": "weight"},
+    ...     "terms": [
+    ...         {
+    ...             "kind": "spline",
+    ...             "name": "base",
+    ...             "x": "duration",
+    ...             "basis": "natural_cubic",
+    ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+    ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+    ...         }
+    ...     ],
+    ...     "loss": {"kind": "squared"},
+    ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    ... })
+    >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
+    >>> training = pd.DataFrame({
+    ...     "duration": duration,
+    ...     "spread": [50.0 + 2.0 * x for x in duration],
+    ...     "weight": [1.0] * 6,
+    ... })
+    >>> fit(spec, training).get_diagnostics().cohorts[0]["outcome"]
+    {'status': 'converged'}
+    >>> fit(spec, training.drop(columns="weight"))
+    Traceback (most recent call last):
+    ValueError: ...
+    """
+    ...

@@ -1,8 +1,17 @@
 {
   "artifacts": [
     {
+      "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
+      "bytes": 7134,
+      "kind": "output",
+      "path": "schemas/curve_fit/1/diagnostics.schema.json",
+      "summary": "Per-cohort outcomes and diagnostics of a curve fit.",
+      "title": "Diagnostics",
+      "type_name": "Diagnostics"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
-      "bytes": 17440,
+      "bytes": 17513,
       "kind": "input",
       "path": "schemas/curve_fit/1/model_spec.schema.json",
       "summary": "Declarative specification of a penalized additive curve fit.",

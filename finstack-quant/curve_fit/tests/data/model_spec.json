@@ -34,5 +34,5 @@
       }
     }
   },
-  "control": { "tolerance": 1e-8, "max_iterations": 100, "min_pivot": 1e-10 }
+  "control": { "tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10 }
 }

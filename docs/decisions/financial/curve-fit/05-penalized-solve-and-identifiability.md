@@ -1,0 +1,129 @@
+# CURVE-FIT-005: Penalized normal equations, symmetric scaling and the diagonal-pivoting identifiability gate
+
+**Decision status:** Draft. Built on proposals D5 and D6 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The elimination order below departs from the specification's unpivoted Cholesky pivot; the reason is measured in this record and the departure is itself unconfirmed.
+
+**Implementation status:** Observed for independent and pooled cohorts. Inequality constraints and joint fits are not implemented.
+
+**Validation status:** Checks executed on 2026-12-12: the crate's unit, calibration and identifiability tests and the `mgcv` reference fixture pass. The threshold is calibrated on synthetic designs only. See Evidence.
+
+**Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+
+## Proposed decision
+
+1. Each cohort is solved densely from its penalized normal equations `(H' W Omega H + P) theta = H' W Omega z`, with `H` the design, `W` the fitting weights, `Omega` the robustness weights and `P` the penalty with its hyperparameters applied. Cohorts are fitted serially.
+2. The matrix is scaled symmetrically by the diagonal it has at unit robustness weights, once per cohort.
+3. The scaled matrix is factored by Cholesky with the coefficients eliminated in the order of diagonal pivoting: at each step the largest remaining diagonal, the lowest index winning a tie.
+4. A cohort is `unidentified` when its rows hold fewer than two distinct `x`, when a coefficient has neither data nor penalty behind it, when the factorization is rejected, or when the smallest pivot of the scaled matrix is below `control.min_pivot`. Nothing is repaired: no jitter, no pseudo-inverse, no dropped column.
+5. What the data cannot identify is an outcome of that cohort. It does not fail the fit, and the other cohorts are fitted as usual.
+6. The effective degrees of freedom are `trace((H' W~ H + P)^-1 H' W~ H)` at the final weights `W~ = W Omega`, by one triangular solve per coefficient against the factor.
+
+## Scope and actual selection
+
+Every solve of the crate: the single solve under squared loss and each reweighted solve under the Huber loss ([CURVE-FIT-004](04-huber-scale-threshold-and-reweighting.md)). The diagnostics report, per cohort, the smallest scaled pivot met over its solves, or the pivot that failed.
+
+`control.min_pivot` is required and has no default. The crate's examples and the calibration below use `1e-10`.
+
+## Ordered computation
+
+1. Count the distinct `x` among the cohort's rows. Fewer than two: `unidentified`, check `distinct_x`, and nothing is assembled.
+2. Accumulate `H' W H` and `H' W z` in row order. Take `d_j = 1 / sqrt(A_jj)` from the diagonal of `A = H' W H + P`. A diagonal entry that is zero means a coefficient with neither data nor penalty: `unidentified`, check `pivot`. A non-finite entry is an error.
+3. For each solve, form `D (H' W Omega H + P) D` with the scaling fixed in step 2. At unit robustness weights its diagonal is one.
+4. Choose the elimination order on the scaled matrix by symmetric elimination with diagonal pivoting ([Higham 2002](../../../REFERENCES.md#higham-accuracy-and-stability), Algorithm 10.2). Once no positive diagonal remains, the rest follow in index order.
+5. Permute the matrix into that order and factor it with core's `cholesky_decomposition`. A rejected factorization is `unidentified` with the failing diagonal as the pivot.
+6. The reported pivot is the smallest squared diagonal of the factor. Below `min_pivot`: `unidentified`, check `pivot`.
+7. Solve with core's `cholesky_solve`, undo the permutation and the scaling, and return the coefficients in original units.
+
+The scaling makes the gate independent of the units of each column: a test rescales a column and finds its coefficient rescaled and nothing else changed. It is fixed at unit robustness weights so that the pivots of successive reweighted solves are on one scale.
+
+## Why the elimination order is not the declared order
+
+The specification proposes the smallest pivot of an unpivoted Cholesky factorization as the identifiability measure. That measure was implemented first and then compared with the smallest eigenvalue of the scaled matrix, computed independently of the crate. It is not rank-revealing:
+
+- Singular designs reported pivots far from zero and of either sign: `-4.4e-8` (8 knots), `-8.2e-4` and `-1.9e-4` (24 knots on 20 distinct `x`), `-1.5e-6` and `+9.2e-11` (40 knots), `+4.6e-11` (60 knots). A small pivot met early amplifies the rounding in every later one.
+- A definite design reported `1.3e-6` where the smallest eigenvalue was `5.4e-11`, a factor of 24,000.
+- A penalty of `1e12` on 40 rows was admitted at a pivot of `2.4e-10` although the solve kept only 5.3 significant digits against a singular-value reference.
+
+No threshold separates those singular pivots from the identified ones on that measure. With diagonal pivoting the pivots do not increase, a singular matrix ends at rounding level, and over the calibration set the reported pivot is between 1.3 and 4 times the smallest eigenvalue; the calibration test asserts a ratio of at least 1 and below 100. The threshold and its meaning are unchanged; only the elimination order differs. The order adds one elimination of the scaled matrix per solve and uses core's factorization and solve as they are.
+
+A structural check (counting rows, distinct `x` or levels against coefficients) was considered as a replacement and is not sufficient: identifiability here depends on the penalty weights and on the spacing of the data continuously, as the next section shows. The `distinct_x` check is kept because it names the commonest cause in the outcome.
+
+## Calibration of the threshold at 1e-10
+
+All designs are synthetic. "Eigenvalue" is the smallest eigenvalue of the scaled penalized matrix, which the test builds from its own basis and coding and passes to the symmetric eigenvalue routine of `nalgebra`, a test-only dependency; "pivot" is what the crate reports.
+
+**Designs that should fit.** All fifteen end `converged`.
+
+| Design | Coefficients | Eigenvalue | Pivot |
+| --- | ---: | ---: | ---: |
+| 12 rows, 3 knots, penalty 1 | 3 | 6.6e-1 | 8.7e-1 |
+| 40 rows, 4 knots, no penalty | 4 | 7.7e-1 | 9.4e-1 |
+| 40 rows, 4 knots, penalty 0.5 | 4 | 7.8e-1 | 9.5e-1 |
+| 40 rows, 4 knots, weights 1e6, penalty 5e5 | 4 | 7.8e-1 | 9.5e-1 |
+| 40 rows, 4 knots, weights over six decades, penalty 0.5 | 4 | 1.1e-2 | 1.8e-2 |
+| 200 rows, 8 knots, no penalty | 8 | 7.5e-1 | 9.3e-1 |
+| 200 rows, 8 knots, penalty 1 | 8 | 3.1e-1 | 4.8e-1 |
+| 400 rows, 24 knots, no penalty | 24 | 1.1e-1 | 1.9e-1 |
+| 400 rows, 24 knots, penalty 1 | 24 | 1.7e-2 | 6.6e-2 |
+| 6 rows, 8 knots, penalty 0.1 | 8 | 2.9e-2 | 5.7e-2 |
+| 10 rows, 24 knots, penalty 0.1 | 24 | 4.0e-3 | 1.6e-2 |
+| 3 levels, ridge 0.5 | 6 | 4.5e-1 | 7.0e-1 |
+| 3 levels, no ridge | 6 | 4.5e-1 | 7.0e-1 |
+| 12 levels, no ridge | 15 | 4.6e-1 | 5.4e-1 |
+| 12 levels in each of two terms, ridge 0.5 | 26 | 2.4e-2 | 5.1e-2 |
+
+**Designs that are singular.** With no penalty: rows that reach only some of the knots, fewer distinct `x` than knots, each with even weights and with weights over six decades; two categorical terms on one column with no ridge; and a sweep of 100 designs of 8 to 60 knots on 2 to 50 distinct `x`. Every reported pivot lies between `-7.8e-16` and `+2.2e-16`, every eigenvalue within `2.3e-15` of zero, and all end `unidentified`. The test asserts both within `1e-12` of zero. The smallest identified pivot above is `1.6e-2`. The threshold sits between the two groups with at least five decades on either side.
+
+**Designs in between.** Three families move continuously from identified to singular. The threshold cuts each of them at a point; that point is a choice, not a fact about the data.
+
+| Family | Setting | Eigenvalue | Pivot | Outcome |
+| --- | --- | ---: | ---: | --- |
+| Heavy penalty, 40 rows, 4 knots | penalty 1e4 | 2.4e-3 | 3.8e-3 | converged |
+| | 1e6 | 2.4e-5 | 3.9e-5 | converged |
+| | 1e8 | 2.4e-7 | 3.9e-7 | converged |
+| | 1e10 | 2.4e-9 | 3.9e-9 | converged |
+| | 1e12 | 2.4e-11 | 3.9e-11 | unidentified |
+| | 1e14 | 2.4e-13 | 3.9e-13 | unidentified |
+| Twelve rows on two `x` values a gap apart, 3 knots, penalty 1 | gap 1e-3 | 1.7e-6 | 3.5e-6 | converged |
+| | 1e-5 | 1.8e-10 | 3.5e-10 | converged |
+| | 1e-7 | 1.8e-14 | 3.5e-14 | unidentified |
+| | 1e-9 | 0 | -3.3e-16 | unidentified |
+| Fading penalty, 30 rows left of knot 2 of 4 | penalty 1e-6 | 6.8e-6 | 1.4e-5 | converged |
+| | 1e-9 | 6.8e-9 | 1.4e-8 | converged |
+| | 1e-12 | 6.8e-12 | 1.4e-11 | unidentified |
+| Fading penalty, 20 distinct `x`, 24 knots | penalty 1e-5 | 7.4e-3 | 1.8e-2 | converged |
+| | 1e-8 | 7.5e-6 | 1.8e-5 | converged |
+| | 1e-11 | 7.5e-9 | 1.8e-8 | converged |
+| | 1e-13 | 7.5e-11 | 2.3e-10 | converged |
+| | 1e-15 | 7.5e-13 | 2.3e-12 | unidentified |
+
+Consequences a user of the threshold should know:
+
+- A very heavy curvature penalty makes the matrix nearly singular along the two directions it does not penalize relative to the ones it does. At `1e-10` a penalty beyond about `1e10` times the data term is reported `unidentified`, although the limit, the weighted least-squares line, is well defined. A spec that wants the line should use fewer knots, not an extreme penalty.
+- A coefficient the data do not reach is identified only through the penalty. As the penalty fades the cohort moves from `converged` to `unidentified` with no change in the data.
+- A cohort that passes close to the threshold is solved with few accurate digits. The reported pivot is the measure of that, and it is in the diagnostics for every cohort.
+
+## Rationale and alternatives
+
+The normal equations square the condition number of the design; a QR factorization of the augmented design, which `mgcv` uses, does not. The dense normal equations were chosen because core already provides a checked Cholesky factor and solve, the systems have tens of coefficients, and the gate reports the conditioning that the squaring costs. A sparse or banded solver was not used: with a categorical term the matrix is not banded, and at the measured sizes a cohort solves in tens to hundreds of microseconds ([bench notes](../../../../finstack-quant/curve_fit/benches/README.md)), so parallel cohort fitting is not proposed either.
+
+Repairing a singular system, by a ridge the spec did not ask for or by a pseudo-inverse, returns a curve the data did not determine and hides that from the reader. Reporting was chosen over repairing.
+
+## Limitations and failure behavior
+
+- The threshold is calibrated on the synthetic designs above, up to sixty coefficients. It has not been checked on real data or on larger systems.
+- `unidentified` does not say which coefficient is at fault. The check name and the pivot are all that is reported.
+- The degrees of freedom are those of the final weighted solve. Under the Huber loss they treat the final robustness weights as fixed.
+- A non-finite entry in the matrix, which validated input can produce only by overflow, is an error for the whole fit and not an outcome.
+
+## Evidence
+
+- Owning [system](../../../../finstack-quant/curve_fit/src/solve/system.rs): `System::new`, `System::solve`, `pivot_order`, `Solution::degrees_of_freedom`. The `distinct_x` check and the assembly of outcomes are in [fit](../../../../finstack-quant/curve_fit/src/fit.rs).
+- Unit tests in the system file, executed: an exact line is recovered with two degrees of freedom; a penalty lowers the degrees of freedom; the penalized weighted solve equals ordinary least squares on stacked rows, solved in the test by the singular value decomposition of `nalgebra`; rescaling a column rescales its coefficient and nothing else; duplicate columns fall below the threshold; a column with no data and no penalty cannot be scaled; elimination takes the largest remaining diagonal and the lowest index on a tie; a singular matrix behind small pivots is still reported at rounding level; robustness weights enter the data term only.
+- [Calibration tests](../../../../finstack-quant/curve_fit/tests/calibration.rs), executed: the cases of the tables above, each with its eigenvalue measured as described, the outcome asserted to be what the threshold says of the pivot, the pivot-to-eigenvalue ratio bounded, and the singular designs held at rounding level.
+- [Identifiability tests](../../../../finstack-quant/curve_fit/tests/identifiability.rs), executed: one distinct `x`; two nearly coincident `x`; a coefficient with neither data nor penalty; the threshold separating the outcomes as it says; a declared cohort with no rows reported while the others are fitted; a fit in which no cohort converges still returning.
+- [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `spline_fit.json`, executed: coefficients and effective degrees of freedom equal `mgcv` 1.9.4 at 1e-8 relative. `mgcv` reaches them by pivoted QR.
+- [Higham 2002](../../../REFERENCES.md#higham-accuracy-and-stability), chapter 10, for Cholesky with complete pivoting and its rank-revealing property; [Golub and Van Loan](../../../REFERENCES.md#golub-van-loan-matrix-computations) for the normal equations and their conditioning.
+
+## Follow-up tracking
+
+Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).

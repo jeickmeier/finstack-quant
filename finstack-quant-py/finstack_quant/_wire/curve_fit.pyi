@@ -6,10 +6,11 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
+from finstack_quant.curve_fit import Diagnostics as _host_Diagnostics
 from finstack_quant.curve_fit import ModelSpec as _host_ModelSpec
 from typing import TypeAlias
 
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 Basis: TypeAlias = Literal["natural_cubic"]
 """
@@ -71,6 +72,11 @@ Value of one hyperparameter: finite and not negative. Zero switches the
 penalty off.
 """
 
+IdentifiabilityCheck: TypeAlias = Literal["distinct_x", "pivot"]
+"""
+An identifiability check a cohort can fail.
+"""
+
 class Knots(TypedDict):
     """
     Where a spline's knots come from.
@@ -123,6 +129,45 @@ Loss applied to residuals on the fitting scale.
 ModelSpecSchema: TypeAlias = Literal["finstack_quant.curve_fit_spec/1"]
 """
 Exact schema marker of a persisted [`ModelSpec`].
+"""
+
+class OutcomeConverged(TypedDict):
+    """
+    The stop test passed after the scale was frozen; under squared loss,
+    the single solve succeeded. Only a converged cohort is predicted and
+    published.
+    """
+
+    status: Literal["converged"]
+
+class OutcomeNotConverged(TypedDict):
+    """
+    The iteration budget ran out before the stop test passed.
+    """
+
+    status: Literal["not_converged"]
+
+class OutcomeUnidentified(TypedDict):
+    """
+    The data cannot identify the cohort's coefficients.
+    """
+
+    check: IdentifiabilityCheck
+    """
+    The identifiability check that failed.
+    """
+    status: Literal["unidentified"]
+
+class OutcomeNoData(TypedDict):
+    """
+    The cohort is declared but the table holds no row for it.
+    """
+
+    status: Literal["no_data"]
+
+Outcome: TypeAlias = OutcomeConverged | OutcomeNotConverged | OutcomeUnidentified | OutcomeNoData
+"""
+How a cohort's fit ended.
 """
 
 class PenaltyCurvature(TypedDict):
@@ -180,8 +225,9 @@ class SolveControl(TypedDict):
     """
     min_pivot: float
     """
-    Smallest Cholesky pivot accepted for the penalized matrix after it is
-    scaled to a unit diagonal. A cohort below it is reported as
+    Smallest Cholesky pivot accepted for the penalized matrix, after it
+    is scaled to a unit diagonal and with its coefficients eliminated in
+    the order of diagonal pivoting. A cohort below it is reported as
     unidentified. Strictly between zero and one.
     """
     tolerance: float
@@ -258,6 +304,73 @@ How the weight column becomes observation weights.
 
 Either scheme is applied per cohort.
 """
+
+class CohortSummary(TypedDict):
+    """
+    What a fit recorded about one cohort.
+    """
+
+    cohort: str
+    """
+    The cohort's label: a declared level, or the pooled label.
+    """
+    degrees_of_freedom: NotRequired[float | None]
+    """
+    Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
+    observation weights times the final robustness weights. Present only
+    for a converged cohort.
+    """
+    effective_sample_size: float
+    """
+    Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's
+    weights; zero for a cohort with no rows.
+    """
+    iterations: int
+    """
+    Number of reweighted solves run. Zero under squared loss, and for a
+    cohort that was not solved.
+    """
+    min_pivot: NotRequired[float | None]
+    """
+    Smallest Cholesky pivot of the penalized matrix, scaled to a unit
+    diagonal and eliminated with diagonal pivoting, over every solve of
+    the cohort. For an unidentified cohort it is the pivot that failed,
+    which is negative when the factorization met a negative diagonal.
+    Absent for a cohort that was not solved.
+    """
+    observations: int
+    """
+    Number of training rows in the cohort.
+    """
+    outcome: Outcome
+    """
+    How the cohort's fit ended.
+    """
+    scale: NotRequired[float | None]
+    """
+    Residual scale the Huber threshold was last set from, on the fitting
+    scale: 1.4826 times the weighted median absolute deviation. Absent
+    under squared loss and for a cohort whose first solve was rejected.
+    """
+    threshold: NotRequired[float | None]
+    """
+    Huber threshold `max(floor, multiple * scale)` on the fitting scale.
+    Absent whenever `scale` is.
+    """
+    weight_sum: float
+    """
+    Sum of the weight column over the cohort's rows, as given.
+    """
+
+class DiagnosticsDict(TypedDict):
+    """
+    Per-cohort outcomes and diagnostics of a curve fit.
+    """
+
+    cohorts: list[CohortSummary]
+    """
+    One summary per declared cohort, in the order the spec declares them.
+    """
 
 class ResponseSpec(TypedDict):
     """
@@ -346,16 +459,22 @@ class ModelSpecDict(TypedDict):
     How the weight column becomes observation weights.
     """
 
+Diagnostics: TypeAlias = _host_Diagnostics | DiagnosticsDict
+
 ModelSpec: TypeAlias = _host_ModelSpec | ModelSpecDict
 
 __all__ = [
     "Basis",
     "Cohort",
+    "CohortSummary",
+    "Diagnostics",
     "Hyperparameter",
+    "IdentifiabilityCheck",
     "Knots",
     "Loss",
     "ModelSpec",
     "ModelSpecSchema",
+    "Outcome",
     "Penalty",
     "ResponseSpec",
     "Search",

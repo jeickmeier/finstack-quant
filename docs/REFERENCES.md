@@ -2432,6 +2432,50 @@ and implementation and validation evidence.
 - de Boor, C. *A Practical Guide to Splines*. Canonical reference for B-spline
   and cubic-spline interpolation, knot insertion, and end-condition handling.
 
+<a id="green-silverman-1994"></a>
+
+### Green Silverman 1994
+
+- Green, P. J., and Silverman, B. W. (1994). *Nonparametric Regression and
+  Generalized Linear Models: A Roughness Penalty Approach*. Chapman & Hall.
+  Chapter 2 gives the knot-value form of the natural cubic spline, the banded
+  matrices `Q` and `R`, and the integrated squared second derivative as
+  `g' Q R^-1 Q' g`.
+
+<a id="wood-2017-generalized-additive-models"></a>
+
+### Wood 2017 Generalized Additive Models
+
+- Wood, S. N. (2017). *Generalized Additive Models: An Introduction with R*,
+  2nd ed. Chapman & Hall/CRC. Reference for penalized regression splines, the
+  `cr` knot-value cubic basis of `mgcv`, sum-to-zero identifiability
+  constraints, and effective degrees of freedom as the trace of the influence
+  matrix.
+
+<a id="huber-1964-robust-estimation"></a>
+
+### Huber 1964 Robust Estimation
+
+- Huber, P. J. (1964). "Robust Estimation of a Location Parameter." *Annals of
+  Mathematical Statistics*, 35(1), 73-101. Introduces the loss that is
+  quadratic inside a threshold and linear outside it.
+
+<a id="huber-ronchetti-2009-robust-statistics"></a>
+
+### Huber Ronchetti 2009 Robust Statistics
+
+- Huber, P. J., and Ronchetti, E. M. (2009). *Robust Statistics*, 2nd ed.
+  Wiley. Reference for M-estimation of regression by iterative reweighting,
+  the median absolute deviation as a scale with its normal consistency factor
+  1.4826, and the tuning constant 1.345 for 95 percent normal efficiency.
+
+<a id="kish-1965-survey-sampling"></a>
+
+### Kish 1965 Survey Sampling
+
+- Kish, L. (1965). *Survey Sampling*. Wiley. Source of the effective sample
+  size of a weighted sample, `(sum w)^2 / sum w^2`.
+
 <a id="fritsch-carlson-1980"></a>
 
 ### Fritsch Carlson 1980

@@ -1,0 +1,229 @@
+{
+  "$defs": {
+    "CohortSummary": {
+      "additionalProperties": false,
+      "description": "What a fit recorded about one cohort.",
+      "properties": {
+        "cohort": {
+          "description": "The cohort's label: a declared level, or the pooled label.",
+          "type": "string"
+        },
+        "degrees_of_freedom": {
+          "description": "Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the\nobservation weights times the final robustness weights. Present only\nfor a converged cohort.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "effective_sample_size": {
+          "description": "Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's\nweights; zero for a cohort with no rows.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Number of reweighted solves run. Zero under squared loss, and for a\ncohort that was not solved.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_pivot": {
+          "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nAbsent for a cohort that was not solved.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "observations": {
+          "description": "Number of training rows in the cohort.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome",
+          "description": "How the cohort's fit ended."
+        },
+        "scale": {
+          "description": "Residual scale the Huber threshold was last set from, on the fitting\nscale: 1.4826 times the weighted median absolute deviation. Absent\nunder squared loss and for a cohort whose first solve was rejected.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "threshold": {
+          "description": "Huber threshold `max(floor, multiple * scale)` on the fitting scale.\nAbsent whenever `scale` is.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weight_sum": {
+          "description": "Sum of the weight column over the cohort's rows, as given.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cohort",
+        "outcome",
+        "observations",
+        "weight_sum",
+        "effective_sample_size",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "IdentifiabilityCheck": {
+      "description": "An identifiability check a cohort can fail.",
+      "oneOf": [
+        {
+          "const": "distinct_x",
+          "description": "The cohort's rows hold fewer than two distinct values of the spline's\n`x`, so not even a straight line is determined.",
+          "type": "string"
+        },
+        {
+          "const": "pivot",
+          "description": "The penalized matrix was rejected by the factorization, or its\nsmallest scaled pivot fell below `control.min_pivot`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Outcome": {
+      "description": "How a cohort's fit ended.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The stop test passed after the scale was frozen; under squared loss,\nthe single solve succeeded. Only a converged cohort is predicted and\npublished.",
+          "properties": {
+            "status": {
+              "const": "converged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The iteration budget ran out before the stop test passed.",
+          "properties": {
+            "status": {
+              "const": "not_converged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The data cannot identify the cohort's coefficients.",
+          "properties": {
+            "check": {
+              "$ref": "#/$defs/IdentifiabilityCheck",
+              "description": "The identifiability check that failed."
+            },
+            "status": {
+              "const": "unidentified",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "check"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The cohort is declared but the table holds no row for it.",
+          "properties": {
+            "status": {
+              "const": "no_data",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Per-cohort outcomes and diagnostics of a curve fit.",
+  "examples": [
+    {
+      "cohorts": [
+        {
+          "cohort": "A",
+          "degrees_of_freedom": 5.2,
+          "effective_sample_size": 96.4,
+          "iterations": 9,
+          "min_pivot": 0.31,
+          "observations": 148,
+          "outcome": {
+            "status": "converged"
+          },
+          "scale": 11.8,
+          "threshold": 15.871,
+          "weight_sum": 3250.5
+        },
+        {
+          "cohort": "BBB",
+          "degrees_of_freedom": null,
+          "effective_sample_size": 3.0,
+          "iterations": 0,
+          "min_pivot": null,
+          "observations": 3,
+          "outcome": {
+            "check": "distinct_x",
+            "status": "unidentified"
+          },
+          "scale": null,
+          "threshold": null,
+          "weight_sum": 3.0
+        },
+        {
+          "cohort": "BB",
+          "degrees_of_freedom": null,
+          "effective_sample_size": 0.0,
+          "iterations": 0,
+          "min_pivot": null,
+          "observations": 0,
+          "outcome": {
+            "status": "no_data"
+          },
+          "scale": null,
+          "threshold": null,
+          "weight_sum": 0.0
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "cohorts": {
+      "description": "One summary per declared cohort, in the order the spec declares them.",
+      "items": {
+        "$ref": "#/$defs/CohortSummary"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cohorts"
+  ],
+  "title": "Diagnostics",
+  "type": "object"
+}

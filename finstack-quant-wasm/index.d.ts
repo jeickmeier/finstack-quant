@@ -3554,6 +3554,11 @@ export interface CovenantsNamespace {
  * The spec names every column it reads and defaults nothing. A `ModelSpec` is a
  * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
  * form.
+ *
+ * `fit` fits a spec to a `TableEnvelope`, one cohort at a time, and returns a
+ * `FittedModel` handle that predicts and reports a `Diagnostics` entry for
+ * every declared cohort. What the data of one cohort cannot support is an
+ * outcome in those diagnostics, not an error.
  * @example
  * ```typescript
  * import init, { curve_fit } from "finstack-quant-wasm";
@@ -3581,6 +3586,29 @@ export interface CovenantsNamespace {
  * ```
  */
 export interface CurveFitNamespace {
+  readonly FittedModel: typeof wasm.FittedModel;
+  /**
+   * Fit a model spec to a table, one cohort at a time.
+   *
+   * The spec and the whole table are checked before any cohort is fitted.
+   * Cohorts are then fitted in the order the spec declares them. The fit is a
+   * deterministic function of the rows as given, row order included. Nothing
+   * is dropped: clean the data before fitting.
+   *
+   * What the data of one cohort cannot support is not an error. A cohort with
+   * no rows, a cohort the data cannot identify and a cohort that runs out of
+   * iterations each get an outcome in `FittedModel.getDiagnostics()`, and the
+   * other cohorts are fitted as usual.
+   *
+   * (Python takes a pandas or Polars DataFrame and converts the columns the
+   * spec names; here the caller supplies the typed table.)
+   *
+   * @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
+   * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
+   * @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
+   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+   */
+  readonly fit: typeof wasm.curveFit;
   /**
    * Check a model specification and return it in canonical form.
    *

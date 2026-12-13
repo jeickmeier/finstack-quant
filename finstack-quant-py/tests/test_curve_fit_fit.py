@@ -1,0 +1,320 @@
+"""``finstack_quant.curve_fit``: fitting, predicting and diagnostics through the Python binding."""
+
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import json
+from pathlib import Path
+import pickle
+from typing import Any
+
+import pandas as pd
+import polars as pl
+import pyarrow as pa
+import pytest
+
+from finstack_quant.core.table import ArrowTable
+from finstack_quant.curve_fit import Diagnostics, FittedModel, ModelSpec, fit
+
+REFERENCE_PATH = (
+    Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/reference/categorical_fit.json"
+)
+REFERENCE: dict[str, Any] = json.loads(REFERENCE_PATH.read_text())
+INPUTS: dict[str, Any] = REFERENCE["inputs"]
+EXPECTED: dict[str, Any] = REFERENCE["expected"]
+SUMMARY_KEYS = {
+    "cohort",
+    "outcome",
+    "observations",
+    "weight_sum",
+    "effective_sample_size",
+    "iterations",
+    "degrees_of_freedom",
+    "scale",
+    "threshold",
+    "min_pivot",
+}
+
+
+def spec_dict() -> dict[str, Any]:
+    """Return the pooled spec the reference fixture was fitted with."""
+    return {
+        "schema": "finstack_quant.curve_fit_spec/1",
+        "cohort": {"mode": "pooled", "label": "ALL"},
+        "response": {"column": "y", "transform": "identity", "unit": "bp"},
+        "weights": {"kind": "raw", "column": "w"},
+        "terms": [
+            {
+                "kind": "spline",
+                "name": "base",
+                "x": "x",
+                "basis": "natural_cubic",
+                "knots": {"kind": "fixed", "values": INPUTS["knots"]},
+                "penalties": [{"kind": "curvature", "weight": "lambda"}],
+            },
+            {
+                "kind": "categorical",
+                "name": "ccy",
+                "column": "level",
+                "unseen": "zero",
+                "penalties": [{"kind": "ridge", "weight": "ridge"}],
+            },
+        ],
+        "loss": {"kind": "squared"},
+        "search": {
+            "kind": "fixed",
+            "values": {
+                "lambda": {"scalar": INPUTS["lambda_spline"]},
+                "ridge": {"scalar": INPUTS["lambda_ridge"]},
+            },
+        },
+        "control": {"tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10},
+    }
+
+
+def columns() -> dict[str, list[Any]]:
+    """Return the fixture's training rows as plain columns."""
+    return {
+        "x": list(INPUTS["x"]),
+        "y": list(INPUTS["y"]),
+        "w": list(INPUTS["weight"]),
+        "level": list(INPUTS["level"]),
+    }
+
+
+def by_rating() -> tuple[ModelSpec, pd.DataFrame]:
+    """Return a two-cohort spec and rows for the first cohort only."""
+    spec = spec_dict()
+    spec["cohort"] = {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]}
+    frame = pd.DataFrame({**columns(), "rating": ["A"] * len(INPUTS["x"])})
+    return ModelSpec(spec), frame
+
+
+def assert_matches_reference(predicted: list[float]) -> None:
+    scale = max(abs(value) for value in EXPECTED["fitted"])
+    tolerance = REFERENCE["tolerance"]["relative"] * scale
+    assert len(predicted) == len(EXPECTED["fitted"])
+    for ours, reference in zip(predicted, EXPECTED["fitted"], strict=True):
+        assert abs(ours - reference) <= tolerance
+
+
+def arrow_table(data: dict[str, list[Any]]) -> ArrowTable:
+    """Return the columns as this package's own Arrow table."""
+    table = pa.table(data)
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return ArrowTable.from_ipc(sink.getvalue().to_pybytes())
+
+
+@pytest.mark.parametrize(
+    "build",
+    [pd.DataFrame, pl.DataFrame, pa.table, arrow_table],
+    ids=["pandas", "polars", "pyarrow", "arrow_table"],
+)
+def test_a_fit_from_each_table_type_equals_the_reference(build: Any) -> None:
+    table = build(columns())
+    model = fit(ModelSpec(spec_dict()), table)
+    predicted = model.predict(table)
+    assert_matches_reference(predicted)
+    # The table type does not reach the numbers.
+    assert predicted == fit(ModelSpec(spec_dict()), pd.DataFrame(columns())).predict(pd.DataFrame(columns()))
+
+
+def test_only_the_columns_the_spec_names_are_converted() -> None:
+    frame = pd.DataFrame(columns())
+    wide = frame.assign(
+        as_of=dt.date(2026, 1, 2),
+        payload=[{"nested": index} for index in range(len(frame))],
+        flag=True,
+    )
+    spec = ModelSpec(spec_dict())
+    assert fit(spec, wide).predict(wide) == fit(spec, frame).predict(frame)
+    # predict needs neither the response nor the weights.
+    assert fit(spec, frame).predict(frame[["x", "level"]]) == fit(spec, frame).predict(frame)
+
+
+def test_integer_and_nullable_numeric_columns_are_read_as_floats() -> None:
+    spec = spec_dict()
+    spec["terms"] = spec["terms"][:1]
+    del spec["search"]["values"]["ridge"]
+    model_spec = ModelSpec(spec)
+    whole = [1, 2, 3, 5, 8, 10]
+    floats = pd.DataFrame({"x": [float(x) for x in whole], "y": [50.0 + 2.0 * x for x in whole], "w": [1.0] * 6})
+    expected = fit(model_spec, floats).predict(floats)
+    integers = floats.assign(x=whole, w=[1] * 6)
+    assert fit(model_spec, integers).predict(integers) == expected
+    nullable = floats.assign(x=pd.array(whole, dtype="Int64"), y=pd.array(floats["y"], dtype="Float64"))
+    assert fit(model_spec, nullable).predict(nullable) == expected
+    polars = pl.DataFrame({"x": whole, "y": list(floats["y"]), "w": [1] * 6})
+    assert fit(model_spec, polars).predict(polars) == expected
+
+
+def test_diagnostics_report_every_declared_cohort() -> None:
+    spec, frame = by_rating()
+    model = fit(spec, frame)
+    assert isinstance(model, FittedModel)
+    assert repr(model) == "FittedModel(cohorts=2, converged=1)"
+    diagnostics = model.get_diagnostics()
+    assert isinstance(diagnostics, Diagnostics)
+    fitted, empty = diagnostics.cohorts
+    assert set(fitted) == SUMMARY_KEYS
+    assert fitted["cohort"] == "A"
+    assert fitted["outcome"] == {"status": "converged"}
+    assert fitted["observations"] == len(frame)
+    assert fitted["weight_sum"] == pytest.approx(sum(INPUTS["weight"]))
+    assert fitted["iterations"] == 0
+    assert 2.0 < fitted["degrees_of_freedom"] < 6.0
+    assert fitted["scale"] is None
+    assert fitted["threshold"] is None
+    assert 0.0 < fitted["min_pivot"] <= 1.0
+    assert empty == {
+        "cohort": "BBB",
+        "outcome": {"status": "no_data"},
+        "observations": 0,
+        "weight_sum": 0.0,
+        "effective_sample_size": 0.0,
+        "iterations": 0,
+        "degrees_of_freedom": None,
+        "scale": None,
+        "threshold": None,
+        "min_pivot": None,
+    }
+
+
+def test_diagnostics_are_a_value_with_a_wire_form() -> None:
+    spec, frame = by_rating()
+    diagnostics = fit(spec, frame).get_diagnostics()
+    text = diagnostics.to_json()
+    assert json.loads(text)["cohorts"] == diagnostics.cohorts
+    again = Diagnostics.from_json(text)
+    assert again == diagnostics
+    assert again.to_json() == text
+    assert pickle.loads(pickle.dumps(diagnostics)) == diagnostics  # noqa: S301 - trusted in-process round trip
+    assert repr(diagnostics).startswith("Diagnostics(")
+    assert diagnostics != Diagnostics.from_json('{"cohorts": []}')
+    assert diagnostics != "not diagnostics"
+    with pytest.raises(ValueError, match="extra"):
+        Diagnostics.from_json('{"cohorts": [], "extra": 1}')
+    with pytest.raises(TypeError):
+        Diagnostics()  # type: ignore[call-arg]
+
+
+def test_a_fitted_model_has_no_wire_form() -> None:
+    model = fit(ModelSpec(spec_dict()), pd.DataFrame(columns()))
+    with pytest.raises(TypeError):
+        pickle.dumps(model)
+    with pytest.raises(TypeError):
+        FittedModel()  # type: ignore[call-arg]
+    assert not hasattr(model, "to_json")
+
+
+def test_a_huber_fit_reports_its_scale_and_threshold() -> None:
+    spec = spec_dict()
+    spec["loss"] = {"kind": "huber", "multiple": 1.345, "floor": 0.01, "burn_in": 3}
+    summary = fit(ModelSpec(spec), pd.DataFrame(columns())).get_diagnostics().cohorts[0]
+    assert summary["outcome"] == {"status": "converged"}
+    assert summary["iterations"] > 3
+    assert summary["threshold"] == pytest.approx(1.345 * summary["scale"])
+
+
+@pytest.mark.parametrize(
+    ("change", "fragment"),
+    [
+        (lambda frame: frame.drop(columns="w"), "'w' is not in the table"),
+        (lambda frame: frame.assign(x=frame["level"]), "'x'"),
+        (lambda frame: frame.assign(level=frame["x"]), "'level'"),
+        (lambda frame: frame.assign(y=frame["y"].where(frame.index != 4)), "'y'.*row 4"),
+        (lambda frame: frame.assign(x=frame["x"].where(frame.index != 2, float("inf"))), "'x'.*row 2"),
+        (lambda frame: frame.assign(w=frame["w"].where(frame.index != 7, 0.0)), "'w'.*row 7"),
+        (lambda frame: frame.assign(level=frame["level"].where(frame.index != 5, None)), "'level'.*row 5"),
+        (lambda frame: frame.assign(level=frame["level"].where(frame.index != 3, "")), "'level'.*row 3"),
+    ],
+    ids=[
+        "absent_column",
+        "text_where_numbers_are_read",
+        "numbers_where_text_is_read",
+        "missing_number",
+        "infinite_number",
+        "zero_weight",
+        "missing_level",
+        "empty_level",
+    ],
+)
+def test_fit_names_the_column_and_row_it_rejects(change: Any, fragment: str) -> None:
+    with pytest.raises(ValueError, match=fragment):
+        fit(ModelSpec(spec_dict()), change(pd.DataFrame(columns())))
+
+
+def test_a_missing_cell_is_reported_the_same_from_polars_and_arrow() -> None:
+    data = columns()
+    data["y"][4] = None
+    data["level"][5] = None
+    spec = ModelSpec(spec_dict())
+    for build in (pl.DataFrame, pa.table):
+        with pytest.raises(ValueError, match=r"'y'.*row 4"):
+            fit(spec, build(data))
+    data["y"][4] = 1.0
+    for build in (pl.DataFrame, pa.table):
+        with pytest.raises(ValueError, match=r"'level'.*row 5"):
+            fit(spec, build(data))
+
+
+def test_fit_rejects_what_is_not_a_table_or_a_spec() -> None:
+    spec = ModelSpec(spec_dict())
+    frame = pd.DataFrame(columns())
+    for not_a_table in (columns(), [[1.0, 2.0]], "x,y,w", None):
+        with pytest.raises(TypeError, match="DataFrame"):
+            fit(spec, not_a_table)
+    with pytest.raises(TypeError):
+        fit(spec_dict(), frame)  # type: ignore[arg-type]
+    # A column that holds neither numbers nor text is named.
+    with pytest.raises(TypeError, match="x must contain numeric values"):
+        fit(spec, frame.assign(x=[dt.date(2026, 1, 2)] * len(frame)))
+    for build in (pd.DataFrame, pl.DataFrame, pa.table):
+        with pytest.raises(TypeError, match='Column "w" has non-numeric'):
+            fit(spec, build({**columns(), "w": [True] * len(frame)}))
+
+
+def test_an_undeclared_cohort_is_an_error_and_a_thin_one_is_an_outcome() -> None:
+    spec, frame = by_rating()
+    stray = frame.assign(rating=["A"] * (len(frame) - 1) + ["CCC"])
+    with pytest.raises(ValueError, match=r"'rating'.*CCC"):
+        fit(spec, stray)
+    thin = pd.concat([frame, frame.head(3).assign(rating="BBB", x=4.0)], ignore_index=True)
+    outcomes = [summary["outcome"] for summary in fit(spec, thin).get_diagnostics().cohorts]
+    assert outcomes == [{"status": "converged"}, {"status": "unidentified", "check": "distinct_x"}]
+
+
+def test_predict_names_what_it_cannot_serve() -> None:
+    spec, frame = by_rating()
+    model = fit(spec, frame)
+    with pytest.raises(ValueError, match="BBB"):
+        model.predict(frame.head(2).assign(rating="BBB"))
+    with pytest.raises(ValueError, match="'x' is not in the table"):
+        model.predict(frame[["rating", "level"]])
+    with pytest.raises(TypeError, match="DataFrame"):
+        model.predict({"x": [1.0]})
+
+    strict = copy.deepcopy(spec_dict())
+    strict["terms"][1]["unseen"] = "error"
+    data = pd.DataFrame(columns())
+    strict_model = fit(ModelSpec(strict), data)
+    with pytest.raises(ValueError, match=r"'level'.*JPY"):
+        strict_model.predict(data.head(2).assign(level="JPY"))
+    # Under `zero` an unseen level predicts the base curve.
+    lenient = fit(ModelSpec(spec_dict()), data)
+    base = lenient.predict(pd.DataFrame({"x": [5.0], "level": ["JPY"]}))[0]
+    effects = [lenient.predict(pd.DataFrame({"x": [5.0], "level": [level]}))[0] - base for level in EXPECTED["levels"]]
+    assert effects == pytest.approx(EXPECTED["effects"], abs=REFERENCE["tolerance"]["relative"] * abs(base))
+
+
+def test_predict_clamps_to_the_range_the_cohort_was_fitted_on() -> None:
+    data = pd.DataFrame(columns())
+    model = fit(ModelSpec(spec_dict()), data)
+    low, high = min(INPUTS["x"]), max(INPUTS["x"])
+    probe = pd.DataFrame({"x": [low - 5.0, low, high, high + 5.0], "level": ["USD"] * 4})
+    below, at_low, at_high, above = model.predict(probe)
+    assert below == at_low
+    assert above == at_high

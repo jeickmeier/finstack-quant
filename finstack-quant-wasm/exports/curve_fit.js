@@ -10,6 +10,11 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * The spec names every column it reads and defaults nothing. A `ModelSpec` is a
  * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
  * form.
+ *
+ * `fit` fits a spec to a `TableEnvelope`, one cohort at a time, and returns a
+ * `FittedModel` handle that predicts and reports a `Diagnostics` entry for
+ * every declared cohort. What the data of one cohort cannot support is an
+ * outcome in those diagnostics, not an error.
  * @example
  * ```typescript
  * import init, { curve_fit } from "finstack-quant-wasm";
@@ -37,5 +42,7 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * ```
  */
 export const curve_fit = {
+  FittedModel: wasm.FittedModel,
+  fit: wasm.curveFit,
   modelSpecNew: wasm.modelSpecNew,
 };

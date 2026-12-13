@@ -254,8 +254,9 @@ pub struct SolveControl {
     pub tolerance: f64,
     /// Largest number of reweighted solves; at least one.
     pub max_iterations: u32,
-    /// Smallest Cholesky pivot accepted for the penalized matrix after it is
-    /// scaled to a unit diagonal. A cohort below it is reported as
+    /// Smallest Cholesky pivot accepted for the penalized matrix, after it
+    /// is scaled to a unit diagonal and with its coefficients eliminated in
+    /// the order of diagonal pivoting. A cohort below it is reported as
     /// unidentified. Strictly between zero and one.
     pub min_pivot: f64,
 }
@@ -318,6 +319,46 @@ impl ModelSpec {
         self.control.validate()?;
         self.loss.validate(&self.control)?;
         self.validate_search(&cohorts)
+    }
+
+    /// Names of the table columns the spec reads, without repeats: the
+    /// cohort column when cohorts are independent, the response, the
+    /// weights, then each term's column in term order.
+    ///
+    /// `fit` reads all of them. `predict` reads the same list less the
+    /// response and the weights. A host that builds the table from a wider
+    /// data frame converts these columns and no other.
+    pub fn get_columns(&self) -> Vec<&str> {
+        let mut columns = Vec::new();
+        if let Cohort::Independent { column, .. } = &self.cohort {
+            columns.push(column.as_str());
+        }
+        columns.push(&self.response.column);
+        columns.push(self.weights.column());
+        for term in &self.terms {
+            columns.push(match term {
+                Term::Spline { x, .. } => x,
+                Term::Categorical { column, .. } => column,
+            });
+        }
+        let mut seen = BTreeSet::new();
+        columns.retain(|name| seen.insert(*name));
+        columns
+    }
+
+    /// Value of the hyperparameter `key` for the cohort `cohort`.
+    pub(crate) fn hyperparameter(&self, key: &str, cohort: &str) -> Result<f64> {
+        let Search::Fixed { values } = &self.search;
+        let value = match values.get(key) {
+            Some(Hyperparameter::Scalar(value)) => Some(*value),
+            Some(Hyperparameter::PerCohort(values)) => values.get(cohort).copied(),
+            None => None,
+        };
+        value.ok_or_else(|| {
+            invalid(format!(
+                "search does not supply hyperparameter '{key}' for cohort '{cohort}'"
+            ))
+        })
     }
 
     fn validate_terms(&self) -> Result<()> {
@@ -400,6 +441,14 @@ impl ModelSpec {
 }
 
 impl Cohort {
+    /// The declared cohort labels, in output order.
+    pub(crate) fn labels(&self) -> Vec<&str> {
+        match self {
+            Self::Independent { levels, .. } => levels.iter().map(String::as_str).collect(),
+            Self::Pooled { label } => vec![label.as_str()],
+        }
+    }
+
     /// The declared cohort labels, in output order, after checking them.
     fn validate(&self) -> Result<Vec<&str>> {
         match self {
@@ -417,12 +466,25 @@ impl Cohort {
                         )));
                     }
                 }
-                Ok(levels.iter().map(String::as_str).collect())
             }
-            Self::Pooled { label } => {
-                nonempty("cohort.label", label)?;
-                Ok(vec![label.as_str()])
-            }
+            Self::Pooled { label } => nonempty("cohort.label", label)?,
+        }
+        Ok(self.labels())
+    }
+}
+
+impl Transform {
+    /// From the response's own scale to the fitting scale.
+    pub(crate) fn forward(self, value: f64) -> f64 {
+        match self {
+            Self::Identity => value,
+        }
+    }
+
+    /// From the fitting scale back to the response's own scale.
+    pub(crate) fn inverse(self, value: f64) -> f64 {
+        match self {
+            Self::Identity => value,
         }
     }
 }

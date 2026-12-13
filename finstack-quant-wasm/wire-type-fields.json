@@ -1413,6 +1413,18 @@
     "vol_surface_id"
   ],
   "Cohort": ["mode"],
+  "CohortSummary": [
+    "cohort",
+    "degrees_of_freedom",
+    "effective_sample_size",
+    "iterations",
+    "min_pivot",
+    "observations",
+    "outcome",
+    "scale",
+    "threshold",
+    "weight_sum"
+  ],
   "CollateralAssetClass": [],
   "CollateralEligibility": [
     "asset_class",
@@ -2276,6 +2288,7 @@
     "revision_id",
     "severity"
   ],
+  "Diagnostics": ["cohorts"],
   "DieboldLi": ["dynamics", "factors", "lambda", "tenors"],
   "DietzFlow": ["amount", "fraction_of_period_remaining"],
   "DigitalPayoutType": [],
@@ -3633,6 +3646,7 @@
   "HurstExponent": ["h"],
   "Hyperparameter": [],
   "Id": [],
+  "IdentifiabilityCheck": [],
   "ImCollateralResult": [
     "current_collateral",
     "gross_initial_margin",
@@ -4812,6 +4826,7 @@
   "OptionType": [],
   "OrdinaryDeltaStatus": [],
   "OtcMarginSpec": ["clearing_status", "csa", "simm_credit_classification"],
+  "Outcome": ["status"],
   "OveradvancePolicy": [],
   "OvernightCoupon": ["accrual", "currency", "payment_date", "spec"],
   "OvernightCouponConvention": [

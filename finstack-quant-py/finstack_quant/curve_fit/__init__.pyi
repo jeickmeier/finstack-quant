@@ -12,6 +12,11 @@ The toolkit never converts units: the response's ``unit`` label is carried to
 the outputs unchanged. A penalty weight is not scale-free; it depends on the
 weight scheme and on the units of the spline's ``x`` column.
 
+:func:`fit` fits a spec to a data frame, one cohort at a time, and returns a
+:class:`FittedModel`, which predicts and reports a :class:`Diagnostics` entry
+for every declared cohort. What the data of one cohort cannot support is an
+outcome in those diagnostics, not an exception.
+
 Examples
 --------
 >>> from finstack_quant.curve_fit import ModelSpec
@@ -40,10 +45,18 @@ True
 
 from __future__ import annotations
 
+from finstack_quant.curve_fit._fit import (
+    Diagnostics as Diagnostics,
+    FittedModel as FittedModel,
+    fit as fit,
+)
 from finstack_quant.curve_fit._spec import (
     ModelSpec as ModelSpec,
 )
 
 __all__ = [
+    "Diagnostics",
+    "FittedModel",
     "ModelSpec",
+    "fit",
 ]

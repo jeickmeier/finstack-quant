@@ -4,6 +4,8 @@
 //! plain Python / pandas never pay to import `polars` or `pyarrow`.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use indexmap::IndexMap;
 use numpy::{
     PyArrayDescrMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods,
 };
@@ -15,7 +17,7 @@ use pyo3::types::{
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::dates_from_py;
-use crate::errors::{type_error, value_error};
+use crate::errors::{core_to_py, type_error, value_error};
 
 /// Decomposed dated panel: chronological dates, column-major values, and labels.
 pub(crate) struct DataFramePanel {
@@ -223,6 +225,92 @@ pub(crate) fn table_column_to_pylist<'py>(
         .call_method0("tolist")?
         .extract()
         .map(Some)
+}
+
+/// Build a [`TableEnvelope`] from the named columns of a pandas `DataFrame`,
+/// a Polars `DataFrame` or an Arrow table.
+///
+/// A name the table does not hold is skipped, so the consumer reports a
+/// column it needs and cannot find in its own words. A column of numbers
+/// becomes a `Float64` column, with an integer read as a float and a missing
+/// cell as NaN. A column of text becomes a `NullableString` column, with a
+/// missing cell as null. A column of anything else is a `TypeError` naming
+/// it.
+pub(crate) fn table_envelope_from_columns(
+    table: &Bound<'_, PyAny>,
+    names: &[&str],
+) -> PyResult<TableEnvelope> {
+    let table = materialize_arrow_input(table)?;
+    if !is_dataframe_like(&table)? {
+        return Err(type_error(
+            "expected a pandas DataFrame, a Polars DataFrame or an Arrow table",
+        ));
+    }
+    let present = table_column_names(&table)?;
+    let mut columns = Vec::with_capacity(names.len());
+    for name in names {
+        if !present.iter().any(|column| column == name) {
+            continue;
+        }
+        let text = if has_numeric_dtype(&table, name)? {
+            None
+        } else {
+            text_cells(&table, name)?
+        };
+        let data = match text {
+            Some(cells) => TableColumnData::NullableString(cells),
+            None => TableColumnData::Float64(extract_numeric_table_column(&table, name)?),
+        };
+        columns.push(TableColumn::new(*name, data));
+    }
+    TableEnvelope::new(columns, IndexMap::new()).map_err(core_to_py)
+}
+
+/// Whether the declared type of a column of a materialized table is real
+/// numeric: floating, integer or, in Arrow, decimal.
+fn has_numeric_dtype(table: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
+    if is_polars_dataframe(table)? {
+        return table
+            .get_item(name)?
+            .getattr("dtype")?
+            .call_method0("is_numeric")?
+            .extract();
+    }
+    if is_pandas_dataframe(table)? {
+        let kind: String = table
+            .get_item(name)?
+            .getattr("dtype")?
+            .getattr("kind")?
+            .extract()?;
+        return Ok(matches!(kind.as_str(), "f" | "i" | "u"));
+    }
+    let types = table.py().import("pyarrow")?.getattr("types")?;
+    let dtype = table.call_method1("column", (name,))?.getattr("type")?;
+    for check in ["is_floating", "is_integer", "is_decimal"] {
+        if types.call_method1(check, (&dtype,))?.extract()? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The cells of a column as text, a missing cell as `None`; or `None` when a
+/// present cell is not a string.
+fn text_cells(table: &Bound<'_, PyAny>, name: &str) -> PyResult<Option<Vec<Option<String>>>> {
+    let Some(cells) = table_column_to_pylist(table, name)? else {
+        return Ok(None);
+    };
+    let mut text = Vec::with_capacity(cells.len());
+    for cell in &cells {
+        if let Ok(value) = cell.cast::<PyString>() {
+            text.push(Some(value.to_str()?.to_owned()));
+        } else if is_missing_cell(cell)? {
+            text.push(None);
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(Some(text))
 }
 
 /// A square matrix and its axis labels, preserving the supplied axis order.

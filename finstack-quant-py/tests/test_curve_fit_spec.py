@@ -55,7 +55,7 @@ def test_specs_that_differ_are_not_equal() -> None:
         (("terms", 0, "knots", "values"), [1.0, 2.0], "at least three"),
         (("terms", 1, "name"), "base", "more than once"),
         (("search", "values", "lambda_a"), {"scalar": -1.0}, "not negative"),
-        (("loss", "burn_in"), 100, "burn_in"),
+        (("loss", "burn_in"), 400, "burn_in"),
         (("control", "tolerance"), 0.0, "tolerance"),
         (("control", "min_pivot"), 1.0, "min_pivot"),
         (("control", "max_iterations"), 0, "max_iterations"),

@@ -67,10 +67,19 @@
 )]
 #![doc(test(attr(allow(clippy::expect_used))))]
 
+mod data;
+mod design;
+mod diagnostics;
+mod fit;
 /// Schema registry: every root serde contract this crate publishes.
 pub mod schema;
+mod solve;
 mod spec;
+mod terms;
+mod weights;
 
+pub use diagnostics::{CohortSummary, Diagnostics, IdentifiabilityCheck, Outcome};
+pub use fit::{FittedModel, fit};
 pub use spec::{
     Basis, Cohort, Hyperparameter, Knots, Loss, ModelSpec, ModelSpecSchema, Penalty, ResponseSpec,
     Search, SolveControl, Term, Transform, Unseen, Weights,

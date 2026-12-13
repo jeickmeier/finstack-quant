@@ -7,9 +7,10 @@ configurations of one fit path, not separate implementations.
 
 ## Position in the stack
 
-A bindings-facing leaf. Depends on `finstack-quant-core` (errors, the
-persisted-contract loader, the schema registry) plus `serde` / `serde_json` /
-`schemars`; no other domain crate depends on it. Its consumers are the
+A bindings-facing leaf. Depends on `finstack-quant-core` (errors, the table
+envelope, the Cholesky factor and solve, the persisted-contract loader, the
+schema registry) plus `serde` / `serde_json` / `schemars`; no other domain
+crate depends on it. Its consumers are the
 umbrella crate, which re-exports it as `finstack_quant::curve_fit`, and the
 two binding crates `finstack-quant-py` and `finstack-quant-wasm`.
 
@@ -26,6 +27,11 @@ label to the outputs unchanged; the toolkit never converts units. Errors are
 | `ModelSpec` | The model, as data: cohorts, response, weights, terms, loss, hyperparameters, solve controls |
 | `ModelSpec::from_slice_strict` | Load a persisted spec under resource limits, rejecting unknown fields and a wrong marker, then validate it |
 | `ModelSpec::validate` | Check every rule of a spec built in memory that does not depend on the data |
+| `ModelSpec::get_columns` | The table columns the spec reads, for a host that builds the table from a wider data frame |
+| `fit` | Fit a spec to a `TableEnvelope`, one cohort at a time |
+| `FittedModel::predict` | One predicted value per row, from the row's own cohort |
+| `FittedModel::get_diagnostics` | `Diagnostics`: one `CohortSummary` per declared cohort, with its `Outcome` |
+| `FittedModel::get_spec` | The spec the model was fitted from |
 | `schema::ARTIFACTS` | The JSON Schemas this crate publishes |
 
 ## The spec
@@ -48,7 +54,7 @@ label to the outputs unchanged; the toolkit never converts units. Errors are
     "lambda_a": { "scalar": 5.0 },
     "lambda_s": { "per_cohort": { "A": 5.0, "AA": 10.0, "AAA": 10.0, "B": 2.0, "BB": 2.0, "BBB": 5.0 } }
   } },
-  "control": { "tolerance": 1e-8, "max_iterations": 100, "min_pivot": 1e-10 }
+  "control": { "tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10 }
 }
 ```
 
@@ -83,11 +89,51 @@ Rules checked before any data is read:
 No field has a default, and an unknown field is rejected at every level. Maps
 are ordered by key, so equal specs serialize to equal bytes.
 
+## Fitting
+
+`fit` checks the spec and the whole table, then fits the cohorts serially in
+the order the spec declares them. The result is a deterministic function of
+the table as given, row order included.
+
+- **Columns.** The response, the weights and the spline's `x` are `Float64`
+  or `NullableFloat64` columns; the cohort column and each categorical's
+  column are `String` or `NullableString`. Other columns are ignored.
+- **Nothing is dropped.** A null, a non-finite number, a weight that is not
+  positive, an empty level or an undeclared cohort value is an error naming
+  the column and the first offending row, counted from zero. Clean the data
+  before fitting.
+- **A thin cohort is an outcome, not an error.** Each declared cohort ends
+  as `converged`, `not_converged` (the iteration budget ran out),
+  `unidentified` (fewer than two distinct `x`, or a scaled Cholesky pivot
+  below `min_pivot`) or `no_data`. The other cohorts are fitted as usual.
+  Only a converged cohort is predicted.
+- **Range.** `predict` clamps `x` to the range of `x` the row's cohort was
+  fitted on, so the curve is flat outside it. This is the crate's only
+  extrapolation rule.
+- **Unseen levels.** A level the cohort's training rows did not hold
+  contributes zero under `unseen: "zero"` and is an error under
+  `unseen: "error"`.
+- **Units.** A penalty weight is not scale-free: it depends on the weight
+  scheme and on the units of `x`. The response is fitted in the unit it is
+  given in.
+
+The diagnostics of a cohort give its row count, weight sum, Kish effective
+sample size, reweighted solves, effective degrees of freedom, Huber scale
+and threshold, and the smallest scaled pivot met.
+
+**The iteration budget.** The Huber loop converges linearly, so the number
+of reweighted solves grows with the logarithm of `tolerance` and with how
+contaminated a small cohort is. The example above sets `max_iterations` to
+400: at its loss settings the slowest of the small synthetic cohorts in
+[`benches/README.md`](benches/README.md) needed 169 solves, and the budget
+is kept at no less than twice the largest count seen there.
+
 ## Example
 
 ```rust
 use finstack_quant_core::contract::LoadLimits;
-use finstack_quant_curve_fit::{ModelSpec, Term};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_curve_fit::{ModelSpec, Outcome, Term, fit};
 
 let json = r#"{
   "schema": "finstack_quant.curve_fit_spec/1",
@@ -111,6 +157,25 @@ assert!(matches!(spec.terms[0], Term::Spline { .. }));
 let bytes = serde_json::to_vec(&spec)?;
 let again = ModelSpec::from_slice_strict(&bytes, &LoadLimits::default())?;
 assert_eq!(bytes, serde_json::to_vec(&again)?);
+
+// Rows on the line 50 + 2 x, which the curvature penalty leaves alone.
+let duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0];
+let column = |name: &str, values: Vec<f64>| TableColumn::new(name, TableColumnData::Float64(values));
+let training = TableEnvelope::new(
+    vec![
+        column("duration", duration.to_vec()),
+        column("spread", duration.iter().map(|x| 50.0 + 2.0 * x).collect()),
+        column("weight", vec![1.0; 6]),
+    ],
+    Default::default(),
+)?;
+let model = fit(&spec, &training)?;
+assert_eq!(model.get_diagnostics().cohorts[0].outcome, Outcome::Converged {});
+
+// Beyond the fitted range the curve is flat: 12 is predicted as 10.
+let rows = TableEnvelope::new(vec![column("duration", vec![4.0, 12.0])], Default::default())?;
+let predicted = model.predict(&rows)?;
+assert!((predicted[0] - 58.0).abs() < 1e-9 && (predicted[1] - 70.0).abs() < 1e-9);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -121,6 +186,9 @@ assert_eq!(bytes, serde_json::to_vec(&again)?);
 | A spec built in memory breaks a rule | `ModelSpec::validate` returns `Error::Validation` naming the rule |
 | Malformed JSON, a wrong or missing marker, an unknown field, or a broken rule in a persisted spec | `ModelSpec::from_slice_strict` returns `ContractError::Report` with one finding |
 | Input longer or more deeply nested than the limits allow | `ContractError::LimitExceeded` |
+| A column the spec names is absent or has another type; a null, a non-finite number, a non-positive weight, an empty level or an undeclared cohort | `fit` returns `Error::Validation` naming the column and the first offending row |
+| A row whose cohort has no converged fit, or a level its cohort did not see under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
+| A cohort with no rows, one the data cannot identify, or one that runs out of iterations | Not an error: an `Outcome` in the diagnostics |
 
 ## Schemas
 
@@ -131,4 +199,12 @@ every other generator.
 ## Methodology
 
 The choices behind this crate are recorded under
-[`docs/decisions/financial/curve-fit`](../../docs/decisions/financial/curve-fit/README.md).
+[`docs/decisions/financial/curve-fit`](../../docs/decisions/financial/curve-fit/README.md):
+the spline basis, penalty and range rule; the categorical coding; the weight
+schemes; the Huber loop with its measured burn-in behavior; and the checked
+solve with the calibration of `min_pivot`. Every record there is a draft built
+on a proposal that has not been confirmed.
+
+Reference fits from R are described in
+[`tests/data/reference`](tests/data/reference/README.md), and timings and
+iteration counts in [`benches`](benches/README.md).

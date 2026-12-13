@@ -241,7 +241,7 @@ fn every_invalid_spec_is_a_validation_error() {
         ),
         (
             "a burn-in at the budget",
-            with("/loss/burn_in", json!(100)),
+            with("/loss/burn_in", json!(400)),
             "burn_in",
         ),
         (
@@ -349,4 +349,21 @@ fn a_pooled_spec_takes_per_cohort_values_keyed_by_its_label() {
         .expect("lambda_s") = json!({ "per_cohort": { "AAA": 3.0 } });
     let error = load(&value).expect_err("the label is the only cohort");
     assert_eq!(first_code(&error), "contract/semantic-invalid");
+}
+
+#[test]
+fn get_columns_lists_each_column_the_spec_reads_once() {
+    let columns = |value: Value| -> Vec<String> {
+        let spec: ModelSpec = serde_json::from_value(value).expect("the wire shape of a spec");
+        spec.get_columns().into_iter().map(str::to_string).collect()
+    };
+    assert_eq!(
+        columns(example()),
+        ["rating", "spread", "weight", "duration", "currency"]
+    );
+    // A pooled spec has no cohort column, and a column named twice is
+    // listed where it first appears.
+    let mut value = with("/cohort", json!({ "mode": "pooled", "label": "ALL" }));
+    value["weights"]["column"] = json!("spread");
+    assert_eq!(columns(value), ["spread", "duration", "currency"]);
 }

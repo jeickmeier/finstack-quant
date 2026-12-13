@@ -32,6 +32,7 @@ from finstack_quant.covenants import (
     forecast_breaches,
     forecast_covenant,
 )
+from finstack_quant.curve_fit import ModelSpec, fit
 from finstack_quant.features import (
     neutralize,
     transform_cross_sectional,
@@ -871,6 +872,68 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
         cf_pl.to_arrow().to_reader(), Notional.par(1_000.0, "USD"), DayCount.ACT_360
     )
     assert cashflows.get_flows()[0].amount.amount == 100.0
+
+
+def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
+    spec = ModelSpec({
+        "schema": "finstack_quant.curve_fit_spec/1",
+        "cohort": {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]},
+        "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+        "weights": {"kind": "raw", "column": "weight"},
+        "terms": [
+            {
+                "kind": "spline",
+                "name": "base",
+                "x": "duration",
+                "basis": "natural_cubic",
+                "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+                "penalties": [{"kind": "curvature", "weight": "lambda"}],
+            },
+            {
+                "kind": "categorical",
+                "name": "currency",
+                "column": "currency",
+                "unseen": "zero",
+                "penalties": [{"kind": "ridge", "weight": "ridge"}],
+            },
+        ],
+        "loss": {"kind": "squared"},
+        "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}, "ridge": {"scalar": 0.5}}},
+        "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    })
+    duration = [1, 2, 3, 5, 8, 10, 1, 4, 6, 9]
+    data = {
+        "rating": ["A"] * 6 + ["BBB"] * 4,
+        "duration": duration,
+        "spread": [50.0 + 2.0 * x + (3.0 if index % 2 else -3.0) for index, x in enumerate(duration)],
+        "weight": [1.0, 2.0] * 5,
+        "currency": ["USD", "EUR"] * 5,
+        "unused": [None] * 10,
+    }
+    arrow = pa.table({key: value for key, value in data.items() if key != "unused"})
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, arrow.schema) as writer:
+        writer.write_table(arrow)
+    frames = [
+        pd.DataFrame(data),
+        pl.DataFrame(data),
+        pa.table(data),
+        ArrowTable.from_ipc(sink.getvalue().to_pybytes()),
+    ]
+    predictions = [fit(spec, frame).predict(frame) for frame in frames]
+    assert len(predictions[0]) == 10
+    assert all(math.isfinite(value) for value in predictions[0])
+    assert all(other == predictions[0] for other in predictions[1:])
+
+    # A missing cell is never dropped: a number arrives as NaN and a level as
+    # null, and the fit names the column and the row.
+    for build in (pd.DataFrame, pl.DataFrame, pa.table):
+        with pytest.raises(ValueError, match=r"'spread'.*row 2"):
+            fit(spec, build({**data, "spread": [*data["spread"][:2], None, *data["spread"][3:]]}))
+        with pytest.raises(ValueError, match=r"'currency'.*row 7"):
+            fit(spec, build({**data, "currency": [*data["currency"][:7], None, *data["currency"][8:]]}))
+    with pytest.raises(TypeError, match="DataFrame"):
+        fit(spec, data)
 
 
 @pytest.mark.parametrize(

@@ -49,7 +49,7 @@ class ModelSpec:
     ...             "lambda_s": {"per_cohort": {"A": 5.0, "BBB": 2.0}},
     ...         },
     ...     },
-    ...     "control": {"tolerance": 1e-8, "max_iterations": 100, "min_pivot": 1e-10},
+    ...     "control": {"tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10},
     ... })
     >>> spec == ModelSpec.from_json(spec.to_json())
     True

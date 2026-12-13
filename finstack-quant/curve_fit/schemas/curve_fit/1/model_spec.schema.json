@@ -272,7 +272,7 @@
           "type": "integer"
         },
         "min_pivot": {
-          "description": "Smallest Cholesky pivot accepted for the penalized matrix after it is\nscaled to a unit diagonal. A cohort below it is reported as\nunidentified. Strictly between zero and one.",
+          "description": "Smallest Cholesky pivot accepted for the penalized matrix, after it\nis scaled to a unit diagonal and with its coefficients eliminated in\nthe order of diagonal pivoting. A cohort below it is reported as\nunidentified. Strictly between zero and one.",
           "format": "double",
           "type": "number"
         },
@@ -456,7 +456,7 @@
         "mode": "independent"
       },
       "control": {
-        "max_iterations": 100,
+        "max_iterations": 400,
         "min_pivot": 1e-10,
         "tolerance": 1e-8
       },

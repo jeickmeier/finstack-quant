@@ -17,10 +17,19 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+criterion = { workspace = true }
+indexmap = { workspace = true }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+
 [[bin]]
 name = "gen_curve_fit_schemas"
 path = "src/bin/gen_schemas.rs"
 test = false
+
+[[bench]]
+name = "curve_fit_fit"
+harness = false
 
 [lints]
 workspace = true

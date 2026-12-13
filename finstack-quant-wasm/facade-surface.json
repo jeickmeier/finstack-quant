@@ -1920,7 +1920,17 @@
   },
   "curve_fit": {
     "kind": "namespace",
-    "keys": ["modelSpecNew"]
+    "keys": ["FittedModel", "fit", "modelSpecNew"]
+  },
+  "curve_fit.FittedModel": {
+    "kind": "class",
+    "constructor": false,
+    "statics": [],
+    "methods": ["free", "getDiagnostics", "predict"],
+    "getters": []
+  },
+  "curve_fit.fit": {
+    "kind": "function"
   },
   "curve_fit.modelSpecNew": {
     "kind": "function"
