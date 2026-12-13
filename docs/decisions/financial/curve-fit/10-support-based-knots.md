@@ -84,11 +84,30 @@ On the golden's fixed knots (1, 3, 5, 7 and 10 for both cohorts) the same rows g
 
 The table is one data set. It shows the rule's steps, and that one more or one fewer required row changes the number of coefficients; it measures nothing about the quality of the resulting curves.
 
+**One row left out.** Each row of a cohort is removed in turn, the cohort is fitted again, and its base curve is compared with the full fit's at 61 points over the full fit's range. The response runs from 84 to 196 in `A` and from 159 to 229 in `BBB`. "Moves" are the largest absolute difference over the 61 points, in the response's units.
+
+| Knots | Cohort | Data sets | Kept knots unchanged: median and largest move | Kept knots changed | Median and largest move | No curve |
+| --- | --- | ---: | --- | ---: | --- | ---: |
+| Fixed | `A` | 48 | 0.17, 2.42 | 0 | | 0 |
+| Fixed | `BBB` | 36 | 0.28, 2.46 | 0 | | 0 |
+| Count of 4 | `A` | 48 | 0.13, 1.28 | 4 | 1.69, 3.02 | 0 |
+| Count of 4 | `BBB` | 36 | 0.28, 2.37 | 0 | | 0 |
+| Count of 5 | `A` | 48 | 0.19, 2.17 | 5 | 2.04, 2.32 | 0 |
+| Count of 5 | `BBB` | 36 | 0.27, 0.98 | 5 | 2.11, 3.77 | 0 |
+| Count of 6 | `A` | 48 | 0.17, 1.89 | 6 | 2.51, 2.75 | 0 |
+| Count of 6 | `BBB` | 36 | 0.29, 2.24 | 0 | | 0 |
+| Count of 7 | `A` | 48 | 0.20, 1.68 | 7 | 0.87, 1.79 | 0 |
+| Count of 7 | `BBB` | 36 | 0.29, 2.24 | 0 | | 0 |
+| Count of 8 | `A` | 48 | 0.22, 1.59 | 0 | | 8 |
+| Count of 8 | `BBB` | 36 | 0.29, 2.24 | 0 | | 8 |
+
+On this table the kept knots change exactly when the removed row lies in an interval that holds the count and no more: the number of such data sets is that interval's row count. The median move of a changed set is four to fifteen times that of an unchanged one, and its largest move is of the size of the largest move of an unchanged one. At a count of eight each cohort keeps three knots with one interval at the count, so removing any of that interval's eight rows leaves the cohort with no curve. This is one synthetic table and one row at a time; it is not a measure on real cohorts or of a day's change of many rows.
+
 ## Limitations and failure behavior
 
 - **Rows in a dropped candidate's interval support no knot.** With `A` at a count of eight, the 15 rows below 4 and the 7 rows from 10 are fitted by the curve's straight ends beyond the knots 5 and 9. The fit is defined, and the penalty leaves a line free, but the curve cannot bend where those rows are.
 - **A candidate just outside the rows is dropped whatever its interval holds.** Rows that run from 1.2 to 9, three of them in the interval of the candidate 1 and three in that of the candidate 10, keep neither at a count of three. A unit test pins this.
-- **The choice is not continuous in the data.** One row added or removed can keep or drop a knot, which changes the number of coefficients and the fitted curve at once. How much a curve moves from one day's rows to the next was not measured.
+- **The choice is not continuous in the data.** One row added or removed can keep or drop a knot, which changes the number of coefficients and the fitted curve at once, and a cohort that keeps exactly three knots loses its curve when a row leaves an interval that sits at the count. On the golden's rows, leaving one row out changed the kept knots in up to 7 of a cohort's 48 data sets and removed the curve in 8 at a count of eight (Measurements). How much a curve moves from one day's rows to the next on real cohorts was not measured.
 - **`min_count` is one number.** It is the same for every candidate and cohort, and does not scale with a cohort's size.
 - **Counting rows ignores weight.** A cohort with many rows of small weight passes where one with few heavy rows does not. This is the decision of item 1.
 - **The count says nothing of where the rows lie in an interval.** All of them may share one `x`. The pivot gate of CURVE-FIT-005 remains the check of whether the kept knots are identified, and its threshold was calibrated on fixed-knot designs.
@@ -107,9 +126,10 @@ The table is one data set. It shows the rule's steps, and that one more or one f
 - Integration tests on synthetic cohorts, executed: two cohorts keep different candidates, read from their published nodes, at two counts; a cohort with four rows is `unidentified` by the `knots` check while the others fit, and is not predicted; a fit on chosen knots equals, to the bit and in every summary field, the fit of the same rows on those knots stated as fixed; every node lies inside the served range and its first and last are the range ends, and `value` equals `predict` on a grid past both ends; a cohort without three knots takes no part in a joint fit, which then equals the fit of the table without its rows; a stepped grid holds the knots of both sides; the spec's rules and wire shape; and a spec and a published curve stored and reloaded.
 - The fixed-knot path, executed unchanged: every earlier fit test of the crate passes with its expected values unedited, the R reference fixtures among them, and every earlier block of the cross-host golden is identical after regeneration. The spec tests that edit the example's knots were pointed at a fixed variant, because the example now states support knots.
 - Hosts, executed: Python and WASM tests of the rule's outcome on three cohorts and of the spec's rules; the cross-host golden's fit on chosen knots and its fit where no cohort keeps three, compared at `1e-12` relative.
+- The leave-one-out table was produced by a script run through the Python host on the cross-host golden's rows; the script is not in the repository, and no test asserts its numbers.
 - The bit-equality test ties a fit on chosen knots to the fixed-knot path, which carries the reference evidence of CURVE-FIT-001 to CURVE-FIT-007. The choice of knots itself is checked only against counts made by hand in the tests and in the table above.
 
-Not shown: real data; an outside implementation of the rule; the stability of the chosen knots from one data set to the next; a calibration of the pivot threshold on chosen knots; support knots in a fit of more than three cohorts; and a recommended candidate list or count.
+Not shown: real data; an outside implementation of the rule; the stability of the chosen knots on real cohorts or when more than one row changes; a calibration of the pivot threshold on chosen knots; support knots in a fit of more than three cohorts; and a recommended candidate list or count.
 
 ## Follow-up tracking
 

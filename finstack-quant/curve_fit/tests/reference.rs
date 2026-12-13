@@ -11,7 +11,8 @@ use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::table::TableEnvelope;
 use finstack_quant_curve_fit::{
-    CurvePoint, CurveQuery, Effect, FittedModel, Outcome, PublishedCurve, fit,
+    ConstraintOutcome, ConstraintSummary, CurvePoint, CurveQuery, Effect, FittedModel, Outcome,
+    PublishedCurve, fit,
 };
 use serde_json::{Value, json};
 
@@ -665,4 +666,335 @@ fn a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does() {
     // The two cohorts are coupled through the shared effect and still do
     // not share a threshold: `B` is several times as dispersed as `A`.
     assert!(cohorts[1].scale.expect("huber") > 2.0 * cohorts[0].scale.expect("huber"));
+}
+
+/// A hypothetical observation of `cohort`, in a spec with no categorical
+/// term.
+fn row_of(cohort: &Value) -> Value {
+    json!({ "kind": "row", "cohort": cohort, "effects": [] })
+}
+
+/// `high - low` at least `gap`, or equal to it, at the fixed `points`.
+fn held(name: &str, sides: (Value, Value), points: &Value, pairing: &str, relation: &str) -> Value {
+    json!({
+        "kind": "compare", "name": name, "high": sides.0, "low": sides.1,
+        "grid": {
+            "column": "x",
+            "points": { "kind": "fixed", "values": points },
+            "pairing": pairing
+        },
+        "relation": relation, "gap": 0.0
+    })
+}
+
+/// Compare what a fit reports for one comparison with the reference rows
+/// in `expected`: every slack within `relative` of `size`, the same rows
+/// binding, and each multiplier where the reference has them, which is
+/// where the rows at their bound do not depend on one another.
+fn assert_rows(summary: &ConstraintSummary, expected: &Value, tolerance: &Value, size: f64) {
+    let name = summary.comparison.name.as_str();
+    assert_eq!(summary.outcome, ConstraintOutcome::Enforced {}, "{name}");
+    let slack = numbers(&expected["slack"]);
+    assert_eq!(summary.rows.len(), slack.len(), "{name}");
+    let relative = number(&tolerance["relative"]);
+    let binding = expected["binding"].as_array().expect("an array");
+    for (index, row) in summary.rows.iter().enumerate() {
+        assert!(
+            (row.slack - slack[index]).abs() <= relative * size,
+            "{name}[{index}]: slack {} against {}",
+            row.slack,
+            slack[index]
+        );
+        assert_eq!(
+            row.binding,
+            binding[index].as_bool().expect("a flag"),
+            "{name}[{index}]: slack {}",
+            row.slack
+        );
+    }
+    if let Some(multipliers) = expected.get("multiplier") {
+        let multipliers = numbers(multipliers);
+        let ours: Vec<f64> = summary.rows.iter().map(|row| row.multiplier).collect();
+        assert_close(
+            &ours,
+            &multipliers,
+            number(&tolerance["multiplier_relative"]),
+            name,
+        );
+    }
+}
+
+fn largest(values: &[f64]) -> f64 {
+    values
+        .iter()
+        .fold(0.0_f64, |size, value| size.max(value.abs()))
+}
+
+#[test]
+fn cohorts_held_in_order_equal_an_independent_quadratic_program() {
+    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let tolerance = &fixture["tolerance"];
+    let relative = number(&tolerance["relative"]);
+    let (inputs, expected) = (&fixture["order"]["inputs"], &fixture["order"]["expected"]);
+    let comparisons = inputs["comparisons"].as_array().expect("an array");
+    let constraints: Vec<Value> = comparisons
+        .iter()
+        .map(|comparison| {
+            let mut constraint = held(
+                comparison["name"].as_str().expect("a name"),
+                (row_of(&comparison["high"]), row_of(&comparison["low"])),
+                &inputs["grid"],
+                "same",
+                "ge",
+            );
+            constraint["gap"] = comparison["gap"].clone();
+            constraint
+        })
+        .collect();
+    let spec_json = json!({
+        "schema": "finstack_quant.curve_fit_spec/1",
+        "cohort": { "mode": "joint", "column": "rating", "levels": inputs["cohorts"] },
+        "response": { "column": "y", "transform": "identity", "unit": "bp" },
+        "weights": { "kind": "raw", "column": "w" },
+        "terms": [{
+            "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
+            "knots": { "kind": "fixed", "values": inputs["knots"] },
+            "scope": "per_cohort",
+            "penalties": [{ "kind": "curvature", "weight": "lambda" }]
+        }],
+        "loss": { "kind": "squared" },
+        "search": { "kind": "fixed", "values": {
+            "lambda": { "per_cohort": inputs["lambda"] }
+        } },
+        "control": {
+            "tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": constraints
+    });
+    let data = table(vec![
+        strings("rating", &names(&inputs["cohort"])),
+        floats("x", &numbers(&inputs["x"])),
+        floats("y", &numbers(&inputs["y"])),
+        floats("w", &numbers(&inputs["weight"])),
+    ]);
+    let model = fit(&spec(spec_json), &data).expect("fit");
+    let diagnostics = model.get_diagnostics();
+
+    let fitted = numbers(&expected["fitted"]);
+    assert_close(
+        &model.predict(&data).expect("predict"),
+        &fitted,
+        relative,
+        "fitted value",
+    );
+    // Each cohort's served curve, past both ends of its range, where the
+    // reference holds `x` to the range of the cohort's rows.
+    let published = model.publish(parse_iso_date("2026-06-30").expect("a date"));
+    let curve_grid = numbers(&expected["curve_grid"]);
+    for cohort in names(&inputs["cohorts"]) {
+        let served: Vec<f64> = curve_grid
+            .iter()
+            .map(|x| {
+                let query = CurveQuery {
+                    cohort: cohort.clone(),
+                    x: *x,
+                    levels: BTreeMap::new(),
+                };
+                published.value(&query).expect("a served value")
+            })
+            .collect();
+        assert_close(
+            &served,
+            &numbers(&expected["served"][cohort.as_str()]),
+            relative,
+            "served value",
+        );
+    }
+
+    let reports = expected["comparisons"].as_array().expect("an array");
+    assert_eq!(diagnostics.constraints.len(), reports.len());
+    let grid = numbers(&inputs["grid"]);
+    let mut binding = 0;
+    for (summary, report) in diagnostics.constraints.iter().zip(reports) {
+        let read_at: Vec<f64> = summary.rows.iter().map(|row| row.high_x).collect();
+        assert_eq!(read_at, grid);
+        assert_rows(summary, report, tolerance, largest(&fitted));
+        binding += summary.rows.iter().filter(|row| row.binding).count();
+    }
+    // The reference found the rows at their bound independent, which is
+    // what makes its multipliers the only ones.
+    assert_eq!(
+        binding,
+        expected["rows_at_bound"].as_u64().expect("a count") as usize
+    );
+    assert_eq!(expected["rows_at_bound"], expected["rank_of_rows_at_bound"]);
+    for cohort in &diagnostics.cohorts {
+        assert_eq!(cohort.outcome, Outcome::Converged {});
+        assert_eq!(cohort.binding_rows, Some(binding));
+    }
+}
+
+/// The constraints of the `shape` and `dense` cases: the curve not falling
+/// from one point of `rising` to the next, at most the cap at one point
+/// and equal to the pin at another.
+fn shape_constraints(inputs: &Value) -> Value {
+    let all = row_of(&json!("ALL"));
+    let constant = |value: &Value| json!({ "kind": "constant", "value": value });
+    json!([
+        held(
+            "rising",
+            (all.clone(), all.clone()),
+            &inputs["rising"],
+            "consecutive",
+            "ge"
+        ),
+        held(
+            "cap",
+            (constant(&inputs["cap"]["value"]), all.clone()),
+            &json!([inputs["cap"]["x"]]),
+            "same",
+            "ge",
+        ),
+        held(
+            "pinned",
+            (all, constant(&inputs["pin"]["value"])),
+            &json!([inputs["pin"]["x"]]),
+            "same",
+            "eq",
+        ),
+    ])
+}
+
+/// Fit one case of `constrained_fit.json` on a single curve under
+/// `constraints` and compare the curve with the reference.
+fn fit_shaped(case: &Value, loss: Value, constraints: Value, relative: f64) -> FittedModel {
+    let (inputs, expected) = (&case["inputs"], &case["expected"]);
+    let mut spec_json = pooled(&numbers(&inputs["knots"]), number(&inputs["lambda"]));
+    spec_json["loss"] = loss;
+    spec_json["constraints"] = constraints;
+    let data = xyw(
+        &numbers(&inputs["x"]),
+        &numbers(&inputs["y"]),
+        &numbers(&inputs["weight"]),
+    );
+    let model = fit(&spec(spec_json), &data).expect("fit");
+    converged(&model);
+    // Past both ends of the range, where the reference holds `x` to it.
+    assert_close(
+        &model
+            .predict(&x_only(&numbers(&expected["curve_grid"])))
+            .expect("predict"),
+        &numbers(&expected["served"]),
+        relative,
+        "served value",
+    );
+    model
+}
+
+#[test]
+fn a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program() {
+    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let tolerance = &fixture["tolerance"];
+    let relative = number(&tolerance["relative"]);
+    // `shape` has rows at their bound that are independent, so its
+    // multipliers are compared. `dense` has a grid twice as fine on a spline
+    // of nine knots, where they depend on one another: the curve and the
+    // slacks are unique and the multipliers are not, so the reference has
+    // none.
+    for (name, multipliers) in [("shape", true), ("dense", false)] {
+        let case = &fixture[name];
+        let (inputs, expected) = (&case["inputs"], &case["expected"]);
+        let model = fit_shaped(
+            case,
+            json!({ "kind": "squared" }),
+            shape_constraints(inputs),
+            relative,
+        );
+        let fitted = numbers(&expected["fitted"]);
+        let data = xyw(
+            &numbers(&inputs["x"]),
+            &numbers(&inputs["y"]),
+            &numbers(&inputs["weight"]),
+        );
+        assert_close(
+            &model.predict(&data).expect("predict"),
+            &fitted,
+            relative,
+            "fitted value",
+        );
+        let diagnostics = model.get_diagnostics();
+        let [rising, cap, pinned] = diagnostics.constraints.as_slice() else {
+            panic!("three constraints")
+        };
+        for (summary, report) in [(rising, "rising"), (cap, "cap"), (pinned, "pinned")] {
+            let report = &expected[report];
+            assert_eq!(report.get("multiplier").is_some(), multipliers, "{name}");
+            assert_rows(summary, report, tolerance, largest(&fitted));
+        }
+        let independent = expected["rows_at_bound"] == expected["rank_of_rows_at_bound"];
+        assert_eq!(independent, multipliers, "{name}");
+    }
+}
+
+#[test]
+fn a_huber_fit_held_rising_equals_the_reference_loop_and_an_independent_minimizer() {
+    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let tolerance = &fixture["tolerance"];
+    let relative = number(&tolerance["huber_relative"]);
+    let case = &fixture["huber"];
+    let (inputs, expected) = (&case["inputs"], &case["expected"]);
+    let all = row_of(&json!("ALL"));
+    let rising = held(
+        "rising",
+        (all.clone(), all),
+        &inputs["rising"],
+        "consecutive",
+        "ge",
+    );
+    let loss = json!({
+        "kind": "huber",
+        "multiple": inputs["multiple"],
+        "floor": inputs["floor"],
+        "burn_in": inputs["burn_in"]
+    });
+    let model = fit_shaped(case, loss, json!([rising]), relative);
+
+    let diagnostics = model.get_diagnostics();
+    let cohort = &diagnostics.cohorts[0];
+    // The scale and the threshold are those the fit froze before the rows
+    // were applied.
+    let scale = number(&expected["scale"]);
+    assert!((cohort.scale.expect("huber") - scale).abs() <= relative * scale);
+    let threshold = number(&expected["threshold"]);
+    assert!((cohort.threshold.expect("huber") - threshold).abs() <= relative * threshold);
+
+    let served = numbers(&expected["served"]);
+    let report = json!({
+        "slack": expected["rising"]["slack"],
+        "binding": expected["rising"]["binding"]
+    });
+    assert_rows(
+        &diagnostics.constraints[0],
+        &report,
+        &json!({ "relative": relative }),
+        largest(&served),
+    );
+    assert!(
+        diagnostics.constraints[0]
+            .rows
+            .iter()
+            .any(|row| row.binding)
+    );
+
+    // The independent part: a barrier method minimizing the Huber objective
+    // under the rows at the frozen threshold, with no reweighting.
+    assert_close(
+        &model
+            .predict(&x_only(&numbers(&expected["curve_grid"])))
+            .expect("predict"),
+        &numbers(&expected["minimizer_served"]),
+        number(&tolerance["minimizer_relative"]),
+        "minimizer value",
+    );
 }

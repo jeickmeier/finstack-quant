@@ -4,7 +4,7 @@
 
 **Implementation status:** Observed. A model spec names constraints, `fit` holds every problem to the rows they give, and the diagnostics report each comparison, in Rust, Python and WASM. The constrained minimum of [CURVE-FIT-008](08-constrained-minimum-and-solver-choice.md) is now reached by fits.
 
-**Validation status:** Checks executed on 2026-12-13: the crate's 194 tests, the Python and WASM host tests, and a cross-host golden that holds a constrained joint fit and a refused one. No constrained fit was compared with an independent solver; see Evidence.
+**Validation status:** Checks executed on 2026-12-13: the crate's 213 tests, the Python and WASM host tests, and a cross-host golden that holds a constrained joint fit and a refused one. Four constrained fits on fixed grids are compared with an outside quadratic programming routine, R's `mgcv::pcls`; see Measurements and Evidence.
 
 **Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
@@ -96,6 +96,17 @@ At each tolerance no row was left below `-1e-9`, at least one was within `1e-9` 
 
 **Cost** ([bench notes](../../../../finstack-quant/curve_fit/benches/README.md)). Joint fits of 5 and 20 cohorts held in order by a ladder on a union grid, 104 and 494 rows of which 15 and about 210 bind: 4.1 ms and 90 ms under squared loss against 0.65 ms and 5.0 ms without the ladder, and 11 ms and 419 ms under the Huber loss against 2.6 ms and 27 ms. One constrained solve is about 3.4 ms and 85 ms; the Huber fits make three and five.
 
+**Against an outside solver** ([fixture notes](../../../../finstack-quant/curve_fit/tests/data/reference/README.md)). Four synthetic fits solved in R by `mgcv::pcls` on rows R writes from its own basis. The tolerances in the right-hand column were written into the generator before the crate was run against its file. Differences are the worst over the case, relative to the largest fitted value, or for multipliers to the largest multiplier.
+
+| Case | Coefficients | Rows | Rows at their bound | Served and fitted values | Slacks | Multipliers | Tolerance |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| `order`: three cohorts, joint, two comparisons | 12 | 18 | 2, independent | 2.0e-15 | 1.1e-15 | 1.7e-13 | 1e-8; 1e-6 |
+| `shape`: one curve not falling, capped, pinned | 5 | 21 | 3, independent | 1.4e-14 | 6.5e-15 | 2.9e-11 | 1e-8; 1e-6 |
+| `dense`: the same, nine knots, a finer grid | 9 | 40 | 8, of rank 7 | 1.2e-13 | 3.3e-14 | Not unique | 1e-8 |
+| `huber`: one curve not falling, Huber loss | 5 | 19 | 1 | 1.2e-15 | 4.7e-16 | Not compared | 1e-7 |
+
+The same rows read as binding in the crate and in the reference in every case. In `dense` the largest slack of a row that binds is `1.4e-13` and the smallest of a row that does not is `1.6e-4`, so the count does not hang on the feasibility tolerance of `1e-9`. In `order` two grid points lie outside one cohort's range, where the reference holds `x` to the range before it evaluates. In `huber` the reference loop is a second implementation of the written procedure, the scale kept from the fit without rows included, so the first number shows two implementations agree; the independent part is base R's barrier method minimizing the Huber objective under the rows at the frozen threshold, from which the crate's curve differs by `1.2e-9` against a tolerance of `1e-4`. Inside the generator `pcls` agrees with a direct solve on the rows it leaves at their bound to rounding, and with the barrier method to `1.1e-7`, `9.3e-9` and `6.4e-6` on the three squared-loss cases, the last being the one with dependent rows.
+
 **The cross-host golden.** Two fitted cohorts, a shared categorical, Huber loss: 12 reweighted solves without constraints and 30 with three. The ladder gives 30 rows over the union of the two ranges, of which 5 bind; the gap inside the shared term binds at its one row; the monotone comparison does not bind.
 
 ## Limitations and failure behavior
@@ -103,7 +114,7 @@ At each tolerance no row was left below `-1e-9`, at least one was within `1e-9` 
 - A constraint holds at its grid points. Between them, and for a fixed grid beyond them, nothing holds it; `max_violation` is the measure.
 - `feasibility_tolerance` is absolute and cannot sit below the rounding of the fitted values. The second table shows it: `1e-9` against coefficients near `3.7e5` is about a dozen units in the last place, and the constrained minimum is refused by its own check. That computation error fails the whole `fit` call, the other cohorts of an independent fit included, where every other thing one cohort cannot support is an outcome.
 - Close to the pivot threshold the constrained reweighting contracts slowly: 7,745 solves for a tolerance of `1e-10` where the well-conditioned case takes 33. A budget set from unconstrained counts can run out.
-- No constrained fit was compared with an independent solver. The constrained minimum has its own checks in CURVE-FIT-008; what is added here is checked against direct evaluation of the served curves and against the unconstrained fit.
+- The outside solver covers four synthetic fits of at most three cohorts, each on a fixed list of points with no categorical term. The stepped grid and its merge rule, the expansion of a ladder, a template with a level or a mix, a shared term under rows and the `consecutive` pairing with a gap are checked against direct evaluation of the served curves and against the unconstrained fit, not against it.
 - Under `consecutive` with a gap that is not zero, the finer grid asks every eighth of an interval for an eighth of the gap, which is the grid's requirement only on the grid's own intervals. Beyond a fixed grid's points, and on an interval a range end splits, the number is larger than any row asks for.
 - `max_violation` of an equality at fixed points measures the whole range (see Rationale).
 - Multipliers are not unique when binding rows depend on one another, which a grid denser than the spline makes the normal case. They are those of the last solve, at its robustness weights.
@@ -123,9 +134,10 @@ At each tolerance no row was left below `-1e-9`, at least one was within `1e-9` 
 - Integration tests on synthetic cohorts, executed: an order across three cohorts holds at every grid row of the served curves, the shorter range's end and the knots among them, and binds where the shorter cohort is served flat; the reported violation equals a direct evaluation on the finer grid; an `average` template and a like-for-like template give different fits when the mixes differ; a ladder with `within`; a shared term cancels when both sides state it alike and moves every cohort when they do not; a curve held monotone, not negative and pinned; constraints that do not bind leave squared and Huber fits identical to the bit; a robust fit under binding rows converges inside its budget; independent cohorts each under their own constraints; the three skip reasons; infeasible rows, contradictory pins and a step too fine; and a constrained fit published and reloaded.
 - Spec tests, executed: the wire shape, unknown fields and tags, each structural rule, the joint-mode rule, and numbers that are not finite.
 - Hosts, executed: Python and WASM tests of a binding constraint, a skipped comparison, the two refusals and the spec's rules; a cross-host golden of a constrained joint fit and of a refused one, compared at `1e-12` relative.
+- Reference fixture, executed: three tests compare the four cases of `constrained_fit.json` with the crate at the tolerances the file states: the fitted and served values, each row's slack, which rows bind, the multipliers where the reference has them, and for the Huber case the scale, the threshold and the barrier minimizer's curve. The reference never forms the crate's coefficient layout, its grid, its whitening or its solver's problem; it shares the written rule that a served curve is flat outside its cohort's range, and under the Huber loss the written loop.
 - The served-value checks are independent of the rows: they read the published curve through `value`. They share the fit. The golden shows that the hosts agree and adds no reference.
 
-Not shown: real data; an independent solver's answer for any constrained fit; a host raising the computation error; a transform other than the identity; a constrained fit of more than 20 cohorts; and the reweighting's rate of contraction, which was counted and not derived.
+Not shown: real data; an outside solver's answer for a stepped grid, a ladder, a template with a level or a mix, a shared term under rows or more than three cohorts; a host raising the computation error, for which no spec was found that reaches it on every target; a transform other than the identity; a constrained fit of more than 20 cohorts; and the reweighting's rate of contraction, which was counted and not derived.
 
 ## Follow-up tracking
 

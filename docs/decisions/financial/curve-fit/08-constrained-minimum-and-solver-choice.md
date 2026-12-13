@@ -4,7 +4,7 @@
 
 **Implementation status:** Observed for one private function, `constrain`. Every fit of a spec that names a constraint reaches it through the fit under rows of [CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md), with the spec's `control.feasibility_tolerance`. When this record was first written the function had no caller; the measurements below are of the function alone.
 
-**Validation status:** Checks executed on 2026-12-13: the function's fourteen unit tests pass, and its results on 31 problems are identical to the bit on the native target and on wasm32. That comparison was taken before item 7 and the last sentence of item 6 were added; neither changes a program that has no empty row and is not made of equalities alone, and none of the 31 is either. See Evidence for what the tests are independent of.
+**Validation status:** Checks executed on 2026-12-13: the function's fourteen unit tests pass, and its results on 31 problems are identical to the bit on the native target and on wasm32. That comparison was taken before item 7 and the last sentence of item 6 were added; neither changes a program that has no empty row and is not made of equalities alone, and none of the 31 is either. On 2026-12-13 four fits whose rows come from a spec were compared with an outside quadratic programming routine, R's `mgcv::pcls`, through [CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md). See Evidence for what the tests are independent of.
 
 **Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
@@ -124,8 +124,9 @@ The active set as built formed its basis of held rows again each time it let a r
 - The tests were written after the first candidate, not before both as the implementation plan asks, and were then run over both without a difference in what they assert beyond each candidate's own rule for the row an infeasible program names.
 - The comparison of the two candidates and of the two targets was run from temporary code that this record's commit does not contain: a second solver behind the same signature, the same tests run over both, and a report of every coefficient's bits compared between a native test and a wasm32 test. The numbers above are copied from those runs.
 - The enumeration and the conditions of optimality are independent of the library and of the whitening. They share the unconstrained solve and the test's own assembly of `G`.
+- An outside solver, executed through `fit`: the [reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `constrained_fit.json` holds four fits whose programs are solved by `mgcv::pcls`, an active-set method that shares nothing with this function: 5 to 12 coefficients and 18 to 40 rows, with inequalities, a constant on either side, one equality, and in one program rows at their bound that depend on one another. The function's coefficients, slacks and binding rows agree with it to a few parts in `1e13`, and its multipliers to three parts in `1e11` where they are unique. The numbers are in CURVE-FIT-009.
 
-Not shown: real data; any tolerance factor or floor but the ones chosen; a host raising the computation error; and a wasm32 host other than Node. Programs whose rows come from a spec's constraints, constrained robust fits and joint fits with constraints between cohorts are in CURVE-FIT-009.
+Not shown: real data; a published example; an outside solver's answer for a program of more than 12 coefficients, for an infeasible program or for one near the pivot threshold; any tolerance factor or floor but the ones chosen; a host raising the computation error; and a wasm32 host other than Node. Programs whose rows come from a spec's constraints, constrained robust fits and joint fits with constraints between cohorts are in CURVE-FIT-009.
 
 ## Follow-up tracking
 

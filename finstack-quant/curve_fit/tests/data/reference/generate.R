@@ -2,8 +2,9 @@
 #
 # Run from this directory:  Rscript generate.R
 #
-# Writes spline_fit.json, categorical_fit.json, huber_fit.json and
-# serving_curve.json beside this script. Every input is a closed-form sequence, so no random-number generator
+# Writes spline_fit.json, categorical_fit.json, huber_fit.json,
+# serving_curve.json, joint_fit.json and constrained_fit.json beside this
+# script. Every input is a closed-form sequence, so no random-number generator
 # and no seed is involved. The expected values come from this script alone and
 # are never edited to match the crate's output; see README.md for what each
 # fixture is evidence of.
@@ -638,5 +639,473 @@ local({
         )
       )
     )
+  ))
+})
+
+# --------------------------------------------------------------------------
+# 6. Fits held by constraint rows: three cohorts held in order, one curve
+#    held rising, capped and pinned, the same on a grid denser than the
+#    spline, and a Huber fit held rising. The minimum under rows is
+#    mgcv::pcls, a quadratic programming routine this crate does not use.
+# --------------------------------------------------------------------------
+local({
+  # `x` held to the range a cohort was fitted on, as every evaluation is.
+  clamp <- function(x, range) pmin(pmax(x, range[1]), range[2])
+
+  # The minimizer of sum w (y - X theta)^2 / 2 plus the penalties under
+  # `rows %*% theta >= bound` and `pins %*% theta == pinned`, by mgcv::pcls.
+  # `penalties` lists each block with its zero-based offset and its weight.
+  # pcls takes the pinned values from `start`, which has to meet the pins and
+  # clear every row.
+  minimum_under <- function(X, y, w, penalties, rows, bound, start,
+                            pins = NULL, pinned = numeric(0)) {
+    stopifnot(all(rows %*% start > bound))
+    if (!is.null(pins)) {
+      stopifnot(max(abs(pins %*% start - pinned)) < 1e-12 * max(abs(pinned)))
+    }
+    pcls(list(
+      y = y, w = w, X = X,
+      C = if (is.null(pins)) matrix(0, 0, 0) else pins,
+      S = lapply(penalties, function(penalty) penalty$S),
+      off = sapply(penalties, function(penalty) penalty$off),
+      sp = sapply(penalties, function(penalty) penalty$weight),
+      p = start, Ain = rows, bin = bound
+    ))
+  }
+
+  # `minimum_under`, checked by two routes that share nothing with pcls
+  # before anything is returned: a direct solve with the rows pcls leaves at
+  # their bound taken as equalities, and stats::constrOptim, a barrier
+  # method that keeps no set of rows. Returns the coefficients, each row's
+  # slack, which rows are at their bound, and the multipliers `mu` of
+  # H theta - g = sum of each row times its multiplier, where those are
+  # unique: when the rows at their bound do not depend on one another.
+  held <- function(X, y, w, penalties, rows, bound, start,
+                   pins = NULL, pinned = numeric(0)) {
+    theta <- minimum_under(X, y, w, penalties, rows, bound, start, pins, pinned)
+    q <- ncol(X)
+    H <- t(X) %*% (w * X)
+    for (penalty in penalties) {
+      at <- penalty$off + seq_len(nrow(penalty$S))
+      H[at, at] <- H[at, at] + penalty$weight * penalty$S
+    }
+    g <- as.numeric(t(X) %*% (w * y))
+    size <- max(abs(theta))
+    slack <- as.numeric(rows %*% theta - bound)
+    binding <- abs(slack) < 1e-9
+    # Something binds, nothing is broken, and no row sits close to its bound
+    # without being at it: which rows bind does not hang on a tolerance.
+    stopifnot(any(binding), all(slack > -1e-9), !any(slack >= 1e-9 & slack < 1e-6))
+
+    # Route 1: the rows at their bound and the pins as equalities, solved in
+    # the null space of their normals.
+    active <- rbind(pins, rows[binding, , drop = FALSE])
+    level <- c(pinned, bound[binding])
+    parts <- svd(active, nv = q)
+    rank <- sum(parts$d > 1e-10 * parts$d[1])
+    kept <- seq_len(rank)
+    direct <- as.numeric(
+      parts$v[, kept, drop = FALSE] %*%
+        ((t(parts$u[, kept, drop = FALSE]) %*% level) / parts$d[kept])
+    )
+    if (rank < q) {
+      Z <- parts$v[, -kept, drop = FALSE]
+      direct <- direct +
+        as.numeric(Z %*% solve(t(Z) %*% H %*% Z, t(Z) %*% (g - H %*% direct)))
+    }
+    stopifnot(max(abs(direct - theta)) < 1e-9 * size)
+
+    gradient <- as.numeric(H %*% theta - g)
+    multipliers <- NULL
+    if (rank == nrow(active)) {
+      mu <- as.numeric(solve(active %*% t(active), active %*% gradient))
+      stopifnot(max(abs(t(active) %*% mu - gradient)) < 1e-9 * max(abs(g)))
+      of_rows <- numeric(nrow(rows))
+      of_rows[binding] <- mu[length(pinned) + seq_len(sum(binding))]
+      # A row at its bound pushes on the fit.
+      stopifnot(all(of_rows[binding] > 0))
+      multipliers <- list(pins = mu[seq_along(pinned)], rows = of_rows)
+    }
+
+    # Route 2: the barrier method, in the null space of the pins.
+    base <- rep(0, q)
+    span <- diag(q)
+    if (!is.null(pins)) {
+      parts <- svd(pins, nv = q)
+      fixed <- seq_len(nrow(pins))
+      base <- as.numeric(parts$v[, fixed, drop = FALSE] %*% ((t(parts$u) %*% pinned) / parts$d))
+      span <- parts$v[, -fixed, drop = FALSE]
+    }
+    full <- function(u) base + as.numeric(span %*% u)
+    barrier <- constrOptim(
+      as.numeric(t(span) %*% (start - base)),
+      function(u) as.numeric(full(u) %*% H %*% full(u) / 2 - g %*% full(u)),
+      function(u) as.numeric(t(span) %*% (H %*% full(u) - g)),
+      ui = rows %*% span, ci = bound - as.numeric(rows %*% base),
+      method = "BFGS", outer.eps = 1e-14, outer.iterations = 500,
+      control = list(reltol = 1e-15, maxit = 5000)
+    )
+    stopifnot(barrier$convergence == 0)
+    # The barrier method is the looser route, and looser still where the
+    # rows at their bound depend on one another. It is here to show that
+    # no other set of rows gives a lower minimum, which would move the
+    # answer by the size of a slack, not by 1e-5.
+    stopifnot(max(abs(full(barrier$par) - theta)) < 1e-5 * size)
+
+    list(
+      theta = theta, slack = slack, binding = binding, multipliers = multipliers,
+      rank = rank, at_bound = nrow(active),
+      free = as.numeric(solve(H, g))
+    )
+  }
+
+  # What a comparison's rows are expected to report. `I()` keeps a single
+  # row an array in the file.
+  report <- function(slack, binding, multiplier = NULL) {
+    rows <- list(slack = I(slack), binding = I(binding))
+    if (!is.null(multiplier)) rows$multiplier <- I(multiplier)
+    rows
+  }
+
+  # ---- order: three cohorts fitted jointly, a spline each, held in order.
+  order_case <- local({
+    cohorts <- c("A", "B", "C")
+    ranges <- list(A = c(0.5, 12), B = c(0.5, 11), C = c(1, 12))
+    knots <- c(1, 3, 6, 10)
+    lambda <- c(A = 2, B = 0.5, C = 1)
+    per_cohort <- 36
+    k <- length(knots)
+    parts <- lapply(seq_along(cohorts), function(c) {
+      j <- seq_len(per_cohort)
+      range <- ranges[[c]]
+      x <- range[1] + (range[2] - range[1]) * golden(j + 3 * c)
+      x[1] <- range[1]
+      x[2] <- range[2]
+      # B starts below A and crosses it near x = 2.3; C lies five above B
+      # but for a dip around x = 6 that brings it within two.
+      curve <- switch(c,
+        100 + 12 * log1p(x),
+        97 + 14.5 * log1p(x),
+        102 + 14.5 * log1p(x) - 5 * exp(-(x - 6)^2 / 2)
+      )
+      data.frame(
+        cohort = cohorts[c], x = x,
+        y = curve + 0.9 * sin(1.3 * (j + 40 * c)),
+        w = 0.5 + ((j * 5 + c) %% 7) / 3,
+        stringsAsFactors = FALSE
+      )
+    })
+    # Interleaved, so the rows of a cohort are not contiguous in the table.
+    data <- do.call(rbind, parts)[order(rep(seq_len(per_cohort), 3)), ]
+    smooths <- lapply(cohorts, function(c) cr_smooth(data$x[data$cohort == c], knots))
+    names(smooths) <- cohorts
+    own <- lapply(seq_along(cohorts), function(c) (c - 1) * k + seq_len(k))
+    names(own) <- cohorts
+    X <- matrix(0, nrow(data), 3 * k)
+    for (c in cohorts) X[data$cohort == c, own[[c]]] <- smooths[[c]]$X
+    penalties <- lapply(cohorts, function(c) {
+      list(S = smooths[[c]]$S[[1]], off = own[[c]][1] - 1, weight = lambda[[c]])
+    })
+    # A cohort's served curve at `at`, as a row over every coefficient.
+    served_row <- function(c, at) {
+      row <- matrix(0, length(at), 3 * k)
+      row[, own[[c]]] <- PredictMat(smooths[[c]], data.frame(x = clamp(at, ranges[[c]])))
+      row
+    }
+    # 0.7 lies below the range of C and 11.5 above that of B, where each is
+    # served flat.
+    grid <- c(0.7, 1, 2, 3, 4.5, 6, 8, 10, 11.5)
+    comparisons <- list(
+      list(name = "b_over_a", high = "B", low = "A", gap = 0),
+      list(name = "c_over_b", high = "C", low = "B", gap = 3)
+    )
+    rows <- do.call(rbind, lapply(comparisons, function(comparison) {
+      served_row(comparison$high, grid) - served_row(comparison$low, grid)
+    }))
+    bound <- rep(sapply(comparisons, function(comparison) comparison$gap), each = length(grid))
+    result <- held(
+      X, data$y, data$w, penalties, rows, bound,
+      start = rep(c(0, 10, 20), each = k)
+    )
+    stopifnot(!is.null(result$multipliers))
+    # Unheld, both orders are broken.
+    free_slack <- matrix(rows %*% result$free - bound, ncol = 2)
+    stopifnot(all(apply(free_slack, 2, min) < -0.5))
+
+    curve_grid <- seq(0, 13, by = 0.5)
+    reports <- lapply(seq_along(comparisons), function(index) {
+      at <- (index - 1) * length(grid) + seq_along(grid)
+      report(result$slack[at], result$binding[at], result$multipliers$rows[at])
+    })
+    list(
+      inputs = list(
+        cohorts = cohorts, knots = knots, lambda = as.list(lambda),
+        cohort = data$cohort, x = data$x, y = data$y, weight = data$w,
+        grid = grid, comparisons = comparisons
+      ),
+      expected = list(
+        knot_values = lapply(own, function(at) result$theta[at]),
+        fitted = as.numeric(X %*% result$theta),
+        curve_grid = curve_grid,
+        served = lapply(
+          setNames(cohorts, cohorts),
+          function(c) as.numeric(served_row(c, curve_grid) %*% result$theta)
+        ),
+        comparisons = reports,
+        rows_at_bound = result$at_bound,
+        rank_of_rows_at_bound = result$rank,
+        least_free_slack = as.list(setNames(apply(free_slack, 2, min), c("b_over_a", "c_over_b")))
+      )
+    )
+  })
+
+  # ---- shape and dense: one curve held rising from each grid point to the
+  # next, capped at its long end and pinned at its short end.
+  shaped <- function(knots, lambda, depth, width, step) {
+    n <- 60
+    i <- seq_len(n)
+    x <- 0.5 + 9.5 * golden(i + 2)
+    x[1] <- 0.5
+    x[2] <- 10
+    y <- 40 + 12 * log1p(x) - depth * exp(-(x - 6)^2 / width) + 1.1 * sin(2.3 * i)
+    w <- 0.75 + ((i * 5) %% 3) / 2
+    sm <- cr_smooth(x, knots)
+    at <- function(points) PredictMat(sm, data.frame(x = clamp(points, range(x))))
+    rising <- seq(0.5, 10, by = step)
+    cap <- list(x = 10, value = 66.5)
+    pin <- list(x = 0.5, value = 46)
+    # The cap is the high side, so its row is minus the curve's.
+    rows <- rbind(at(rising[-1]) - at(rising[-length(rising)]), -at(cap$x))
+    bound <- c(rep(0, length(rising) - 1), -cap$value)
+    result <- held(
+      sm$X, y, w, list(list(S = sm$S[[1]], off = 0, weight = lambda)), rows, bound,
+      # A line through the pin that rises and stays under the cap.
+      start = pin$value + 1.5 * (knots - pin$x),
+      pins = at(pin$x), pinned = pin$value
+    )
+    steps <- seq_len(length(rising) - 1)
+    # Unheld, the curve falls into the dip, ends above the cap and starts
+    # off the pin.
+    stopifnot(min(rows[steps, ] %*% result$free) < -0.1)
+    stopifnot(at(cap$x) %*% result$free > cap$value + 1)
+    stopifnot(abs(at(pin$x) %*% result$free - pin$value) > 0.5)
+
+    curve_grid <- seq(0, 11, by = 0.25)
+    multiplier <- result$multipliers
+    list(
+      inputs = list(
+        x = x, y = y, weight = w, knots = knots, lambda = lambda,
+        rising = rising, cap = cap, pin = pin
+      ),
+      expected = list(
+        knot_values = result$theta,
+        fitted = as.numeric(sm$X %*% result$theta),
+        curve_grid = curve_grid,
+        served = as.numeric(at(curve_grid) %*% result$theta),
+        rising = report(result$slack[steps], result$binding[steps], multiplier$rows[steps]),
+        cap = report(
+          result$slack[-steps], result$binding[-steps],
+          if (is.null(multiplier)) NULL else multiplier$rows[-steps]
+        ),
+        pinned = report(
+          as.numeric(at(pin$x) %*% result$theta) - pin$value, TRUE, multiplier$pins
+        ),
+        rows_at_bound = result$at_bound,
+        rank_of_rows_at_bound = result$rank
+      )
+    )
+  }
+  shape_case <- shaped(knots = c(1, 2.5, 5, 7.5, 9.5), lambda = 0.4, depth = 7, width = 1.5, step = 0.5)
+  stopifnot(shape_case$expected$rank_of_rows_at_bound == shape_case$expected$rows_at_bound)
+  # Nine knots and a grid twice as fine: the held curve is flat over more
+  # grid points than a cubic piece can be without being constant, so the
+  # rows at their bound depend on one another and the multipliers are not
+  # unique. The coefficients and the slacks are.
+  dense_case <- shaped(knots = c(1, 2, 3, 4, 5, 6, 7, 8, 9.5), lambda = 0.05, depth = 12, width = 3, step = 0.25)
+  stopifnot(dense_case$expected$rank_of_rows_at_bound < dense_case$expected$rows_at_bound)
+
+  # ---- huber: the loop of fixture 3 without rows, then under rows with the
+  # threshold it froze.
+  huber_case <- local({
+    n <- 60
+    i <- seq_len(n)
+    x <- 0.5 + 9.5 * golden(i + 2)
+    x[1] <- 0.5
+    x[2] <- 10
+    y <- 40 + 12 * log1p(x) - 7 * exp(-(x - 6)^2 / 1.5) + 1.1 * sin(2.3 * i)
+    outliers <- c(9, 21, 34, 47, 55)
+    y[outliers] <- y[outliers] + c(45, -60, 70, -35, 50)
+    w <- 0.75 + ((i * 5) %% 3) / 2
+    knots <- c(1, 2.5, 5, 7.5, 9.5)
+    lambda <- 0.4
+    multiple <- 1.345
+    floor_value <- 0.01
+    burn_in <- 4
+    tolerance <- 1e-10
+    max_iterations <- 200
+
+    sm <- cr_smooth(x, knots)
+    X <- sm$X
+    K <- sm$S[[1]]
+    at <- function(points) PredictMat(sm, data.frame(x = clamp(points, range(x))))
+    rising <- seq(0.5, 10, by = 0.5)
+    rows <- at(rising[-1]) - at(rising[-length(rising)])
+    bound <- rep(0, nrow(rows))
+
+    weighted_median <- function(values, weights) {
+      order_index <- order(values)
+      cumulative <- cumsum(weights[order_index])
+      half <- cumulative[length(cumulative)] / 2
+      values[order_index][which(cumulative >= half)[1]]
+    }
+    scale_of <- function(residuals) {
+      centre <- weighted_median(residuals, w)
+      1.4826 * weighted_median(abs(residuals - centre), w)
+    }
+    solve_at <- function(omega) {
+      as.numeric(solve(t(X) %*% (w * omega * X) + lambda * K, t(X) %*% (w * omega * y)))
+    }
+
+    # Without rows, as in fixture 3.
+    theta <- solve_at(rep(1, n))
+    sigma <- scale_of(y - X %*% theta)
+    free_iterations <- NA
+    omega <- rep(1, n)
+    for (k in seq_len(max_iterations)) {
+      r <- as.numeric(y - X %*% theta)
+      delta <- max(floor_value, multiple * sigma)
+      omega <- pmin(1, delta / abs(r))
+      theta_new <- solve_at(omega)
+      if (k <= burn_in) {
+        sigma <- scale_of(y - X %*% theta_new)
+      } else if (max(abs(theta_new - theta)) <= tolerance * max(abs(theta_new))) {
+        theta <- theta_new
+        free_iterations <- k
+        break
+      }
+      theta <- theta_new
+    }
+    stopifnot(!is.na(free_iterations))
+    delta <- max(floor_value, multiple * sigma)
+    # Unheld, the robust curve falls into the dip.
+    stopifnot(min(rows %*% theta) < -0.1)
+
+    # Under rows: the rows applied to the last solve, then reweighting at
+    # the frozen threshold until the coefficients stop moving.
+    under <- function(omega) {
+      minimum_under(
+        X, y, w * omega, list(list(S = K, off = 0, weight = lambda)), rows, bound,
+        start = 46 + 1.5 * (knots - 0.5)
+      )
+    }
+    theta_held <- under(omega)
+    held_iterations <- NA
+    for (k in seq_len(max_iterations)) {
+      omega <- pmin(1, delta / abs(as.numeric(y - X %*% theta_held)))
+      theta_new <- under(omega)
+      done <- max(abs(theta_new - theta_held)) <= tolerance * max(abs(theta_new))
+      theta_held <- theta_new
+      if (done) {
+        held_iterations <- k
+        break
+      }
+    }
+    stopifnot(!is.na(held_iterations))
+    slack <- as.numeric(rows %*% theta_held)
+    binding <- abs(slack) < 1e-9
+    stopifnot(any(binding), all(slack > -1e-9), !any(slack >= 1e-9 & slack < 1e-6))
+
+    # Independent route to the same point: with the threshold frozen the
+    # loop minimizes one convex function under the rows. Minimize it with
+    # a barrier method that knows nothing of reweighting or of sets of rows.
+    huber <- function(r) ifelse(abs(r) <= delta, r^2 / 2, delta * (abs(r) - delta / 2))
+    objective <- function(theta) {
+      r <- as.numeric(y - X %*% theta)
+      sum(w * huber(r)) + lambda / 2 * as.numeric(t(theta) %*% K %*% theta)
+    }
+    gradient <- function(theta) {
+      r <- as.numeric(y - X %*% theta)
+      as.numeric(-t(X) %*% (w * pmax(-delta, pmin(delta, r))) + lambda * K %*% theta)
+    }
+    minimized <- constrOptim(
+      46 + 1.5 * (knots - 0.5), objective, gradient, ui = rows, ci = bound,
+      method = "BFGS", outer.eps = 1e-14, outer.iterations = 1000,
+      control = list(reltol = 1e-15, maxit = 5000)
+    )
+    stopifnot(minimized$convergence == 0)
+    stopifnot(max(abs(minimized$par - theta_held)) < 1e-5 * max(abs(theta_held)))
+
+    curve_grid <- seq(0, 11, by = 0.25)
+    list(
+      inputs = list(
+        x = x, y = y, weight = w, knots = knots, lambda = lambda,
+        multiple = multiple, floor = floor_value, burn_in = burn_in,
+        tolerance = tolerance, max_iterations = max_iterations, rising = rising
+      ),
+      expected = list(
+        scale = sigma,
+        threshold = delta,
+        iterations = list(without_rows = free_iterations, under_rows = held_iterations),
+        knot_values = theta_held,
+        minimizer_knot_values = minimized$par,
+        curve_grid = curve_grid,
+        served = as.numeric(at(curve_grid) %*% theta_held),
+        minimizer_served = as.numeric(at(curve_grid) %*% minimized$par),
+        rising = report(slack, binding)
+      )
+    )
+  })
+
+  write_fixture("constrained_fit", list(
+    provenance = provenance(paste(
+      "mgcv::smoothCon builds each cr basis and penalty; a served curve is",
+      "the basis at x held to the range of the cohort's rows. Each constraint",
+      "row is written from those served rows: the high side minus the low",
+      "side at a listed point, at least the gap. mgcv::pcls minimizes the",
+      "penalized weighted sum of squares under the rows (a pin as an",
+      "equality), from a start that clears every row. Before a case is",
+      "written the generator requires the answer within 1e-9 of a direct",
+      "solve that takes the rows at their bound as equalities, and within",
+      "1e-5 of stats::constrOptim, a barrier method. Multipliers are those",
+      "of H theta - g = sum of each row times its multiplier, with H the",
+      "penalized weighted cross-product and g the weighted cross-product",
+      "with the response; they are written only where the rows at their",
+      "bound do not depend on one another. The huber case repeats in R the",
+      "reweighting loop of huber_fit.json without rows, then applies the",
+      "rows to its last solve and reweights at the frozen threshold, with",
+      "pcls as the minimum under rows; minimizer_knot_values is",
+      "stats::constrOptim (BFGS, analytic gradient) minimizing",
+      "sum w rho(y - X theta) + lambda/2 theta' K theta under the rows at",
+      "that threshold, with rho the Huber function."
+    )),
+    tolerance = list(
+      relative = 1e-8,
+      multiplier_relative = 1e-6,
+      huber_relative = 1e-7,
+      minimizer_relative = 1e-4,
+      rationale = paste(
+        "Set before the crate was compared. pcls is an active-set method:",
+        "its answer is the exact minimizer on the rows it holds, to rounding,",
+        "and the generator requires 1e-9 against a direct solve. The crate's",
+        "solver is an interior-point method run at 1e-3 times the spec's",
+        "feasibility tolerance of 1e-9, relative to the size of the program,",
+        "so 1e-8 relative, the tolerance of the other squared-loss fixtures,",
+        "leaves room for both. A multiplier is a coordinate of the gradient,",
+        "which the interior point resolves relative to cross-products in the",
+        "thousands while a multiplier here is of order one to ten: 1e-6 of",
+        "the largest multiplier. The Huber loops stop at 1e-10 relative and",
+        "contract, as in huber_fit.json: 1e-7. The barrier minimizer stops",
+        "on a function-value criterion; the generator requires it within",
+        "1e-5 of the loop and the test allows 1e-4."
+      ),
+      iterations = paste(
+        "Recorded for information and not asserted: the two",
+        "implementations may stop one solve apart."
+      )
+    ),
+    order = order_case,
+    shape = shape_case,
+    dense = dense_case,
+    huber = huber_case
   ))
 })

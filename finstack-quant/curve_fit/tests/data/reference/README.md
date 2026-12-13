@@ -1,6 +1,6 @@
 # Reference fixtures for the fit
 
-Five fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
+Six fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
 `mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
 expected result that this crate did not compute.
 [`../../reference.rs`](../../reference.rs) reads the inputs from each
@@ -21,6 +21,7 @@ and no seed is involved.
 | `categorical_fit.json` | A direct solve of the Karush-Kuhn-Tucker system in base R, with the sum-to-zero constraint carried by a Lagrange multiplier | The weighted sum-to-zero coding, the ridge on level effects and the base curve of a fit with a categorical term | 1e-8 relative |
 | `huber_fit.json` | The reweighting loop written again in R, and `stats::optim` (BFGS with an analytic gradient) minimizing the Huber objective at the frozen threshold | The scale, the threshold and the fixed point of the Huber loop | 1e-7 relative for the loop, 1e-4 for the minimizer |
 | `joint_fit.json` | A direct solve of the Karush-Kuhn-Tucker system of two cohorts with a spline each and one shared level effect, the degrees of freedom by block through a null-space basis, and the reweighting loop written again in R with one scale per cohort, checked by `stats::optim` at the frozen thresholds | The layout of a joint fit, the shared coding on the pooled fitting weights, the single entry of the shared penalty, the split of the degrees of freedom and the per-cohort Huber scale | 1e-8 relative under squared loss, 1e-7 for the loop |
+| `constrained_fit.json` | `mgcv::pcls`, a quadratic programming routine, on rows written from R's own served curves; each answer checked in the generator by a direct solve on the rows left at their bound and by `stats::constrOptim`. Under the Huber loss, the reweighting loop written again in R with `pcls` under the rows, and `stats::constrOptim` minimizing the Huber objective under the rows at the frozen threshold | The rows a comparison gives, the flat range rule inside a row, the minimum under rows, each row's slack, which rows bind and their multipliers, and the fixed point of a Huber fit under rows | 1e-8 relative under squared loss, 1e-6 of the largest multiplier, 1e-7 relative for the loop, 1e-4 for the minimizer |
 | `serving_curve.json` | The constrained solve of `categorical_fit.json`, then base R `stats::splinefun(method = "natural")` through the fitted curve's values at the nodes, clamped to the range | The natural cubic interpolation that serves a published curve, the flat range rule in serving, and the tabulation at the knots and range ends | 1e-12 relative for the interpolation of stored node values; 1e-8 relative for the crate's own fit served |
 
 ## What each comparison shows, and what it does not
@@ -73,8 +74,34 @@ and no seed is involved.
   from the Huber objective. It takes the frozen threshold from the loop, so
   it is evidence for the fixed point, not for the scale.
 
-The iteration count in `huber_fit.json` is recorded for information and is
-not asserted: the stop test compares a rounded quantity with the tolerance,
+- **Fits under constraint rows.** `constrained_fit.json` holds four cases.
+  `order` is a joint fit of three cohorts, a spline each, with the second
+  held at or above the first and the third at least three above the second
+  at nine listed points, two of which lie outside one cohort's range.
+  `shape` is one curve held from falling between twenty listed points, held
+  at or below a cap at its long end and pinned to a value at its short end.
+  `dense` is the same on nine knots and a grid twice as fine, where the rows
+  left at their bound depend on one another. `huber` is one curve under the
+  Huber loss held from falling. The reference writes each row from `mgcv`'s
+  own basis at `x` held to the range of the cohort's rows, and never forms
+  the crate's coefficient layout, its grids, its whitening or its solver's
+  problem. `pcls` is an active-set method on the least squares problem;
+  the crate's solver is an interior-point method on the whitened normal
+  equations. Agreement is evidence for the rows, the minimum, the slacks
+  and which rows bind, and in `order` and `shape`, where the rows at their
+  bound are independent, for the multipliers. `dense` has no multipliers in
+  the file because they are not unique there. The tolerances were written
+  into the generator before the crate was run against the file. For `huber`
+  the same qualification applies as for the Huber fit below: the loop is a
+  second implementation of one written procedure, the scale kept from the
+  fit without rows included, and the barrier minimizer is evidence for the
+  fixed point at the frozen threshold, not for the scale. Every grid in the
+  file is a fixed list of points and no template names a level: the stepped
+  grid, the expansion of a ladder, templates with a level or a mix, and a
+  shared term under rows are not covered.
+
+The iteration counts in `huber_fit.json` and `constrained_fit.json` are
+recorded for information and are not asserted: the stop test compares a rounded quantity with the tolerance,
 so two implementations may differ by one solve.
 
 The Python and WASM tests fit `categorical_fit.json` and serve
@@ -88,7 +115,8 @@ from three hosts, not three.
 Rscript generate.R
 ```
 
-Run it from this directory. It needs `mgcv` and `jsonlite`. The script stops
-if one of its own cross-checks fails. Expected values come from the script
+Run it from this directory. It needs `mgcv` and `jsonlite`. It writes every
+fixture, and a run that changes none of them leaves the files as they are
+to the byte. The script stops if one of its own cross-checks fails. Expected values come from the script
 alone: a difference from the crate is a finding to investigate, never a
 reason to edit a fixture.
