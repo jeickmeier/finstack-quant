@@ -204,7 +204,7 @@ Publication-expiry quoting is supported as an explicit alternative to reference-
 
 - [Inflation option implementation](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/types.rs) and [model adapter](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/pricer.rs): information expiry, deterministic proxy and kernel dispatch.
 - [Inflation option metrics](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/mod.rs) and [inflation01](../../../../finstack-quant/valuations/rates/src/inflation_cap_floor/metrics/inflation01.rs): selected bump/reprice channels.
-- [Pricing tests](../../../../finstack-quant/valuations/rates/tests/inflation_cap_floor/pricing.rs): formula and information-state behavior. [Production inflation audit](../../../../finstack-quant/valuations/tests/production_inflation_audit.rs): cross-product convention evidence, not independent model certification.
+- [Pricing tests](../../../../finstack-quant/valuations/rates/tests/inflation_cap_floor/pricing.rs): formula and information-state behavior. [Production inflation audit](../../../../finstack-quant/valuations/tests/valuations/production_inflation_audit.rs): cross-product convention evidence, not independent model certification.
 - [Inflation references](../../../REFERENCES.md#deacon-derry-mirfendereski-2004), [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900).
 
 ### Reconciliation evidence

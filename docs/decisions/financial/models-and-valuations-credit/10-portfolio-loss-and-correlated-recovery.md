@@ -266,7 +266,7 @@ Semi-analytic finite-pool convolution is supported elsewhere for tranches; impor
 
 ## Evidence
 
-Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [Recovery implementations](../../../../finstack-quant/models/src/correlation/recovery). [portfolio_loss.rs tests](../../../../finstack-quant/models/tests/portfolio_loss.rs) and inline tests locate deterministic streams, formulas/moments and fractional tail-mass checks; they are not a portfolio loss model validation. References: [QRM](../../../REFERENCES.md#mcneil-frey-embrechts-qrm), [recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery), [Student-t mixtures](../../../REFERENCES.md#demarta-mcneil-2005-t-copula) and [empirical expected shortfall](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
+Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [Recovery implementations](../../../../finstack-quant/models/src/correlation/recovery). [portfolio_loss.rs tests](../../../../finstack-quant/models/tests/models/portfolio_loss.rs) and inline tests locate deterministic streams, formulas/moments and fractional tail-mass checks; they are not a portfolio loss model validation. References: [QRM](../../../REFERENCES.md#mcneil-frey-embrechts-qrm), [recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery), [Student-t mixtures](../../../REFERENCES.md#demarta-mcneil-2005-t-copula) and [empirical expected shortfall](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
 
 Current routes: [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs),

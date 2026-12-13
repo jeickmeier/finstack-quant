@@ -235,4 +235,4 @@ factor-Brinson economic conventions remain separately scoped.
 
 ## Implementation evidence
 
-[regression.rs](../../../../finstack-quant/analytics/src/regression.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.
+[regression.rs](../../../../finstack-quant/analytics/src/regression.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.

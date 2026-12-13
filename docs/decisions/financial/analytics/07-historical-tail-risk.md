@@ -286,4 +286,4 @@ establishes favorable absolute performance.
 
 ## Implementation evidence
 
-[risk_metrics/tail_risk.rs](../../../../finstack-quant/analytics/src/risk_metrics/tail_risk.rs), [performance/scalar.rs](../../../../finstack-quant/analytics/src/performance/scalar.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.
+[risk_metrics/tail_risk.rs](../../../../finstack-quant/analytics/src/risk_metrics/tail_risk.rs), [performance/scalar.rs](../../../../finstack-quant/analytics/src/performance/scalar.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.

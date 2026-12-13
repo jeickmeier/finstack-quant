@@ -114,7 +114,7 @@ The exact applicability list depends on product/provider registration. This reco
 
 ## Evidence
 
-Owning sources are [valuation.rs](../../../../finstack-quant/portfolio/src/valuation.rs), [executor.rs](../../../../finstack-quant/portfolio/src/evaluation/executor.rs), [plan.rs](../../../../finstack-quant/portfolio/src/evaluation/plan.rs), [state.rs](../../../../finstack-quant/portfolio/src/evaluation/state.rs) and [error.rs](../../../../finstack-quant/portfolio/src/error.rs). Inspected [fallback tests](../../../../finstack-quant/portfolio/tests/valuation_fallback.rs) distinguish strict PV-only, retained canonical details, degraded risk and caller metadata. [Evaluation-plan tests](../../../../finstack-quant/portfolio/tests/evaluation_plan.rs) locate per-position narrowing and explicit empty-menu contracts. These use behavioral probes; they are not numerical model accuracy evidence.
+Owning sources are [valuation.rs](../../../../finstack-quant/portfolio/src/valuation.rs), [executor.rs](../../../../finstack-quant/portfolio/src/evaluation/executor.rs), [plan.rs](../../../../finstack-quant/portfolio/src/evaluation/plan.rs), [state.rs](../../../../finstack-quant/portfolio/src/evaluation/state.rs) and [error.rs](../../../../finstack-quant/portfolio/src/error.rs). Inspected [fallback tests](../../../../finstack-quant/portfolio/tests/portfolio/valuation_fallback.rs) distinguish strict PV-only, retained canonical details, degraded risk and caller metadata. [Evaluation-plan tests](../../../../finstack-quant/portfolio/tests/portfolio/evaluation_plan.rs) locate per-position narrowing and explicit empty-menu contracts. These use behavioral probes; they are not numerical model accuracy evidence.
 
 ## Follow-up tracking
 

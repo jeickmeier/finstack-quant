@@ -52,7 +52,7 @@ Calendar-aware daily grids, elapsed-time volatility scaling, ragged panels, perc
 - [src/credit/calibration/calibrator.rs](../../../../finstack-quant/factor/src/credit/calibration/calibrator.rs) — inspected implementation.
 - [src/credit/units.rs](../../../../finstack-quant/factor/src/credit/units.rs) — inspected implementation.
 
-[Calibration tests](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) and [integration tests](../../../../finstack-quant/factor/tests/credit_calibration.rs) passed against current behavior, including complete observations, basis-point conversions, DTS and duration requirements. Qualify business-calendar gaps, exact anchor equality and the selected minimum working sample.
+[Calibration tests](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) and [integration tests](../../../../finstack-quant/factor/tests/factor/credit_calibration.rs) passed against current behavior, including complete observations, basis-point conversions, DTS and duration requirements. Qualify business-calendar gaps, exact anchor equality and the selected minimum working sample.
 
 [Ben Dor DTS](../../../REFERENCES.md#ben-dor-2007-dts) is the catalogued duration-times-spread convention reference; it does not independently validate this weighted sequential factor-construction algorithm.
 

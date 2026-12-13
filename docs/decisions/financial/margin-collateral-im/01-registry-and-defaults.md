@@ -49,7 +49,7 @@ Embedded assets and all parser/merge paths were inspected. Existing registry tes
 
 Implementation and data: [src/registry/mod.rs](../../../../finstack-quant/margin/src/registry/mod.rs), [src/registry/embedded.rs](../../../../finstack-quant/margin/src/registry/embedded.rs), [src/registry/merge.rs](../../../../finstack-quant/margin/src/registry/merge.rs), [src/registry/wire.rs](../../../../finstack-quant/margin/src/registry/wire.rs), [src/registry/validation.rs](../../../../finstack-quant/margin/src/registry/validation.rs), [data/margin/defaults.v1.json](../../../../finstack-quant/margin/data/margin/defaults.v1.json), [data/margin/README.md](../../../../finstack-quant/margin/data/margin/README.md).
 
-Existing evidence: [src/registry/mod.rs](../../../../finstack-quant/margin/src/registry/mod.rs), [tests/simplification_contracts.rs](../../../../finstack-quant/margin/tests/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/registry/mod.rs](../../../../finstack-quant/margin/src/registry/mod.rs), [tests/margin/simplification_contracts.rs](../../../../finstack-quant/margin/tests/margin/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

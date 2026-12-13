@@ -30,7 +30,7 @@ use std::sync::Arc;
 use time::Month;
 
 use super::tolerances;
-use crate::calibration::calibration_support as cal_utils;
+use crate::cal_utils;
 
 fn create_market(base_date: Date, correlations: [f64; 2]) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
@@ -253,7 +253,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
     // settlement discount factor; use a consistent synthetic trade instead.
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     let target_market = create_market(base_date, [0.25, 0.35]);
     let quotes: Vec<CdsTrancheQuote> = [(0.0, 0.03), (0.03, 0.07)]
         .into_iter()
@@ -326,7 +326,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
 #[test]
 fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
     let base = time::macros::date!(2025 - 03 - 21);
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     let short_market = create_market(base, [0.15, 0.15]);
     let long_market = create_market(base, [0.45, 0.45]);
     let short = par_quote(
@@ -398,7 +398,7 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
 fn base_correlation_rejects_thin_tranche_mispricing_above_ten_basis_points() {
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     // Equity-tranche upfront is maximal at zero correlation. Add 170 bp of
     // tranche-notional upfront beyond that bound: portfolio scaling reduced
     // this to 5.1 bp, incorrectly accepting it under the 10 bp fit tolerance.
@@ -540,7 +540,7 @@ fn base_correlation_rejects_unanchored_mezzanine_and_whole_portfolio() {
     let market = create_market(base, [0.2, 0.3]);
     for (attachment, detachment) in [(0.03, 0.07), (0.0, 1.0)] {
         let q = quote(attachment, detachment, maturity);
-        let request = envelope(base, 1_000_000.0, &[q], &market);
+        let request = envelope(base, cal_utils::STANDARD_NOTIONAL, &[q], &market);
         let error = engine::calibrate(&request)
             .expect_err("one quote cannot identify both endpoints or the entire pool");
         let expected = if detachment == 1.0 {
@@ -561,13 +561,18 @@ fn base_correlation_rejects_two_quotes_for_the_same_effective_knot() {
         quote(0.0, 0.03, maturity),
         quote(0.0, 0.03_f64.next_up(), maturity),
     ];
-    let error = engine::calibrate(&envelope(base, 1_000_000.0, &quotes, &market))
-        .expect_err("two indistinguishable detachments cannot identify two correlations");
+    let error = engine::calibrate(&envelope(
+        base,
+        cal_utils::STANDARD_NOTIONAL,
+        &quotes,
+        &market,
+    ))
+    .expect_err("two indistinguishable detachments cannot identify two correlations");
     assert!(
         error.to_string().contains("colliding detachment"),
         "{error}"
     );
-    let mut implicit = envelope(base, 1_000_000.0, &quotes, &market);
+    let mut implicit = envelope(base, cal_utils::STANDARD_NOTIONAL, &quotes, &market);
     let StepParams::BaseCorrelation(params) = &mut implicit.plan.steps[0].params else {
         panic!("expected base correlation step");
     };

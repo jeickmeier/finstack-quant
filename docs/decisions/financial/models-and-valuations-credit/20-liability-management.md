@@ -168,7 +168,7 @@ Pricing new/old instruments and passing their PVs is supported composition; issu
 
 ## Evidence
 
-Owner: [liability_management.rs](../../../../finstack-quant/models/src/credit/liability_management.rs) and [liability_management.rs tests](../../../../finstack-quant/models/tests/liability_management.rs) with formula/domain cases. No independent rationale for the 2% recommendation hurdle was established.
+Owner: [liability_management.rs](../../../../finstack-quant/models/src/credit/liability_management.rs) and [liability_management.rs tests](../../../../finstack-quant/models/tests/models/liability_management.rs) with formula/domain cases. No independent rationale for the 2% recommendation hurdle was established.
 
 Existing [Python terms and presentation](../../../../finstack-quant-py/src/bindings/models/credit/liability_management.rs),
 [WASM adapter](../../../../finstack-quant-wasm/src/api/models/credit/liability_management.rs),

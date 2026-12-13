@@ -156,7 +156,7 @@ def test_build_wasm_report_parses_wasm_pack_and_node_test(tmp_path: Path) -> Non
         "Running unittests src/lib.rs\n"
         "running 4 tests\n"
         "test result: ok. 4 passed; 0 failed; 0 ignored; 0 filtered out; finished in 0.04s\n"
-        "Running tests/wasm.rs\n"
+        "Running tests/wasm/main.rs\n"
         "running 234 tests\n"
         "test result: ok. 234 passed; 0 failed; 0 ignored; 0 filtered out; finished in 3.36s\n"
         "\u2139 tests 950\n"

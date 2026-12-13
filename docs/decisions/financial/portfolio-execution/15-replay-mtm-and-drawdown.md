@@ -115,7 +115,7 @@ A self-financing total-return replay with reinvested cash, changing holdings or 
 
 ## Evidence
 
-[replay.rs](../../../../finstack-quant/portfolio/src/replay.rs) and [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs). Inspected [replay tests](../../../../finstack-quant/portfolio/tests/replay.rs) showing January 1→3 after a failed January 2, exact visible `Only([])` with separate strict metrics, and propagated strict retry errors under best effort. Inline synthetic-value tests independently exercise contemporaneous peaks, different dollar/percentage maxima, nonpositive peaks and total-P&L overflow. Product attribution is separately qualified; no historical backtest was run.
+[replay.rs](../../../../finstack-quant/portfolio/src/replay.rs) and [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs). Inspected [replay tests](../../../../finstack-quant/portfolio/tests/portfolio/replay.rs) showing January 1→3 after a failed January 2, exact visible `Only([])` with separate strict metrics, and propagated strict retry errors under best effort. Inline synthetic-value tests independently exercise contemporaneous peaks, different dollar/percentage maxima, nonpositive peaks and total-P&L overflow. Product attribution is separately qualified; no historical backtest was run.
 
 ## Follow-up tracking
 

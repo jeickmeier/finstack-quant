@@ -44,7 +44,7 @@ The accepted contract requires common static method validation before model publ
 
 ## Evidence
 
-[Forecast parameter types](../../../../finstack-quant/statements/src/types/forecast_params.rs), [ForecastSpec conversion](../../../../finstack-quant/statements/src/types/node.rs), [forecast regression tests](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs), and [model regression tests](../../../../finstack-quant/statements/tests/finance_model_regressions.rs) provide contract and selected rejection evidence. The model regression for invalid forecast parameters confirms that shape validation occurs even when actual values win precedence. No forecast simulation or seed reproducibility test was executed here.
+[Forecast parameter types](../../../../finstack-quant/statements/src/types/forecast_params.rs), [ForecastSpec conversion](../../../../finstack-quant/statements/src/types/node.rs), [forecast regression tests](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs), and [model regression tests](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs) provide contract and selected rejection evidence. The model regression for invalid forecast parameters confirms that shape validation occurs even when actual values win precedence. No forecast simulation or seed reproducibility test was executed here.
 
 Successful parameter decoding does not certify forecast-domain validity, history sufficiency or correlation behavior.
 

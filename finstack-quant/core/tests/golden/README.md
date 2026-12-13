@@ -13,7 +13,7 @@ first if you are writing a new suite. This file documents what lives here.
 ```
 golden/
 ├── README.md
-├── mod.rs                          included by tests/golden_tests.rs
+├── mod.rs                          declares the fixture suites
 ├── calendar_quantlib_tests.rs
 ├── daycount_quantlib_tests.rs
 ├── schedule_quantlib_tests.rs
@@ -25,8 +25,8 @@ golden/
     └── realized_variance.json       4 cases
 ```
 
-`tests/golden_tests.rs` is the cargo target; it does nothing but
-`#[path = "golden/mod.rs"] mod golden;`.
+Cargo discovers [`tests/core.rs`](../core.rs) as the `core` test target.
+The golden module declares the fixture suites in [mod.rs](mod.rs).
 
 ## Suites
 
@@ -183,10 +183,10 @@ References: Parkinson (1980) *J. Business* 53(1) 61-65; Garman & Klass (1980)
 ## Running
 
 ```bash
-cargo nextest run -p finstack-quant-core --test core golden_tests
+mise run rust-test-filter -- finstack-quant-core golden:: --integration core
 
 # one suite
-cargo nextest run -p finstack-quant-core --test core variance
+mise run rust-test-filter -- finstack-quant-core golden::variance_tests:: --integration core
 ```
 
 These are part of `mise run rust-test`. The workspace `mise run goldens-*` tasks

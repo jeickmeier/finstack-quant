@@ -37,6 +37,6 @@ Piecewise-linear exposure integration or left-continuous running maxima change c
 
 ## Evidence and role
 
-Profile domain/results: [src/xva/types.rs](../../../../finstack-quant/margin/src/xva/types.rs); integration and effective EPE: [src/xva/cva.rs](../../../../finstack-quant/margin/src/xva/cva.rs). Inspected [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs) tests opening FVA for both `[1]` and `[0,1]` grids; located CVA tests cover effective-EPE monotonicity and first-year horizon. These pin conventions; monotonicity is not independent regulatory certification. Existing references: [Gregory XVA](../../../REFERENCES.md#gregory-xva-challenge), [Green XVA](../../../REFERENCES.md#green-xva).
+Profile domain/results: [src/xva/types.rs](../../../../finstack-quant/margin/src/xva/types.rs); integration and effective EPE: [src/xva/cva.rs](../../../../finstack-quant/margin/src/xva/cva.rs). Inspected [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs) tests opening FVA for both `[1]` and `[0,1]` grids; located CVA tests cover effective-EPE monotonicity and first-year horizon. These pin conventions; monotonicity is not independent regulatory certification. Existing references: [Gregory XVA](../../../REFERENCES.md#gregory-xva-challenge), [Green XVA](../../../REFERENCES.md#green-xva).
 
 Implementation reconciliation and independent qualification are tracked in the [regulatory-margin/XVA follow-ups](../FOLLOW_UPS.md#margin-regulatory-capital-and-xva).

@@ -101,6 +101,7 @@ fn test_model_key_from_str_all_variants() {
     for model in ModelKey::iter() {
         let canonical = model.as_str();
         assert_eq!(ModelKey::from_str(canonical), Ok(model));
+        assert_eq!(parse_model_key(canonical).expect("model key"), model);
         assert_eq!(model.to_string(), canonical);
 
         let json = serde_json::to_string(&model).expect("serialize model key");
@@ -146,6 +147,19 @@ fn test_model_key_display() {
     assert_eq!(ModelKey::HullWhite1F.to_string(), "hull_white_1f");
     assert_eq!(ModelKey::HazardRate.to_string(), "hazard_rate");
     assert_eq!(ModelKey::RatesCredit.to_string(), "rates_credit");
+    assert_eq!(ModelKey::Normal.to_string(), "normal");
+    assert_eq!(ModelKey::MonteCarloGBM.to_string(), "monte_carlo_gbm");
+}
+
+#[test]
+fn return_floor_metrics_in_standard_metrics_list() {
+    let ids = list_standard_metrics();
+    for metric in ["moic", "moic_to_worst", "xirr", "xirr_to_worst"] {
+        assert!(
+            ids.iter().any(|id| id == metric),
+            "'{metric}' missing from standard metrics"
+        );
+    }
 }
 
 #[test]

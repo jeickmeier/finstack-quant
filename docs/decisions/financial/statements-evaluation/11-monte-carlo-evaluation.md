@@ -35,7 +35,7 @@ The accepted contract requires explicit sample coverage and preserves exact samp
 
 ## Evidence
 
-[Monte Carlo implementation](../../../../finstack-quant/statements/src/evaluator/monte_carlo.rs), [core quantile](../../../../finstack-quant/core/src/math/stats.rs), [engine](../../../../finstack-quant/statements/src/evaluator/engine.rs). Inspected [capital Monte Carlo tests](../../../../finstack-quant/statements/tests/monte_carlo_capital_structure.rs): one path is replayed as deterministic explicit samples and zero-volatility paths equal deterministic results. Inspected [forecast regression](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs) compares one/four-thread serialized results. These are same-engine path/replay invariants, not independent model accuracy checks. No tests were executed.
+[Monte Carlo implementation](../../../../finstack-quant/statements/src/evaluator/monte_carlo.rs), [core quantile](../../../../finstack-quant/core/src/math/stats.rs), [engine](../../../../finstack-quant/statements/src/evaluator/engine.rs). Inspected [capital Monte Carlo tests](../../../../finstack-quant/statements/tests/statements/monte_carlo_capital_structure.rs): one path is replayed as deterministic explicit samples and zero-volatility paths equal deterministic results. Inspected [forecast regression](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs) compares one/four-thread serialized results. These are same-engine path/replay invariants, not independent model accuracy checks. No tests were executed.
 
 ## Follow-up tracking
 

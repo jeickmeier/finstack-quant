@@ -104,8 +104,8 @@ The inspected tests cover commodity and both CSR securitisation variants, and pi
 [Credit weights](../../../../finstack-quant/margin/src/regulatory/frtb/params/csr.rs) ·
 [Commodity weights](../../../../finstack-quant/margin/src/regulatory/frtb/params/commodity.rs) ·
 [Correlation rules](../../../../finstack-quant/margin/src/regulatory/frtb/params/mod.rs) ·
-[Charge examples](../../../../finstack-quant/margin/tests/frtb_sba_charges.rs) ·
-[Equity regression](../../../../finstack-quant/margin/tests/audit_regressions.rs) ·
+[Charge examples](../../../../finstack-quant/margin/tests/margin/frtb_sba_charges.rs) ·
+[Equity regression](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs) ·
 [FRTB reference index](../../../REFERENCES.md#bcbs-frtb-minimum-capital-requirements).
 
 Reconciliation and qualification work is tracked in the [regulatory-margin/XVA follow-ups](../FOLLOW_UPS.md#margin-regulatory-capital-and-xva).

@@ -237,7 +237,7 @@ mise run rust-lint                     # fmt --check + clippy -D warnings
 mise run rust-test                     # workspace nextest run
 
 # Targeted
-cargo nextest run -p finstack-quant-valuations --lib --test '*'
+mise run rust-test-crate -- finstack-quant-valuations
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing
 
 # Schemas (regenerate after changing any public serde type)

@@ -26,7 +26,7 @@ fn price_instrument_result(
 }
 
 /// A request whose market, date and model are all invalid.
-pub(crate) fn not_a_market_request() -> PriceRequest {
+fn not_a_market_request() -> PriceRequest {
     PriceRequest {
         as_of: "not-a-date".to_string(),
         model: Some("not-a-model".to_string()),
@@ -45,48 +45,12 @@ fn envelope_json(
 }
 
 #[test]
-fn parse_model_key_recognizes_standard_keys() {
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("discounting").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::Discounting
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("tree").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::Tree
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("black76").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::Black76
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("hull_white_1f").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::HullWhite1F
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("hazard_rate").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::HazardRate
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("rates_credit").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::RatesCredit
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("normal").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::Normal
-    );
-    assert_eq!(
-        finstack_quant_valuations::pricer::parse_model_key("monte_carlo_gbm").expect("ok"),
-        finstack_quant_valuations::pricer::ModelKey::MonteCarloGBM
-    );
-}
-
-#[test]
 fn public_json_routes_validate_instrument_before_market_json() {
     assert!(not_a_market_request().instrument("{}").is_err());
     assert!(parse_boxed_instrument_from_json("{}", None, None).is_err());
 }
 
-pub(crate) fn bond_instrument_json() -> String {
+fn bond_instrument_json() -> String {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Rate;
@@ -108,20 +72,13 @@ pub(crate) fn bond_instrument_json() -> String {
     envelope_json(InstrumentJson::Bond(bond))
 }
 
-fn revolving_credit_json(invalid_gearing: bool, with_credit: bool) -> String {
+fn revolving_credit_json(with_credit: bool) -> String {
     use finstack_quant_cashflows::builder::RateSpec;
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 
     let mut facility = RevolvingCredit::example().expect("facility");
-    if invalid_gearing {
-        let RateSpec::Floating(spec) = &mut facility.rate else {
-            unreachable!("example is floating");
-        };
-        spec.gearing = Default::default();
-    } else {
-        facility.rate = RateSpec::Fixed { rate: 0.05 };
-    }
+    facility.rate = RateSpec::Fixed { rate: 0.05 };
     if with_credit {
         facility.credit_curve_id = Some("USD-HZ".into());
         facility.recovery_rate = 0.4;
@@ -162,16 +119,7 @@ fn revolving_credit_market(with_credit: bool) -> MarketContext {
     market
 }
 
-pub(crate) fn bermudan_swaption_json() -> String {
-    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
-    use finstack_quant_valuations::instruments::rates::swaption::BermudanSwaption;
-
-    envelope_json(InstrumentJson::BermudanSwaption(
-        BermudanSwaption::example().expect("example"),
-    ))
-}
-
-pub(crate) fn tarn_json() -> String {
+fn tarn_json() -> String {
     use finstack_quant_core::dates::{Date, DayCount, Tenor};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -212,7 +160,7 @@ pub(crate) fn tarn_json() -> String {
     envelope_json(InstrumentJson::Tarn(tarn))
 }
 
-pub(crate) fn snowball_json() -> String {
+fn snowball_json() -> String {
     use finstack_quant_core::dates::{Date, DayCount, Tenor};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -256,7 +204,7 @@ pub(crate) fn snowball_json() -> String {
     envelope_json(InstrumentJson::Snowball(snowball))
 }
 
-pub(crate) fn inverse_floater_json() -> String {
+fn inverse_floater_json() -> String {
     use finstack_quant_core::dates::{Date, DayCount, Tenor};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -293,7 +241,7 @@ pub(crate) fn inverse_floater_json() -> String {
     envelope_json(InstrumentJson::Snowball(inverse_floater))
 }
 
-pub(crate) fn callable_range_accrual_json() -> String {
+fn callable_range_accrual_json() -> String {
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -365,7 +313,7 @@ pub(crate) fn callable_range_accrual_json() -> String {
     envelope_json(InstrumentJson::CallableRangeAccrual(Box::new(callable)))
 }
 
-pub(crate) fn cms_spread_option_json() -> String {
+fn cms_spread_option_json() -> String {
     use finstack_quant_core::dates::{Date, DayCount, Tenor, TenorUnit};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -406,7 +354,7 @@ pub(crate) fn cms_spread_option_json() -> String {
     envelope_json(InstrumentJson::CmsSpreadOption(option))
 }
 
-pub(crate) fn market_context_json() -> String {
+fn market_context_json() -> String {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     let base = finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
@@ -425,7 +373,7 @@ pub(crate) fn market_context_json() -> String {
     serde_json::to_string(&ctx).expect("serialize")
 }
 
-pub(crate) fn tarn_market_context_json() -> String {
+fn tarn_market_context_json() -> String {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::MarketScalar;
@@ -448,7 +396,7 @@ pub(crate) fn tarn_market_context_json() -> String {
     serde_json::to_string(&ctx).expect("serialize")
 }
 
-pub(crate) fn cms_spread_market_context_json() -> String {
+fn cms_spread_market_context_json() -> String {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::surfaces::VolSurface;
@@ -500,7 +448,7 @@ pub(crate) fn cms_spread_market_context_json() -> String {
 ///
 /// The `#[wasm_bindgen]` wrappers return `JsValue`, whose construction
 /// aborts on non-wasm32 targets, so unit tests drive the core instead. The
-/// JS-object shape itself is covered by `tests/wasm_valuations.rs` and
+/// JS-object shape itself is covered by `tests/wasm/wasm_valuations.rs` and
 /// `tests/facade/return_floor.test.mjs`.
 fn priced_document(
     instrument_json: &str,
@@ -526,40 +474,11 @@ fn amount_from_result(parsed: &serde_json::Value) -> f64 {
 }
 
 #[test]
-fn validate_instrument_json_bond() {
-    let json = bond_instrument_json();
-    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
-        .expect("validate");
-    assert!(!canonical.is_empty());
-}
-
-#[test]
-fn validate_instrument_json_bermudan_swaption() {
-    let json = bermudan_swaption_json();
-    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
-        .expect("validate");
-    let parsed: serde_json::Value = serde_json::from_str(&canonical).expect("json");
-    assert_eq!(parsed["instrument"]["type"], "bermudan_swaption");
-}
-
-#[test]
-fn validate_revolving_credit_rejects_invalid_floating_rate_spec() {
-    assert!(
-        finstack_quant_valuations::pricer::validate_instrument_json(
-            &revolving_credit_json(true, false),
-            None,
-            None,
-        )
-        .is_err()
-    );
-}
-
-#[test]
 fn revolving_credit_metrics_and_cashflow_fail_closed_cross_wasm_context() {
     // `drawn` (10M of 50M) is the balance at the valuation date;
     // the example's 5M draw on 2024-03-01 lies in the future of
     // 2024-02-01 and must not enter the as-of metrics.
-    let instrument = revolving_credit_json(false, false);
+    let instrument = revolving_credit_json(false);
     let market = revolving_credit_market(false);
     let result = price_instrument_result(
         &instrument,
@@ -577,7 +496,7 @@ fn revolving_credit_metrics_and_cashflow_fail_closed_cross_wasm_context() {
     assert_eq!(parsed["measures"]["available_capacity"], 40_000_000.0);
 
     let credit_instrument =
-        parse_boxed_instrument_from_json(&revolving_credit_json(false, true), None, None)
+        parse_boxed_instrument_from_json(&revolving_credit_json(true), None, None)
             .expect("credit instrument");
     assert!(
         finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
@@ -909,17 +828,4 @@ fn return_floor_bond_xirr_floor_prices_without_error() {
     assert!(amount > 0.0, "floored bond price must be positive");
     let xirr = parsed["measures"]["xirr"].as_f64().expect("xirr");
     assert!(xirr > 0.0, "xirr must be positive");
-}
-
-#[test]
-fn return_floor_metrics_in_standard_metrics_list() {
-    // The four return-floor metric IDs must be present in the global registry.
-    // Uses the underlying Rust pricer function directly (no JsValue).
-    let ids = finstack_quant_valuations::pricer::list_standard_metrics();
-    for metric in ["moic", "moic_to_worst", "xirr", "xirr_to_worst"] {
-        assert!(
-            ids.iter().any(|id| id == metric),
-            "'{metric}' missing from standard metrics"
-        );
-    }
 }

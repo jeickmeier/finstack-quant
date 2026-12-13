@@ -120,7 +120,7 @@ impl JsCurrency {
 Exported functions never declare `&str`, `String`, `bool`, integer or
 `Vec<String>` parameters: wasm-bindgen's glue for those traps on a wrong type or
 coerces it silently. Declare `JsValue` (`Option<JsValue>` when optional) and
-convert; `tests/boundary_signatures.rs` enforces this.
+convert; `tests/wasm/boundary_signatures.rs` enforces this.
 
 The attributes give each `JsValue` its TypeScript type, so wasm-bindgen's
 declarations publish no `any` (`tests/facade/typed_declarations.test.mjs`
@@ -292,9 +292,9 @@ checks the declarations' docs and type-checks every `@example`;
 ## Testing
 
 - Facade tests: `finstack-quant-wasm/tests/facade/*.test.mjs` (Node test runner, against the built package).
-- wasm32 binding tests: `wasm_bindgen_test` in `tests/wasm_*.rs`.
+- wasm32 binding tests: `wasm_bindgen_test` in `tests/wasm/wasm_*.rs`.
 - Declarations: `tests/facade/surface.test.mjs` (declared surface == runtime surface), `tests/facade/return_shapes.test.mjs`, `tests/facade/typed_declarations.test.mjs` (no `any`) and the `tsc` consumer checks in `tests/typescript/` (`npm run test:dts`).
-- Host tests of the Rust sources: `tests/boundary_signatures.rs`, `tests/return_shapes.rs`.
+- Host tests of the Rust sources: `tests/wasm/boundary_signatures.rs`, `tests/wasm/return_shapes.rs`.
 
 A facade test reads the `.wasm` bytes, because Node cannot fetch a file URL:
 

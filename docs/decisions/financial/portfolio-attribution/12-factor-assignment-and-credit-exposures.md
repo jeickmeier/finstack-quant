@@ -38,7 +38,7 @@ Analytic CS01, direct hazard shifts and frozen-survival approximations differ fr
 
 ## Evidence
 
-[Model orchestration and inline tests](../../../../finstack-quant/portfolio/src/factor_model/model.rs), [assignment](../../../../finstack-quant/portfolio/src/factor_model/assignment.rs), [dependency adapter](../../../../finstack-quant/portfolio/src/factor_model/dependencies.rs) and [engine integration tests](../../../../finstack-quant/portfolio/tests/factor_model_engines.rs) establish routing, beta scaling, reporting currency and cache reuse. [Hazard recalibration owner](../../../../finstack-quant/calibration/src/recalibration/mod.rs) is linked as a dependency, not a second audited kernel. Tests were not run.
+[Model orchestration and inline tests](../../../../finstack-quant/portfolio/src/factor_model/model.rs), [assignment](../../../../finstack-quant/portfolio/src/factor_model/assignment.rs), [dependency adapter](../../../../finstack-quant/portfolio/src/factor_model/dependencies.rs) and [engine integration tests](../../../../finstack-quant/portfolio/tests/portfolio/factor_model_engines.rs) establish routing, beta scaling, reporting currency and cache reuse. [Hazard recalibration owner](../../../../finstack-quant/calibration/src/recalibration/mod.rs) is linked as a dependency, not a second audited kernel. Tests were not run.
 
 Instrument-tag matching is distinct from position-tag optimization filters.
 

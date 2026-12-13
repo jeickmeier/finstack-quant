@@ -269,7 +269,7 @@ Raw-vol and total-variance surface/cube modes are supported. Price-space or arbi
 
 ### Implementation and validation evidence
 
-[source.rs](../../../../finstack-quant/models/src/volatility/source.rs). [vol_surface_tests.rs](../../../../finstack-quant/models/tests/vol_surface_tests.rs), [vol_cube_tests.rs](../../../../finstack-quant/models/tests/vol_cube_tests.rs) and [market_data_diff_tests.rs](../../../../finstack-quant/models/tests/market_data_diff_tests.rs) locate interpolation/shape/convention and shift regressions; cube quote comparisons use the same SABR kernel. Reference: [SABR](../../../REFERENCES.md#hagan-2002-sabr). Storage provenance and interpolation defaults are separate from evaluator accuracy.
+[source.rs](../../../../finstack-quant/models/src/volatility/source.rs). [vol_surface_tests.rs](../../../../finstack-quant/models/tests/models/vol_surface_tests.rs), [vol_cube_tests.rs](../../../../finstack-quant/models/tests/models/vol_cube_tests.rs) and [market_data_diff_tests.rs](../../../../finstack-quant/models/tests/models/market_data_diff_tests.rs) locate interpolation/shape/convention and shift regressions; cube quote comparisons use the same SABR kernel. Reference: [SABR](../../../REFERENCES.md#hagan-2002-sabr). Storage provenance and interpolation defaults are separate from evaluator accuracy.
 
 The shared pricing resolver currently probes same-ID source kinds. FX
 vanna and volga separately read a plain surface. The swaption extrapolation

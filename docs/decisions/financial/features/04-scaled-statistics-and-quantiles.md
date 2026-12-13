@@ -36,8 +36,8 @@ Comments document unit-independent scaling and a continuous Type-7 quantile. [Ka
 ## Evidence
 
 - Owning [shared helpers](../../../../finstack-quant/features/src/types.rs): `scaled_centered`, `mean`, `std`, `sample_std`, `population_std`, `quantile_cont`; delegated [Kahan kernel](../../../../finstack-quant/core/src/math/summation.rs).
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): unit-scale sweeps from 1e-150 to 1e150 and a 1e308 mean/opposite-sign median. Scale comparisons often reuse the same production method at another scale; they establish invariance expectations, not an independent oracle.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs) contain hand-sized sample-SD and interpolated-winsor expectations, generally with absolute tolerance 1e-12. Inline constant tests in `types.rs` check the MAD reciprocal identity and a pinned normal quartile; they do not independently derive it.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): unit-scale sweeps from 1e-150 to 1e150 and a 1e308 mean/opposite-sign median. Scale comparisons often reuse the same production method at another scale; they establish invariance expectations, not an independent oracle.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) contain hand-sized sample-SD and interpolated-winsor expectations, generally with absolute tolerance 1e-12. Inline constant tests in `types.rs` check the MAD reciprocal identity and a pinned normal quartile; they do not independently derive it.
 
 ## Follow-up tracking
 

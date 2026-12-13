@@ -123,8 +123,9 @@ The Neumann form is deliberately one-sided rather than a centered ghost node: a
 centered ghost imposes the derivative at a different location and is wrong on a
 non-uniform grid. It must stay identical to the reconstruction in
 `solver::boundary_value` (shared by the 1D solver and `adi::fill_boundaries`),
-or the interior solve and the reported boundary value disagree. `solver::tests::neumann_preserves_linear_profile_on_nonuniform_grid`
-is the guard.
+or the interior solve and the reported boundary value disagree.
+[`pde_solver::neumann_preserves_linear_profile_on_nonuniform_grid`](../../tests/models/pde_solver.rs)
+checks this agreement.
 
 Both option bridges use `LinearInExp` on their deep-ITM log-spot edges to make
 the option value affine in spot, with zero spot gamma. `Linear` instead makes

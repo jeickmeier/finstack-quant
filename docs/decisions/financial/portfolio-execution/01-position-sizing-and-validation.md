@@ -103,7 +103,7 @@ Alternative absolute-notional/face sizing would change economic meaning and requ
 ## Evidence
 
 - Owning sources: [position.rs](../../../../finstack-quant/portfolio/src/position.rs), [portfolio.rs](../../../../finstack-quant/portfolio/src/portfolio.rs), [builder.rs](../../../../finstack-quant/portfolio/src/builder.rs), [types.rs](../../../../finstack-quant/portfolio/src/types.rs).
-- Located constructor and percentage-bound tests in `position.rs`; inspected reciprocal-mutation tests in `portfolio.rs`. [Core/builder integration tests](../../../../finstack-quant/portfolio/tests/core_portfolio_and_builder.rs) cover duplicate position rejection; [serialization tests](../../../../finstack-quant/portfolio/tests/serialization.rs) cover reconstruction. These establish intended contracts and round trips, not financial market standards.
+- Located constructor and percentage-bound tests in `position.rs`; inspected reciprocal-mutation tests in `portfolio.rs`. [Core/builder integration tests](../../../../finstack-quant/portfolio/tests/portfolio/core_portfolio_and_builder.rs) cover duplicate position rejection; [serialization tests](../../../../finstack-quant/portfolio/tests/portfolio/serialization.rs) cover reconstruction. These establish intended contracts and round trips, not financial market standards.
 - Attribute comparison tests in `types.rs` cover text, numeric and mismatched types. These cases do not establish non-finite attribute or bypassed-native-validation behavior.
 
 ## Follow-up tracking

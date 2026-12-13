@@ -33,7 +33,7 @@ Source comments make effective engine terms, complete input coverage and preserv
 
 ## Evidence
 
-Owning [forecast composition](../../../../finstack-quant/covenants/src/forward.rs), [effective term selection](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), and [dated wrappers](../../../../finstack-quant/covenants/src/series.rs). Inspected [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs) cover scope/windows/amendments/inactivity, `stochastic_cutoff_never_hides_base_case_breaches`, and date/config rejection. Inline forward tests cover missing metrics, nonnumeric omission and deterministic first-breach selection.
+Owning [forecast composition](../../../../finstack-quant/covenants/src/forward.rs), [effective term selection](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), and [dated wrappers](../../../../finstack-quant/covenants/src/series.rs). Inspected [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs) cover scope/windows/amendments/inactivity, `stochastic_cutoff_never_hides_base_case_breaches`, and date/config rejection. Inline forward tests cover missing metrics, nonnumeric omission and deterministic first-breach selection.
 
 The current forecast regressions passed. Qualify explicit modes, deterministic dates at the calendar minimum, comparable headroom ties, zero cutoff and complete assessment coverage under the accepted contract.
 

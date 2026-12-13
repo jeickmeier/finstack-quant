@@ -3,7 +3,7 @@
 //! Not a parity test against external references. See `tests/golden/calibration/`
 //! for external-reference goldens.
 
-use crate::calibration::calibration_support as cal_utils;
+use crate::cal_utils;
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::schema::{
@@ -22,8 +22,6 @@ use finstack_quant_core::market_data::term_structures::OvernightProjection;
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
 use finstack_quant_core::types::IndexId;
 use time::Month;
-
-use super::tolerances;
 
 #[test]
 fn test_v2_simple_usd_calibration() {
@@ -204,7 +202,7 @@ fn test_v2_simple_usd_calibration() {
         .rate_between_dates(april, july, (july - april).whole_days() as f64 / 360.0)
         .expect("first FRA projection");
     assert!(
-        (first_fra_rate - 0.0530).abs() < tolerances::FWD_RATE_ABS_TOL,
+        (first_fra_rate - 0.0530).abs() < cal_utils::FWD_RATE_ABS_TOL,
         "Contractual forward should match first FRA"
     );
 }

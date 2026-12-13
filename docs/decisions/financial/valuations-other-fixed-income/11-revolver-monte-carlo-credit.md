@@ -382,7 +382,7 @@ This is conditional-intensity expected cashflow valuation, not sampled stopping 
 
 ### Evidence
 
-Colocated path tests cover anchor mapping and curve-fit selection; `path_estimate_uses_sample_stderr_and_student_t_interval` checks a hand-computed two-observation interval. [MC tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/mc.rs), [parity tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/revolving_credit_parity.rs) and [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/default_risk.rs) are located evidence, not rerun or universal model validation. [Philox](../../../REFERENCES.md#salmon-2011-philox), [Monte Carlo](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives) supply context.
+Colocated path tests cover anchor mapping and curve-fit selection; `path_estimate_uses_sample_stderr_and_student_t_interval` checks a hand-computed two-observation interval. [MC tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/mc.rs), [parity tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/revolving_credit_parity.rs) and [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/fixed-income/default_risk.rs) are located evidence, not rerun or universal model validation. [Philox](../../../REFERENCES.md#salmon-2011-philox), [Monte Carlo](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives) supply context.
 
 ## Independent arithmetic and qualification
 

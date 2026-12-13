@@ -19,13 +19,13 @@ for the verified scope.
 
 | Case | Required outcome | Regression owner |
 | --- | --- | --- |
-| Overnight projection with independent collateral | A 10 bp source move produces USD 45,473.487730 of P&L under selective, scenario and fresh pricing. | [Portfolio](../finstack-quant/portfolio/tests/overnight_alias.rs) |
-| Cross-currency composite and changed settings | Internal EUR conversion moves the USD mark from 210 to 220. The replacement grid contains only 4Y and 6Y. | [Selective repricing](../finstack-quant/portfolio/tests/selective_repricing.rs) |
-| Exercised physical FX option pending delivery | A long EUR 1m call at 1.10 with spot 1.20 and zero rates has USD 100,000 PV and USD 100 per pip. | [Portfolio delivery and curve risk](../finstack-quant/portfolio/tests/delivery_and_curve_risk.rs) |
+| Overnight projection with independent collateral | A 10 bp source move produces USD 45,473.487730 of P&L under selective, scenario and fresh pricing. | [Portfolio](../finstack-quant/portfolio/tests/portfolio/overnight_alias.rs) |
+| Cross-currency composite and changed settings | Internal EUR conversion moves the USD mark from 210 to 220. The replacement grid contains only 4Y and 6Y. | [Selective repricing](../finstack-quant/portfolio/tests/portfolio/selective_repricing.rs) |
+| Exercised physical FX option pending delivery | A long EUR 1m call at 1.10 with spot 1.20 and zero rates has USD 100,000 PV and USD 100 per pip. | [Portfolio delivery and curve risk](../finstack-quant/portfolio/tests/portfolio/delivery_and_curve_risk.rs) |
 | Swap cross-gamma | Four independent PV corners give −1.17652466 USD/bp² on both nodal and parametric discount curves. Convert the stored decimal-rate derivative by 1e−8 once. | [Swap risk](../finstack-quant/valuations/rates/tests/irs/metrics/ir_convexity.rs) |
-| Signed exposure, frozen FX and basis | Direct and wrapped stock each give one share. EUR 10 of monetary risk at 1.25 gives USD 12.50 even at zero PV. Separate workout and curve DV01 remain visible as distinct subtotals. | [Aggregation](../finstack-quant/portfolio/tests/aggregation_metrics.rs) |
-| Structural eligibility | An FRN and a fixed bullet both report DV01. Only the FRN reports discount margin. Flat and nested holdings give the same qualified stock delta. | [Coupons](../finstack-quant/portfolio/tests/mixed_coupon_eligibility.rs) and [composites](../finstack-quant/portfolio/tests/composite_valuation.rs) |
-| Failed metric batch | Best effort retains the admitted base and details, identifies the failure and withholds its batch. Strict requests and all base failures return errors. | [Pricing policy](../finstack-quant/portfolio/tests/valuation_fallback.rs) |
+| Signed exposure, frozen FX and basis | Direct and wrapped stock each give one share. EUR 10 of monetary risk at 1.25 gives USD 12.50 even at zero PV. Separate workout and curve DV01 remain visible as distinct subtotals. | [Aggregation](../finstack-quant/portfolio/tests/portfolio/aggregation_metrics.rs) |
+| Structural eligibility | An FRN and a fixed bullet both report DV01. Only the FRN reports discount margin. Flat and nested holdings give the same qualified stock delta. | [Coupons](../finstack-quant/portfolio/tests/portfolio/mixed_coupon_eligibility.rs) and [composites](../finstack-quant/portfolio/tests/portfolio/composite_valuation.rs) |
+| Failed metric batch | Best effort retains the admitted base and details, identifies the failure and withholds its batch. Strict requests and all base failures return errors. | [Pricing policy](../finstack-quant/portfolio/tests/portfolio/valuation_fallback.rs) |
 | Replacement Gamma | Both request orders respect the selected calculator returning 123. Delta alone requests no Gamma. | [Option pricing](../finstack-quant/valuations/equity/src/equity_option/pricing/tests.rs) |
 
 The historical portfolio reference is USD 222,610,776.75 with 247 DV01-bearing

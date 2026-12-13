@@ -48,7 +48,7 @@ A variance-pooled proxy, robust median, weighted peers, explicit no-data error o
 - [src/credit/calibration/statistics.rs](../../../../finstack-quant/factor/src/credit/calibration/statistics.rs) — inspected implementation.
 - [src/credit/calibration/calibrator.rs](../../../../finstack-quant/factor/src/credit/calibration/calibrator.rs) — inspected implementation.
 
-[tests/credit_calibration.rs](../../../../finstack-quant/factor/tests/credit_calibration.rs) locates override precedence, deepest/parent/global fallback, BucketOnly history and all-too-short zero cases; [src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) locates singleton residual fallback and decimal-vol override conversion. These are branching evidence, not proof of proxy accuracy.
+[tests/factor/credit_calibration.rs](../../../../finstack-quant/factor/tests/factor/credit_calibration.rs) locates override precedence, deepest/parent/global fallback, BucketOnly history and all-too-short zero cases; [src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) locates singleton residual fallback and decimal-vol override conversion. These are branching evidence, not proof of proxy accuracy.
 
 ## Follow-up tracking
 

@@ -12,10 +12,10 @@ two of them, and only one layer sees each seam.
 
 ```
 tests/
-  wasm.rs                one integration target linking the suites below
-  wasm_*.rs              wasm-bindgen-test modules (run on wasm32 under Node)
-  return_shapes.rs       host test: serializer and facade-parsing bans in the sources
-  boundary_signatures.rs host test: exports take host values as JsValue
+  wasm/main.rs           Cargo entry point for the wasm integration suite
+  wasm/wasm_*.rs         wasm-bindgen-test modules (run on wasm32 under Node)
+  wasm/return_shapes.rs  host test: serializer and facade-parsing bans in the sources
+  wasm/boundary_signatures.rs  host test: exports take host values as JsValue
   facade/*.test.mjs      Node tests against the built package and its declarations
   typescript/            tsc compile checks of the declarations and the generated types
   scripts/               tests for the doc checker and the exports boundary lint
@@ -24,7 +24,7 @@ tests/
 ## Layer 1 — `wasm_*.rs` (wasm-bindgen-test, wasm32)
 
 One suite per binding domain (every `wasm_*.rs` file), compiled as modules of
-`tests/wasm.rs`.
+`tests/wasm/main.rs`.
 Each is gated with `#![cfg(target_arch = "wasm32")]` and written with
 `#[wasm_bindgen_test]`. They
 call the Rust binding types directly (`finstack_quant_wasm::api::…`) and inspect

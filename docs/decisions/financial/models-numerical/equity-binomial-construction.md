@@ -328,7 +328,7 @@ The [listed futures option](../../../../finstack-quant/valuations/core/src/instr
 uses distinct default grids for its official PV and risk routes.
 The [convertible credit tree](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs)
 uses fixed CRR spacing with interval-specific reweighting.
-The [independent reference fixtures](../../../../finstack-quant/models/tests/production_equity_audit.rs)
+The [independent reference fixtures](../../../../finstack-quant/models/tests/models/production_equity_audit.rs)
 include QuantLib comparisons and a test for the current LR
 even-count adjustment.
 

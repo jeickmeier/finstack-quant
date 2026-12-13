@@ -33,7 +33,7 @@ Descriptions are produced from the static `CovenantType` before threshold resolu
 ## Evidence
 
 - Owning [schedule constructor/deserializer/lookup](../../../../finstack-quant/covenants/src/schedule.rs), [window and waiver terms](../../../../finstack-quant/covenants/src/engine/types.rs), [validation and resolution](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), and [forecast effective-term use](../../../../finstack-quant/covenants/src/forward.rs).
-- Inspected `threshold_schedule_deserialization_uses_constructor_validation` in [serialization tests](../../../../finstack-quant/covenants/tests/serialization.rs), `window_fallback_to_base_specs_is_explicit` in [engine conventions](../../../../finstack-quant/covenants/tests/engine_conventions.rs), and `forecasts_respect_windows_waivers_and_inactivity` / `window_breach_retains_cure_and_consequences_after_window_expires` in [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs).
+- Inspected `threshold_schedule_deserialization_uses_constructor_validation` in [serialization tests](../../../../finstack-quant/covenants/tests/covenants/serialization.rs), `window_fallback_to_base_specs_is_explicit` in [engine conventions](../../../../finstack-quant/covenants/tests/covenants/engine_conventions.rs), and `forecasts_respect_windows_waivers_and_inactivity` / `window_breach_retains_cure_and_consequences_after_window_expires` in [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs).
 
 These tests passed in the Rust baseline. They cover current behavior. The accepted waiver-applicability and effective-reporting cases remain to be tested.
 

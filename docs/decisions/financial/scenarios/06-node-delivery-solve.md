@@ -110,7 +110,7 @@ Duplicate targets, near-coincident times, zero-time implied inflation, large per
 
 ## Evidence
 
-Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [utils.rs](../../../../finstack-quant/scenarios/src/utils.rs). Shared optimizer methodology is [Levenberg–Marquardt](../core-numerics/levenberg-marquardt.md). Inspected inline tests assert +25bp at an off-pillar discount tenor, +10% commodity delivery, and arithmetic interpolation weights. Inspected [senior regression](../../../../finstack-quant/scenarios/tests/senior_review_market_regressions.rs) simultaneously requests +1 at 2Y and +2 at 4Y and checks native linear, log-linear and cubic-Hermite vol-index curves at `1e-8`. These are deterministic delivery checks, not global shape or economic-risk validation.
+Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [utils.rs](../../../../finstack-quant/scenarios/src/utils.rs). Shared optimizer methodology is [Levenberg–Marquardt](../core-numerics/levenberg-marquardt.md). Inspected inline tests assert +25bp at an off-pillar discount tenor, +10% commodity delivery, and arithmetic interpolation weights. Inspected [senior regression](../../../../finstack-quant/scenarios/tests/scenarios/senior_review_market_regressions.rs) simultaneously requests +1 at 2Y and +2 at 4Y and checks native linear, log-linear and cubic-Hermite vol-index curves at `1e-8`. These are deterministic delivery checks, not global shape or economic-risk validation.
 
 A pure triangular shock at the requested time or calibrated-quote bucket risk are alternatives with different economics.
 

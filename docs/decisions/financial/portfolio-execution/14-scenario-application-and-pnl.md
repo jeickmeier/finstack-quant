@@ -119,7 +119,7 @@ The instrument replacement loop retains the position reference ID while replacin
 
 ## Evidence
 
-[scenarios.rs](../../../../finstack-quant/portfolio/src/scenarios.rs), [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs) and [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs). Inspected [integration scenario error-order test](../../../../finstack-quant/portfolio/tests/integration_scenarios.rs); inline tests locate no-op exact zero, one base valuation, count mismatch, new/removed positions and FX disabling selective reuse. [Fallback tests](../../../../finstack-quant/portfolio/tests/valuation_fallback.rs) locate rejection of noncanonical PV fallback for P&L. These are state/contract and same-pricer reconciliation evidence, not independent scenario-price validation.
+[scenarios.rs](../../../../finstack-quant/portfolio/src/scenarios.rs), [evaluation plan](../../../../finstack-quant/portfolio/src/evaluation/plan.rs) and [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs). Inspected [integration scenario error-order test](../../../../finstack-quant/portfolio/tests/portfolio/integration_scenarios.rs); inline tests locate no-op exact zero, one base valuation, count mismatch, new/removed positions and FX disabling selective reuse. [Fallback tests](../../../../finstack-quant/portfolio/tests/portfolio/valuation_fallback.rs) locate rejection of noncanonical PV fallback for P&L. These are state/contract and same-pricer reconciliation evidence, not independent scenario-price validation.
 
 ## Follow-up tracking
 

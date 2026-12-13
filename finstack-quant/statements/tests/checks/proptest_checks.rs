@@ -11,14 +11,18 @@ use finstack_quant_statements::checks::{Check, CheckContext};
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, NodeId};
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 
 fn q1() -> PeriodId {
     PeriodId::quarter(2025, 1).expect("valid period fixture")
 }
 
-// Balance-sheet articulation: always passes when A = L + E
-
 proptest! {
+    #![proptest_config(ProptestConfig::with_failure_persistence(
+        WithSource("proptest-regressions")
+    ))]
+
+    // Balance-sheet articulation
     #[test]
     fn balance_sheet_always_passes_when_balanced(
         a in 1.0f64..1e9,
@@ -82,11 +86,8 @@ proptest! {
         let result = check.execute(&ctx).unwrap();
         prop_assert!(!result.passed(), "Expected fail for gap={gap}");
     }
-}
 
-// NonFiniteCheck: NaN / Inf injection is always detected
-
-proptest! {
+    // Non-finite values
     #[test]
     fn non_finite_always_catches_nan(
         base_val in -1e12f64..1e12,
@@ -164,11 +165,8 @@ proptest! {
         let result = check.execute(&ctx).unwrap();
         prop_assert!(!result.passed(), "NonFiniteCheck should catch -Inf");
     }
-}
 
-// SignConventionCheck: passes when all positive_nodes > 0
-
-proptest! {
+    // Sign conventions
     #[test]
     fn sign_convention_passes_when_positive(
         v1 in 0.01f64..1e12,

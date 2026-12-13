@@ -808,9 +808,9 @@ policy.
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-statements --lib --test '*'
-cargo test -p finstack-quant-statements --doc
-cargo clippy -p finstack-quant-statements --lib --bins --tests --examples -- -D warnings
+mise run rust-test-crate -- finstack-quant-statements
+DOCTEST_PACKAGES=finstack-quant-statements mise run rust-test --doctest
+mise run rust-lint-crate -- finstack-quant-statements
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-statements --no-deps
 ```
 

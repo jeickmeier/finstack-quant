@@ -38,8 +38,8 @@ Comments explicitly choose scaled SVD to avoid squaring the design condition num
 ## Evidence
 
 - Owning [multi-input OLS](../../../../finstack-quant/features/src/multi.rs): `neutralize`, `residualize_partition`, `fit_ols`, `residual_for_idx`, `neutralize_and_zscore`.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): hand exposure residuals, singular constant exposure with partition in error, and residual z-scores, tolerance 1e-12.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): exposures scaled 1e-150 through 1e150 preserve hand residuals [1/6,-1/3,1/6]; duplicate columns fail; standardized residuals have near-zero sum/exposure dot product; an exact line yields zeros. Audit tolerance is 1e-11*max(1,abs(expected)); exact-fit zeros use exact assertions.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): hand exposure residuals, singular constant exposure with partition in error, and residual z-scores, tolerance 1e-12.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): exposures scaled 1e-150 through 1e150 preserve hand residuals [1/6,-1/3,1/6]; duplicate columns fail; standardized residuals have near-zero sum/exposure dot product; an exact line yields zeros. Audit tolerance is 1e-11*max(1,abs(expected)); exact-fit zeros use exact assertions.
 
 No solve or threshold experiment was executed.
 

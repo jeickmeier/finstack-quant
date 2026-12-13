@@ -31,7 +31,7 @@ The high-water mark is based only on supplied positive observations. There is no
 The source explicitly calls this a level-series transform. Proposed rationale is a lightweight feature with a persistent peak across missing rows; rejecting nonpositive levels or representing a zero level as a wipeout would be different contracts. Analytics wealth-path conventions apply to their own scope and are not silently selected here.
 
 - Owning [advanced drawdown scan](../../../../finstack-quant/features/src/timeseries/advanced.rs) `drawdown`; [time-series selector](../../../../finstack-quant/features/src/timeseries.rs) `PreparedOp::Drawdown`.
-- Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/transforms.rs): [100,120,90] gives [0,0,-.25] with 1e-12 absolute tolerance. It is a simple formula example, not evidence covering interrupted or nonpositive paths.
+- Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): [100,120,90] gives [0,0,-.25] with 1e-12 absolute tolerance. It is a simple formula example, not evidence covering interrupted or nonpositive paths.
 
 ## Follow-up tracking
 

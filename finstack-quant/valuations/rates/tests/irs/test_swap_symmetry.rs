@@ -14,6 +14,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
 fn create_test_market(base_date: Date, short_rate: f64, long_rate: f64) -> MarketContext {
@@ -58,7 +59,10 @@ fn create_test_market(base_date: Date, short_rate: f64, long_rate: f64) -> Marke
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+    #![proptest_config(ProptestConfig {
+        cases: 100,
+        ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+    })]
 
     #[test]
     fn prop_swap_dv01_symmetry(

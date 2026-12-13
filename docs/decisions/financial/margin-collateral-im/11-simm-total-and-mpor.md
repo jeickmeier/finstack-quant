@@ -49,7 +49,7 @@ Inline formula tests check IR/CQ correlation 0.04 and IR/equity 0.07, horizon sc
 
 Implementation and data: [src/calculators/im/simm.rs](../../../../finstack-quant/margin/src/calculators/im/simm.rs), [src/calculators/traits.rs](../../../../finstack-quant/margin/src/calculators/traits.rs), [src/traits.rs](../../../../finstack-quant/margin/src/traits.rs), [src/constants.rs](../../../../finstack-quant/margin/src/constants.rs).
 
-Existing evidence: [src/calculators/im/simm.rs](../../../../finstack-quant/margin/src/calculators/im/simm.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/calculators/im/simm.rs](../../../../finstack-quant/margin/src/calculators/im/simm.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

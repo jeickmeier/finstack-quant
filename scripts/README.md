@@ -108,7 +108,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 
 | Test | Pins | Task (tier) |
 | --- | --- | --- |
-| `finstack-quant/valuations/tests/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
+| `finstack-quant/valuations/tests/valuations/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
 | `finstack-quant-wasm/tests/facade/surface.test.mjs` | `finstack-quant-wasm/facade-surface.json`: the published facade's runtime surface, checked against the declaration | `wasm-test` (PR) |
 
 ## WASM checkers
@@ -128,8 +128,8 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-wasm/scripts/check-typescript-examples.mjs` | Every documented TypeScript/JavaScript sample type-checks. | `wasm-doc` (nightly) |
 | `docs-site/gen/check_{coverage,curriculum,links}.py` | Lesson coverage, curriculum dependencies and evidence, and links in the static export. | `docs-site-build` (local) |
 
-The WASM-side Rust tests `tests/boundary_signatures.rs` (exports take `JsValue`
-arguments) and `tests/return_shapes.rs` (no serializer bypass, no JSON parsing
+The WASM-side Rust tests `tests/wasm/boundary_signatures.rs` (exports take `JsValue`
+arguments) and `tests/wasm/return_shapes.rs` (no serializer bypass, no JSON parsing
 in the facade) run under `rust-test` (PR).
 
 ## Benchmarks and regression gates

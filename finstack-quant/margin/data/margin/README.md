@@ -48,7 +48,7 @@ not represented. Parameter provenance is not model certification.
 v2.6 tables and selects `SimmVersion::V2_6` explicitly, with the page-level
 source mapping in [`tests/fixtures/simm_v26_provenance.md`](../../tests/fixtures/simm_v26_provenance.md)
 (official PDF and SHA256). Formula checks live in
-`tests/production_simm_csa_audit.rs`. The parity file pins a **subset** —
+`tests/margin/production_simm_csa_audit.rs`. The parity file pins a **subset** —
 enough to catch accidental edits and loader drift, not every number in the file.
 
 **Not pinned.** Any risk weight, correlation or threshold that the transcribed
@@ -246,7 +246,7 @@ published one. `params/mod.rs` carries the cross-module deviation summary.
 **Pinned by.** `params/mod.rs::tests` (20 tests covering the delta risk-weight
 tables for all six risk classes, every correlation constant, the MAR21.92
 vega liquidity-horizon formula, the MAR21.46 footnote-13 worked example, and
-the lookup fallbacks) and `tests/frtb_sba_charges.rs` (11 end-to-end engine
+the lookup fallbacks) and `tests/margin/frtb_sba_charges.rs` (11 end-to-end engine
 charges with hand-written derivations).
 
 **Review procedure.**

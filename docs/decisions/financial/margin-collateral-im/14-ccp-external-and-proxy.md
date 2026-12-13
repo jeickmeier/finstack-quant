@@ -49,7 +49,7 @@ Inspected tests distinguish external amount/proxy flags, named rates, explicit e
 
 Implementation and data: [src/calculators/im/clearing.rs](../../../../finstack-quant/margin/src/calculators/im/clearing.rs), [src/calculators/im/mod.rs](../../../../finstack-quant/margin/src/calculators/im/mod.rs), [src/traits.rs](../../../../finstack-quant/margin/src/traits.rs), [data/margin/ccp_methodologies.v1.json](../../../../finstack-quant/margin/data/margin/ccp_methodologies.v1.json), [data/margin/README.md](../../../../finstack-quant/margin/data/margin/README.md).
 
-Existing evidence: [src/calculators/im/clearing.rs](../../../../finstack-quant/margin/src/calculators/im/clearing.rs), [tests/simplification_contracts.rs](../../../../finstack-quant/margin/tests/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/calculators/im/clearing.rs](../../../../finstack-quant/margin/src/calculators/im/clearing.rs), [tests/margin/simplification_contracts.rs](../../../../finstack-quant/margin/tests/margin/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

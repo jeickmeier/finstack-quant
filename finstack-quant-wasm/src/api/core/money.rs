@@ -528,37 +528,6 @@ json_round_trip!(JsMoney, Money);
 mod tests {
     use super::*;
 
-    // mul_scalar error-path tests live in tests/wasm_*.rs (requires wasm32)
-    // because Err(JsValue) panics on native targets.
-
-    #[test]
-    fn sub_different_via_inner() {
-        let a = RustMoney::new(10.0, finstack_quant_core::currency::Currency::USD).expect("ok");
-        let b = RustMoney::new(5.0, finstack_quant_core::currency::Currency::EUR).expect("ok");
-        assert!(a.checked_sub(b).is_err());
-    }
-
-    // Error paths through wasm-bindgen create JsValue, which panics on
-    // native targets.  Test the underlying Rust types instead.
-
-    #[test]
-    fn new_rejects_nan() {
-        assert!(RustMoney::new(f64::NAN, finstack_quant_core::currency::Currency::USD).is_err());
-    }
-
-    #[test]
-    fn new_rejects_infinity() {
-        assert!(
-            RustMoney::new(f64::INFINITY, finstack_quant_core::currency::Currency::USD).is_err()
-        );
-    }
-
-    #[test]
-    fn div_scalar_rejects_zero() {
-        let m = RustMoney::new(10.0, finstack_quant_core::currency::Currency::USD).expect("valid");
-        assert!(m.checked_div_f64(0.0).is_err());
-    }
-
     #[test]
     fn checked_neg_is_the_rust_checked_neg() {
         for inner in [

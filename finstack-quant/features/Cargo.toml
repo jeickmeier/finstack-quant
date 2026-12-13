@@ -9,7 +9,6 @@ authors.workspace = true
 description = "Vectorized panel feature transforms for Finstack Quant"
 
 autobenches = false
-autotests = false
 
 [dependencies]
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
@@ -39,8 +38,3 @@ harness = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "features"
-path = "tests/main.rs"

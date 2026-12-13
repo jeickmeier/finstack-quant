@@ -418,7 +418,7 @@ Rates/yields/DM are annual decimals; prices are points per 100 drawn; PV/exposur
 
 ### Evidence
 
-[Draw-option tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/draw_option_cost.rs), [weighted-cost tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/weighted_average_cost.rs), [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/default_risk.rs) and [review cases](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/review_fixes.rs) provide located contract/limiting-case evidence, not executed validation. [Fixed-income handbook](../../../REFERENCES.md#fabozzi-fixed-income-handbook) supplies general quote context; no independent provenance for the exact draw-option attribution was established.
+[Draw-option tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/draw_option_cost.rs), [weighted-cost tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/weighted_average_cost.rs), [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/fixed-income/default_risk.rs) and [review cases](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/review_fixes.rs) provide located contract/limiting-case evidence, not executed validation. [Fixed-income handbook](../../../REFERENCES.md#fabozzi-fixed-income-handbook) supplies general quote context; no independent provenance for the exact draw-option attribution was established.
 
 ## Independent arithmetic and qualification
 

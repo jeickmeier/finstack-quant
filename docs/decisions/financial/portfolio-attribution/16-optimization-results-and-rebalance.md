@@ -40,7 +40,7 @@ Trade-lot integer optimization, costs, cash settlement and a second revaluation 
 
 ## Evidence
 
-[Result/trade/rebalance owner](../../../../finstack-quant/portfolio/src/optimization/result.rs), [reconstruction and diagnostics](../../../../finstack-quant/portfolio/src/optimization/lp_solver.rs), [spec ID validation](../../../../finstack-quant/portfolio/src/optimization/spec.rs), [integration fixes](../../../../finstack-quant/portfolio/tests/test_optimization_fixes.rs) give source and regression evidence; no solver or portfolio test ran.
+[Result/trade/rebalance owner](../../../../finstack-quant/portfolio/src/optimization/result.rs), [reconstruction and diagnostics](../../../../finstack-quant/portfolio/src/optimization/lp_solver.rs), [spec ID validation](../../../../finstack-quant/portfolio/src/optimization/spec.rs), [integration fixes](../../../../finstack-quant/portfolio/tests/portfolio/test_optimization_fixes.rs) give source and regression evidence; no solver or portfolio test ran.
 
 No provenance tie currently proves a deserialized Optimal result belongs to the exact market/spec being rebalanced.
 

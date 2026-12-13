@@ -229,7 +229,7 @@ Discrete-path MC can represent actual monitoring but introduces discretization a
 
 ## Implementation and validation evidence
 
-[lookback.rs](../../../../finstack-quant/models/src/closed_form/lookback.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). `test_r_eq_q_limiting_branch_matches_general_formula`, boundary-continuity tests, seasoned-intrinsic cases and `fixed_strike_lookback_otm_matches_monte_carlo` provide limit/invariant/numerical-comparison evidence. [lookback_commodity_regressions.rs](../../../../finstack-quant/models/tests/lookback_commodity_regressions.rs) is additional regression evidence. [Haug](../../../REFERENCES.md#haug-2007-option-formulas) is the formula catalogue; table-level provenance for every branch is not established.
+[lookback.rs](../../../../finstack-quant/models/src/closed_form/lookback.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). `test_r_eq_q_limiting_branch_matches_general_formula`, boundary-continuity tests, seasoned-intrinsic cases and `fixed_strike_lookback_otm_matches_monte_carlo` provide limit/invariant/numerical-comparison evidence. [lookback_commodity_regressions.rs](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs) is additional regression evidence. [Haug](../../../REFERENCES.md#haug-2007-option-formulas) is the formula catalogue; table-level provenance for every branch is not established.
 
 The [asset lookback pricer](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs)
 derives effective rates from the dated terminal discount, fills missing

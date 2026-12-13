@@ -118,7 +118,7 @@ Netting-set traversal and several monetary accumulations use hash-map iteration 
 
 ## Evidence
 
-[aggregator.rs](../../../../finstack-quant/portfolio/src/margin/aggregator.rs), [netting_set.rs](../../../../finstack-quant/portfolio/src/margin/netting_set.rs) and [results.rs](../../../../finstack-quant/portfolio/src/margin/results.rs). [Margin aggregation tests](../../../../finstack-quant/portfolio/tests/margin_aggregation.rs) use instrument probes for quantity, sign, FX and total reconciliation; [bilateral IRS test](../../../../finstack-quant/portfolio/tests/margin_bilateral_irs.rs) uses a product path. These are bridge/invariant evidence. [ISDA SIMM](../../../REFERENCES.md#isda-simm) and [BCBS/IOSCO](../../../REFERENCES.md#bcbs-iosco-uncleared-margin) are unversioned conceptual references here, not proof of current compliance.
+[aggregator.rs](../../../../finstack-quant/portfolio/src/margin/aggregator.rs), [netting_set.rs](../../../../finstack-quant/portfolio/src/margin/netting_set.rs) and [results.rs](../../../../finstack-quant/portfolio/src/margin/results.rs). [Margin aggregation tests](../../../../finstack-quant/portfolio/tests/portfolio/margin_aggregation.rs) use instrument probes for quantity, sign, FX and total reconciliation; [bilateral IRS test](../../../../finstack-quant/portfolio/tests/portfolio/margin_bilateral_irs.rs) uses a product path. These are bridge/invariant evidence. [ISDA SIMM](../../../REFERENCES.md#isda-simm) and [BCBS/IOSCO](../../../REFERENCES.md#bcbs-iosco-uncleared-margin) are unversioned conceptual references here, not proof of current compliance.
 
 ## Follow-up tracking
 

@@ -110,7 +110,7 @@ mod tests {
     use super::*;
     use crate::Portfolio;
     use crate::position::{Position, PositionUnit};
-    use crate::test_utils::build_test_market;
+    use crate::test_utils::market_with_usd;
     use crate::types::Entity;
     use crate::valuation::value_portfolio;
     use finstack_quant_core::currency::Currency;
@@ -154,7 +154,7 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())

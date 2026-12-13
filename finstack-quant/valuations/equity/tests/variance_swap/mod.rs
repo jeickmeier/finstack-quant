@@ -5,8 +5,10 @@
 mod common;
 mod construction;
 mod edge_cases;
+mod market;
 mod metrics;
 mod observation;
 mod payoff;
+mod replication;
 mod valuation;
 mod variance_calculation;

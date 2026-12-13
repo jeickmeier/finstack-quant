@@ -113,7 +113,7 @@ The engine retains each hazard curve's calibration-source market until that haza
 
 Cloning all contexts and committing once gives transactional execution at memory/copy cost; uniform operation-sized commits preserve partial success but require matching native/serial failure semantics. Warning promotion policies would be a separate behavior change.
 
-Owning source: [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected replacement-run unit tests classify distinct IDs and native/WASM selection. Inspected [ParCDS regression](../../../../finstack-quant/scenarios/tests/par_cds_bump.rs) `several_failing_par_cds_ops_report_the_first_op_in_order` checks first-error identity with all hazards missing; it does **not** exercise an earlier success followed by failure or compare surviving mutable state. Missing-model/inventory and warning paths are located in [engine tests](../../../../finstack-quant/scenarios/src/engine/tests.rs).
+Owning source: [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected replacement-run unit tests classify distinct IDs and native/WASM selection. Inspected [ParCDS regression](../../../../finstack-quant/scenarios/tests/scenarios/par_cds_bump.rs) `several_failing_par_cds_ops_report_the_first_op_in_order` checks first-error identity with all hazards missing; it does **not** exercise an earlier success followed by failure or compare surviving mutable state. Missing-model/inventory and warning paths are located in [engine tests](../../../../finstack-quant/scenarios/src/engine/tests.rs).
 
 ## Follow-up tracking
 

@@ -36,8 +36,8 @@ The source documents population normalization and MAD normal-consistency scaling
 ## Evidence
 
 - Owning [cross-sectional helpers](../../../../finstack-quant/features/src/cross_sectional.rs): `zscore`, `demean`, `robust_zscore`, `minmax_scale`; shared constants/statistics in [types](../../../../finstack-quant/features/src/types.rs).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): tied sample [1,2,2,4] has specified robust scores and min-max results; singleton and grouped population z-scores are checked. These small numerical fixtures use 1e-12 absolute tolerance.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): dimensionless unit sweeps and opposite-sign 1e308 z-score avoid raw-scale overflow. Same-method comparisons cannot certify independent accuracy.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): tied sample [1,2,2,4] has specified robust scores and min-max results; singleton and grouped population z-scores are checked. These small numerical fixtures use 1e-12 absolute tolerance.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): dimensionless unit sweeps and opposite-sign 1e308 z-score avoid raw-scale overflow. Same-method comparisons cannot certify independent accuracy.
 
 ## Follow-up tracking
 

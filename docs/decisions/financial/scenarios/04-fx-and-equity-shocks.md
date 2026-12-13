@@ -89,7 +89,7 @@ Price-scalar operations first look up each exact ID in the price collection, the
 
 FX snapshot/quote resolution, reciprocal handling and checked scaling are shared core behavior documented in [FX resolution and shocks](../core-conventions/013-fx-resolution-and-shocks.md). The engine's typed price path prevents an identically named curve from receiving the equity shock.
 
-Owning source: [adapters/fx.rs](../../../../finstack-quant/scenarios/src/adapters/fx.rs), [adapters/equity.rs](../../../../finstack-quant/scenarios/src/adapters/equity.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected FX tests construct EUR/USD, USD/JPY and EUR/JPY and assert warnings at implied 198 after +10% and 171 after -5%; these are arithmetic/diagnostic fixtures. [Namespace regressions](../../../../finstack-quant/scenarios/tests/senior_review_market_regressions.rs) locate colliding-ID protection. No independent market scenario calibration is established.
+Owning source: [adapters/fx.rs](../../../../finstack-quant/scenarios/src/adapters/fx.rs), [adapters/equity.rs](../../../../finstack-quant/scenarios/src/adapters/equity.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected FX tests construct EUR/USD, USD/JPY and EUR/JPY and assert warnings at implied 198 after +10% and 171 after -5%; these are arithmetic/diagnostic fixtures. [Namespace regressions](../../../../finstack-quant/scenarios/tests/scenarios/senior_review_market_regressions.rs) locate colliding-ID protection. No independent market scenario calibration is established.
 
 The live adapter still previews its FX diagnostic on a separate capture
 from the applied shock and scans matrix global quotes only. The live

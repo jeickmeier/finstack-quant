@@ -1,15 +1,8 @@
-#[allow(dead_code, unused_imports)]
-mod test_utils {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/attribution_test_utils.rs"
-    ));
-}
-
 use finstack_quant_valuations::instruments::rates::cap_floor::RateOptionType;
 
 use super::shifts::*;
 use super::*;
+use crate::test_utils::TestInstrument;
 use finstack_quant_core::Result;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
@@ -27,7 +20,6 @@ use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::results::ValuationResult;
 use indexmap::IndexMap;
 use std::sync::{Arc, OnceLock};
-use test_utils::TestInstrument;
 use time::macros::date;
 
 #[derive(Clone)]

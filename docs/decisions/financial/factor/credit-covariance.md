@@ -48,7 +48,7 @@ A coherent shrinkage model for both covariance and all variance state, weighted/
 - [src/credit/calibration/assemble.rs](../../../../finstack-quant/factor/src/credit/calibration/assemble.rs) — inspected implementation.
 - [src/credit/calibration/config.rs](../../../../finstack-quant/factor/src/credit/calibration/config.rs) — inspected implementation.
 
-[src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) contains an inspected hand-derived LedoitWolf adapter example with intensity 17/18, annual covariance [[30,-1],[-1,30]] and correlation -1/30, plus overlap Pearson cases. [tests/credit_calibration.rs](../../../../finstack-quant/factor/tests/credit_calibration.rs) locates Ridge alpha, repair PSD and EWMA/LedoitWolf independence tests. [Ledoit–Wolf](../../../REFERENCES.md#ledoitwolf2004) is the primary catalogued estimator anchor; [core matrix methods](../core-numerics/README.md) own shrinkage/repair kernels.
+[src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) contains an inspected hand-derived LedoitWolf adapter example with intensity 17/18, annual covariance [[30,-1],[-1,30]] and correlation -1/30, plus overlap Pearson cases. [tests/factor/credit_calibration.rs](../../../../finstack-quant/factor/tests/factor/credit_calibration.rs) locates Ridge alpha, repair PSD and EWMA/LedoitWolf independence tests. [Ledoit–Wolf](../../../REFERENCES.md#ledoitwolf2004) is the primary catalogued estimator anchor; [core matrix methods](../core-numerics/README.md) own shrinkage/repair kernels.
 
 ## Follow-up tracking
 

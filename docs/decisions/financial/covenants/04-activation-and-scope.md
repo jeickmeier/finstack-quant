@@ -31,7 +31,7 @@ Skipping reads for inactive or waived tests supports sparse model histories. Exp
 ## Evidence
 
 - Owning [scope/default declarations](../../../../finstack-quant/covenants/src/engine/types.rs), [evaluation order](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [forecast filtering/activation](../../../../finstack-quant/covenants/src/forward.rs), and [series delegation](../../../../finstack-quant/covenants/src/series.rs).
-- Inspected inline [engine tests](../../../../finstack-quant/covenants/src/engine/mod.rs) for finite/NaN triggers and inactivity; [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs) for `incurrence_requires_explicit_tracking_scope` and `non_testing_reports_do_not_cure_breaches`; forward test `forecast_breaches_generic_skips_non_numeric_covenants`.
+- Inspected inline [engine tests](../../../../finstack-quant/covenants/src/engine/mod.rs) for finite/NaN triggers and inactivity; [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs) for `incurrence_requires_explicit_tracking_scope` and `non_testing_reports_do_not_cure_breaches`; forward test `forecast_breaches_generic_skips_non_numeric_covenants`.
 
 The named tests passed against current behavior. Test the accepted status distinctions, missing and invalid triggers, and scope and action-evidence enforcement across entry points.
 

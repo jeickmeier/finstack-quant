@@ -12,7 +12,7 @@ use finstack_quant_core::{
 };
 pub use finstack_quant_test_utils::assert::approx_eq;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
-use finstack_quant_valuations_fx::fx_spot::FxSpot;
+use finstack_quant_valuations_fx::fx_spot::{FxSpot, FxSpotBuilder};
 use std::sync::Arc;
 use time::Month;
 
@@ -65,8 +65,8 @@ pub fn test_date() -> Date {
     d(2025, 1, 15)
 }
 
-/// Create a simple EURUSD FX spot
-pub fn sample_eurusd() -> FxSpot {
+/// One euro with a two-business-day settlement lag and weekends-only calendars.
+pub(super) fn eurusd_builder() -> FxSpotBuilder {
     FxSpot::builder()
         .id(InstrumentId::new("EURUSD"))
         .base_currency(Currency::EUR)
@@ -75,8 +75,11 @@ pub fn sample_eurusd() -> FxSpot {
         .settlement_days(2)
         .base_calendar_id("weekends_only".into())
         .quote_calendar_id("weekends_only".into())
-        .build()
-        .expect("valid FX spot")
+}
+
+/// Create a simple EURUSD FX spot
+pub fn sample_eurusd() -> FxSpot {
+    eurusd_builder().build().expect("valid FX spot")
 }
 
 /// Create EURUSD with explicit notional and rate

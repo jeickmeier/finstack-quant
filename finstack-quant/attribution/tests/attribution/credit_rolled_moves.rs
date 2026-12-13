@@ -8,7 +8,7 @@
 //! need to match quotes, and measuring from the rolled opening curve makes a
 //! pure roll book no credit P&L, as D3 does for rates.
 
-use crate::attribution::attribution_support::calibrated_hazard_curve;
+use crate::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, TaylorAttributionConfig, attribute_pnl,
 };

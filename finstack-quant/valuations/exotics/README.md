@@ -136,8 +136,9 @@ test-support crate live in `tests/`, compiled into the single `exotics` target
 (`mise run rust-test-crate -- finstack-quant-valuations-exotics`):
 `barrier_option/`, `lookback_option/`, `exotic_harness/`, `commodity/`
 (forwards and swaps), `commodity_spot_option/`, `commodity_asian_option/`,
-`commodity_spread_option/`, `commodity_swaption/`, `test_asian_cv_notional`,
-and `test_cross_impl_parity`. Tests that round-trip `InstrumentJson`
+`commodity_spread_option/` and `commodity_swaption/`. The Asian control-variate
+and cross-pricer parity tests run under `exotic_harness/`.
+Tests that round-trip `InstrumentJson`
 (`commodity_spot_option/metrics.rs`), use the composite/basket instruments, or
 reach another family (`production_barrier_ndf_audit.rs`) stay in the umbrella's
 `../tests/`.

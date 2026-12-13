@@ -8,8 +8,6 @@ license.workspace = true
 repository.workspace = true
 description = "WebAssembly bindings for Finstack Quant - high-performance financial computation library"
 
-autotests = false
-
 [lib]
 crate-type = ["cdylib", "rlib"]
 doctest = false
@@ -94,8 +92,3 @@ debug-js-glue = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "wasm"
-path = "tests/wasm.rs"

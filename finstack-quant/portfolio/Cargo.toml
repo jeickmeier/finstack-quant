@@ -8,7 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "Portfolio aggregation for Finstack Quant: positions, books, and deterministic base-currency rollups with explicit FX policy"
 autobenches = false
-autotests = false
 
 [dependencies]
 finstack-quant-models = { path = "../models", version = "0.11.0-dev.202610210600" }
@@ -99,8 +98,3 @@ rayon = "1.11"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3.107"
 wasm-bindgen = "0.2.130"
-
-# Consolidated integration tests
-[[test]]
-name = "portfolio"
-path = "tests/main.rs"

@@ -74,7 +74,7 @@ Inspected metric tests cover 12 million over 10 million (1.2), an 8 million bala
 
 Implementation and data: [src/metrics/mod.rs](../../../../finstack-quant/margin/src/metrics/mod.rs), [src/schema.rs](../../../../finstack-quant/margin/src/schema.rs).
 
-Existing evidence: [src/metrics/mod.rs](../../../../finstack-quant/margin/src/metrics/mod.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/metrics/mod.rs](../../../../finstack-quant/margin/src/metrics/mod.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

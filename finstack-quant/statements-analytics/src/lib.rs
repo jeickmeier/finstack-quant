@@ -123,7 +123,8 @@
 pub mod analysis;
 mod cell;
 #[cfg(test)]
-pub(crate) mod test_support;
+#[path = "../tests/support/statement_result.rs"]
+mod test_support;
 
 pub mod extensions;
 

@@ -264,14 +264,14 @@ threshold schedules.
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-covenants --lib --test '*'
-cargo test -p finstack-quant-covenants --doc
-cargo clippy -p finstack-quant-covenants --lib --bins --tests --examples -- -D warnings
+mise run rust-test-crate -- finstack-quant-covenants
+DOCTEST_PACKAGES=finstack-quant-covenants mise run rust-test --doctest
+mise run rust-lint-crate -- finstack-quant-covenants
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-covenants --no-deps
 ```
 
-Integration tests: `tests/engine_conventions.rs` (evaluation semantics),
-`tests/integration.rs` (end-to-end packages), `tests/serialization.rs` (wire
+Integration tests: `tests/covenants/engine_conventions.rs` (evaluation semantics),
+`tests/covenants/integration.rs` (end-to-end packages), `tests/covenants/serialization.rs` (wire
 format and strictness).
 
 ## Related

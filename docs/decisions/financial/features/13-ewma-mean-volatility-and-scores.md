@@ -37,8 +37,8 @@ Documented reasons for `libm::hypot` are avoiding square overflow/underflow and 
 ## Evidence
 
 - Owning [EWMA source](../../../../finstack-quant/features/src/timeseries.rs): `ewma_alpha`, `EwmaState::{first,update,vol,zscore}`, `ewma_scan`.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): [1,3,5], span=3 gives means [1,2,3.5], SD [None,1,sqrt(2.75)], and same-state z-score identity, at 1e-12 tolerance.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): missing rows, initial versus mature zero volatility, span=1 and scale sweeps. `ewma_vol_is_bit_identical_across_build_targets` pins one five-point vector to bits documented as captured from WASM; a single-target fixture assertion is not a two-target run or independent financial oracle.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): [1,3,5], span=3 gives means [1,2,3.5], SD [None,1,sqrt(2.75)], and same-state z-score identity, at 1e-12 tolerance.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): missing rows, initial versus mature zero volatility, span=1 and scale sweeps. `ewma_vol_is_bit_identical_across_build_targets` pins one five-point vector to bits documented as captured from WASM; a single-target fixture assertion is not a two-target run or independent financial oracle.
 
 No native/WASM comparison was executed.
 

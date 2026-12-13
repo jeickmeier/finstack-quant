@@ -306,14 +306,14 @@ The authoritative contract is
 
 | Path | Contents |
 |------|----------|
-| [`tests/credit_calibration.rs`](tests/credit_calibration.rs) | Credit calibrator end to end |
-| [`tests/credit_decomposition.rs`](tests/credit_decomposition.rs) | Level and period decomposition |
-| [`tests/host_bridges.rs`](tests/host_bridges.rs) | Accessors and labels the Python and WASM bindings call |
-| [`tests/canonical_contract.rs`](tests/canonical_contract.rs) | Serialization matches the checked-in `credit_factor_model.json` and `factor_model_config.json` goldens byte for byte |
-| [`tests/credit_peel_parity.rs`](tests/credit_peel_parity.rs) | Calibration peel vs. decomposition agreement |
-| [`tests/multi_asset_config.rs`](tests/multi_asset_config.rs) | Generic `FactorModelConfig` across asset classes |
-| [`tests/strictness.rs`](tests/strictness.rs) | `deny_unknown_fields` behavior |
-| [`tests/schema_contract.rs`](tests/schema_contract.rs) | Generated schemas match the Rust types |
+| [`tests/factor/credit_calibration.rs`](tests/factor/credit_calibration.rs) | Credit calibrator end to end |
+| [`tests/factor/credit_decomposition.rs`](tests/factor/credit_decomposition.rs) | Level and period decomposition |
+| [`tests/factor/host_bridges.rs`](tests/factor/host_bridges.rs) | Accessors and labels the Python and WASM bindings call |
+| [`tests/factor/canonical_contract.rs`](tests/factor/canonical_contract.rs) | Serialization matches the checked-in `credit_factor_model.json` and `factor_model_config.json` goldens byte for byte |
+| [`tests/factor/credit_peel_parity.rs`](tests/factor/credit_peel_parity.rs) | Calibration peel vs. decomposition agreement |
+| [`tests/factor/multi_asset_config.rs`](tests/factor/multi_asset_config.rs) | Generic `FactorModelConfig` across asset classes |
+| [`tests/factor/strictness.rs`](tests/factor/strictness.rs) | `deny_unknown_fields` behavior |
+| [`tests/factor/schema_contract.rs`](tests/factor/schema_contract.rs) | Generated schemas match the Rust types |
 | [`tests/data/canonical/`](tests/data/canonical) | `credit_factor_model.json` and `factor_model_config.json` with SHA-256 sidecars |
 | [`benches/factor_model.rs`](benches/factor_model.rs) | Calibration and decomposition throughput |
 

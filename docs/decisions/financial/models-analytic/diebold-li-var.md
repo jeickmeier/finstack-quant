@@ -334,7 +334,7 @@ Kalman state-space DNS, stationary/shrunk VAR, λ optimization or Svensson are u
 
 ### Implementation and validation evidence
 
-[diebold_li.rs](../../../../finstack-quant/models/src/rates/dtsm/diebold_li.rs) and [types.rs](../../../../finstack-quant/models/src/rates/dtsm/types.rs). Known-NS factor recovery is synthetic formula evidence; var_mean_rejects_unit_root checks singular mean. [dtsm_serde.rs](../../../../finstack-quant/models/tests/dtsm_serde.rs) checks shape contracts. References: [Diebold–Li](../../../REFERENCES.md#diebold-li-2006), [Nelson–Siegel](../../../REFERENCES.md#nelson-siegel-1987).
+[diebold_li.rs](../../../../finstack-quant/models/src/rates/dtsm/diebold_li.rs) and [types.rs](../../../../finstack-quant/models/src/rates/dtsm/types.rs). Known-NS factor recovery is synthetic formula evidence; var_mean_rejects_unit_root checks singular mean. [dtsm_serde.rs](../../../../finstack-quant/models/tests/models/dtsm_serde.rs) checks shape contracts. References: [Diebold–Li](../../../REFERENCES.md#diebold-li-2006), [Nelson–Siegel](../../../REFERENCES.md#nelson-siegel-1987).
 
 The [Python bindings](../../../../finstack-quant-py/src/bindings/models/rates/dtsm.rs)
 discard DataFrame dates on index-parse failure. The existing

@@ -277,7 +277,7 @@ Strict raw-float rejection and explicit sentinel representation are implemented 
 
 ## Evidence
 
-- [Wire adapters](../../../../finstack-quant/core/src/wire/mod.rs), [wire tests](../../../../finstack-quant/core/src/wire/tests.rs), [canonical serializer](../../../../finstack-quant/core/src/canonical/value_serializer.rs), [canonical API tests](../../../../finstack-quant/core/tests/canonical_api.rs), [contract canonical tests](../../../../finstack-quant/core/tests/contract/canonical.rs).
+- [Wire adapters](../../../../finstack-quant/core/src/wire/mod.rs), [wire tests](../../../../finstack-quant/core/src/wire/tests.rs), [canonical serializer](../../../../finstack-quant/core/src/canonical/value_serializer.rs), [canonical API tests](../../../../finstack-quant/core/tests/contract/canonical_api.rs), [contract canonical tests](../../../../finstack-quant/core/tests/contract/canonical.rs).
 - `non_finite_f64_round_trips_infinities`, `non_finite_f64_rejects_null`, and exact-schema-spelling cases test the wire contract. `canonical_bytes_sort_map_keys_recursively_without_reordering_arrays` and `content_hash_has_a_stable_versioned_sha256_fixture` test implementation stability; they are not independent cryptographic proof or universal cross-language conformance evidence. [ADR 0020](../conventions/0020-numerical-representation-and-rounding.md) covers representation policy at its accepted scope.
 - [Counts](../../../../finstack-quant/core/src/wire/counts_wire.rs),
   [dates](../../../../finstack-quant/core/src/wire/date_wire.rs),

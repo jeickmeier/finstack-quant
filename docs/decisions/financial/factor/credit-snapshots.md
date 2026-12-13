@@ -49,7 +49,7 @@ A frozen-anchor attribution, an equal-only new-issuer policy, caller-supplied ne
 - [src/credit/peel.rs](../../../../finstack-quant/factor/src/credit/peel.rs) — inspected implementation.
 - [src/credit/calibration/assemble.rs](../../../../finstack-quant/factor/src/credit/calibration/assemble.rs) — inspected implementation.
 
-[tests/credit_peel_parity.rs](../../../../finstack-quant/factor/tests/credit_peel_parity.rs) was inspected: anchor and snapshot agree on a single-level example because they share the peel kernel; this is integration consistency, not an independent formula oracle. [tests/credit_decomposition.rs](../../../../finstack-quant/factor/tests/credit_decomposition.rs) locates reconstruction, folded-issuer, unknown-issuer and period-shape checks. Reconstruction algebra establishes conservation, not the economic merit of the bucket construction.
+[tests/factor/credit_peel_parity.rs](../../../../finstack-quant/factor/tests/factor/credit_peel_parity.rs) was inspected: anchor and snapshot agree on a single-level example because they share the peel kernel; this is integration consistency, not an independent formula oracle. [tests/factor/credit_decomposition.rs](../../../../finstack-quant/factor/tests/factor/credit_decomposition.rs) locates reconstruction, folded-issuer, unknown-issuer and period-shape checks. Reconstruction algebra establishes conservation, not the economic merit of the bucket construction.
 
 ## Follow-up tracking
 

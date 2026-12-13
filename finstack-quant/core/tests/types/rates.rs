@@ -21,6 +21,7 @@ fn rate_unit_views_are_fractional_and_fallible() {
     // A fractional basis-point view is never rounded to a whole quote.
     let sub_bp = Rate::from_bp(62.5).expect("fractional bp");
     assert!((sub_bp.as_bp().expect("bp view") - 62.5).abs() < 1e-9);
+    assert!(Bps::try_new(62.5).is_err());
 }
 
 #[test]
@@ -153,12 +154,12 @@ fn whole_bp_round_trip_keeps_the_original_bps() {
 
 #[test]
 fn non_finite_constructors_reject_input() {
-    assert!(Rate::from_decimal(f64::NAN).is_err());
-    assert!(Rate::from_percent(f64::NAN).is_err());
-    assert!(Rate::from_percent(f64::INFINITY).is_err());
-    assert!(Rate::from_percent(f64::NEG_INFINITY).is_err());
-    assert!(Rate::from_bp(f64::NAN).is_err());
-    assert!(Rate::from_bp(f64::INFINITY).is_err());
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(Rate::from_decimal(bad).is_err());
+        assert!(Rate::from_percent(bad).is_err());
+        assert!(Rate::from_bp(bad).is_err());
+        assert!(Bps::try_new(bad).is_err());
+    }
 }
 
 #[test]

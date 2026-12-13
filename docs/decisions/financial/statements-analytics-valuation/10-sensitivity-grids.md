@@ -33,7 +33,7 @@ Outputs are raw target-unit changes, not derivative estimates or elasticities. N
 
 A supplied base value differing from the source cell does not reset that cell for the baseline. Nonmonotone response extrema can occur inside the grid and be omitted by tornado entries. Ranking a dollar metric against a ratio by raw magnitude is not dimensionally comparable. The calculation does not assign probabilities, quantify Monte Carlo error or decompose interactions from a full grid.
 
-Colocated tests cover Cartesian ordering, true-baseline anchoring, period-specific IDs, monetary overrides, oversized work rejection, nonfinite/duplicate inputs and nonlinear overflow guards. [Sensitivity integration cases](../../../../finstack-quant/statements-analytics/tests/analysis_sensitivity.rs) provide further located evidence. These establish mechanics, not economic calibration. Alternatives include explicitly applying declared bases, normalized elasticities, output-extremum tornado ranges and factorial interaction analysis; none is silently selected.
+Colocated tests cover Cartesian ordering, true-baseline anchoring, period-specific IDs, monetary overrides, oversized work rejection, nonfinite/duplicate inputs and nonlinear overflow guards. [Sensitivity integration cases](../../../../finstack-quant/statements-analytics/tests/statements_analytics/analysis_sensitivity.rs) provide further located evidence. These establish mechanics, not economic calibration. Alternatives include explicitly applying declared bases, normalized elasticities, output-extremum tornado ranges and factorial interaction analysis; none is silently selected.
 
 ## Follow-up tracking
 

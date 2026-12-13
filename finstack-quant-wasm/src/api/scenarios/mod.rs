@@ -8,8 +8,6 @@ pub mod kinds;
 pub mod operation_spec;
 pub mod results;
 mod spec;
-#[cfg(test)]
-mod tests;
 
 pub use engine::*;
 pub use spec::*;

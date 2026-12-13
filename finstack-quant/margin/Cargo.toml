@@ -8,8 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "Margin, collateral, and XVA primitives for Finstack Quant"
 
-autotests = false
-
 [dependencies]
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
 schemars = { workspace = true }
@@ -30,8 +28,3 @@ test = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "margin"
-path = "tests/main.rs"

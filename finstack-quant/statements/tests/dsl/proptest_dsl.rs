@@ -4,6 +4,7 @@
 
 use finstack_quant_statements::dsl;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 
 // Strategy to generate valid identifiers
 // Avoid identifiers starting with "nan" or "inf" followed by a digit, as "nan" and "inf" are reserved literals
@@ -41,6 +42,9 @@ fn simple_binary_expr() -> impl Strategy<Value = String> {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_failure_persistence(
+        WithSource("proptest-regressions")
+    ))]
     /// Test that valid simple formulas always parse successfully
     #[test]
     fn parse_simple_formula_always_succeeds(

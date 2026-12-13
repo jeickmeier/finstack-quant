@@ -64,9 +64,6 @@ pub const BBG_DF_TOL_BP_ULTRA_LONG: f64 = 100.0; // ~1% DF tolerance at 25Y+
 #[allow(dead_code)]
 pub const BBG_ZERO_TOL_BP_ULTRA_LONG: f64 = 100.0;
 
-/// Forward rate absolute tolerance used by parity tests (in rate decimals).
-pub const FWD_RATE_ABS_TOL: f64 = 1e-8;
-
 /// Base-correlation Brent root-finder (solver) tolerance.
 ///
 /// This is the per-knot root-finding precision, kept tight and <= the

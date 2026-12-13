@@ -1,40 +1,42 @@
 # finstack-quant-core integration tests
 
-Public-API and cross-module tests for `finstack-quant-core`. Unit tests stay in
-`#[cfg(test)]` blocks next to the code they cover; this directory exercises the
-crate the way a downstream caller would.
+These tests exercise the public API as a downstream caller would. Tests
+that need private implementation details stay in test-gated modules under
+`src/`.
 
 ## Layout
 
-Every root `.rs` file is a module of one `core` test target, `tests/main.rs`
-(`autotests = false`). Domains that grew past one file keep a same-named
-directory beside them and pull submodules in with `#[path = "..."]`.
+Cargo discovers [`tests/core.rs`](core.rs) as the single `core` integration
+target. Domain suites live in subdirectories so they share one linked test
+binary. Most domains use a `mod.rs` that declares their test modules.
+The canonical API tests live in [contract/canonical_api.rs](contract/canonical_api.rs).
 
 ```
 tests/
-├── cashflow.rs             + cashflow/    discounting, irr, primitives
-├── contract.rs             + contract/    canonical bytes, descriptor, diagnostics, load limits
-├── dates.rs                + dates/       rules, calendars, adjustment, daycount, schedules, DateExt
-├── expr.rs                 + expr/        AST, context, eval, functions, serde
-├── infrastructure.rs       + infrastructure/  config, explain, ResultsMeta
-├── market_data.rs          + market_data/ curves/, surfaces/, context, bumps, diff, fx, scalars,
-│                                          credit_index, hierarchy, serde
-├── math.rs                 + math/        interp, solver, integration, stats, summation
-├── money.rs                + money/       FX conversion, rounding contexts
-├── serde.rs                + serde/       wire-format goldens, roundtrips
-├── types.rs                + types/       Rate / Bps
-├── golden_tests.rs         + golden/      reference-value fixtures (see golden/README.md)
-├── canonical_api.rs                       npv/irr/quadrature result and error consistency
-└── data/                                  fixture data (see data/README_sobol.md)
-    ├── canonical/                         MarketContextState canonical bytes + sha256 pin
-    └── sobol_joe_kuo_d2_40.txt            read by the Sobol unit tests in src/math/random/sobol.rs
+├── core.rs                  integration test entry point
+├── cashflow/                discounting, IRR, cashflow primitives
+├── contract/                canonical APIs and bytes, descriptors, diagnostics, load limits
+├── dates/                   calendars, adjustments, day counts, schedules, DateExt
+├── e2e_perf_invariants/     cross-module workflows and workload invariants
+├── expr/                    AST, context, evaluation, functions, serialization
+├── golden/                  reference fixtures and tests (see golden/README.md)
+├── infrastructure/          config, explain, ResultsMeta
+├── market_data/             curves, surfaces, context, bumps, FX, indices, hierarchy
+├── math/                    compounding, solvers, interpolation, integration, statistics
+├── money/                   FX conversion and rounding contexts
+├── performance/             market context bump regressions
+├── serde/                   wire-format goldens and round trips
+├── table/                   table envelopes and exports
+├── types/                   rates and basis points
+└── data/                    shared fixture data (see data/README_sobol.md)
+    ├── canonical/           MarketContextState canonical bytes and SHA-256 pin
+    └── sobol_joe_kuo_d2_40.txt
 ```
 
 ## Helpers
 
-There is no shared `tests/common/` module. Helpers are scoped to the target that
-needs them, so a change to one domain's fixtures cannot silently move another
-domain's numbers.
+Keep shared setup within the domain that uses it. This keeps each domain's
+fixtures and tolerances independent.
 
 | Location | Provides |
 |----------|----------|
@@ -58,17 +60,17 @@ mise run rust-test-integration -- finstack-quant-core core
 
 # One test, by substring
 mise run rust-test-filter -- finstack-quant-core npv_100_cashflows
-
 ```
 
-Workspace-wide: `mise run rust-test`. Do not invoke a bare `cargo test` — it
-also runs doc tests, which this project keeps to a separate pass
-(`mise run rust-test --doctest`).
+Use `mise run rust-test` for the workspace and `mise run rust-test --doctest`
+for documentation examples.
 
 ## Adding a test
 
-1. Put the file under the subdirectory for its domain.
-2. Wire it from the domain root file with `#[path = "domain/file.rs"] mod file;`.
+1. Put the file inside its domain directory, such as `tests/math/solver.rs`.
+   A new top-level `tests/*.rs` or `tests/<name>/main.rs` creates another binary.
+2. Register the file in that directory’s `mod.rs` with `mod solver;` or the
+   corresponding module name.
 3. Give the file a `//!` doc comment stating its scope.
 4. Reuse the domain helper module for fixtures and tolerances rather than
    inventing new ones.

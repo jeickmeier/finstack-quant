@@ -754,16 +754,9 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
 
 #[cfg(test)]
 mod tests {
-    #[allow(dead_code, unused_imports)]
-    mod test_utils {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/attribution_test_utils.rs"
-        ));
-    }
-
     use super::*;
     use crate::ExecutionPolicy;
+    use crate::test_utils::TestInstrument;
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::Date;
@@ -773,7 +766,6 @@ mod tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::Instrument;
     use std::sync::{Arc, OnceLock};
-    use test_utils::TestInstrument;
     use time::macros::date;
 
     #[derive(Clone)]

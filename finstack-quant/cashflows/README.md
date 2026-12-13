@@ -291,8 +291,8 @@ The authoritative contract, including the deliberately Rust-only surface, is
 
 | Path | Contents |
 |------|----------|
-| [`tests/main.rs`](tests/main.rs) | Single integration-test target; declares `tests/cashflows/` (builder cases, sculpting, worked examples, schema round-trips), `tests/e2e_invariants/` (end-to-end invariant and property suites), and `tests/performance/` (bit-exact history and accrual regression panels) |
-| `tests/main.rs` module `coupon_spec_strictness` | `deny_unknown_fields` and spec-validation behavior |
+| [`tests/cashflows/main.rs`](tests/cashflows/main.rs) | Single integration-test target; declares `tests/cashflows/` (builder cases, sculpting, worked examples, schema round-trips), `tests/e2e_invariants/` (end-to-end invariant and property suites), and `tests/performance/` (bit-exact history and accrual regression panels) |
+| `tests/cashflows/main.rs` module `coupon_spec_strictness` | `deny_unknown_fields` and spec-validation behavior |
 | [`benches/cashflow_hot_paths.rs`](benches/cashflow_hot_paths.rs) | Fixed-size complete calls, structured programs, lifecycle/period APIs, history/piece axes, and named workflows |
 | [`benches/cashflow_scaling.rs`](benches/cashflow_scaling.rs) | Coupon, row, and query count scaling sweeps plus fixed-size adjustment axes |
 | [`benches/cashflow_workflows.rs`](benches/cashflow_workflows.rs) | Debt sculpting, fixing rolls, overnight/term replay, registered index conventions, and 360-month credit calculators |

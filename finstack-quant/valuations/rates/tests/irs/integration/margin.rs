@@ -5,34 +5,57 @@
 //! - DV01-based SIMM calculations
 //! - CSA bilateral vs cleared margin requirements
 
-use finstack_quant_core::{currency::Currency, dates::Date, money::Money, types::InstrumentId};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::{currency::Currency, dates::Date, money::Money};
+use finstack_quant_margin::Marginable;
 use finstack_quant_margin::calculators::VmCalculator;
 use finstack_quant_margin::calculators::im::SimmCalculator;
 use finstack_quant_margin::calculators::im::schedule::ScheduleImCalculator;
 use finstack_quant_margin::types::{
     ClearingStatus, CsaSpec, ImMethodology, ImParameters, MarginTenor, OtcMarginSpec, VmParameters,
 };
-use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
+use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 use time::Month;
 
 fn test_date() -> Date {
     Date::from_calendar_date(2024, Month::June, 15).expect("valid date")
 }
 
-fn create_test_swap() -> InterestRateSwap {
-    let start = Date::from_calendar_date(2024, Month::June, 15).expect("valid date");
-    let end = Date::from_calendar_date(2029, Month::June, 15).expect("valid date");
+/// USD-OIS discount and USD-SOFR-3M forward curves, both flat at 3%.
+fn flat_usd_market(start: Date) -> MarketContext {
+    MarketContext::new()
+        .insert(discount_forward_curve_support::flat_discount_with_tenor(
+            "USD-OIS", start, 0.03, 30.0,
+        ))
+        .expect("insert market curve")
+        .insert(discount_forward_curve_support::flat_forward_with_tenor(
+            "USD-SOFR-3M",
+            start,
+            0.03,
+            30.0,
+        ))
+        .expect("insert market curve")
+}
 
+fn usd_swap(id: &str, end: Date) -> InterestRateSwap {
     crate::support::rates::usd_irs_swap(
-        InstrumentId::new("TEST_IRS"),
-        Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"), // 100MM notional
-        0.035,                                                                  // 3.5% fixed rate
-        start,
+        id,
+        Money::from((100_000_000_i64, Currency::USD)),
+        0.035,
+        test_date(),
         end,
         PayReceive::Pay,
     )
-    .expect("swap creation succeeds")
+    .expect("swap creation")
+}
+
+fn create_test_swap() -> InterestRateSwap {
+    usd_swap(
+        "TEST_IRS",
+        Date::from_calendar_date(2029, Month::June, 15).expect("valid date"),
+    )
 }
 
 fn create_bilateral_margin_spec() -> OtcMarginSpec {
@@ -271,4 +294,113 @@ fn test_margin_call_series_generation() {
     // Should generate calls when exposure exceeds threshold
     // With threshold of 500k, we should see calls on days 3-5
     assert!(!margin_calls.is_empty(), "Should generate margin calls");
+}
+
+#[test]
+fn test_irs_marginable() {
+    let start = test_date();
+    let swap = create_test_swap();
+    assert!(swap.margin_spec().is_none());
+
+    let sens = swap
+        .simm_sensitivities(&flat_usd_market(start), start)
+        .expect("sensitivities");
+    assert!(!sens.ir_delta.is_empty());
+    assert!(sens.total_ir_delta().abs() > 0.0);
+}
+
+/// S7 (audit F3-4): without its curves a swap has no SIMM IR delta. It
+/// used to return a `duration ≈ maturity` proxy behind a log warning, so
+/// portfolio margin reported an estimate as SIMM; it must fail so the
+/// position is degraded instead.
+#[test]
+fn missing_curves_are_an_error_not_a_proxy() {
+    let start = test_date();
+    let swap = usd_swap(
+        "TEST_IRS_NO_CURVES",
+        Date::from_calendar_date(2034, Month::June, 15).expect("valid date"),
+    );
+    let error = swap
+        .simm_sensitivities(&MarketContext::new(), start)
+        .expect_err("no curves, no SIMM delta");
+    assert!(error.to_string().contains("USD-OIS"), "{error}");
+}
+
+#[test]
+fn test_irs_multi_tenor_decomposition() {
+    let start = test_date();
+    let swap = usd_swap(
+        "TEST_IRS_10Y",
+        Date::from_calendar_date(2034, Month::June, 15).expect("valid date"),
+    );
+    let sens = swap
+        .simm_sensitivities(&flat_usd_market(start), start)
+        .expect("sensitivities");
+    assert!(
+        sens.ir_delta.len() > 1,
+        "Expected multi-tenor decomposition"
+    );
+    assert!(
+        sens.total_ir_delta() > 0.0,
+        "Pay fixed gains when floating rates rise"
+    );
+}
+
+#[test]
+fn test_netting_set_from_cleared_spec() {
+    let mut swap = create_test_swap();
+
+    // Add cleared margin spec
+    swap.margin_spec = Some(OtcMarginSpec {
+        csa: CsaSpec::usd_regulatory().expect("registry should load"),
+        clearing_status: ClearingStatus::Cleared {
+            ccp: "LCH".to_string(),
+        },
+        simm_credit_classification: None,
+    });
+
+    let netting_set = swap.netting_set_id().expect("netting set");
+    assert!(netting_set.is_cleared());
+    assert_eq!(netting_set.ccp_id(), Some("LCH"));
+}
+
+#[test]
+fn same_curve_simm_matches_one_bucketed_risk_result() {
+    let start = test_date();
+    let end = Date::from_calendar_date(2034, Month::June, 15).expect("end");
+    let mut swap = usd_swap("SHARED", end);
+    swap.float_leg.forward_curve_id = swap.fixed_leg.discount_curve_id.clone();
+    swap.float_leg.compounding =
+        finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+            lookback_days: 0,
+        };
+    let market = MarketContext::new()
+        .insert(discount_forward_curve_support::flat_discount_with_tenor(
+            "USD-OIS", start, 0.03, 30.0,
+        ))
+        .expect("insert market curve");
+    let result = swap
+        .price_with_metrics(
+            &market,
+            start,
+            &[finstack_quant_valuations_core::metrics::MetricId::BucketedDv01],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("risk");
+    let expected: f64 = finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS
+        .iter()
+        .map(|label| {
+            let key = finstack_quant_valuations_core::metrics::MetricId::composite(
+                &finstack_quant_valuations_core::metrics::MetricId::BucketedDv01,
+                &["USD-OIS", label],
+            );
+            result.measures[key.as_str()]
+        })
+        .sum();
+    assert!(expected.abs() > 0.0);
+    let actual = swap
+        .simm_sensitivities(&market, start)
+        .expect("SIMM")
+        .total_ir_delta();
+    assert!((actual - expected).abs() < expected.abs() * 1e-12);
 }

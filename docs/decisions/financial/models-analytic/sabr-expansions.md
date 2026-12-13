@@ -282,7 +282,7 @@ Normal β=0 exact-backbone asymptotic form and explicit normal general-β expans
 
 ## Implementation and validation evidence
 
-[expansion.rs](../../../../finstack-quant/models/src/volatility/sabr/expansion.rs) and [parameters.rs](../../../../finstack-quant/models/src/volatility/sabr/parameters.rs). [tests.rs](../../../../finstack-quant/models/src/volatility/sabr/tests.rs) includes Hagan ATM hand-formula, endpoint/χ crossover and fractional-beta independent-formula tests. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/vol_models_quantlib_tests.rs) distinguishes QuantLib lognormal and mpmath exact-β0 normal references. Reference: [Hagan SABR](../../../REFERENCES.md#hagan-2002-sabr).
+[expansion.rs](../../../../finstack-quant/models/src/volatility/sabr/expansion.rs) and [parameters.rs](../../../../finstack-quant/models/src/volatility/sabr/parameters.rs). [tests.rs](../../../../finstack-quant/models/src/volatility/sabr/tests.rs) includes Hagan ATM hand-formula, endpoint/χ crossover and fractional-beta independent-formula tests. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) distinguishes QuantLib lognormal and mpmath exact-β0 normal references. Reference: [Hagan SABR](../../../REFERENCES.md#hagan-2002-sabr).
 
 Actual consumers include [prepared calibration](../../../../finstack-quant/models/src/volatility/sabr/calibration.rs),
 [smiles](../../../../finstack-quant/models/src/volatility/sabr/smile.rs),
