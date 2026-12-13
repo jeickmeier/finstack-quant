@@ -1001,10 +1001,10 @@ fn bermudan_lsmc_grid_and_seed_acceptance() {
                 mc: Hw1fMcConfig {
                     num_paths: 262_144,
                     seed,
-                    min_steps_between_events: steps,
                     oos_lsmc: true,
                     ..BermudanSwaptionPricerConfig::DEFAULT_MC
                 },
+                mc_base_steps: Some(steps),
                 ..Default::default()
             });
             let result = pricer.price_dyn(&swaption, &market, as_of).unwrap();

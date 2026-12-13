@@ -13,16 +13,14 @@
           "type": "array"
         },
         "utilization_threshold": {
-          "description": "Actual-to-target ratio above which a breach is flagged; omitted uses\n[`super::DEFAULT_UTILIZATION_THRESHOLD`].",
+          "description": "Explicit positive actual-to-target ratio above which a breach is flagged.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         }
       },
       "required": [
-        "targets"
+        "targets",
+        "utilization_threshold"
       ],
       "type": "object"
     },
@@ -115,19 +113,18 @@
       "description": "Risk budget to evaluate against the decomposition; omitted skips it."
     },
     "confidence": {
-      "description": "Tail confidence as a decimal strictly inside `(0.5, 1)`; omitted is\n`0.95`.",
+      "description": "Required tail confidence as a decimal strictly inside `(0.5, 1)`.",
       "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
+      "type": "number"
     },
     "position_ids": {
-      "description": "Position identifiers, in the order of the source's rows.",
+      "description": "Unique nonblank position identifiers in the order of the source's rows.",
       "items": {
+        "pattern": "\\S",
         "type": "string"
       },
-      "type": "array"
+      "type": "array",
+      "uniqueItems": true
     },
     "source": {
       "$ref": "#/$defs/PositionRiskSource",
@@ -136,6 +133,7 @@
   },
   "required": [
     "position_ids",
+    "confidence",
     "source"
   ],
   "title": "PositionRiskRequest",

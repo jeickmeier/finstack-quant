@@ -836,90 +836,64 @@
   "additionalProperties": false,
   "description": "Inputs of the GBM European Monte Carlo finite-difference Greeks.",
   "properties": {
-    "bump_size": {
-      "default": null,
-      "description": "Relative spot bump used as an MC finite-difference shock; `None` uses\nthe registry binding default (a 1% of spot MC shock, not a local\nclosed-form step).",
+    "antithetic": {
+      "description": "Average two reflected leg stencils per independent observation.",
+      "type": "boolean"
+    },
+    "bump_fraction": {
+      "description": "Relative spot fraction strictly between zero and one.",
       "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
+      "type": "number"
     },
     "currency": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Currency"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Currency stamped on simulated payoffs; `None` uses the registry default."
+      "$ref": "#/$defs/Currency",
+      "description": "Present-value currency for all scenarios."
     },
     "dividend_yield": {
-      "description": "Continuous dividend yield (decimal, annualized).",
+      "description": "Continuous dividend yield as a signed annual decimal.",
       "format": "double",
       "type": "number"
     },
     "num_paths": {
-      "default": null,
-      "description": "Independent estimators; `None` uses the registry binding default.\nEach estimator uses two physical paths when the registry enables antithetics.",
+      "description": "Count of independent Philox groups, from two through ten million.",
       "format": "uint",
       "minimum": 0,
-      "type": [
-        "integer",
-        "null"
-      ]
-    },
-    "num_steps": {
-      "default": null,
-      "description": "Time steps per path; `None` uses the registry binding default.",
-      "format": "uint",
-      "minimum": 0,
-      "type": [
-        "integer",
-        "null"
-      ]
+      "type": "integer"
     },
     "option_type": {
       "$ref": "#/$defs/OptionType",
-      "description": "Call or put payoff. Required; there is no default option type."
+      "description": "Direction of the unit cash-settled payoff."
     },
     "rate": {
-      "description": "Continuously compounded risk-free rate (decimal, annualized).",
+      "description": "Continuously compounded risk-free rate as a signed annual decimal.",
       "format": "double",
       "type": "number"
     },
     "seed": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SeedWire"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "RNG seed; `None` uses the registry binding default."
+      "$ref": "#/$defs/SeedWire",
+      "description": "Exact Philox key, transported as an unsigned decimal string."
     },
     "spot": {
-      "description": "Spot level at time `0`.",
+      "description": "Positive initial spot in payoff price units.",
       "format": "double",
       "type": "number"
     },
     "strike": {
-      "description": "Exercise price in the same units as `spot`.",
+      "description": "Positive exercise price in the same units as spot.",
       "format": "double",
       "type": "number"
     },
     "time_to_expiry": {
-      "description": "Time to expiry in years; also the uniform-grid horizon.",
+      "description": "Positive expiry in years.",
       "format": "double",
       "type": "number"
     },
+    "use_parallel": {
+      "description": "Request native parallel execution. Must be false on WebAssembly.",
+      "type": "boolean"
+    },
     "volatility": {
-      "description": "Annualized GBM volatility (decimal); must be strictly positive.",
+      "description": "Annualized GBM volatility as a nonnegative decimal.",
       "format": "double",
       "type": "number"
     }
@@ -931,7 +905,13 @@
     "dividend_yield",
     "volatility",
     "time_to_expiry",
-    "option_type"
+    "num_paths",
+    "seed",
+    "bump_fraction",
+    "option_type",
+    "currency",
+    "antithetic",
+    "use_parallel"
   ],
   "title": "GbmEuropeanFdSpec",
   "type": "object"

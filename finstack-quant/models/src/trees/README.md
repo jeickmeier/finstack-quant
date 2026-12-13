@@ -24,7 +24,7 @@ only through the instrument pricers.
 
 | Path | Contents |
 |------|----------|
-| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_df` / `tree_rate_from_df` / `tree_to_continuous`, evolution parameters, exercise-boundary resolution |
+| [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_oas_rate`, evolution parameters, exercise-boundary resolution |
 | [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer) with `price_american` and the node-level `price_at_nodes` |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
@@ -51,7 +51,7 @@ trait over the trees.
 | `BinomialTree` | `price_american` / `price_at_nodes` (option payoffs built in) |
 
 Calibrated trees price over the horizon they were calibrated to. `oas_bp` is
-the option-adjusted spread in basis points (continuously compounded); pass
+the option-adjusted spread in basis points. Rates-credit uses continuous spreads. The short-rate tree accepts an explicit continuous or periodic spread basis. Pass
 `0.0` to price on the calibrated curve.
 
 `HullWhiteTree` exposes `backward_induction` and `bond_price` accessors
@@ -99,7 +99,12 @@ assert!(american >= european - 1e-9); // early exercise never destroys value
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
-`BinomialTree::new(steps)` requires a positive odd step count and exact event nodes.
+`BinomialTree::new(steps)` records the literal count. Pricing checks that the
+count is positive and odd and that the events land on exact lattice nodes.
+The ordinary rollback uses two rows. When a terminal wing exceeds the
+direct recurrence's numerical range, the lattice centers each row in log
+spot and combines the weighted continuation values in log space. Live
+rights, reserve and rollback buffers are limited to 512,000,000 bytes.
 `price_american` takes a cash-dividend schedule `&[(time_in_years, amount)]`
 (empty for none); `price_at_nodes(&params, exercise, &dividends)` takes
 prepared lattice nodes, where `LatticeExercise::Bermudan(&nodes)` lists the
@@ -181,40 +186,41 @@ dx(t) = −κx(t)dt + σdW(t)
 ```
 
 Level spacing is `dx_i = σ√(3·dt_{i-1})`, matching the variance of the step
-arriving at level `i`. Width is set by the natural branching geometry (each
-node's central child plus one node either side): mean reversion pulls the
-central child inward, so the lattice limits its own width.
+arriving at level `i`. Mean reversion normally limits the width, but a sharp
+drop in volatility or time step can expand the next level. Calibration
+checks the extreme child indices, cumulative count of all nodes (at most
+10,000,000) and live storage (at most 512,000,000 bytes) before allocating
+the node arrays.
+
+For a five-year unit zero-coupon bond with a holder put at year 2.5,
+pass the put time to calibration and use its exact step on rollback.
 
 ```rust
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
+use finstack_quant_models::trees::kink_smoothing::smoothed_max;
 
-let config = HullWhiteTreeConfig {
-    kappa: 0.03,
-    sigma: 0.01,
-    steps: 100,
-    ..Default::default()
-};
-
-// Exercise dates land exactly on grid points.
-let tree = HullWhiteTree::calibrate(
-    config,
-    discount_curve,
-    time_to_maturity,
-    &exercise_times,
-)?;
-
-let price = tree.backward_induction(&terminal_values, |step, node, continuation| {
-    continuation.max(exercise_value(step, node))
+let config = HullWhiteTreeConfig::new(0.03, 0.01, 100);
+let tree = HullWhiteTree::calibrate(config, discount_curve, 5.0, &[2.5])?;
+let put_step = tree.step_at_time(2.5)?;
+let exercise = vec![0.95; tree.num_nodes(put_step)];
+let terminal = vec![1.0; tree.num_nodes(tree.num_steps())];
+let price = tree.backward_induction(&terminal, |step, continuation| {
+    if step == put_step {
+        smoothed_max(continuation, &exercise);
+    }
+    Ok(())
 })?;
 ```
 
-`backward_induction` takes terminal values indexed by node at the final step
-(`terminal_values.len()` must equal `tree.num_nodes(tree.num_steps())`) and a
-closure `(step, node_idx, continuation_value) -> f64`. `calibrate` is the
-single entry point: pass `&[]` as the mandatory times for a uniform grid.
-`HullWhiteTreeConfig::with_volatility` supplies a right-continuous
-piecewise-constant `σ` schedule whose knots are merged into the grid so no
-transition straddles a change.
+`backward_induction` requires one terminal value per node at the final
+level. Its callback updates the discounted continuation values in place,
+one complete level at a time. Failed node bond lookups and callback
+errors stop rollback. `bond_price` requires a finite maturity at or
+after the chosen node and positive finite curve discounts. `step_at_time` requires a finite exact grid
+match. With scalar volatility and no mandatory times, `calibrate` builds
+a uniform grid. `HullWhiteTreeConfig::with_volatility` supplies a
+right-continuous piecewise-constant schedule. Each interior volatility
+knot becomes a grid point so no transition straddles a change.
 
 | Parameter | Typical range |
 |-----------|---------------|
@@ -373,4 +379,4 @@ mise run rust-bench-crate -- finstack-quant-models tree_pricing
 - Hull, J. (2018). *Options, Futures, and Other Derivatives* (10th ed.),
   ch. 31.
 
-Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../../docs/REFERENCES.md).
+Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../docs/REFERENCES.md).

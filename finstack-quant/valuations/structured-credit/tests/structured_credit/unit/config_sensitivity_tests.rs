@@ -141,6 +141,10 @@ fn correlation_structure_widens_the_loss_distribution() {
     let market = fixed_market();
 
     let mut low = structured_credit();
+    low.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     low.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.25, 0.10));
     low.credit_model.correlation_structure =

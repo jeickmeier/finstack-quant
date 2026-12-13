@@ -1016,7 +1016,7 @@
     },
     "AsianOption": {
       "additionalProperties": false,
-      "description": "Asian option instrument.\n\nAsian options depend on the average price over a period rather than\njust the terminal price. Supports both call and put options with\narithmetic or geometric averaging.\n\n# Averaging Methods\n\n- **Arithmetic**: `A = (1/n) × Σ S(t_i)` - Market standard, approximated via Turnbull-Wakeman\n- **Geometric**: `G = [Π S(t_i)]^(1/n)` - Closed-form solution available (Kemna-Vorst)\n\n# Fixing Dates and Business Day Conventions\n\n**Important**: The `fixing_dates` field expects dates that have already been adjusted\nfor business day conventions. In production use, callers should:\n\n1. Generate the schedule of observation dates (e.g., monthly end-of-month)\n2. Apply the appropriate business day convention (typically Modified Following)\n3. Adjust for the relevant holiday calendar (based on underlying asset's market)\n\nCommon conventions by market:\n- **US Equity (SPX)**: NYSE calendar, Modified Following\n- **FX Options**: Joint calendar of currency pair, Modified Following\n- **Commodities**: Exchange-specific calendar\n\nThe number of fixing dates directly affects the averaging calculation and pricing.\nTypical configurations:\n- Daily averaging: ~252 dates per year (trading days)\n- Weekly averaging: ~52 dates per year\n- Monthly averaging: 12 dates per year (typically month-end)\n\n# Pricing Models\n\n| Averaging | Model | Accuracy |\n|-----------|-------|----------|\n| Geometric | Kemna-Vorst (1990) | Exact closed-form |\n| Arithmetic | Turnbull-Wakeman (1991) | ~1% vs Monte Carlo |\n| Either | Monte Carlo | Configurable accuracy |",
+      "description": "Asian option instrument.\n\nAsian options depend on the average price over a period rather than\njust the terminal price. Supports both call and put options with\narithmetic or geometric averaging.\n\n# Averaging Methods\n\n- **Arithmetic**: `A = (1/n) × Σ S(t_i)` - Market standard, approximated via Turnbull-Wakeman\n- **Geometric**: `G = [Π S(t_i)]^(1/n)` - Closed-form solution available (Kemna-Vorst)\n\n# Fixing Dates and Business Day Conventions\n\n**Important**: The `fixing_dates` field expects dates that have already been adjusted\nfor business day conventions. In production use, callers should:\n\n1. Generate the schedule of observation dates (e.g., monthly end-of-month)\n2. Apply the appropriate business day convention (typically Modified Following)\n3. Adjust for the relevant holiday calendar (based on underlying asset's market)\n\nCommon conventions by market:\n- **US Equity (SPX)**: NYSE calendar, Modified Following\n- **FX Options**: Joint calendar of currency pair, Modified Following\n- **Commodities**: Exchange-specific calendar\n\nThe number of fixing dates directly affects the averaging calculation and pricing.\nTypical configurations:\n- Daily averaging: ~252 dates per year (trading days)\n- Weekly averaging: ~52 dates per year\n- Monthly averaging: 12 dates per year (typically month-end)\n\n# Pricing Models\n\n| Averaging | Model | Accuracy |\n|-----------|-------|----------|\n| Geometric | Kemna-Vorst (1990) | Exact closed-form |\n| Arithmetic | Turnbull-Wakeman two-moment lognormal fit | Approximate for distinct stochastic times |\n| Either | Monte Carlo | Configurable accuracy |",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -2386,7 +2386,7 @@
       "oneOf": [
         {
           "const": "discrete",
-          "description": "Discrete monitoring: default if `V(t_i) < B(t_i)` at time steps.",
+          "description": "Discrete monitoring: default if `V(t_i) <= B(t_i)` at origin or any monitored node.",
           "type": "string"
         },
         {
@@ -6237,7 +6237,7 @@
     },
     "CommodityAsianOption": {
       "additionalProperties": false,
-      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing Models\n\n| Averaging | Model | Accuracy |\n|-----------|-------|----------|\n| Geometric | Kemna-Vorst (1990) with forwards | Exact closed-form |\n| Arithmetic | Turnbull-Wakeman (1991) with forwards | ~1% vs Monte Carlo |\n\n# Forward-Based Averaging\n\nFor each future fixing date `t_i`, the forward price `F(t_i)` is read from\nthe price curve. The average forward is:\n```text\nF_avg = (Σ_realized + Σ F(t_i)) / n\n```\nwhere the sum includes both realized fixings and projected forwards.",
+      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing model\n\nThe registered `AsianTurnbullWakeman` family uses the averaging method\nselected on the contract. Arithmetic pricing fits a lognormal distribution\nto the first two moments of the projected contribution, with the realized\ncontribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric\npricing uses the exact discrete Kemna–Vorst law. Both assume a single\nBrownian factor with constant annual volatility and a separate dated\nforward for each pending fixing.\n\nThe contractual average gives every scheduled date equal weight. Realized\narithmetic observations may be signed or zero. Geometric observations\nand projected forward levels must be positive.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -6298,7 +6298,7 @@
         },
         "past_fixings": {
           "default": [],
-          "description": "Already observed fixings for seasoned options (ex-date, price pairs).",
+          "description": "Observed (fixing date, price per unit) pairs, including the valuation\ndate when scheduled. Arithmetic prices may be signed or zero.\nGeometric prices must be strictly positive.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -7905,7 +7905,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "description": "One-factor Gaussian copula.\n\nSimple and fast, but lacks tail dependence.",
           "properties": {
             "type": {
               "const": "gaussian",
@@ -7941,11 +7941,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nOne shared clipped-normal loading draw independent of the market factor.",
           "properties": {
             "loading_volatility": {
-              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "description": "Standard deviation of the loading before clipping.",
               "format": "double",
+              "maximum": 0.5,
+              "minimum": 0.0,
               "type": "number"
             },
             "type": {
@@ -7963,13 +7965,21 @@
           "additionalProperties": false,
           "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
           "properties": {
+            "sector_share": {
+              "description": "Fraction of shared variance assigned to the sector, in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
             "type": {
-              "const": "multi_factor",
+              "const": "two_factor_gaussian",
               "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "sector_share"
           ],
           "type": "object"
         }
@@ -8768,21 +8778,21 @@
       ]
     },
     "CreditStateVariable": {
-      "description": "Which credit metric drives the toggle decision.",
+      "description": "Observable feature selected by a threshold or logistic rule.",
       "oneOf": [
         {
           "const": "hazard_rate",
-          "description": "Use the hazard rate.",
+          "description": "Annual decimal default intensity, measured on the identified basis.",
           "type": "string"
         },
         {
           "const": "distance_to_default",
-          "description": "Use the distance-to-default.",
+          "description": "Signed distance on the caller's measure and horizon.",
           "type": "string"
         },
         {
           "const": "leverage",
-          "description": "Use the leverage ratio.",
+          "description": "Debt divided by assets, with debt scope identified by the caller.",
           "type": "string"
         }
       ]
@@ -10130,6 +10140,66 @@
           "type": "number"
         }
       },
+      "type": "object"
+    },
+    "EquityComparison": {
+      "additionalProperties": false,
+      "description": "Validated comparison of two actions under a common discretely monitored GBM.",
+      "properties": {
+        "asset_vol": {
+          "description": "Nonnegative annual decimal volatility of assets.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive horizon in model years.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Positive number of paired paths.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "risk_free_rate": {
+          "description": "Finite continuously compounded annual decimal risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG seed, serialized as a decimal string."
+        },
+        "steps": {
+          "description": "Positive number of discrete observation intervals including maturity.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG stream, serialized as a decimal string."
+        },
+        "work_budget": {
+          "description": "Maximum admitted path-step pairs per decision, a positive safe integer.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "steps",
+        "horizon",
+        "risk_free_rate",
+        "asset_vol",
+        "seed",
+        "stream",
+        "work_budget"
+      ],
       "type": "object"
     },
     "EquityFuture": {
@@ -17141,7 +17211,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional endogenous (leverage-dependent) hazard rate model."
+          "description": "Explicit annual leverage-intensity map required by a hazard toggle.\nThis map does not drive structural default."
         },
         "merton": {
           "$ref": "#/$defs/MertonModel",
@@ -17171,7 +17241,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional toggle exercise model for PIK/cash coupon decisions.\nActive only for coupon dates where [`PikSchedule`] resolves to\n[`PikMode::Toggle`]."
+          "description": "Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].\nEach equity comparison advances the configured PCG stream by\n`(path * leg_count + leg) * coupon_count + coupon`, all zero-based.\nNonzero volatility requires streams disjoint from the outer simulation\nwhen seeds match. A distance trigger requires positive remaining maturity."
         }
       },
       "required": [
@@ -17689,42 +17759,6 @@
           "type": "object"
         }
       ]
-    },
-    "OptimalToggle": {
-      "additionalProperties": false,
-      "description": "Optimal toggle configuration using nested Monte Carlo simulation.\n\nAt each coupon date the toggle runs a small nested MC to estimate the\nequity value (call-option payoff on the firm's assets) under two\nscenarios:\n\n1. **Cash** – the firm pays out the coupon, reducing asset value by\n   the coupon amount while notional stays unchanged.\n2. **PIK** – the coupon accretes to notional (no cash outflow), so\n   asset value is preserved but the default barrier rises.\n\nPIK is elected when the estimated equity value under PIK exceeds\nthat under cash.  The nested simulation uses a simple GBM forward\nevolution of asset value with a first-passage barrier check.",
-      "properties": {
-        "asset_vol": {
-          "description": "Annualised asset volatility for the nested GBM simulation.",
-          "format": "double",
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "horizon": {
-          "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
-          "exclusiveMinimum": 0.0,
-          "format": "double",
-          "type": "number"
-        },
-        "nested_paths": {
-          "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
-          "format": "uint",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "risk_free_rate": {
-          "description": "Risk-free rate (continuous) used as drift in the nested simulation.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "nested_paths",
-        "asset_vol",
-        "risk_free_rate",
-        "horizon"
-      ],
-      "type": "object"
     },
     "OptionType": {
       "description": "Option payoff direction used by analytical and numerical model engines.",
@@ -18544,11 +18578,15 @@
                 "cash_fraction": {
                   "description": "Fraction paid in cash (e.g. 0.5 for 50%).",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 },
                 "pik_fraction": {
                   "description": "Fraction accreted to notional.",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 }
               },
@@ -18565,14 +18603,41 @@
           "type": "object"
         },
         {
-          "const": "toggle",
-          "description": "Deferred to the [`ToggleExerciseModel`] on the config.\nFalls back to `Cash` if no toggle model is set.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Two eligible alternatives. The selected annual decimal rate replaces\nthe scheduled coupon rate for this payment only.",
+          "properties": {
+            "toggle": {
+              "additionalProperties": false,
+              "properties": {
+                "cash_rate": {
+                  "description": "Nonnegative annual decimal rate if paid in cash.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "pik_rate": {
+                  "description": "Nonnegative annual decimal rate if capitalized.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cash_rate",
+                "pik_rate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "toggle"
+          ],
+          "type": "object"
         }
       ]
     },
     "PikSchedule": {
-      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);\n```",
+      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)])?;\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::stepped(vec![(0.0, PikMode::toggle(0.08, 0.10)?), (3.0, PikMode::Cash)])?;\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -22444,18 +22509,16 @@
           "description": "Copula-based default correlation model.\n\nUses Li (2000) framework with specified copula.",
           "properties": {
             "base_cdr": {
-              "description": "Base annual CDR",
-              "format": "double",
-              "type": "number"
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Unconditional annual default probability in [0, 1]."
             },
             "copula_spec": {
               "$ref": "#/$defs/CopulaSpec",
               "description": "Copula specification"
             },
             "correlation": {
-              "description": "Asset correlation",
-              "format": "double",
-              "type": "number"
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Latent asset correlation in [0, 1]."
             },
             "model": {
               "const": "copula",
@@ -22805,21 +22868,19 @@
       ]
     },
     "StochasticToggle": {
-      "description": "Stochastic (sigmoid) toggle configuration.",
+      "additionalProperties": false,
+      "description": "Logistic toggle configuration.",
       "properties": {
         "intercept": {
-          "description": "Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.",
           "format": "double",
           "type": "number"
         },
         "sensitivity": {
-          "description": "Sensitivity (slope) of the logistic function with respect to the state variable.",
           "format": "double",
           "type": "number"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         }
       },
       "required": [
@@ -23848,33 +23909,31 @@
       ]
     },
     "ThresholdDirection": {
-      "description": "Direction for threshold comparison.",
+      "description": "Strict threshold direction. Equality elects cash.",
       "oneOf": [
         {
           "const": "above",
-          "description": "PIK when state > threshold (e.g., hazard rate above limit).",
+          "description": "Pay in kind above the threshold.",
           "type": "string"
         },
         {
           "const": "below",
-          "description": "PIK when state < threshold (e.g., distance-to-default below limit).",
+          "description": "Pay in kind below the threshold.",
           "type": "string"
         }
       ]
     },
     "ThresholdToggle": {
+      "additionalProperties": false,
       "description": "Hard threshold toggle configuration.",
       "properties": {
         "direction": {
-          "$ref": "#/$defs/ThresholdDirection",
-          "description": "Direction for comparison."
+          "$ref": "#/$defs/ThresholdDirection"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         },
         "threshold": {
-          "description": "Threshold value.",
           "format": "double",
           "type": "number"
         }
@@ -23887,11 +23946,11 @@
       "type": "object"
     },
     "ToggleExerciseModel": {
-      "description": "Toggle exercise model for PIK/cash decision.",
+      "description": "Election rule for one eligible coupon.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hard threshold: PIK when credit metric crosses boundary.",
+          "description": "Strict feature trigger.",
           "properties": {
             "threshold": {
               "$ref": "#/$defs/ThresholdToggle"
@@ -23904,7 +23963,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Stochastic: PIK probability is smooth sigmoid of credit state.",
+          "description": "Conditional logistic probability.",
           "properties": {
             "stochastic": {
               "$ref": "#/$defs/StochasticToggle"
@@ -23917,14 +23976,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Optimal exercise via nested Monte Carlo simulation.",
+          "description": "Single-coupon paired simulation of cash and PIK equity.",
           "properties": {
-            "optimal_exercise": {
-              "$ref": "#/$defs/OptimalToggle"
+            "equity_comparison": {
+              "$ref": "#/$defs/EquityComparison"
             }
           },
           "required": [
-            "optimal_exercise"
+            "equity_comparison"
           ],
           "type": "object"
         }

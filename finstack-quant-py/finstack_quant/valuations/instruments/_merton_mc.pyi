@@ -1273,7 +1273,7 @@ class PikMode(_FactoryOnly):
         -------
         PikMode
             Cash mode, the default a schedule falls back to before its first
-            step and whenever a toggle model is missing.
+            step.
 
         Notes
         -----
@@ -1325,13 +1325,14 @@ class PikMode(_FactoryOnly):
         Returns
         -------
         PikMode
-            Split PIK mode. The two fractions must be non-negative and sum to
-            one; the engine rejects anything else when the bond is priced, not
-            when this mode is built.
+            Split PIK mode with the stated fractions.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If either fraction is outside [0, 1] or the sum differs from one by more than 1e-10.
+        TypeError
+            If a fraction is Boolean or not a real number.
 
         Examples
         --------
@@ -1342,26 +1343,34 @@ class PikMode(_FactoryOnly):
         ...
 
     @staticmethod
-    def toggle() -> PikMode:
-        """
-        Defer to the toggle exercise model on the config.
+    def toggle(cash_rate: float, pik_rate: float) -> PikMode:
+        """Authorize cash and PIK alternatives for an exercise rule.
+
+        Parameters
+        ----------
+        cash_rate : float
+            Nonnegative annual decimal rate if paid in cash.
+        pik_rate : float
+            Nonnegative annual decimal rate if added to principal.
 
         Returns
         -------
         PikMode
-            Toggle mode, which decides cash versus PIK per path from
-            ``MertonMcConfig.toggle_model``. Without that model set the coupon
-            silently falls back to cash.
+            The two rates replace the scheduled coupon rate at toggle dates.
+            The Merton configuration requires an explicit exercise rule.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If either rate is negative or non-finite.
+        TypeError
+            If a rate is Boolean or not a real number.
 
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import PikMode
-        >>> PikMode.toggle().to_json()
-        '"toggle"'
+        >>> PikMode.toggle(0.08, 0.1).to_json()
+        '{"toggle":{"cash_rate":0.08,"pik_rate":0.1}}'
         """
         ...
 
@@ -1493,7 +1502,9 @@ class PikSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``steps`` cannot be parsed or fails validation at pricing time.
+            If step times are non-finite or fail to increase strictly.
+        TypeError
+            If an entry is malformed or a time is Boolean or not a real number.
 
         Examples
         --------
@@ -1516,11 +1527,14 @@ class PikSchedule(_FactoryOnly):
         Returns
         -------
         PikMode
-            Active mode at ``t``.
+            Active mode at the requested time, with cash before the first step.
 
-        Notes
-        -----
-        This method does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the query time is non-finite.
+        TypeError
+            If the query time is Boolean or not a real number.
         """
         ...
 

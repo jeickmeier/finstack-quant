@@ -3,8 +3,8 @@ use crate::types::OptionType;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
 
-/// Exact bit patterns of every barrier variant, updated after switching
-/// `norm_cdf` to `libm::erfc`.
+/// Exact bit patterns for each barrier variant. The short-expiry and
+/// low-volatility vanilla legs use the integrated-vega price.
 #[rustfmt::skip]
 const BARRIER_PRICE_PIN: &[u64] = &[
     0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
@@ -25,14 +25,14 @@ const BARRIER_PRICE_PIN: &[u64] = &[
     0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
     0x4024000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
     0x0000000000000000, 0x0000000000000000, 0x4024000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x3f4a254442570000, 0x3f4a2503d5a90000,
-    0x3f4a254442570000, 0x3f4a2503d5a90000, 0x0000000000000000, 0x0000000000000000,
+    0x0000000000000000, 0x0000000000000000, 0x3f4a25444256ac45, 0x3f4a2503d5aa0614,
+    0x3f4a25444256ac45, 0x3f4a2503d5aa0614, 0x0000000000000000, 0x0000000000000000,
     0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94ea0, 0x0000000000000000,
     0x40072ce6f3a94ea0, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
     0x40072ce6f3a94ea0, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
     0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94ea0, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94ea0, 0x0000000000000000,
-    0x40072ce6f3a94ea0, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
+    0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94eba, 0x0000000000000000,
+    0x40072ce6f3a94eba, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
     0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
     0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
     0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
@@ -87,6 +87,30 @@ fn barrier_price_pin_values() -> Vec<u64> {
 #[test]
 fn barrier_price_bit_pin() {
     assert_eq!(barrier_price_pin_values().as_slice(), BARRIER_PRICE_PIN);
+}
+
+#[test]
+fn small_deviation_barrier_prices_agree_with_independent_vanilla_limits() {
+    // The upper barrier has already been crossed. For the lower barrier,
+    // log(100/90) is over 5,000 deviations away, so a touch contributes
+    // less than the smallest representable premium. References evaluated
+    // with 130 decimal digits using the Gaussian integral power series.
+    for (time, vol, side, reference) in [
+        (
+            1e-8,
+            0.20,
+            OptionType::Call,
+            0.000_797_899_560_600_064_6_f64,
+        ),
+        (1e-8, 0.20, OptionType::Put, 0.000_797_869_560_600_075),
+        (1.0, 1e-6, OptionType::Call, 2.896_924_880_604_129_4),
+    ] {
+        let params = BarrierParams::new(100.0, 100.0, 90.0, time, 0.05, 0.02, vol);
+        for kind in [BarrierType::UpAndIn, BarrierType::DownAndOut] {
+            let price = barrier_price(&params, kind, side);
+            assert!(price.to_bits().abs_diff(reference.to_bits()) <= 2);
+        }
+    }
 }
 
 #[test]

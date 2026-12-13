@@ -19,38 +19,42 @@
 use finstack_quant_core::Result;
 
 use super::invalid_input;
-use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-fn validate_lvar_confidence(confidence: f64) -> Result<()> {
-    if !confidence.is_finite() || confidence <= 0.5 || confidence >= 1.0 {
-        return Err(invalid_input(
-            "confidence must be finite and in the open interval (0.5, 1)",
-        ));
-    }
-    Ok(())
-}
-
-/// Scalar Bangia LVaR outputs for an isolated position where relative spread
-/// statistics are already known. Used by bindings that don't carry a full
-/// `LiquidityProfile`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// Computed adjustment of a loss-negative VaR for one concurrent spread scenario.
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("required"=["var","spread_cost","lvar","lvar_ratio"]))]
 pub struct LvarBangiaScalar {
-    /// Input VaR (non-positive loss number), echoed back for convenience.
-    pub var: f64,
-    /// Non-negative magnitude of the Bangia spread-cost add-on.
-    pub spread_cost: f64,
-    /// Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).
-    pub lvar: f64,
-    /// Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.
-    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
-    pub lvar_ratio: Option<f64>,
+    /// Base VaR in currency, with losses negative.
+    var: f64,
+    /// One-way spread cost in currency.
+    spread_cost: f64,
+    /// Adjusted VaR in currency.
+    lvar: f64,
+    /// Unrounded adjusted-to-base ratio, null at zero VaR.
+    lvar_ratio: Option<f64>,
 }
 
 impl LvarBangiaScalar {
+    /// Base VaR in currency, with losses negative.
+    pub fn var(&self) -> f64 {
+        self.var
+    }
+    /// One-way spread cost in currency.
+    pub fn spread_cost(&self) -> f64 {
+        self.spread_cost
+    }
+    /// Adjusted VaR in currency.
+    pub fn lvar(&self) -> f64 {
+        self.lvar
+    }
+    /// Adjusted-to-base ratio before amount rounding, absent at exact zero VaR.
+    pub fn lvar_ratio(&self) -> Option<f64> {
+        self.lvar_ratio
+    }
+
     /// Export Bangia LVaR components as a single-row [`finstack_quant_core::table::TableEnvelope`].
     ///
     /// Columns are `var`, `spread_cost`, `lvar`, and `lvar_ratio`.
@@ -114,71 +118,31 @@ impl LvarBangiaScalar {
     }
 }
 
-/// Bangia, Diebold, Schuermann & Stroughair (1999) LVaR from scalar spread
-/// statistics, for an isolated position where the caller already has
-/// `spread_mean` and `spread_vol` in relative (fraction-of-mid) terms.
-///
-/// Formula:
-/// ```text
-/// spread_cost = (0.5 * spread_mean + 0.5 * z_alpha * spread_vol) * |position_value|
-/// lvar = var - spread_cost
-/// ```
-///
-/// The ratio uses the unrounded adjusted and base VaR amounts. It is
-/// unavailable only when base VaR is exactly zero, including negative zero.
+/// Charge a one-way spread cost to an existing VaR. The caller aligns
+/// position, coverage, horizon, currency and the concurrent spread stress.
 ///
 /// # Arguments
 ///
-/// * `var` - Market VaR in the library's loss-negative sign convention.
-/// * `spread_mean` - Mean relative bid-ask spread as a non-negative fraction
-///   of mid price.
-/// * `spread_vol` - Standard deviation of relative bid-ask spread as a
-///   non-negative fraction of mid price.
-/// * `confidence` - VaR confidence level, strictly inside `(0.5, 1)`. Values
-///   at or below the median are rejected: `z_alpha` would be non-positive
-///   there, turning the spread add-on into a spurious *reduction* of risk.
-/// * `position_value` - Signed market value whose absolute magnitude scales
-///   the expected liquidation cost.
-///
-/// # Errors
-///
-/// Returns `finstack_quant_core::Error::Validation` if `var` is positive or non-finite, if
-/// `spread_mean` or `spread_vol` are negative or non-finite, if `confidence`
-/// is outside the open interval `(0.5, 1)`, or if `position_value` is
-/// non-finite. Returns a computation error if a requested amount or ratio
-/// overflows or a nonzero amount underflows to zero.
-///
-/// # References
-///
-/// - Bangia et al. (1999). `docs/REFERENCES.md#bangia-1999-lvar`
+/// * `var` - Finite nonpositive base VaR in currency, with losses negative.
+/// * `position_value` - Finite signed position value in the same currency.
+/// * `stressed_spread` - Nonnegative stressed full relative spread as a decimal fraction.
 pub fn lvar_bangia(
     var: f64,
-    spread_mean: f64,
-    spread_vol: f64,
-    confidence: f64,
     position_value: f64,
+    stressed_spread: f64,
 ) -> Result<LvarBangiaScalar> {
     if !var.is_finite() || var > 0.0 {
-        return Err(invalid_input(format!(
-            "var must be non-positive and finite (loss sign convention), got {var}"
-        )));
+        return Err(invalid_input("var must be finite and non-positive"));
     }
-    if !spread_mean.is_finite() || spread_mean < 0.0 {
-        return Err(invalid_input("spread_mean must be non-negative and finite"));
-    }
-    if !spread_vol.is_finite() || spread_vol < 0.0 {
-        return Err(invalid_input("spread_vol must be non-negative and finite"));
-    }
-    validate_lvar_confidence(confidence)?;
     if !position_value.is_finite() {
         return Err(invalid_input("position_value must be finite"));
     }
-
-    let z_alpha = standard_normal_inv_cdf(confidence)?;
-    // A subnormal half-spread can still produce a representable currency
-    // cost. Round each requested result once, after scaling by the position.
-    let spread = rational(spread_mean)? + rational(z_alpha)? * rational(spread_vol)?;
-    let cost = spread * rational(position_value.abs())? / rational(2.0)?;
+    if !stressed_spread.is_finite() || stressed_spread < 0.0 {
+        return Err(invalid_input(
+            "stressed_spread must be finite and nonnegative",
+        ));
+    }
+    let cost = rational(stressed_spread)? * rational(position_value.abs())? / rational(2.0)?;
     let base = rational(var)?;
     let adjusted = &base - &cost;
 
@@ -199,17 +163,11 @@ mod tests {
     #[test]
     fn zero_var_has_an_explicit_null_ratio_on_the_wire() {
         for zero in [0.0, -0.0] {
-            let result = lvar_bangia(zero, 0.02, 0.0, 0.99, -100.0).expect("zero VaR");
+            let result = lvar_bangia(zero, -100.0, 0.02).expect("zero VaR");
             assert_eq!(result.lvar, -1.0);
             assert_eq!(result.lvar_ratio, None);
-            let mut json = serde_json::to_value(&result).expect("serialize");
+            let json = serde_json::to_value(&result).expect("serialize");
             assert_eq!(json.get("lvar_ratio"), Some(&serde_json::Value::Null));
-            assert_eq!(
-                serde_json::from_value::<LvarBangiaScalar>(json.clone()).expect("restore"),
-                result
-            );
-            json.as_object_mut().expect("object").remove("lvar_ratio");
-            assert!(serde_json::from_value::<LvarBangiaScalar>(json).is_err());
         }
     }
 
@@ -217,12 +175,12 @@ mod tests {
     fn nonzero_var_uses_unrounded_amounts_even_at_subnormal_scale() {
         let u = f64::from_bits(1);
         for var in [-1e-15, -1e-16, -u] {
-            let result = lvar_bangia(var, 0.0, 0.0, 0.99, 10.0).expect("zero cost");
+            let result = lvar_bangia(var, 10.0, 0.0).expect("zero cost");
             assert_eq!(result.lvar_ratio, Some(1.0));
         }
-        let result = lvar_bangia(-u, 3.0 * u, 0.0, 0.99, 1.0).expect("subnormal");
+        let result = lvar_bangia(-u, 1.0, 3.0 * u).expect("subnormal");
         assert_eq!(result.lvar_ratio, Some(2.5));
-        let result = lvar_bangia(-u, u, 0.0, 0.99, 2.0).expect("scaled spread");
+        let result = lvar_bangia(-u, 2.0, u).expect("scaled spread");
         assert_eq!(result.spread_cost, u);
         assert_eq!(result.lvar_ratio, Some(2.0));
     }
@@ -236,18 +194,21 @@ mod tests {
             (-1.0, f64::MAX, 4.0),
             (-1.0, u, 1.0),
         ] {
-            assert!(lvar_bangia(var, mean, 0.0, 0.99, position).is_err());
+            assert!(lvar_bangia(var, position, mean).is_err());
         }
     }
 
     #[test]
-    fn mo12_scalar_rejects_sub_median_confidence() {
-        let err = lvar_bangia(-1_000.0, 0.01, 0.001, 0.49, 100_000.0)
-            .expect_err("MO-12: confidence below 0.5 must be rejected");
-
-        assert!(
-            err.to_string().contains("confidence"),
-            "unexpected error: {err}"
-        );
+    fn stress_is_explicit_and_position_sign_independent() -> Result<()> {
+        for position in [100_000.0, -100_000.0] {
+            let result = lvar_bangia(-1000.0, position, 0.02)?;
+            assert_eq!(result.spread_cost(), 1000.0);
+            assert_eq!(result.lvar(), -2000.0);
+            assert_eq!(result.lvar_ratio(), Some(2.0));
+        }
+        assert!(lvar_bangia(0.0, 0.0, -0.1).is_err());
+        assert!(lvar_bangia(0.0, f64::NAN, 0.0).is_err());
+        assert!(lvar_bangia(1.0, 1.0, 0.0).is_err());
+        Ok(())
     }
 }

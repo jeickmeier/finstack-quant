@@ -441,12 +441,12 @@ test('namespace results match their published result types', () => {
   declarations.push([
     'lvar_bangia',
     'fq.LvarBangiaScalar',
-    models.liquidity.lvarBangia(-100_000, 0.002, 0.0005, 0.99, 1_000_000),
+    models.liquidity.lvarBangia(-100_000, 1_000_000, 0.002),
   ]);
   declarations.push([
     'risk_budget',
     'fq.RiskBudgetResult',
-    models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100),
+    models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100, 1.2),
   ]);
 
   // portfolio: attribution results and a Monte Carlo valuation.

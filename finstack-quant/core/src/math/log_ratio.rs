@@ -32,8 +32,14 @@ pub(crate) fn checked_log_cross_ratio(a: f64, b: f64, c: f64, d: f64) -> f64 {
     ((ma * mb) / (mc * md)).ln() + f64::from(exp_diff) * std::f64::consts::LN_2
 }
 
-/// Evaluate `ln(num / den)` stably for finite strictly positive `num` and `den`.
-pub(crate) fn stable_positive_log_ratio(num: f64, den: f64) -> crate::Result<f64> {
+/// Compute the natural log of a positive ratio, retaining close differences
+/// and ratios that would overflow or underflow before taking the logarithm.
+///
+/// # Arguments
+///
+/// * `num` - Strictly positive finite numerator, in the same units as `den`.
+/// * `den` - Strictly positive finite reference amount or factor.
+pub fn stable_positive_log_ratio(num: f64, den: f64) -> crate::Result<f64> {
     if !num.is_finite() || num <= 0.0 || !den.is_finite() || den <= 0.0 {
         return Err(crate::Error::Validation(format!(
             "positive-factor log ratio requires finite positive values, got {num} / {den}"

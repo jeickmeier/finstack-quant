@@ -33,7 +33,9 @@ pub trait StochasticDefault: Send + Sync + std::fmt::Debug {
     ///
     /// * `seasoning` - Months since origination. Curves indexed by loan age
     ///   start at month one.
-    /// * `factors` - Systematic factor realizations, with credit risk first.
+    /// * `factors` - Common period shocks with credit risk first. Copula models
+    ///   require exactly `[Z]` for Gaussian, `[Z,W]` for Student-t (positive
+    ///   shared scale), or `[Z,η]` for a random factor loading shock.
     ///
     /// # Errors
     ///

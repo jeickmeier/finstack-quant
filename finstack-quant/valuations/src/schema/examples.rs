@@ -103,6 +103,7 @@ pub(super) fn enhanced_monte_carlo_result() -> Result<Vec<Value>> {
         json!({
             "mc_result": {
                 "estimate": {
+                    "sampling": {"type": "independent"},
                     "mean": {"amount": "9875000", "currency": "USD"},
                     "stderr": 4_200.0,
                     "ci_95": [
@@ -129,6 +130,7 @@ pub(super) fn enhanced_monte_carlo_result() -> Result<Vec<Value>> {
             },
             "path_results": [],
             "draw_option_cost": {
+                "sampling": {"type": "independent"},
                 "mean": {"amount": "31500", "currency": "USD"},
                 "stderr": 650.0,
                 "ci_95": [

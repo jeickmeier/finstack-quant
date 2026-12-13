@@ -702,12 +702,8 @@ test('inflationQuote constructors build the Python InflationQuote objects', () =
 });
 
 const overlapChecks = (forwardPrices) => ({
-  check_butterfly: false,
-  check_calendar_spread: true,
-  check_local_vol_density: false,
-  calendar_probe_scope: 'common_overlap',
   forward_prices: forwardPrices,
-  tolerance: 1e-8,
+  total_variance_abs_tol: 1e-8,
 });
 
 test('model surface checks expose a verdict, distinct from input errors', () => {
@@ -718,7 +714,7 @@ test('model surface checks expose a verdict, distinct from input errors', () => 
       interpolationMode: 'vol',
     });
   const clean = surface([0.205, 0.2, 0.205, 0.215, 0.21, 0.215]);
-  const config = { ...overlapChecks([100, 100]), check_call_price_spreads: true };
+  const config = { ...overlapChecks([100, 100]), price_abs_tol: 1e-8 };
   assert.equal(models.volatility.checkSurface(clean, config).status, 'passed');
   const inverted = surface([0.3, 0.3, 0.3, 0.1, 0.1, 0.1]);
   const report = models.volatility.checkSurface(inverted, config);
@@ -726,9 +722,6 @@ test('model surface checks expose a verdict, distinct from input errors', () => 
   assert.ok(report.counts_by_type.calendar_spread > 0);
   assert.deepEqual(
     models.volatility.checkSurface(clean, {
-      check_butterfly: false,
-      check_calendar_spread: false,
-      check_local_vol_density: false,
       max_volatility: 0.1,
     }).counts_by_type,
     { volatility_bounds: 6 }
@@ -809,14 +802,14 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
   assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).status, 'passed');
   const pointOnly = models.volatility.checkSurface(surface, {
     ...overlapChecks([100, 200]),
-    tolerance: 0.09,
+    total_variance_abs_tol: 0.09,
   });
   assert.equal(pointOnly.status, 'incomplete');
   assert.equal(pointOnly.calendar_coverage_gaps.length, 1);
   const drift = overlapChecks([100, 150]);
   assert.equal(models.volatility.checkSurface(surface, drift).status, 'failed');
   assert.equal(
-    models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).status,
+    models.volatility.checkSurface(surface, { ...drift, total_variance_abs_tol: 0.09 }).status,
     'passed'
   );
   surface.free();

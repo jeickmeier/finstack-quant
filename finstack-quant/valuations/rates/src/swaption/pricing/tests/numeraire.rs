@@ -617,7 +617,7 @@ fn lsmc_european_uses_pathwise_money_market_numeraire() {
     // discounting gap grows with exercise time.
     for &ex_t in &[2.0, 3.0, 4.0] {
         let (grid, exercise_idx) =
-            build_event_aligned_grid(&[ex_t], schedule.end_date, 2).expect("grid");
+            build_event_aligned_grid(&[ex_t], schedule.end_date, &[]).expect("grid");
         let engine = pricer
             .price_bermudan_with_grid(
                 |step, rate| {
@@ -707,7 +707,7 @@ fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
     let pricer = SwaptionLsmcPricer::with_config(config, flat_fitted_model(&hw, r0));
 
     let (grid, exercise_idx) =
-        build_event_aligned_grid(&exercise_times, schedule.end_date, 2).expect("grid");
+        build_event_aligned_grid(&exercise_times, schedule.end_date, &[]).expect("grid");
     let engine = pricer
         .price_bermudan_with_grid(
             |step, rate| {
@@ -761,7 +761,7 @@ fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
     let mut best_european = f64::MIN;
     for &ex_t in &exercise_times {
         let (euro_grid, euro_idx) =
-            build_event_aligned_grid(&[ex_t], schedule.end_date, 2).expect("grid");
+            build_event_aligned_grid(&[ex_t], schedule.end_date, &[]).expect("grid");
         let euro = hw1f_reference_european(
             &hw,
             r0,

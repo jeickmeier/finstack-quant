@@ -198,13 +198,39 @@ test('toggle label errors carry the Rust list of accepted labels', () => {
   );
 });
 
-const state = (leverage) => ({
-  hazard_rate: 0.05,
-  distance_to_default: null,
-  leverage,
-  accreted_notional: 100,
-  coupon_due: 2,
-  asset_value: null,
+const state = (value) =>
+  credit.creditState({ type: 'feature', variable: 'leverage', basis: 'debt / assets', value });
+const actions = (asset_value, pik_addition) =>
+  credit.creditState({
+    type: 'equity_comparison',
+    asset_value,
+    debt: 100,
+    cash_outflow: 5,
+    pik_addition,
+  });
+const controls = {
+  paths: 8,
+  steps: 2,
+  horizon: 1,
+  risk_free_rate: 0,
+  asset_vol: 0,
+  seed: '18446744073709551615',
+  stream: '9007199254740993',
+  work_budget: 16,
+};
+
+test('Merton grids reject indistinguishable knots and nested workspace overflow', () => {
+  assert.throws(() => model.simulatePaths(1, 4, 3 * Number.MIN_VALUE, 1, false), /time grid/);
+  assert.throws(
+    () =>
+      credit.ToggleExerciseModel.equityComparison({
+        ...controls,
+        paths: 1,
+        steps: 32_000_000,
+        work_budget: 32_000_000,
+      }),
+    /storage/
+  );
 });
 
 test('toggle rules decide PIK from a credit state (F138: the state has a consumer)', () => {
@@ -225,18 +251,47 @@ test('toggle rules decide PIK from a credit state (F138: the state has a consume
   assert.equal(stochastic.shouldPik(state(0.8), 0.5), true);
   assert.equal(stochastic.shouldPik(state(0.8), 0.9), false);
 
-  const optimal = credit.ToggleExerciseModel.optimal(100, 0.2, 0.03, 1);
-  assert.equal(optimal.kind, 'optimal_exercise');
-  // Optimal exercise runs a nested simulation seeded from `u`: deterministic per draw.
-  assert.equal(optimal.shouldPik(state(0.8), 0.5), optimal.shouldPik(state(0.8), 0.5));
-  assert.equal(typeof optimal.shouldPik(state(0.8), 0.5), 'boolean');
   assert.equal(
     credit.ToggleExerciseModel.fromJson(threshold.toJson()).toJson(),
     threshold.toJson()
   );
+  assert.throws(() => threshold.shouldPik({ ...state(0.8), value: NaN }, 0.5), TypeError);
+  assert.throws(() => credit.creditState({ ...state(0.8), basis: '' }));
+  assert.throws(() => state(-1));
+  assert.throws(() => credit.creditState({ ...state(0.8), unknown: 5 }));
+  assert.throws(() => stochastic.shouldPik(actions(105, 5), 0.5));
+  for (const draw of [undefined, -1, 1, NaN]) {
+    assert.throws(() => stochastic.shouldPik(state(0.8), draw));
+  }
+  assert.equal(
+    credit.ToggleExerciseModel.stochastic('leverage', -1000, 0).shouldPik(state(0.8), 0),
+    true
+  );
+});
+
+test('paired comparison uses actual amounts, includes origin and elects cash on a tie', () => {
+  const rule = credit.ToggleExerciseModel.equityComparison(controls);
+  assert.equal(rule.kind, 'equity_comparison');
+  for (const assets of [104, 105, 105 + 64 * Number.EPSILON]) {
+    const result = rule.compareEquity(actions(assets, 5));
+    assert.equal(result.cash_breached, assets <= 105);
+    assert.equal(result.pik_breached, result.cash_breached);
+    assert.equal(result.mean_difference, 0);
+    assert.equal(result.should_pik, false);
+  }
+  const result = rule.compareEquity(actions(104, 3));
+  assert.ok(result.cash_breached && !result.pik_breached);
+  assert.ok(Math.abs(result.mean_difference - 1) < 1e-12);
+  assert.ok(result.should_pik && rule.shouldPik(actions(104, 3)));
+  assert.deepEqual(result.controls, controls);
+  assert.deepEqual(
+    credit.ToggleExerciseModel.fromJson(rule.toJson()).compareEquity(actions(104, 3)),
+    result
+  );
+  assert.throws(() => rule.shouldPik(actions(104, 3), 0.5));
   assert.throws(
-    () => threshold.shouldPik({ ...state(0.8), leverage: NaN }, 0.5),
-    (e) => e instanceof TypeError
+    () => credit.ToggleExerciseModel.equityComparison({ ...controls, asset_vol: NaN }),
+    TypeError
   );
 });
 
@@ -244,7 +299,6 @@ test('credit spec factories reject NaN instead of writing null', () => {
   for (const call of [
     () => credit.ToggleExerciseModel.threshold('leverage', NaN, 'above'),
     () => credit.ToggleExerciseModel.stochastic('leverage', NaN, 1),
-    () => credit.ToggleExerciseModel.optimal(100, 0.2, NaN, 1),
     () => credit.EndogenousHazardSpec.powerLaw(0.05, 1.5, NaN),
   ]) {
     assert.throws(call, (e) => e.kind === 'validation');
@@ -339,44 +393,28 @@ test('rating-factor tables come from the Rust registry', () => {
   );
 });
 
-test('optimal toggle validates both object and text inputs on load', () => {
-  const model = credit.ToggleExerciseModel.optimal(1, 0, -0.01, 1);
+test('equity comparison validates both object and text inputs on load', () => {
+  const model = credit.ToggleExerciseModel.equityComparison(controls);
   try {
     for (const [field, value] of [
-      ['nested_paths', 0],
+      ['paths', 0],
+      ['steps', 0],
       ['asset_vol', -0.1],
       ['horizon', 0],
-      ['horizon', -1],
+      ['work_budget', 15],
+      ['seed', 1],
+      ['stream', '18446744073709551616'],
+      ['equity_discount_rate', 1],
     ]) {
       const wire = JSON.parse(model.toJson());
-      wire.optimal_exercise[field] = value;
+      wire.equity_comparison[field] = value;
       for (const input of [wire, JSON.stringify(wire)]) {
         assert.throws(
           () => credit.ToggleExerciseModel.fromJson(input),
-          (e) => e.kind === 'validation' && e.message.includes(field)
+          (e) => e.kind === 'validation'
         );
       }
     }
-  } finally {
-    model.free();
-  }
-});
-
-test('optimal toggle wire rejects the removed equity discount rate', () => {
-  const model = credit.ToggleExerciseModel.optimal(100, 0.3, 0.03, 1);
-  try {
-    const wire = JSON.parse(model.toJson());
-    assert.deepEqual(Object.keys(wire.optimal_exercise).sort(), [
-      'asset_vol',
-      'horizon',
-      'nested_paths',
-      'risk_free_rate',
-    ]);
-    wire.optimal_exercise.equity_discount_rate = 1000;
-    assert.throws(
-      () => credit.ToggleExerciseModel.fromJson(wire),
-      (e) => e.kind === 'validation' && /equity_discount_rate/.test(e.message)
-    );
   } finally {
     model.free();
   }

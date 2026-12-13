@@ -15,29 +15,30 @@
 //!   per-1% move and `theta` is per day under ACT/365 (or 252 via
 //!   `theta_days_per_year`). Forward-option Greeks are undiscounted and their
 //!   `vega` is per unit volatility change.
-//! - `bs_greeks` and the barrier / Asian / lookback / quanto prices take the
-//!   serde form of the Rust `OptionMarketParams` as one `market` dict;
-//!   `heston_price` takes the option contract and Heston variance dynamics separately.
+//! - `bs_greeks` and the barrier / lookback / quanto prices use `OptionMarketParams`.
+//!   Asian pricing takes one `AsianPriceParams` dictionary of prepared fixings and
+//!   payment terms. Heston pricing takes the option contract and variance dynamics separately.
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
-use crate::bindings::json_bridge::extract_typed_or_serde;
+use crate::bindings::json_bridge::{
+    deserialize_json_with_context, extract_typed_or_serde, py_to_serde,
+};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::closed_form::{
-    BsGreeks, DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    ForwardGreeks, OptionCalculation, OptionCalculationResult, OptionGreeks, asian_option_price,
-    bachelier_greeks, bachelier_price, barrier_option_price, black_shifted_price,
-    black_shifted_vega, black76_greeks, black76_price, bs_greeks, bs_implied_vol, bs_price,
-    heston_price, lookback_option_price, option_calculation, quanto_option_price,
+    AsianPriceParams, BsGreeks, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
+    ForwardGreeks, IvControls, OptionCalculation, OptionCalculationResult, OptionGreeks,
+    OptionModel, asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
+    black_shifted_greeks, black_shifted_price, black76_greeks, black76_price, bs_greeks, bs_price,
+    heston_price, implied_vol, lookback_option_price, option_calculation, quanto_option_price,
     vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };
-use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
 use numpy::{IntoPyArray, PyArray1, PyArrayDescrMethods, PyUntypedArray, PyUntypedArrayMethods};
@@ -232,12 +233,12 @@ impl PyBsGreeks {
 serde_repr!(PyBsGreeks, "BsGreeks");
 
 py_getters!(PyBsGreeks("BsGreeks", module = "finstack_quant.models._closed_form") |s| {
-    delta -> f64 = s.inner.delta;
-    gamma -> f64 = s.inner.gamma;
-    vega -> f64 = s.inner.vega;
-    theta -> f64 = s.inner.theta;
-    rho_r -> f64 = s.inner.rho_r;
-    rho_q -> f64 = s.inner.rho_q;
+    delta -> f64 = s.inner.get_delta();
+    gamma -> f64 = s.inner.get_gamma();
+    vega -> f64 = s.inner.get_vega();
+    theta -> f64 = s.inner.get_theta();
+    rho_r -> f64 = s.inner.get_rho_r();
+    rho_q -> f64 = s.inner.get_rho_q();
 });
 
 tabular_methods!(
@@ -259,12 +260,12 @@ impl PyBsGreeks {
 
     fn values(&self) -> Vec<f64> {
         vec![
-            self.inner.delta,
-            self.inner.gamma,
-            self.inner.vega,
-            self.inner.theta,
-            self.inner.rho_r,
-            self.inner.rho_q,
+            self.inner.get_delta(),
+            self.inner.get_gamma(),
+            self.inner.get_vega(),
+            self.inner.get_theta(),
+            self.inner.get_rho_r(),
+            self.inner.get_rho_q(),
         ]
     }
 }
@@ -294,7 +295,11 @@ impl PyForwardGreeks {
             .iter()
             .map(|s| (*s).to_string())
             .collect();
-        let values = vec![self.inner.delta, self.inner.gamma, self.inner.vega];
+        let values = vec![
+            self.inner.get_delta(),
+            self.inner.get_gamma(),
+            self.inner.get_vega(),
+        ];
         Ok(PyLabeledSeries::from_f64("forward_greeks", labels, values)?.with_index_name("greek"))
     }
 }
@@ -302,12 +307,16 @@ impl PyForwardGreeks {
 serde_repr!(PyForwardGreeks, "ForwardGreeks");
 
 py_getters!(PyForwardGreeks("ForwardGreeks", module = "finstack_quant.models._closed_form") |s| {
-    delta -> f64 = s.inner.delta;
-    gamma -> f64 = s.inner.gamma;
-    vega -> f64 = s.inner.vega;
+    delta -> f64 = s.inner.get_delta();
+    gamma -> f64 = s.inner.get_gamma();
+    vega -> f64 = s.inner.get_vega();
 });
 
 impl PyForwardGreeks {
+    fn from_inner(inner: ForwardGreeks) -> Self {
+        Self { inner }
+    }
+
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
@@ -341,15 +350,15 @@ pub struct PyOptionCalculationResult {
 }
 
 py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finstack_quant.models._closed_form") |s| {
-    price -> f64 = s.inner.price;
-    implied_vol -> f64 = s.inner.implied_vol;
+    price -> f64 = s.inner.get_price();
+    vol -> f64 = s.inner.get_vol();
 });
 
 py_py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finstack_quant.models._closed_form") |s, py, 'py| {
-    greeks -> PyResult<Py<PyAny>> = match s.inner.greeks {
+    greeks -> PyResult<Py<PyAny>> = match s.inner.get_greeks() {
         Some(OptionGreeks::BlackScholes(greeks)) => Ok(Py::new(py, PyBsGreeks::from_inner(greeks))?.into_any()),
         None => Ok(py.None()),
-        Some(OptionGreeks::Forward(inner)) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
+        Some(OptionGreeks::Forward(inner)) => Ok(Py::new(py, PyForwardGreeks::from_inner(inner))?.into_any()),
     };
 });
 
@@ -367,8 +376,7 @@ wire_methods!(
 #[pyo3(text_signature = "(request)")]
 fn option_calculation_wrapper(request: &Bound<'_, PyAny>) -> PyResult<PyOptionCalculationResult> {
     let py = request.py();
-    let request: OptionCalculation =
-        crate::bindings::json_bridge::py_to_serde(py, request, "OptionCalculation")?;
+    let request: OptionCalculation = py_to_serde(py, request, "OptionCalculation")?;
     let inner = py
         .detach(|| option_calculation(&request))
         .map_err(core_to_py)?;
@@ -490,46 +498,36 @@ fn bs_greeks_wrapper(
         .map_err(core_to_py)
 }
 
-// bs_implied_vol
+// implied_vol
 
-#[doc = pydoc!("finstack_quant.models._closed_form", "bs_implied_vol")]
-#[pyfunction(name = "bs_implied_vol")]
-#[pyo3(signature = (spot, strike, rate, div_yield, expiry, price, is_call))]
-fn bs_implied_vol_wrapper(
-    spot: f64,
-    strike: f64,
-    rate: f64,
-    div_yield: f64,
-    expiry: f64,
+#[doc = pydoc!("finstack_quant.models._closed_form", "implied_vol")]
+#[pyfunction(name = "implied_vol")]
+#[pyo3(signature = (model, price, controls))]
+fn implied_vol_wrapper(
+    model: &Bound<'_, PyAny>,
     price: f64,
-    is_call: bool,
+    controls: &Bound<'_, PyAny>,
 ) -> PyResult<f64> {
-    bs_implied_vol(
-        spot,
-        strike,
-        rate,
-        div_yield,
-        expiry,
-        price,
-        OptionType::from(is_call),
-    )
-    .map_err(core_to_py)
+    let py = model.py();
+    let model: OptionModel = py_to_serde(py, model, "model")?;
+    let controls: IvControls = py_to_serde(py, controls, "controls")?;
+    py.detach(|| implied_vol(&model, price, &controls))
+        .map_err(core_to_py)
 }
 
 // black76_price / black76_greeks
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "black76_price")]
 #[pyfunction(name = "black76_price")]
-#[pyo3(signature = (forward, strike, df, vol, expiry, is_call))]
+#[pyo3(signature = (forward, strike, vol, expiry, is_call))]
 fn black76_price_wrapper(
     forward: f64,
     strike: f64,
-    df: f64,
     vol: f64,
     expiry: f64,
     is_call: bool,
 ) -> PyResult<f64> {
-    black76_price(forward, strike, df, vol, expiry, OptionType::from(is_call)).map_err(core_to_py)
+    black76_price(forward, strike, vol, expiry, OptionType::from(is_call)).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "black76_greeks")]
@@ -543,7 +541,7 @@ fn black76_greeks_wrapper(
     is_call: bool,
 ) -> PyResult<Option<PyForwardGreeks>> {
     black76_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
-        .map(|g| g.map(|inner| PyForwardGreeks { inner }))
+        .map(|g| g.map(PyForwardGreeks::from_inner))
         .map_err(core_to_py)
 }
 
@@ -586,11 +584,11 @@ fn bachelier_greeks_wrapper(
         expiry,
         OptionType::from(is_call),
     )
-    .map(|g| g.map(|inner| PyForwardGreeks { inner }))
+    .map(|g| g.map(PyForwardGreeks::from_inner))
     .map_err(core_to_py)
 }
 
-// black_shifted_price / black_shifted_vega
+// black_shifted_price / black_shifted_greeks
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "black_shifted_price")]
 #[pyfunction(name = "black_shifted_price")]
@@ -614,17 +612,27 @@ fn black_shifted_price_wrapper(
     .map_err(core_to_py)
 }
 
-#[doc = pydoc!("finstack_quant.models._closed_form", "black_shifted_vega")]
-#[pyfunction(name = "black_shifted_vega")]
-#[pyo3(signature = (forward, strike, vol, expiry, shift))]
-fn black_shifted_vega_wrapper(
+#[doc = pydoc!("finstack_quant.models._closed_form", "black_shifted_greeks")]
+#[pyfunction(name = "black_shifted_greeks")]
+#[pyo3(signature = (forward, strike, vol, expiry, shift, is_call))]
+fn black_shifted_greeks_wrapper(
     forward: f64,
     strike: f64,
     vol: f64,
     expiry: f64,
     shift: f64,
-) -> PyResult<f64> {
-    black_shifted_vega(forward, strike, vol, expiry, shift).map_err(core_to_py)
+    is_call: bool,
+) -> PyResult<Option<PyForwardGreeks>> {
+    black_shifted_greeks(
+        forward,
+        strike,
+        vol,
+        expiry,
+        shift,
+        OptionType::from(is_call),
+    )
+    .map(|greeks| greeks.map(PyForwardGreeks::from_inner))
+    .map_err(core_to_py)
 }
 
 // barrier_option_price
@@ -643,18 +651,14 @@ fn barrier_option_price_wrapper(
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "asian_option_price")]
 #[pyfunction(name = "asian_option_price")]
-#[pyo3(signature = (market, num_fixings, averaging=None))]
-fn asian_option_wrapper(
-    market: &Bound<'_, PyAny>,
-    num_fixings: usize,
-    averaging: Option<&str>,
-) -> PyResult<f64> {
-    let market = option_market(market)?;
-    let averaging = averaging
-        .map(|method| crate::bindings::extract::parse_label::<AveragingMethod>(method, "averaging"))
-        .transpose()?
-        .unwrap_or(DEFAULT_ASIAN_AVERAGING);
-    asian_option_price(&market, num_fixings, averaging).map_err(core_to_py)
+fn asian_option_wrapper(py: Python<'_>, params: &Bound<'_, PyAny>) -> PyResult<f64> {
+    let params: AsianPriceParams = if let Ok(text) = params.cast::<pyo3::types::PyString>() {
+        deserialize_json_with_context(text.to_str()?, "invalid AsianPriceParams")?
+    } else {
+        py_to_serde(py, params, "AsianPriceParams")?
+    };
+    py.detach(move || asian_option_price(&params))
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "lookback_option_price")]
@@ -764,13 +768,13 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_curve_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_wrapper, m)?)?;
-    m.add_function(wrap_pyfunction!(bs_implied_vol_wrapper, m)?)?;
+    m.add_function(wrap_pyfunction!(implied_vol_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black76_price_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black76_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bachelier_price_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bachelier_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black_shifted_price_wrapper, m)?)?;
-    m.add_function(wrap_pyfunction!(black_shifted_vega_wrapper, m)?)?;
+    m.add_function(wrap_pyfunction!(black_shifted_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(barrier_option_price_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(asian_option_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(lookback_option_wrapper, m)?)?;

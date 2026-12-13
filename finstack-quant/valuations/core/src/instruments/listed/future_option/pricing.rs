@@ -9,9 +9,8 @@ use crate::instruments::{OptionGreekKind, OptionGreeks, OptionGreeksRequest};
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_models::closed_form::{bachelier_price_with_annuity, d1_d2_black76};
+use finstack_quant_models::closed_form::{bachelier_price, black76_price};
 use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::types::{ExerciseStyle, OptionMarketParams, OptionType};
 
@@ -116,28 +115,11 @@ impl FutureOptionTerms {
         }
         let undiscounted = match self.model {
             FutureOptionModel::Black76 => {
-                if futures_price <= 0.0 || self.strike <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "FutureOptionTerms Black-76 requires positive bumped futures price and strike"
-                            .to_string(),
-                    ));
-                }
-                let (d1, d2) = d1_d2_black76(futures_price, self.strike, volatility, t);
-                match self.option_type {
-                    OptionType::Call => futures_price * norm_cdf(d1)? - self.strike * norm_cdf(d2)?,
-                    OptionType::Put => {
-                        self.strike * norm_cdf(-d2)? - futures_price * norm_cdf(-d1)?
-                    }
-                }
+                black76_price(futures_price, self.strike, volatility, t, self.option_type)?
             }
-            FutureOptionModel::Normal => bachelier_price_with_annuity(
-                self.option_type,
-                futures_price,
-                self.strike,
-                volatility,
-                t,
-                1.0,
-            ),
+            FutureOptionModel::Normal => {
+                bachelier_price(futures_price, self.strike, volatility, t, self.option_type)?
+            }
         };
         Ok(df * undiscounted)
     }

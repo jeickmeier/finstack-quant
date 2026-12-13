@@ -48,7 +48,7 @@ This log step samples GBM exactly at the selected times and preserves positivity
 
 The [Philox reference](/references.html#salmon-2011-philox), [Box–Muller construction](/references.html#box-muller-1958) and [Kahan summation note](/references.html#kahan-1965) explain those implementation choices. The serial/parallel reconciliation below establishes replay for this installed build, seed and inputs; it is not a promise of identical bits across every release or platform.
 
-Sobol sequences reduce integration discrepancy for suitable problems; their coordinate ordering and dimension matter. Ordinary IID sample-variance intervals do not automatically apply to a deterministic Sobol sequence. Randomized replicates require an appropriate separate error estimate. This Python workflow uses supported fixed-model pricers and captured GBM paths. It does not expose an injectable `McEngine`, `TimeGrid` or arbitrary scheme object. [Joe–Kuo](/references.html#joe-kuo-2008-sobol) is the low-discrepancy reference.
+Sobol sequences reduce integration discrepancy for suitable problems; their coordinate ordering and dimension matter. Ordinary IID sample-variance intervals do not automatically apply to a deterministic Sobol sequence. For GBM Asian options, `PathDependentPricer(sobol=profile)` takes a decimal-string seed, an explicit chronological or Brownian bridge construction, 2–16 replicates and a power of two points per replicate. The sample standard deviation of the replicate means describes the observed spread in price units. A single seed fixes all permutations, so standard error and confidence intervals are unavailable. This Python workflow uses supported fixed-model pricers and captured GBM paths. It does not expose an injectable `McEngine`, `TimeGrid` or arbitrary scheme object. [Joe–Kuo](/references.html#joe-kuo-2008-sobol) is the low-discrepancy reference.
 
 For antithetics, the independent observation is $(Y(Z)+Y(-Z))/2$. Its variance is $[\operatorname{Var}(Y)+\operatorname{Cov}(Y(Z),Y(-Z))]/2$. Negative covariance can help; positive covariance can waste the second trajectory. Compare equal physical-path budgets and compute standard error from pair means.
 
@@ -321,9 +321,19 @@ print("method | estimators | simulated paths | mean | reported SE | manually cal
 results = []
 for antithetic, count, payoffs in [(True, pairs, pair_payoffs), (False, 2 * pairs, plain_payoffs)]:
     estimate = (
-        LsmcPricer(
-            num_paths=count, seed=seed, use_parallel=False, num_steps=1, antithetic=antithetic
-        )
+        LsmcPricer({
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 1},
+            "exercise_at_start": False,
+            "training_paths": 2,
+            "num_paths": count,
+            "seed": str(seed),
+            "antithetic": antithetic,
+            "use_parallel": False,
+            "basis_degree": 2,
+            "rank_tolerance": 1e-10,
+            "max_iterations": 100,
+            "currency": "USD",
+        })
         .price_american(one_date_put)
         .estimate
     )
@@ -366,22 +376,32 @@ call = {
 }
 
 # Paired estimates: every stencil point is priced on the same random numbers.
-kw = {**call, "num_paths": 40_000, "seed": "7"}
+kw = {
+    **call,
+    "num_paths": 40_000,
+    "seed": "7",
+    "currency": "USD",
+    "bump_fraction": 0.01,
+    "antithetic": True,
+    "use_parallel": False,
+}
 d_est = finite_diff_delta(kw)
 d, d_se = d_est.mean, d_est.stderr
 g_est = finite_diff_gamma(kw)
 g, g_se = g_est.mean, g_est.stderr
 
 # Independence bound: combine the stderrs of separately priced stencil points.
-h = 0.01 * call["spot"]
+h = d_est.up_width
+
 pricer = EuropeanPricer(num_paths=kw["num_paths"], seed=int(kw["seed"]))
 terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 se_up, se_mid, se_dn = (
     pricer.price_gbm({**call, "spot": s}, terminal_grid).stderr
-    for s in (100.0 + h, 100.0, 100.0 - h)
+    for s in (d_est.up_spot, d_est.initial_spot, d_est.down_spot)
 )
 d_bound = (se_up**2 + se_dn**2) ** 0.5 / (2 * h)
 g_bound = (se_up**2 + 4 * se_mid**2 + se_dn**2) ** 0.5 / h**2
+
 print(f"delta = {d:.5f}  (paired stderr={d_se:.5f}; independence bound={d_bound:.5f})")
 print(f"gamma = {g:.5f}  (paired stderr={g_se:.5f}; independence bound={g_bound:.5f})")
 

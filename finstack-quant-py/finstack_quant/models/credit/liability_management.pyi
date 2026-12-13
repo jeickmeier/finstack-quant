@@ -3,25 +3,35 @@ Distressed-exchange hold-versus-tender economics and issuer LME analytics.
 
 Examples
 --------
->>> from finstack_quant.models.credit import liability_management
->>> analysis = liability_management.analyze_exchange_offer(
-...     liability_management.ExchangeOffer(
-...         old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
-...     )
+>>> from datetime import date
+>>> from finstack_quant.core.money import Money
+>>> from finstack_quant.models.credit import liability_management as lm
+>>> offer = lm.ExchangeOffer(
+...     position_id="loan-42",
+...     valuation_date=date(2026, 3, 31),
+...     exchange_type="discount",
+...     holdout_pv=Money(60, "USD"),
+...     replacement_claims_pv=Money(75, "USD"),
+...     tender_cash_pv=Money(2, "USD"),
+...     equity_pv=Money(3, "USD"),
+...     minimum_gain=Money(20, "USD"),
 ... )
->>> (analysis.delta_npv, analysis.tender_recommended)
-(17.0, True)
+>>> comparison = lm.analyze_exchange_offer(offer)
+>>> (comparison.pv_gain.amount, comparison.clears_hurdle)
+(20.0, False)
 
 """
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 import pandas
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -30,141 +40,216 @@ __all__ = [
     "LeverageImpact",
     "LmeAnalysis",
     "LmeTerms",
-    "TENDER_RECOMMENDATION_HURDLE",
     "analyze_exchange_offer",
     "analyze_lme",
 ]
 
-TENDER_RECOMMENDATION_HURDLE: float
-"""Multiple of ``old_npv`` that ``tender_total`` must exceed for a tender
-recommendation (``1.02``, i.e. a 2% pickup hurdle)."""
-
 class ExchangeOffer:
     """
-    Terms of a distressed exchange offer, from the creditor's side.
-
-    Every amount is in one caller-defined monetary unit.
+    Dated present values for one holder deciding whether to tender an old claim.
 
     Examples
     --------
-    >>> from finstack_quant.models.credit import liability_management
-    >>> offer = liability_management.ExchangeOffer(
-    ...     old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
+    >>> from datetime import date
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.models.credit import liability_management as lm
+    >>> offer = lm.ExchangeOffer(
+    ...     position_id="loan-42",
+    ...     valuation_date=date(2026, 3, 31),
+    ...     exchange_type="discount",
+    ...     holdout_pv=Money(60, "USD"),
+    ...     replacement_claims_pv=Money(75, "USD"),
+    ...     tender_cash_pv=Money(2, "USD"),
+    ...     equity_pv=Money(3, "USD"),
+    ...     minimum_gain=Money(20, "USD"),
     ... )
-    >>> offer.exchange_type
-    'par_for_par'
+    >>> offer.holdout_pv.amount
+    60.0
     """
 
     def __init__(
         self,
         *,
-        old_pv: float,
-        new_pv: float,
-        consent_fee: float,
-        equity_sweetener_value: float,
+        position_id: str,
+        valuation_date: date,
         exchange_type: Literal["par_for_par", "discount", "uptier", "downtier"],
+        holdout_pv: Money,
+        replacement_claims_pv: Money,
+        tender_cash_pv: Money,
+        equity_pv: Money,
+        minimum_gain: Money,
+        old_par: Money | None = None,
     ) -> None:
         """
-        Build the offer terms by keyword.
+        Validate the comparison for one position, currency and valuation date.
+
+        Supply nonnegative amounts, including explicit zeros for absent
+        consideration. Resolve eligibility and proration in advance and
+        count each entitlement once.
 
         Parameters
         ----------
-        old_pv : float
-            Present value of the existing claim if it is not tendered, in the
-            caller's monetary unit; finite and non-negative.
-        new_pv : float
-            Present value of the new instrument received on tendering, in the
-            same unit as ``old_pv``.
-        consent_fee : float
-            Cash consent or early-tender fee paid to participating holders;
-            ``0.0`` when there is none.
-        equity_sweetener_value : float
-            Estimated value of equity or warrants attached to the new
-            instrument; ``0.0`` when there is none.
+        position_id : str
+            Nonblank identifier of the old position used for both choices.
+        valuation_date : date
+            Common valuation date of the supplied present values.
         exchange_type : str
-            Offer structure, as the canonical snake_case label:
-            ``par_for_par``, ``discount``, ``uptier`` or ``downtier``.
+            Descriptive label, one of ``par_for_par``, ``discount``, ``uptier`` or ``downtier``.
+        holdout_pv : Money
+            Value of declining the offer including proceeds retained.
+        replacement_claims_pv : Money
+            Value of the replacement claims including note-form premiums.
+        tender_cash_pv : Money
+            Separate cash PV including any eligible cash consent fee or accrued interest.
+        equity_pv : Money
+            Value of any equity or warrants delivered on tender.
+        minimum_gain : Money
+            Minimum required gain in the same currency. Equality fails the test.
+        old_par : Money or None, optional
+            Positive old face in the same currency and for the same position.
+            Omit to leave the ratio to old face unavailable.
 
         Raises
         ------
         ValueError
-            If ``exchange_type`` is not a recognised structure.
+            For missing or unknown fields, invalid amounts, mixed currencies,
+            blank position IDs or results outside exact decimal precision.
         """
         ...
 
     @property
-    def old_pv(self) -> float:
+    def position_id(self) -> str:
         """
-        Present value of the existing claim if it is not tendered.
+        Identify the original holder position.
 
         Returns
         -------
-        float
-            Present value of the existing claim if it is not tendered.
+        str
+            Nonblank identifier shared by both alternatives.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
     @property
-    def new_pv(self) -> float:
+    def valuation_date(self) -> date:
         """
-        Present value of the new instrument received on tendering.
+        Read the common valuation date.
 
         Returns
         -------
-        float
-            Present value of the new instrument received on tendering.
+        date
+            Date on which the supplied cash flows were valued.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def consent_fee(self) -> float:
-        """
-        Cash consent or early-tender fee.
-
-        Returns
-        -------
-        float
-            Cash consent or early-tender fee.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def equity_sweetener_value(self) -> float:
-        """
-        Estimated value of attached equity or warrants.
-
-        Returns
-        -------
-        float
-            Estimated value of attached equity or warrants.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
     @property
     def exchange_type(self) -> str:
         """
-        Offer structure: ``par_for_par``, ``discount``, ``uptier`` or ``downtier``.
+        Read the exchange structure.
 
         Returns
         -------
         str
-            Offer structure: ``par_for_par``, ``discount``, ``uptier`` or ``downtier``.
+            Canonical structure label retained for provenance.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def holdout_pv(self) -> Money:
+        """
+        Read the value of holding out.
+
+        Returns
+        -------
+        Money
+            Present value including any proceeds retained by the holder.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def replacement_claims_pv(self) -> Money:
+        """
+        Read the replacement claims value.
+
+        Returns
+        -------
+        Money
+            Present value of the claims including any note-form premiums.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def tender_cash_pv(self) -> Money:
+        """
+        Read the value of separate cash payments.
+
+        Returns
+        -------
+        Money
+            Present value of cash paid separately on tender.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def equity_pv(self) -> Money:
+        """
+        Read the equity consideration.
+
+        Returns
+        -------
+        Money
+            Present value of equity or warrants delivered on tender.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def minimum_gain(self) -> Money:
+        """
+        Read the strict gain hurdle.
+
+        Returns
+        -------
+        Money
+            Nonnegative minimum gain in the position currency.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
+        """
+        ...
+    @property
+    def old_par(self) -> Money | None:
+        """
+        Read the optional face denominator.
+
+        Returns
+        -------
+        Money | None
+            Positive face of the old position or None if omitted.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
         """
         ...
     @staticmethod
@@ -190,11 +275,20 @@ class ExchangeOffer:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import liability_management
-        >>> value = liability_management.ExchangeOffer(
-        ...     old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
+        >>> from datetime import date
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.models.credit import liability_management as lm
+        >>> offer = lm.ExchangeOffer(
+        ...     position_id="loan-42",
+        ...     valuation_date=date(2026, 3, 31),
+        ...     exchange_type="discount",
+        ...     holdout_pv=Money(60, "USD"),
+        ...     replacement_claims_pv=Money(75, "USD"),
+        ...     tender_cash_pv=Money(2, "USD"),
+        ...     equity_pv=Money(3, "USD"),
+        ...     minimum_gain=Money(20, "USD"),
         ... )
-        >>> liability_management.ExchangeOffer.from_json(value.to_json()) == value
+        >>> lm.ExchangeOffer.from_json(offer.to_json()) == offer
         True
         """
         ...
@@ -515,162 +609,116 @@ class LmeTerms:
 
 class ExchangeOfferAnalysis(_FactoryOnly):
     """
-    Hold-versus-tender economics of a distressed exchange offer.
+    Exact monetary comparison of tender and holdout values for one position.
 
     Examples
     --------
-    >>> from finstack_quant.models.credit import liability_management
-    >>> analysis = liability_management.analyze_exchange_offer(
-    ...     liability_management.ExchangeOffer(
-    ...         old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
-    ...     )
+    >>> from datetime import date
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.models.credit import liability_management as lm
+    >>> offer = lm.ExchangeOffer(
+    ...     position_id="loan-42",
+    ...     valuation_date=date(2026, 3, 31),
+    ...     exchange_type="discount",
+    ...     holdout_pv=Money(60, "USD"),
+    ...     replacement_claims_pv=Money(75, "USD"),
+    ...     tender_cash_pv=Money(2, "USD"),
+    ...     equity_pv=Money(3, "USD"),
+    ...     minimum_gain=Money(20, "USD"),
     ... )
-    >>> (analysis.delta_npv, analysis.tender_recommended)
-    (17.0, True)
-
+    >>> comparison = lm.analyze_exchange_offer(offer)
+    >>> (comparison.pv_gain.amount, comparison.clears_hurdle)
+    (20.0, False)
     """
 
     @property
-    def exchange_type(self) -> str:
+    def offer(self) -> ExchangeOffer:
         """
-        Return the canonical exchange structure for this analysis.
+        Inspect the comparison basis.
 
         Returns
         -------
-        str
-            One of ``par_for_par``, ``discount``, ``uptier``, ``downtier``.
+        ExchangeOffer
+            The resolved holder position and dated consideration inputs.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
-
     @property
-    def old_npv(self) -> float:
+    def tender_pv(self) -> Money:
         """
-        Return the hold-out present value used in the comparison.
+        Read the total value received on tender.
 
         Returns
         -------
-        float
-            Present value of the existing claim if it is not tendered.
+        Money
+            Exact sum of replacement claims, separate cash and equity PV.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
-
     @property
-    def new_npv(self) -> float:
+    def pv_gain(self) -> Money:
         """
-        Return the present value of the new instrument offered.
+        Read the gain or loss from tendering.
 
         Returns
         -------
-        float
-            Present value received on tendering, excluding fees.
+        Money
+            Signed tender PV less holdout PV in the position currency.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
-
     @property
-    def consent_fee(self) -> float:
+    def breakeven_holdout_pv(self) -> Money:
         """
-        Return the cash consent or early-tender fee.
+        Read the holdout PV that makes both alternatives equal.
 
         Returns
         -------
-        float
-            Fee paid to participating holders, in the input unit.
+        Money
+            Tender PV before applying the caller's gain hurdle.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
-
     @property
-    def equity_sweetener_value(self) -> float:
+    def tender_pv_per_old_par(self) -> float | None:
         """
-        Return the value of equity or warrants attached to the offer.
+        Read tender PV per unit of old face.
 
         Returns
         -------
-        float
-            Estimated sweetener value, in the input unit.
+        float | None
+            Uncapped ratio, or None when the caller did not supply old par.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
-
     @property
-    def tender_total(self) -> float:
+    def clears_hurdle(self) -> bool:
         """
-        Return the total tender consideration.
-
-        Returns
-        -------
-        float
-            ``new_npv + consent_fee + equity_sweetener_value``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def delta_npv(self) -> float:
-        """
-        Return the NPV pickup from tendering.
-
-        Returns
-        -------
-        float
-            ``tender_total - old_npv``; negative when holding out wins.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def breakeven_recovery(self) -> float:
-        """
-        Return the hold-out recovery that matches the tender.
-
-        Returns
-        -------
-        float
-            Fraction of the hold-out present value, capped at ``1.0``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def tender_recommended(self) -> bool:
-        """
-        Return whether the offer clears the 2% tender hurdle.
+        Check the explicit minimum gain rule.
 
         Returns
         -------
         bool
-            True when ``tender_total > old_npv * 1.02``.
+            True only when the signed PV gain exceeds the stated minimum.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this stored value does not raise.
         """
         ...
 
@@ -680,9 +728,9 @@ class ExchangeOfferAnalysis(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``exchange_type``, ``old_npv``, ``new_npv``,
-            ``consent_fee``, ``equity_sweetener_value``, ``tender_total``,
-            ``delta_npv``, ``breakeven_recovery``, and ``tender_recommended``.
+            One row with position, date, exchange type, currency and exact
+            decimal strings for all money fields. The uncapped ratio is
+            nullable and ``clears_hurdle`` records the strict comparison.
 
         Raises
         ------
@@ -697,9 +745,9 @@ class ExchangeOfferAnalysis(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``exchange_type``, ``old_npv``, ``new_npv``,
-            ``consent_fee``, ``equity_sweetener_value``, ``tender_total``,
-            ``delta_npv``, ``breakeven_recovery``, and ``tender_recommended``.
+            One row with position, date, exchange type, currency and exact
+            decimal strings for all money fields. The uncapped ratio is
+            nullable and ``clears_hurdle`` records the strict comparison.
 
         Raises
         ------
@@ -716,9 +764,9 @@ class ExchangeOfferAnalysis(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``exchange_type``, ``old_npv``, ``new_npv``,
-            ``consent_fee``, ``equity_sweetener_value``, ``tender_total``,
-            ``delta_npv``, ``breakeven_recovery``, and ``tender_recommended``.
+            One row with position, date, exchange type, currency and exact
+            decimal strings for all money fields. The uncapped ratio is
+            nullable and ``clears_hurdle`` records the strict comparison.
 
         Raises
         ------
@@ -735,9 +783,9 @@ class ExchangeOfferAnalysis(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``exchange_type``, ``old_npv``, ``new_npv``,
-            ``consent_fee``, ``equity_sweetener_value``, ``tender_total``,
-            ``delta_npv``, ``breakeven_recovery``, and ``tender_recommended``.
+            One row with position, date, exchange type, currency and exact
+            decimal strings for all money fields. The uncapped ratio is
+            nullable and ``clears_hurdle`` records the strict comparison.
 
         Raises
         ------
@@ -774,13 +822,21 @@ class ExchangeOfferAnalysis(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import liability_management
-        >>> value = liability_management.analyze_exchange_offer(
-        ...     liability_management.ExchangeOffer(
-        ...         old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
-        ...     )
+        >>> from datetime import date
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.models.credit import liability_management as lm
+        >>> offer = lm.ExchangeOffer(
+        ...     position_id="loan-42",
+        ...     valuation_date=date(2026, 3, 31),
+        ...     exchange_type="discount",
+        ...     holdout_pv=Money(60, "USD"),
+        ...     replacement_claims_pv=Money(75, "USD"),
+        ...     tender_cash_pv=Money(2, "USD"),
+        ...     equity_pv=Money(3, "USD"),
+        ...     minimum_gain=Money(20, "USD"),
         ... )
-        >>> liability_management.ExchangeOfferAnalysis.from_json(value.to_json()) == value
+        >>> result = lm.analyze_exchange_offer(offer)
+        >>> lm.ExchangeOfferAnalysis.from_json(result.to_json()) == result
         True
         """
         ...
@@ -1339,36 +1395,46 @@ class LmeAnalysis(_FactoryOnly):
         """
         ...
 
-def analyze_exchange_offer(offer: ExchangeOffer) -> ExchangeOfferAnalysis:
+def analyze_exchange_offer(offer: ExchangeOffer | dict[str, Any]) -> ExchangeOfferAnalysis:
     """
-    Compare hold-versus-tender economics for a distressed exchange offer.
+    Compare present values for a resolved holder position.
 
     Parameters
     ----------
-    offer : ExchangeOffer
-        The hold-out and new-instrument present values, consent fee and
-        equity sweetener (one monetary unit) and the offer structure.
+    offer : ExchangeOffer or dict
+        Dated, same-currency offer or its canonical dictionary. On the wire,
+        dates use ISO format and Money amounts use exact decimal strings.
 
     Returns
     -------
     ExchangeOfferAnalysis
-        Tender total, NPV pickup, breakeven recovery, and the tender
-        recommendation against the 2% hurdle.
+        Tender PV, signed gain, break-even holdout PV, optional uncapped
+        ratio to old par and the strict gain-above-hurdle test.
 
     Raises
     ------
     ValueError
-        If an amount is negative or non-finite.
+        For missing or unknown fields, invalid values, currency mismatches
+        or results outside exact decimal precision.
 
     Examples
     --------
-    >>> from finstack_quant.models.credit import liability_management
-    >>> offer = liability_management.ExchangeOffer(
-    ...     old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
+    >>> from datetime import date
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.models.credit import liability_management as lm
+    >>> offer = lm.ExchangeOffer(
+    ...     position_id="loan-42",
+    ...     valuation_date=date(2026, 3, 31),
+    ...     exchange_type="discount",
+    ...     holdout_pv=Money(60, "USD"),
+    ...     replacement_claims_pv=Money(75, "USD"),
+    ...     tender_cash_pv=Money(2, "USD"),
+    ...     equity_pv=Money(3, "USD"),
+    ...     minimum_gain=Money(20, "USD"),
     ... )
-    >>> liability_management.analyze_exchange_offer(offer).tender_total
-    77.0
-
+    >>> comparison = lm.analyze_exchange_offer(offer)
+    >>> (comparison.pv_gain.amount, comparison.clears_hurdle)
+    (20.0, False)
     """
     ...
 

@@ -93,7 +93,14 @@ fn test_commodity_swaption_dv01_and_bucketed_dv01() -> finstack_quant_core::Resu
 #[test]
 fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matches_price_shifts()
 -> finstack_quant_core::Result<()> {
-    use finstack_quant_valuations_core::instruments::{GreekBumps, OptionGreeksProvider};
+    use finstack_quant_valuations_core::instruments::{
+        GreekBumps, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest,
+    };
+    let request = OptionGreeksRequest {
+        greek: OptionGreekKind::Delta,
+        base_pv: None,
+        bumps: GreekBumps::default(),
+    };
     for kind in [OptionType::Call, OptionType::Put] {
         for f in [2.0, 3.5, 5.0] {
             for quote_vol in [false, true] {
@@ -118,15 +125,7 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matc
                 if f == 3.5 {
                     option.fixed_price = option.forward_swap_rate(&market, as_of)?;
                 }
-                let greeks = option.option_greeks(
-                    &market,
-                    as_of,
-                    &finstack_quant_valuations_core::instruments::OptionGreeksRequest {
-                        greek: finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
-                        base_pv: None,
-                        bumps: GreekBumps::default(),
-                    },
-                )?;
+                let greeks = option.option_greeks(&market, as_of, &request)?;
                 assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
                 if f != 3.5 {
                     let up_market = market
@@ -137,26 +136,32 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matc
                         .clone()
                         .insert(flat_price_curve("NG-FORWARD", as_of, f - 0.0001, 2.0))
                         .expect("insert market curve");
-                    let fd = (option.value(&up_market, as_of)?.amount()
-                        - option.value(&down_market, as_of)?.amount())
-                        / 0.0002;
+                    let price_delta =
+                        |option: &CommoditySwaption| -> finstack_quant_core::Result<f64> {
+                            Ok((option.value(&up_market, as_of)?.amount()
+                                - option.value(&down_market, as_of)?.amount())
+                                / 0.0002)
+                        };
+                    let fd = price_delta(&option)?;
+                    // At this extreme the price slope still has its economic limit,
+                    // but the nonzero gamma and vega cannot fit in a complete bundle.
                     option
                         .instrument_pricing_overrides
                         .market_quotes
                         .implied_volatility = Some(1e-10);
+                    assert!((price_delta(&option)? - fd).abs() < 1e-4);
+                    assert!(option.option_greeks(&market, as_of, &request).is_err());
+
+                    // At 3% vol both forwards are still over 17 standard deviations
+                    // from the strike, and all three Greeks remain representable.
+                    option
+                        .instrument_pricing_overrides
+                        .market_quotes
+                        .implied_volatility = Some(0.03);
                     let limit = option
-                        .option_greeks(
-                            &market,
-                            as_of,
-                            &finstack_quant_valuations_core::instruments::OptionGreeksRequest {
-                                greek:
-                                    finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
-                                base_pv: None,
-                                bumps: GreekBumps::default(),
-                            },
-                        )?
+                        .option_greeks(&market, as_of, &request)?
                         .delta
-                        .expect("limit");
+                        .expect("regular delta");
                     assert!((limit - fd).abs() < 1e-4, "regular limit={limit}, fd={fd}");
                 }
             }

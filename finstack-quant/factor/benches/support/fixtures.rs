@@ -297,6 +297,7 @@ pub fn credit_hierarchical_config(n_issuers: usize) -> CreditHierarchicalConfig 
         })
         .collect();
     CreditHierarchicalConfig {
+        horizon_years: 1.0,
         dependency_filter: DependencyFilter::default(),
         hierarchy,
         issuer_betas,

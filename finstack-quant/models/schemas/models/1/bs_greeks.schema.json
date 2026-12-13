@@ -11,6 +11,7 @@
     },
     "gamma": {
       "description": "Gamma sensitivity per unit.",
+      "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"
     },
@@ -31,6 +32,7 @@
     },
     "vega": {
       "description": "Vega per percentage point (0.01) of volatility.",
+      "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"
     }

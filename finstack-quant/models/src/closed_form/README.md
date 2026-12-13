@@ -20,15 +20,14 @@ Within the crate, `closed_form` owns the Black-family `d1`/`d2` helpers
 `math` special functions and neutral types such as `BarrierType`. Black and
 Bachelier pricing formulas are owned directly by this module.
 
-It reads no market data, no curves, and no `MarketContext`: apart from the
-payoff/barrier enums and `BarrierParams` and the shared option contract types,
-every argument is a flat `f64`.
+The functions take prepared inputs. The valuation owner supplies market
+data, fixing schedules, forwards and discount factors.
 
 Consumed by `valuations::instruments` — `equity/equity_option`,
 `equity/variance_swap`, `exotics/{asian,barrier,lookback}_option`,
 `fx/fx_barrier_option`, `fx/quanto_option`, and the shared
 `instruments::pricing` helpers — by `models::pde` as a convergence anchor, and
-by the Python/WASM bindings via [`dispatch.rs`](dispatch.rs).
+by the Python and WASM bindings.
 
 ## Layout
 
@@ -36,15 +35,17 @@ by the Python/WASM bindings via [`dispatch.rs`](dispatch.rs).
 |------|----------|
 | [`mod.rs`](mod.rs) | The `closed_form::` facade (children are private) and module-level references |
 | [`black.rs`](black.rs) | `d1_d2`, `d1_d2_black76`, unit-annuity Black-76 price and Greeks kernels |
-| [`bachelier.rs`](bachelier.rs) | Unit-annuity Bachelier price and Greeks kernels, `bachelier_price_with_annuity` |
-| [`vanilla.rs`](vanilla.rs) | Black-Scholes/Garman-Kohlhagen price, Greeks, Black-76, payoff and finiteness guards |
-| [`asian.rs`](asian.rs) | Geometric (Kemna-Vorst) and arithmetic (Turnbull-Wakeman) average-price options |
-| [`barrier.rs`](barrier.rs) | All eight continuously monitored barrier types, touch probabilities, rebates |
+| [`bachelier.rs`](bachelier.rs) | Unit Bachelier premium and Greeks kernels |
+| [`vanilla.rs`](vanilla.rs) | Black-Scholes/Garman-Kohlhagen price, Greeks, payoff and finiteness guards |
+| [`forward.rs`](forward.rs) | Checked Black-76, shifted Black and Bachelier premiums and Greeks |
+| [`asian.rs`](asian.rs) | Discrete Asian options with observed levels, projected forwards and payment discount |
+| [`barrier/`](barrier/) | All eight continuously monitored barrier types, touch probabilities, rebates |
 | [`lookback.rs`](lookback.rs) | Fixed- and floating-strike lookbacks |
 | [`quanto.rs`](quanto.rs) | Cross-currency drift-adjusted vanillas |
 | [`heston/`](heston/) | Heston stochastic volatility via Gil-Pelaez Fourier inversion |
-| [`implied_vol.rs`](implied_vol.rs) | Newton-Raphson + bisection implied-vol solvers |
-| [`dispatch.rs`](dispatch.rs) | String-keyed routing shared by the Python and WASM bindings |
+| [`implied_vol.rs`](implied_vol.rs) | Bounded annual-volatility inversion and premium replay |
+| [`calculation.rs`](calculation.rs) | Model selection, solve requests and checked option results |
+| [`dispatch.rs`](dispatch.rs) | Host selector parsing for barrier and lookback models |
 
 The scalar and batch Black-Scholes functions in `vanilla.rs` share the same
 pricing and Greek formulas. Batches precompute discount factors, drift and
@@ -65,19 +66,18 @@ d₂ = d₁ - σ√T
 |------|------------------|
 | `bs_price` | `(&OptionMarketParams) -> Result<f64>` |
 | `bs_price_many` | `(market, spots, strikes) -> Result<Vec<f64>>` |
-| `bs_price_unchecked` | `(spot, strike, r, q, sigma, t, OptionType) -> f64` |
 | `bs_greeks` | `(&OptionMarketParams, theta_days_per_year) -> Result<Option<BsGreeks>>` |
 | `bs_greeks_many` | `(market, spots, strikes, theta_days_per_year) -> Result<Vec<Option<BsGreeks>>>` |
-| `black_call` / `black_put` | `(forward, strike, sigma, t) -> f64` — undiscounted |
 | `vanilla_expiry_payoff` | `(spot, strike, OptionType) -> Result<f64>` |
 | `checked_closed_form_value` | `(value, what) -> Result<f64>` — the shared finiteness guard |
 
 `BsGreeks` carries `delta`, `gamma`, `vega`, `theta`, `rho_r` (domestic /
 risk-free) and `rho_q` (dividend yield or foreign rate), so the same struct
 serves equity and FX. At zero expiry or volatility the price remains defined
-and the Greek bundle is `None`. `is_valid()` deliberately checks the sign of gamma and
-vega only: the true delta bound is `|Δ| ≤ e^{−qT}`, which exceeds 1
-under negative carry, and this type does not know `q` or `T`.
+and the Greek bundle is `None`. `is_valid()` checks that gamma and vega
+are strictly positive, that delta and domestic rho have matching nonzero
+signs and that foreign rho has the opposite sign. The true delta bound
+`|Δ| ≤ e^{−qT}` can exceed one under negative carry.
 
 Both Greek entry points reject nonfinite or nonpositive `theta_days_per_year`.
 
@@ -85,44 +85,51 @@ References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 
 ## Asian options (`asian.rs`)
 
-| Item | Notes |
-|------|-------|
-| `geometric_asian_price` | Exact under geometric averaging (Kemna-Vorst) |
-| `arithmetic_asian_tw_price` | Turnbull-Wakeman two-moment lognormal match |
+`asian_option_price(&AsianPriceParams)` prices an equally weighted discrete
+average per unit of quantity. Supply the call or put direction, averaging
+method, positive strike, nonnegative annual decimal volatility, observed
+levels and projected `(time, forward)` rows. At least one fixing is required.
+Times are positive model-year fractions in nondecreasing order through
+`payment_time`. Ties share a Brownian shock and retain every observation.
+Each forward is a positive expected fixing level under the payment measure.
+The caller supplies a positive `payment_df`, applied once at settlement.
 
-Equal-spacing entry points take `(&OptionMarketParams, num_fixings)`. `num_fixings == 0` selects the continuous-monitoring limit for
-the geometric forms; for the arithmetic forms it returns `0.0` (no average can
-be formed).
+For example, one observed fixing of 100 and a projected level of 110 at zero
+volatility give an arithmetic average of 105. A call struck at 103 with a
+payment discount factor of 0.98 is worth 1.96.
 
-**Geometric average.** The log of the geometric average is normally
-distributed, so pricing reduces to Black-Scholes with an adjusted volatility and
-dividend yield. For `n` fixings at `t_i = iT/n` (no `t = 0` fixing):
-
-```text
-Var[ln G] = σ²·T·(n+1)(2n+1) / (6n²)      ⇒  σ_G = σ·√[(n+1)(2n+1) / (6n²)]
-E[ln G]   = ln S + (r - q - σ²/2)·T·(n+1)/(2n)
-```
-
-The continuous limit is `σ_G = σ/√3`, `q_adj = (r+q)/2 + σ²/12`.
-
-**Arithmetic average (Turnbull-Wakeman).** Match the first two moments of the
-arithmetic average to a lognormal:
+**Geometric averaging.** Observed levels must be positive. For `N` total
+observations, let `Δt_i` run from the previous projected time (initially zero)
+to projected time `t_i`. Let `w_i` be the number of projections from row `i`
+onward divided by `N`. The Gaussian log law gives an exact Black expectation
+using the following moments.
 
 ```text
-σ*² = ln(M₂ / M₁²),   μ* = ln(M₁) - σ*²/2
-d₁  = (μ* - ln K + σ*²) / σ*,   d₂ = d₁ - σ*
-Price = df · (M₁·N(d₁) - K·N(d₂))
+Var[ln G] = σ² Σᵢ Δtᵢ wᵢ²
+ln E[G]   = (Σⱼ ln Hⱼ + Σᵢ ln Fᵢ)/N − (σ²/2) Σᵢ Δtᵢ wᵢ (1−wᵢ)
 ```
 
-One pass over the fixing times accumulates both moments. For each new
-fixing, a prefix sum accounts for its cross terms with earlier fixings.
-The tests compare this calculation with an independent double sum.
-The upper price bound is `df·M₁` for calls and `df·K` for puts.
+**Arithmetic averaging.** Observed levels may be signed. Their contribution
+`Σ H_j/N` reduces the strike to `K*`. Match the future contribution to a
+lognormal with mean `M = Σ F_i/N`. Using `a_i = F_i / Σ F_j`, the relative
+variance and fitted log variance are
 
-References: Kemna & Vorst (1990); Turnbull & Wakeman (1991); Levy (1992);
-Curran (1994); Rogers & Shi (1995); Haug (2007) ch. 3.
+```text
+R = Σᵢ aᵢ (aᵢ + 2 Σⱼ>ᵢ aⱼ) expm1(σ² tᵢ)
+v = log1p(R)
+```
 
-## Barrier options (`barrier.rs`)
+For `K* ≤ 0`, a call pays the discounted `M − K*` in expectation and a put
+is worth zero. The two-moment approximation is exact for one shared future
+time. It is generally approximate for distinct stochastic times. Fully
+observed contracts and zero volatility give discounted intrinsic on the
+realized or deterministic average. A single projected fixing with no history
+reduces both methods to the corresponding discounted vanilla option.
+
+See [MODELS-ANALYTIC-04](../../../../docs/decisions/financial/models-analytic/asian-moments.md),
+Kemna & Vorst (1990) and Turnbull & Wakeman (1991).
+
+## Barrier options (`barrier/pricing.rs`)
 
 Reiner-Rubinstein continuous-monitoring formulas via the reflection principle,
 with `λ = (r - q + σ²/2) / σ²`.
@@ -140,21 +147,16 @@ constructor and returns `Result` — it rejects a non-positive or non-finite `df
 rather than coercing it to `rate = 0.0`. There are no `*_df` function variants
 for barriers.
 
-`PayoutTiming::AtHit` is the market standard for knock-out rebates and prices
-`rebate · E[e^{-r·τ} 1{τ≤T}]` via the Rubinstein-Reiner discounted
-first-passage value; it returns a `NaN` sentinel when that closed form is
-undefined (`μ² + 2r/σ² < 0`). Knock-in no-hit rebates always settle at expiry,
-so `timing` is ignored for them.
+Knock-out rebates paid at the hit have value
+`rebate · E[e^{-r·τ} 1{τ≤T}]`. When the closed-form discriminant is negative,
+the implementation uses quadrature. Knock-in no-hit rebates settle at expiry.
+Requesting `AtHit` for a knock-in returns `NaN`.
 
-Identities verified in tests: in + out = vanilla; up-and-out is `0.0` once
-`spot >= barrier`.
-
-**Edge-case contract.** Public wrappers stay finite for `time <= 0` and
-`vol <= 0`. Zero-vol and near-zero-vol touch probabilities fall back to the
-deterministic drift-path limit. `time <= 0` uses terminal spot as a convenience
-convention only — realized expired barrier settlement needs observed path
-history and belongs at the instrument layer (see `observed_barrier_breached` on
-the FX barrier instrument).
+For zero volatility the price, hit probability and rebates share a comparison
+of cumulative drift with log barrier distance. Near a tie, rational bounds
+resolve the comparison or the formula returns `NaN`. The checked pricing
+wrapper reports this as a validation error. At expiry, realized barrier
+settlement requires the path history held by the instrument.
 
 **Discrete monitoring.** These formulas assume continuous monitoring and
 underestimate discretely monitored barriers. Apply the Broadie-Glasserman-Kou
@@ -184,15 +186,11 @@ a₁ = [ln(S/S_min) + (b + σ²/2)T] / (σ√T)
 d₃ = a₁ - 2b√T/σ
 ```
 
-The `b → 0` degeneracy uses an L'Hôpital limiting form below
-`RATE_EQ_DIV_TOL = 1e-7`. That threshold is an **absolute** floor by design: at
-`|b| ≈ 5e-7` the general form is still well-conditioned while the limiting form
-mis-prices by order 20%, so scaling the tolerance relative to `max(|r|, |q|)`
-would be wrong. Earlier values of 1e-2 and 1e-4 produced visible price
-discontinuities at the switch.
-
-Fixed-strike variants decompose into discounted intrinsic plus a
-floating-strike premium evaluated at a synthetic extremum.
+At zero carry the reflection premium uses the L’Hôpital limit. For nonzero
+carry the calculation uses standardized drift `b√T/σ`, with a local expansion
+of the normal density when the two Gaussian arguments nearly coincide.
+Fixed-strike prices combine locked-in discounted intrinsic, a vanilla option
+at the extremum threshold and the corresponding reflection premium.
 
 References: Goldman, Sosin & Gatto (1979); Conze & Viswanathan (1991); Cheuk &
 Vorst (1997); Haug (2007) ch. 6.
@@ -205,11 +203,11 @@ F_adj    = S · exp(μ_quanto · T)
 C        = e^(-r_dom·T) · [F_adj·N(d₁) - K·N(d₂)]
 ```
 
-`quanto_drift_adjustment(correlation, vol_asset, vol_fx)` returns `-ρ·σ_S·σ_X`.
-`quanto_price` takes `(&OptionMarketParams, rate_foreign, vol_fx, correlation)`,
-where the market block carries the asset (`rate` is the domestic rate,
-`dividend_yield` the asset yield, `volatility` the asset volatility), and
-returns the price in domestic currency per unit of foreign notional.
+`quanto_option_price(market, rate_foreign, vol_fx, correlation)` takes the
+domestic rate, asset dividend yield and asset volatility in `market`.
+Correlation is with the FX quote in domestic currency per foreign unit.
+The return value is discounted at the domestic rate. The product applies
+the contractual FX conversion and quantity once.
 
 References: Garman & Kohlhagen (1983); Derman, Karasinski & Wecker (1990);
 Brigo & Mercurio (2006) §13.16.
@@ -240,53 +238,47 @@ See Heston (1993), Albrecher et al. (2007) and
 
 ## Implied volatility (`implied_vol.rs`)
 
-`bs_implied_vol(spot, strike, r, q, t, price, OptionType)` and
-`volatility::implied_vol_black(price / df, forward, strike, t, is_call)` with the undiscounted premium.
+`implied_vol(&model, price, &controls)` takes the spot premium for Black-Scholes
+and the unit forward premium for Black-76, shifted Black and Bachelier.
+Normal volatility has the forward's units per square root year. The other
+laws use annual decimal volatility. A zero expiry cannot identify volatility.
 
-1. Reject non-finite inputs, non-positive `spot`/`strike`/`price`, and
-   any target at or below intrinsic (an arbitrage violation).
-2. Bracket in `[MIN_VOL = 1e-8, MAX_VOL = 10.0]`, starting the upper bound at
-   `0.3` and expanding by 1.5x for up to 50 tries.
-3. Newton-Raphson using analytical vega, at most `MAX_NEWTON_ITER = 15` steps;
-   falls through to bisection when vega drops below `1e-15` or a step leaves
-   the bracket.
-4. Bisection, at most `MAX_ITER = 200` steps; converges on a price residual
-   below `PRICE_TOL = 1e-10` or a bracket collapsed below `1e-12`.
+`IvControls::new(max_vol, vol_tol, max_iterations, price_abs_tol, price_rel_tol)`
+defines a bounded Brent search on `[0,max_vol]`. The exclusive Black upper
+bound is checked before exact intrinsic equality, the sole zero-volatility
+case. The solver works with the out-of-the-money premium and checks both
+that premium and the full price at the returned volatility. Each absolute
+error must be within `price_abs_tol + price_rel_tol * target`. Poor conditioning
+near either bound can limit the accuracy of recovered volatility.
 
-`t <= 0` returns `Ok(0.0)`. Exhausting the iteration budget returns an explicit
-non-convergence error rather than the last unconverged midpoint.
+`option_calculation` also computes the full Greek bundle and returns
+`price`, `vol` and `greeks`. The last field is null at zero volatility or expiry.
+The price on an inverse is the original target.
 
-## String dispatch (`dispatch.rs`)
+## Exotic pricing entry points
 
-One match table shared by both host bindings, so Python and WASM cannot drift
-apart on selector spelling or error text. Every dispatcher finishes through
-`checked_closed_form_value`, so a non-finite price from a degenerate input
-surfaces as a validation error instead of crossing the host boundary.
+Python and WASM call the checked Rust functions below. Barrier and lookback
+selectors share their parsing in `dispatch.rs`.
 
-Each takes the shared `&OptionMarketParams` (spot, strike, rate,
-volatility, time to expiry, dividend yield, option type) followed by its
-product inputs: `barrier_option_price(market, barrier, direction, knock)`,
-`asian_option_price(market, num_fixings, averaging)`,
-`lookback_option_price(market, extremum, strike_type)` and
-`quanto_option_price(market, rate_foreign, vol_fx, correlation)` (for the
-quanto, `market.rate` is the domestic rate and `market.volatility` the asset
-volatility).
+- `barrier_option_price(market, barrier, direction, knock)`
+- `asian_option_price(params)`
+- `lookback_option_price(market, extremum, strike_type)`
+- `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
 
 | Function | Selectors |
 |----------|-----------|
 | `barrier_option_price` | `direction ∈ {"up","down"}`, `knock ∈ {"in","out"}` |
-| `asian_option_price` | `averaging ∈ {"arithmetic","geometric"}`; hosts default to `DEFAULT_ASIAN_AVERAGING` (`"arithmetic"`) |
+| `asian_option_price` | Required `averaging` field, either `"arithmetic"` or `"geometric"` |
 | `lookback_option_price` | `strike_type ∈ {"fixed","floating"}`; hosts default to `DEFAULT_LOOKBACK_STRIKE_TYPE` (`"fixed"`) |
 | `quanto_option_price` | call/put only |
 
 ## Checked forward-measure entry points (`forward.rs`)
 
-`black76_price` (discounted by a positive `df`), `black76_greeks`,
-`bachelier_price` (unit annuity), `bachelier_greeks`, `black_shifted_price` and
-`black_shifted_vega` validate their model's domain, dispatch on `OptionType` and
-finish through `checked_closed_form_value`. The Greeks return `ForwardGreeks
-{ delta, gamma, vega }` (undiscounted, vega per unit vol). `heston_price`
-(`heston/fourier_prices.rs`) reads the required payoff side from the contract.
+`black76_price`, `bachelier_price` and `black_shifted_price` return unit
+forward premiums. The product owner multiplies by a discount factor or
+annuity once. `black76_greeks`, `bachelier_greeks` and `black_shifted_greeks`
+return the corresponding unit forward delta, gamma and vega per unit annual
+volatility. The displacement is fixed in a shifted Black derivative.
 
 ## Conventions
 
@@ -311,7 +303,7 @@ volatility produces a validation error.
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::closed_form::{
-    BarrierParams, barrier_price, bs_greeks, bs_implied_vol, bs_price, heston_price,
+    BarrierParams, barrier_price, bs_greeks, implied_vol, IvControls, OptionModel, bs_price, heston_price,
 };
 
 let (spot, strike, r, q, vol, t) = (100.0, 100.0, 0.05, 0.02, 0.20, 1.0);
@@ -331,7 +323,12 @@ let greeks = bs_greeks(&market, 365.0)?;
 assert!(greeks.is_some_and(|g| g.is_valid()));
 
 // Invert the same price back to the input vol.
-let iv = bs_implied_vol(spot, strike, r, q, t, price, OptionType::Call)?;
+let model = OptionModel::BlackScholes {
+    spot, strike, rate: r, div_yield: q, expiry: t, is_call: true,
+    theta_days_per_year: None,
+};
+let controls = IvControls::new(5.0, 1e-13, 120, 0.0, 1e-9)?;
+let iv = implied_vol(&model, price, &controls)?;
 assert!((iv - vol).abs() < 1e-8);
 
 // Knock-out barrier below spot: worth strictly less than the vanilla.
@@ -350,29 +347,22 @@ assert!(heston > 0.0 && heston < spot);
 
 Both hosts (Python `finstack_quant.models`, WASM `models` namespace) bind
 `bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `bs_greeks` (default
-`DEFAULT_THETA_DAYS_PER_YEAR`), `bs_implied_vol`,
+`DEFAULT_THETA_DAYS_PER_YEAR`), `implied_vol`,
 `black76_price`, `black76_greeks`, `bachelier_price`, `bachelier_greeks`,
-`black_shifted_price`, `black_shifted_vega`, `barrier_option_price`,
+`black_shifted_price`, `black_shifted_greeks`, `barrier_option_price`,
 `asian_option_price`, `lookback_option_price`, `quanto_option_price` and
 `heston_price` under the same names (camelCase in WASM). A function whose
 Rust signature takes `&OptionMarketParams` takes its serde form as one
 `market` dict / object (`option_type` `"call"` or `"put"`), `heston_price`
-takes `OptionContractParams` and `HestonParams`, and the other bindings convert
-`is_call` to `OptionType`; each makes one call. The Asian `_times` variants are
-Rust-only.
+takes `OptionContractParams` and `HestonParams`, and `asian_option_price`
+takes a single `AsianPriceParams` request including its discrete schedule.
 
 ## Verification
 
 ```bash
-# Unit tests for this module (never `cargo test` — it would run doc tests).
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/models::closed_form/)'
-
-# One file at a time.
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/closed_form::barrier/)'
-
-# Full Rust suite and lint.
-mise run rust-test
-mise run rust-lint
+mise run rust-test-filter -- finstack-quant-models closed_form::
+mise run rust-test-filter -- finstack-quant-models option_contract::
+mise run rust-lint-crate -- finstack-quant-models
 ```
 
 Tests are colocated in each file (`heston/` keeps its in
@@ -386,17 +376,17 @@ literature reference values.
 
 1. Create the file, declare it in [`mod.rs`](mod.rs), and re-export the public
    names.
-2. Take flat `f64` arguments in the established order (`spot, strike, time,
-   rate, div_yield, vol, ...`) and use continuous compounding.
-3. Handle `t <= 0` (intrinsic), `vol <= 0` (deterministic forward), and
-   non-positive spot; clamp results non-negative.
-4. Add a `*_df` variant if a curve-sourced discount factor is the natural
-   input, and route non-finite results through `checked_closed_form_value` on
-   any `Result`-returning entry point.
+2. Use `OptionMarketParams` for spot pricing and specify the rate, time
+   and volatility conventions. Forward premiums use unit discounting.
+3. Validate the complete input before any shortcut. Where supported,
+   evaluate exact expiry and zero volatility separately. Reject negative
+   time or volatility and any unresolved price.
+4. Reuse the shared Black pricing primitives. Include a test against an
+   independent reference at the relevant numerical boundary.
 5. For Black-Scholes vega and rho, divide unit derivatives by `DECIMAL_TO_PERCENT` to quote sensitivity per percentage point.
 6. Document the formula in a ```` ```text ```` block with a full citation
    (author, year, journal, pages) and a `docs/REFERENCES.md#anchor` where one
-   exists — see [`.agents/rules/rust/documentation.md`](../../../../../.agents/rules/rust/documentation.md).
+   exists — see [`.agents/rules/rust/documentation.md`](../../../../.agents/rules/rust/documentation.md).
 7. Test non-negativity, the model's parity identity, convergence to
    Black-Scholes in the appropriate limit, expiry intrinsic, and edge cases.
 
@@ -427,4 +417,4 @@ Stochastic volatility: Heston (1993), *RFS* 6(2), 327-343; Carr & Madan (1999),
 Texts: Haug (2007), *The Complete Guide to Option Pricing Formulas* (2nd ed.);
 Hull (2018), *Options, Futures, and Other Derivatives* (10th ed.).
 
-Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../../docs/REFERENCES.md).
+Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../docs/REFERENCES.md).

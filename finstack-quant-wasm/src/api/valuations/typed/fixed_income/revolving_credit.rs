@@ -72,7 +72,7 @@ impl JsRevolvingCredit {
     /// than at the path's fair spread.
     /// @param marketJson - Serialized `MarketContext` holding the facility's discount curve, its floating index forward curve and fixings, and the credit curve of a market-anchored spread process.
     /// @param asOf - Valuation date as an ISO 8601 `YYYY-MM-DD` string.
-    /// @returns Plain `EnhancedMonteCarloResult` object with `mc_result`, one `path_results` entry per simulated path and the `draw_option_cost` estimate; path counts are plain numbers and `mc_result.run` is `null`.
+    /// @returns Plain `EnhancedMonteCarloResult` object with `mc_result`, one `path_results` entry per simulated path and the `draw_option_cost` estimate. Each estimate includes its sampling design. Unavailable standard errors and intervals are null. Path counts are plain numbers and `mc_result.run` is `null`.
     /// @throws If the market JSON or date is malformed, a required curve or fixing is missing, or the facility has a deterministic draw schedule (only stochastic facilities simulate paths).
     #[wasm_bindgen(js_name = priceWithPaths, unchecked_return_type = "EnhancedMonteCarloResult")]
     pub fn price_with_paths(

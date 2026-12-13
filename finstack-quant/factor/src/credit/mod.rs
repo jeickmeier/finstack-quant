@@ -9,4 +9,4 @@ mod tables;
 /// Decimal-spread input convention and bp conversion.
 mod units;
 
-pub use forecast::{FactorCovarianceForecast, VolHorizon};
+pub use forecast::FactorCovarianceForecast;

@@ -1,105 +1,249 @@
-//! Shared market impact types.
-//!
-//! Defines the data structures for trade parameters, impact estimates, and
-//! execution trajectories consumed by [`super::AlmgrenChrissModel`] and
-//! [`super::KyleLambdaModel`].
+//! Checked execution inputs, integrated costs and bucketed inventory.
 
+use super::invalid_input;
+use finstack_quant_core::math::{
+    MAX_WORKSPACE_BYTES, summation::NeumaierAccumulator, time_grid::TimeGrid,
+};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::types::LiquidityProfile;
-
-/// Input parameters for a market impact calculation.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// Execution assumptions with a caller-selected arrival price.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "RawTrade")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct TradeParams {
-    /// Total quantity to execute (positive = buy, negative = sell).
-    pub quantity: f64,
-
+    /// Signed units to execute, positive for purchases.
+    quantity: f64,
     /// Execution horizon in trading days.
-    pub horizon_days: f64,
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    horizon_days: f64,
+    /// Daily return standard deviation as a decimal.
+    #[schemars(range(min = 0.0))]
+    daily_volatility: f64,
+    /// Arrival price in currency per unit.
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    reference_price: f64,
+}
 
-    /// Daily return volatility of the instrument.
-    pub daily_volatility: f64,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTrade {
+    quantity: f64,
+    horizon_days: f64,
+    daily_volatility: f64,
+    reference_price: f64,
+}
 
-    /// Liquidity profile for the instrument.
-    pub profile: LiquidityProfile,
-
-    /// Finite, strictly positive reference price used to convert the return-space volatility
-    /// `daily_volatility` into a currency-space risk term (execution risk,
-    /// variance, etc.).
-    ///
-    /// `None` means fall back to `profile.mid`, which matches the
-    /// historical default. Set explicitly when the arrival price or
-    /// decision-time price differs materially from the profile mid (e.g.
-    /// when the profile was calibrated from a snapshot stale relative to
-    /// the order).
-    #[serde(default)]
-    pub reference_price: Option<f64>,
+impl TryFrom<RawTrade> for TradeParams {
+    type Error = Error;
+    fn try_from(raw: RawTrade) -> Result<Self> {
+        Self::new(
+            raw.quantity,
+            raw.horizon_days,
+            raw.daily_volatility,
+            raw.reference_price,
+        )
+    }
 }
 
 impl TradeParams {
-    /// Validate the inputs consumed by execution-cost and trajectory models.
-    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
-        if !self.quantity.is_finite() {
-            return Err(super::invalid_input("quantity must be finite"));
+    /// Validate a proposed execution independently of quote statistics.
+    ///
+    /// # Arguments
+    ///
+    /// * `quantity` - Finite signed shares or contracts, positive for buys.
+    /// * `horizon_days` - Positive finite horizon in trading days.
+    /// * `daily_volatility` - Finite nonnegative daily decimal return volatility.
+    /// * `reference_price` - Positive finite arrival price in currency per traded unit.
+    pub fn new(
+        quantity: f64,
+        horizon_days: f64,
+        daily_volatility: f64,
+        reference_price: f64,
+    ) -> Result<Self> {
+        if !quantity.is_finite() {
+            return Err(invalid_input("quantity must be finite"));
         }
-        if !self.horizon_days.is_finite() || self.horizon_days <= 0.0 {
-            return Err(super::invalid_input(
-                "horizon_days must be finite and positive",
+        if !horizon_days.is_finite() || horizon_days <= 0.0 {
+            return Err(invalid_input("horizon_days must be finite and positive"));
+        }
+        if !daily_volatility.is_finite() || daily_volatility < 0.0 {
+            return Err(invalid_input(
+                "daily_volatility must be finite and non-negative",
             ));
         }
-        if !self.daily_volatility.is_finite() || self.daily_volatility <= 0.0 {
-            return Err(super::invalid_input(
-                "daily_volatility must be finite and positive",
-            ));
-        }
-        let reference_price = self.effective_reference_price();
         if !reference_price.is_finite() || reference_price <= 0.0 {
-            return Err(super::invalid_input(
-                "reference_price must be finite and positive",
-            ));
+            return Err(invalid_input("reference_price must be finite and positive"));
         }
-        Ok(())
+        Ok(Self {
+            quantity,
+            horizon_days,
+            daily_volatility,
+            reference_price,
+        })
     }
-
-    /// Return the reference price used to convert return-space volatility
-    /// into currency units, falling back to `profile.mid` when unset.
-    pub fn effective_reference_price(&self) -> f64 {
-        self.reference_price.unwrap_or(self.profile.mid)
+    /// Signed shares or contracts.
+    pub fn quantity(&self) -> f64 {
+        self.quantity
+    }
+    /// Trading days available.
+    pub fn horizon_days(&self) -> f64 {
+        self.horizon_days
+    }
+    /// Decimal daily return standard deviation.
+    pub fn daily_volatility(&self) -> f64 {
+        self.daily_volatility
+    }
+    /// Arrival price in currency per unit.
+    pub fn reference_price(&self) -> f64 {
+        self.reference_price
     }
 }
 
-/// Estimated market-impact execution *costs* from a trade.
-///
-/// All monetary fields are costs in currency units (impact integrated over
-/// the executed quantity, e.g. `½·γ·Q²` for a linear permanent impact), not
-/// per-share price displacements. The field names keep their historical
-/// `*_impact` spelling for wire stability.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+// Delay exponent restoration until the requested result. Each calculation
+// has a bounded number of nonnegative factors and a positive denominator.
+#[derive(Clone, Copy)]
+pub(super) struct Scaled {
+    pub(super) m: f64,
+    pub(super) e: i32,
+}
+
+impl Scaled {
+    pub(super) fn product(factors: &[f64], divisor: f64) -> Self {
+        let (d, ed) = libm::frexp(divisor);
+        let mut m = 1.0_f64;
+        let mut error = 0.0_f64;
+        let mut e = -ed;
+        for &factor in factors {
+            let (f, ef) = libm::frexp(factor);
+            let next = m * f;
+            error = error.mul_add(f, m.mul_add(f, -next));
+            m = next;
+            e += ef;
+        }
+        // Retain the product residual through division. A rounded reciprocal
+        // can move a finite result across the overflow threshold.
+        let quotient = m / d;
+        let residual = (-quotient).mul_add(d, m) + error;
+        Self {
+            m: quotient + residual / d,
+            e,
+        }
+    }
+
+    fn plus(self, rhs: Self) -> Self {
+        if self.m == 0.0 {
+            return rhs;
+        }
+        if rhs.m == 0.0 {
+            return self;
+        }
+        let e = self.e.max(rhs.e);
+        Self {
+            m: libm::ldexp(self.m, self.e - e) + libm::ldexp(rhs.m, rhs.e - e),
+            e,
+        }
+    }
+
+    fn checked(self) -> Result<f64> {
+        let value = libm::ldexp(self.m, self.e);
+        if !value.is_finite() || (value == 0.0 && self.m != 0.0) {
+            return Err(Error::Internal(
+                "execution result outside the representable range".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    fn permanent(gamma: f64, q: f64) -> Self {
+        Self::product(&[gamma, q, q], 2.0)
+    }
+
+    fn temporary(eta: f64, delta: f64, q: f64, t: f64) -> Self {
+        if delta >= 1.0 {
+            return Self::product(&[eta, q, q], t);
+        }
+        if q == 0.0 || eta == 0.0 {
+            return Self { m: 0.0, e: 0 };
+        }
+        let rate = Self::product(&[q], t);
+        let exp = delta * f64::from(rate.e);
+        let mut amount = Self::product(&[eta, q, rate.m.powf(delta), exp.fract().exp2()], 1.0);
+        amount.e += exp.trunc() as i32;
+        amount
+    }
+}
+
+/// Integrated cost and timing risk of a uniform execution.
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("required"=["permanent_impact","temporary_impact","total_cost","cost_bp","execution_risk"]))]
 pub struct ImpactEstimate {
-    /// Permanent-impact component of the expected execution cost, in
-    /// currency units (information leakage, irreversible). Despite the
-    /// name, this is a cost, not a price displacement.
-    pub permanent_impact: f64,
-
-    /// Temporary-impact component of the expected execution cost, in
-    /// currency units (order-flow pressure, mean-reverts). Despite the
-    /// name, this is a cost, not a price displacement.
-    pub temporary_impact: f64,
-
-    /// Total expected execution cost (permanent + temporary), in currency
-    /// units.
-    pub total_cost: f64,
-
-    /// Cost as basis points of notional value.
-    pub cost_bp: f64,
-
-    /// Execution risk (standard deviation of cost).
-    pub execution_risk: f64,
+    /// Integrated permanent impact in currency.
+    permanent_impact: f64,
+    /// Integrated temporary impact in currency.
+    temporary_impact: f64,
+    /// Total expected impact in currency.
+    total_cost: f64,
+    /// Basis points of traded notional, null for a zero trade.
+    cost_bp: Option<f64>,
+    /// Standard deviation of timing cost in currency.
+    execution_risk: f64,
 }
 
 impl ImpactEstimate {
+    /// Integrated permanent impact in currency.
+    pub fn permanent_impact(&self) -> f64 {
+        self.permanent_impact
+    }
+    /// Integrated temporary impact in currency.
+    pub fn temporary_impact(&self) -> f64 {
+        self.temporary_impact
+    }
+    /// Total expected impact in currency.
+    pub fn total_cost(&self) -> f64 {
+        self.total_cost
+    }
+    /// Basis points of traded notional, absent for a zero trade.
+    pub fn cost_bp(&self) -> Option<f64> {
+        self.cost_bp
+    }
+    /// Standard deviation of timing cost in currency.
+    pub fn execution_risk(&self) -> f64 {
+        self.execution_risk
+    }
+
+    pub(super) fn uniform(params: &TradeParams, gamma: f64, eta: f64, delta: f64) -> Result<Self> {
+        let q = params.quantity.abs();
+        let t = params.horizon_days;
+        let permanent = Scaled::permanent(gamma, q);
+        let temporary = Scaled::temporary(eta, delta, q, t);
+        let total = permanent.plus(temporary);
+        let cost_bp = if q == 0.0 {
+            None
+        } else {
+            let notional = Scaled::product(&[q, params.reference_price], 10_000.0);
+            Some(
+                Scaled {
+                    m: total.m / notional.m,
+                    e: total.e - notional.e,
+                }
+                .checked()?,
+            )
+        };
+        Ok(Self {
+            permanent_impact: permanent.checked()?,
+            temporary_impact: temporary.checked()?,
+            total_cost: total.checked()?,
+            cost_bp,
+            execution_risk: Scaled::product(
+                &[params.daily_volatility, params.reference_price, q, t.sqrt()],
+                3.0_f64.sqrt(),
+            )
+            .checked()?,
+        })
+    }
+
     /// Export the five impact cost metrics as a single-row [`finstack_quant_core::table::TableEnvelope`].
     ///
     /// Columns are `permanent_impact`, `temporary_impact`, `total_cost`,
@@ -126,7 +270,10 @@ impl ImpactEstimate {
                     "total_cost",
                     TableColumnData::Float64(vec![self.total_cost]),
                 ),
-                TableColumn::new("cost_bp", TableColumnData::Float64(vec![self.cost_bp])),
+                TableColumn::new(
+                    "cost_bp",
+                    TableColumnData::NullableFloat64(vec![self.cost_bp]),
+                ),
                 TableColumn::new(
                     "execution_risk",
                     TableColumnData::Float64(vec![self.execution_risk]),
@@ -159,66 +306,58 @@ impl ImpactEstimate {
                 ),
                 TableColumn::new(
                     "impact",
-                    TableColumnData::Float64(vec![
-                        self.permanent_impact,
-                        self.temporary_impact,
-                        self.total_cost,
+                    TableColumnData::NullableFloat64(vec![
+                        Some(self.permanent_impact),
+                        Some(self.temporary_impact),
+                        Some(self.total_cost),
                         self.cost_bp,
-                        self.execution_risk,
+                        Some(self.execution_risk),
                     ]),
                 ),
             ],
             Default::default(),
         )
     }
-
-    pub(crate) fn from_components(
-        params: &TradeParams,
-        permanent_impact: f64,
-        temporary_impact: f64,
-    ) -> Self {
-        let total_cost = permanent_impact + temporary_impact;
-        let q_abs = params.quantity.abs();
-        let reference_price = params.effective_reference_price();
-        let notional = q_abs * reference_price;
-        let cost_bp = if notional > 0.0 {
-            total_cost / notional * 10_000.0
-        } else {
-            0.0
-        };
-        let execution_risk =
-            params.daily_volatility * (params.horizon_days / 3.0).sqrt() * q_abs * reference_price;
-        Self {
-            permanent_impact,
-            temporary_impact,
-            total_cost,
-            cost_bp,
-            execution_risk,
-        }
-    }
 }
 
-/// Optimal execution schedule for a trade.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+/// Piecewise-linear execution path and the scores of its actual buckets.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionTrajectory {
-    /// Quantity to trade in each time bucket.
-    pub quantities: Vec<f64>,
-
-    /// Remaining position after each bucket.
-    pub remaining: Vec<f64>,
-
-    /// Expected cost of the optimal trajectory.
-    pub expected_cost: f64,
-
-    /// Variance of the cost under the optimal trajectory.
-    pub cost_variance: f64,
-
-    /// Time points (in trading days) for each bucket boundary.
-    pub time_points: Vec<f64>,
+    /// Signed trade quantity in each bucket.
+    quantities: Vec<f64>,
+    /// Signed inventory at each knot, ending at zero.
+    remaining: Vec<f64>,
+    /// Expected execution cost in currency.
+    expected_cost: f64,
+    /// Variance of execution cost in currency squared.
+    cost_variance: f64,
+    /// Trading-day boundaries, including origin and horizon.
+    time_points: Vec<f64>,
 }
 
 impl ExecutionTrajectory {
+    /// Signed trade quantity in each bucket.
+    pub fn quantities(&self) -> &[f64] {
+        &self.quantities
+    }
+    /// Signed inventory at each boundary.
+    pub fn remaining(&self) -> &[f64] {
+        &self.remaining
+    }
+    /// Expected execution cost in currency.
+    pub fn expected_cost(&self) -> f64 {
+        self.expected_cost
+    }
+    /// Execution cost variance in currency squared.
+    pub fn cost_variance(&self) -> f64 {
+        self.cost_variance
+    }
+    /// Trading-day boundaries including origin and horizon.
+    pub fn time_points(&self) -> &[f64] {
+        &self.time_points
+    }
+
     /// Export the trajectory schedule as a columnar [`finstack_quant_core::table::TableEnvelope`].
     ///
     /// Columns are `t` (trading-day grid boundaries), `holdings` (remaining
@@ -247,39 +386,120 @@ impl ExecutionTrajectory {
         )
     }
 
-    pub(crate) fn uniform_steps(
-        quantity: f64,
-        horizon_days: f64,
+    pub(super) fn sample(
+        params: &TradeParams,
         num_buckets: usize,
-    ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-        let dt = horizon_days / num_buckets as f64;
-        let per_bucket = quantity / num_buckets as f64;
-        let mut quantities = Vec::with_capacity(num_buckets);
-        let mut remaining = Vec::with_capacity(num_buckets + 1);
-        let mut time_points = Vec::with_capacity(num_buckets + 1);
-        remaining.push(quantity);
-        time_points.push(0.0);
-        for j in 1..=num_buckets {
-            quantities.push(per_bucket);
-            let rem = if j == num_buckets {
+        gamma: f64,
+        eta: f64,
+        risk_aversion: f64,
+    ) -> Result<Self> {
+        // Core grid times and widths coexist with all three output arrays.
+        let knots = num_buckets
+            .checked_add(1)
+            .ok_or_else(|| invalid_input("bucket count overflow"))?;
+        if num_buckets == 0
+            || knots
+                .checked_mul(5)
+                .and_then(|n| n.checked_sub(2))
+                .and_then(|n| n.checked_mul(size_of::<f64>()))
+                .is_none_or(|n| n > MAX_WORKSPACE_BYTES)
+        {
+            return Err(invalid_input(format!(
+                "num_buckets must be positive and fit the {MAX_WORKSPACE_BYTES} byte trajectory workspace"
+            )));
+        }
+        let t = params.horizon_days;
+        if t.to_bits() < num_buckets as u64 {
+            return Err(Error::Internal(
+                "cannot resolve distinct trajectory knots".into(),
+            ));
+        }
+        let grid = TimeGrid::uniform(t, num_buckets)?;
+        let reserve = |n| -> Result<Vec<f64>> {
+            let mut v = Vec::new();
+            v.try_reserve_exact(n).map_err(|e| {
+                Error::Internal(format!("cannot reserve execution trajectory: {e}"))
+            })?;
+            Ok(v)
+        };
+        let mut time_points = reserve(knots)?;
+        time_points.extend_from_slice(grid.times());
+        let mut remaining = reserve(knots)?;
+        let mut quantities = reserve(num_buckets)?;
+        let q = params.quantity.abs();
+        // κT can exceed binary64. Beyond that range every positive interior
+        // time in this bounded grid already has zero rounded inventory.
+        let urgency = if risk_aversion == 0.0 || params.daily_volatility == 0.0 {
+            0.0
+        } else {
+            let x = Scaled::product(
+                &[
+                    params.daily_volatility,
+                    params.reference_price,
+                    t,
+                    risk_aversion.sqrt(),
+                ],
+                eta.sqrt(),
+            );
+            libm::ldexp(x.m, x.e)
+        };
+        remaining.push(params.quantity);
+        let mut temp = NeumaierAccumulator::new();
+        let mut variance = NeumaierAccumulator::new();
+        for (i, &width) in grid.dts().iter().enumerate() {
+            let a = remaining[i];
+            let b = if i + 1 == num_buckets || q == 0.0 {
                 0.0
             } else {
-                quantity - per_bucket * j as f64
+                let time = time_points[i + 1];
+                inventory(q, time, t, urgency).copysign(params.quantity)
             };
-            remaining.push(rem);
-            time_points.push(j as f64 * dt);
+            if !b.is_finite() || b.abs() > a.abs() {
+                return Err(Error::Internal("unresolved execution inventory".into()));
+            }
+            let trade = a - b;
+            quantities.push(trade);
+            remaining.push(b);
+            if q > 0.0 {
+                // Normalize by |Q| and T before squaring. Each sum has at
+                // least one resolvable contribution on this uniform grid.
+                let (a, b, h) = (a / q, b / q, width / t);
+                temp.add((trade / q).powi(2) / h)?;
+                variance.add(h * (a * a + a * b + b * b))?;
+            }
         }
-        (quantities, remaining, time_points)
+        let permanent = Scaled::permanent(gamma, q);
+        let temporary = Scaled::product(&[eta, q, q, temp.get_total()?], t);
+        let sigma = params.daily_volatility;
+        let price = params.reference_price;
+        let cost_variance = Scaled::product(
+            &[sigma, sigma, price, price, q, q, t, variance.get_total()?],
+            3.0,
+        )
+        .checked()?;
+        Ok(Self {
+            quantities,
+            remaining,
+            time_points,
+            expected_cost: permanent.plus(temporary).checked()?,
+            cost_variance,
+        })
     }
+}
 
-    pub(crate) fn piecewise_linear_variance(remaining: &[f64], dt: f64, sigma: f64) -> f64 {
-        let sigma_sq = sigma * sigma;
-        remaining
-            .windows(2)
-            .map(|w| {
-                let (a, b) = (w[0], w[1]);
-                sigma_sq * (a * a + a * b + b * b) / 3.0 * dt
-            })
-            .sum()
+// Compute Q sinh(κ(T−t))/sinh(κT) without forming an underflowing
+// inventory fraction or overflowing either hyperbolic sine.
+fn inventory(q: f64, time: f64, t: f64, urgency: f64) -> f64 {
+    let fraction = (t - time) / t;
+    if urgency <= 1.0 {
+        let sinhc = |x: f64| if x == 0.0 { 1.0 } else { x.sinh() / x };
+        return q * (fraction * (sinhc(urgency * fraction) / sinhc(urgency)));
     }
+    let decay = urgency * (time / t);
+    if decay > 1500.0 {
+        return 0.0;
+    }
+    let correction = (-2.0 * urgency * fraction).exp_m1() / (-2.0 * urgency).exp_m1();
+    let half = (-0.5 * decay).exp();
+    q * half * half * correction
 }

@@ -1,6 +1,5 @@
 //! Shared types for academic credit scoring models.
 
-use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Result from any academic scoring model.
@@ -41,15 +40,4 @@ pub enum ScoringZone {
     Grey,
     /// Distress zone (high bankruptcy probability).
     Distress,
-}
-
-/// Validate that a value is finite, returning [`Error::Validation`] if not.
-pub(crate) fn check_finite(field: &'static str, value: f64) -> Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "input field '{field}' is not finite: {value}"
-        )))
-    }
 }

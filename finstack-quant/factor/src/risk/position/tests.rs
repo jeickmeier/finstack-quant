@@ -1,5 +1,5 @@
 use super::engine::*;
-use crate::risk::{MinTail, PreparedHistoricalScenarios};
+use crate::risk::PreparedHistoricalScenarios;
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 
 type TestResult = finstack_quant_core::Result<()>;
@@ -10,15 +10,10 @@ fn historical_decomposition(
     position_ids: &[String],
     position_pnls: &[f64],
     n_scenarios: usize,
-    confidence: Option<f64>,
+    confidence: f64,
 ) -> finstack_quant_core::Result<PositionRiskDecomposition> {
-    let prepared = PreparedHistoricalScenarios::prepare(
-        position_ids,
-        position_pnls,
-        n_scenarios,
-        confidence,
-        MinTail::AtLeastTwo,
-    )?;
+    let prepared =
+        PreparedHistoricalScenarios::prepare(position_ids, position_pnls, n_scenarios, confidence)?;
     Ok(historical_var_decomposition_prepared(&prepared))
 }
 
@@ -60,11 +55,11 @@ fn decomposition_bits(d: &PositionRiskDecomposition) -> Vec<u64> {
 /// before these entry points existed (preset resolution, incremental
 /// switch, engine call, ES view).
 #[test]
-fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestResult {
+fn parametric_entry_points_reproduce_engine_bits() -> TestResult {
     let (ids, weights, covariance, _, _) = entry_point_inputs();
-    let var_cases: [(Option<f64>, bool, &[u64]); 4] = [
+    let var_cases: [(f64, bool, &[u64]); 4] = [
         (
-            None,
+            0.95,
             false,
             &[
                 0xbfcf986082320d16,
@@ -94,7 +89,7 @@ fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestR
             ],
         ),
         (
-            None,
+            0.95,
             true,
             &[
                 0xbfcf986082320d16,
@@ -124,7 +119,7 @@ fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestR
             ],
         ),
         (
-            Some(0.99),
+            0.99,
             false,
             &[
                 0xbfd657c5e0e853ca,
@@ -154,7 +149,7 @@ fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestR
             ],
         ),
         (
-            Some(0.99),
+            0.99,
             true,
             &[
                 0xbfd657c5e0e853ca,
@@ -194,14 +189,14 @@ fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestR
         );
         assert_eq!(result.method, DecompositionMethod::Parametric);
     }
-    let es_cases: [(Option<f64>, u64, [u64; 3]); 2] = [
+    let es_cases: [(f64, u64, [u64; 3]); 2] = [
         (
-            None,
+            0.95,
             0xbfd3cf9355c8e4ff,
             [0xbfc40ea1e6158273, 0xbfc20d2b4f135bcd, 0xbf883597668ebbff],
         ),
         (
-            Some(0.99),
+            0.99,
             0xbfd998f0e1d55d36,
             [0xbfc9ea6a8e3f3c46, 0xbfc752f98005b63e, 0xbf8f47db565c7ea6],
         ),
@@ -215,17 +210,17 @@ fn parametric_entry_points_resolve_defaults_and_reproduce_engine_bits() -> TestR
             .map(|c| c.component_es.to_bits())
             .collect();
         assert_eq!(bits, components);
-        assert_eq!(view.confidence, confidence.unwrap_or(0.95));
+        assert_eq!(view.confidence, confidence);
     }
     Ok(())
 }
 
 #[test]
-fn historical_entry_point_resolves_default_and_reproduces_engine_bits() -> TestResult {
+fn historical_entry_point_reproduces_engine_bits() -> TestResult {
     let (ids, _, _, pnls, n_scenarios) = entry_point_inputs();
-    let cases: [(Option<f64>, &[u64]); 2] = [
+    let cases: [(f64, &[u64]); 2] = [
         (
-            None,
+            0.95,
             &[
                 0xc07102844ec18e47,
                 0xc071f7648ef88a5e,
@@ -254,7 +249,7 @@ fn historical_entry_point_resolves_default_and_reproduces_engine_bits() -> TestR
             ],
         ),
         (
-            Some(0.99),
+            0.99,
             &[
                 0xc072d39718b7da19,
                 0xc072d3e61b7e14d6,
@@ -297,7 +292,7 @@ fn historical_es_is_invariant_to_empirical_sample_replication() -> TestResult {
     pnls[..3].copy_from_slice(&[-100.0, -50.0, -10.0]);
     let doubled: Vec<f64> = pnls.iter().flat_map(|&pnl| [pnl, pnl]).collect();
     for sample in [&pnls, &doubled] {
-        let result = historical_decomposition(&["P".into()], sample, sample.len(), Some(0.99))?;
+        let result = historical_decomposition(&["P".into()], sample, sample.len(), 0.99)?;
         // The exact 1% tail is 2.5 observations: -100, -50, half of -10.
         assert!((result.portfolio_es + 62.0).abs() < 1e-12);
         assert!((result.es_contributions[0].component_es + 62.0).abs() < 1e-12);
@@ -316,7 +311,7 @@ fn historical_es_boundary_ties_allocate_independently_of_input_order() -> TestRe
     let mut reordered = pnls.clone();
     reordered[2..6].copy_from_slice(&[0.0, -50.0, -50.0, 0.0]);
     for sample in [&pnls, &reordered] {
-        let result = historical_decomposition(&["A".into(), "B".into()], sample, 250, Some(0.99))?;
+        let result = historical_decomposition(&["A".into(), "B".into()], sample, 250, 0.99)?;
         assert!((result.portfolio_es + 70.0).abs() < 1e-12);
         assert!((result.es_contributions[0].component_es + 55.0).abs() < 1e-12);
         assert!((result.es_contributions[1].component_es + 15.0).abs() < 1e-12);
@@ -334,7 +329,7 @@ fn euler_exhaustion_two_position_portfolio() -> TestResult {
     let covariance = [0.04, 0.0, 0.0, 0.09];
     let ids = [String::from("A"), String::from("B")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
 
     let sum_cvar: f64 = result
         .var_contributions
@@ -376,7 +371,7 @@ fn parametric_var_and_es_report_losses_as_negative() -> TestResult {
     let covariance = [0.04, 0.0, 0.0, 0.09];
     let ids = [String::from("A"), String::from("B")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
 
     // sigma_p = sqrt(0.36*0.04 + 0.16*0.09) = sqrt(0.0288)
     let sigma_p = 0.0288_f64.sqrt();
@@ -416,7 +411,7 @@ fn historical_var_and_es_report_losses_as_negative() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 50.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.99)?;
 
     // 1% tail of 200 scenarios = 2 scenarios (-50, -49): VaR is the
     // boundary P&L, ES the tail mean.
@@ -450,7 +445,7 @@ fn accepts_rank_deficient_psd_covariance() -> TestResult {
     let covariance = [0.25, 0.25, 0.25, 0.25];
     let ids = [String::from("A"), String::from("A2")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
 
     // sigma_p = sqrt(0.25*0.25 + 2*0.25*0.25 + 0.25*0.25) = 0.5;
     // losses-negative convention: VaR = -sigma_p * z.
@@ -473,7 +468,7 @@ fn parametric_risk_accepts_rank_two_negative_equicorrelation() -> TestResult {
     let ids = ["A", "B", "C"].map(String::from);
     let weights = [0.5, 0.5, 0.0];
     let covariance = [1.0, -0.5, -0.5, -0.5, 1.0, -0.5, -0.5, -0.5, 1.0];
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
     // Only the first two positions are held. Their portfolio variance is 1/4.
     assert!((result.portfolio_var + 0.5 * 2.326_347_874_040_840_8).abs() < 1e-6);
     assert!((result.var_contributions[0].relative_var - 0.5).abs() < 1e-12);
@@ -496,7 +491,7 @@ fn equal_weight_equal_vol_has_equal_component_var() -> TestResult {
     }
     let ids: Vec<String> = (0..n).map(|i| format!("P{i}")).collect();
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
     let first_cvar = result.var_contributions[0].component_var;
     for c in &result.var_contributions {
@@ -524,7 +519,7 @@ fn single_position_portfolio() -> TestResult {
     let covariance = [0.04]; // sigma = 0.20
     let ids = [String::from("SOLO")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), true)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, true)?;
 
     assert!((result.var_contributions[0].component_var - result.portfolio_var).abs() < 1e-12);
 
@@ -554,7 +549,7 @@ fn zero_weight_position_has_zero_contributions() -> TestResult {
     let covariance = [0.04, 0.01, 0.01, 0.09];
     let ids = [String::from("A"), String::from("ZERO")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
     let zero_pos = &result.var_contributions[1];
     assert!(
@@ -580,7 +575,7 @@ fn es_ge_var_for_all_positions() -> TestResult {
     let covariance = [0.04, 0.01, 0.005, 0.01, 0.09, 0.02, 0.005, 0.02, 0.0625];
     let ids = [String::from("A"), String::from("B"), String::from("C")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
 
     assert!(
         result.portfolio_es <= result.portfolio_var,
@@ -619,7 +614,7 @@ fn negative_correlation_shows_diversification() -> TestResult {
     let covariance = [0.04, -0.032, -0.032, 0.04];
     let ids = [String::from("A"), String::from("B")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
     // Diversification: the portfolio loses less than the sum of
     // standalone losses, so the signed portfolio VaR sits above the
@@ -685,7 +680,7 @@ fn euler_exhaustion_five_positions() -> TestResult {
 
     let ids: Vec<String> = (0..n).map(|i| format!("P{i}")).collect();
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, false)?;
 
     let sum_cvar: f64 = result
         .var_contributions
@@ -710,7 +705,7 @@ fn euler_exhaustion_five_positions() -> TestResult {
 
 #[test]
 fn empty_portfolio_returns_zero() -> TestResult {
-    let result = parametric_var_decomposition(&[], &[], &[], Some(0.95), false)?;
+    let result = parametric_var_decomposition(&[], &[], &[], 0.95, false)?;
 
     assert!(result.portfolio_var.abs() < 1e-12);
     assert!(result.portfolio_es.abs() < 1e-12);
@@ -728,7 +723,7 @@ fn rejects_mismatched_dimensions() {
         &[String::from("A")],
         &[0.5, 0.5],
         &[0.04, 0.0, 0.0, 0.04],
-        Some(0.95),
+        0.95,
         false,
     );
     assert!(result.is_err());
@@ -736,21 +731,15 @@ fn rejects_mismatched_dimensions() {
 
 #[test]
 fn rejects_invalid_confidence() {
-    let result =
-        parametric_var_decomposition(&[String::from("A")], &[1.0], &[0.04], Some(1.5), false);
+    let result = parametric_var_decomposition(&[String::from("A")], &[1.0], &[0.04], 1.5, false);
     assert!(result.is_err());
 }
 
 #[test]
 fn minor22_23_rejects_sub_median_and_nan_confidence() {
     for confidence in [0.5, f64::NAN] {
-        let result = parametric_var_decomposition(
-            &[String::from("A")],
-            &[1.0],
-            &[0.04],
-            Some(confidence),
-            false,
-        );
+        let result =
+            parametric_var_decomposition(&[String::from("A")], &[1.0], &[0.04], confidence, false);
         assert!(
             result.is_err(),
             "minor 22/23: confidence {confidence:?} must fail"
@@ -758,8 +747,7 @@ fn minor22_23_rejects_sub_median_and_nan_confidence() {
     }
 
     for confidence in [0.5, f64::NAN] {
-        let result =
-            historical_decomposition(&[String::from("A")], &[-1.0, -2.0], 2, Some(confidence));
+        let result = historical_decomposition(&[String::from("A")], &[-1.0, -2.0], 2, confidence);
         assert!(
             result.is_err(),
             "minor 22/23: historical confidence {confidence:?} must fail"
@@ -773,7 +761,7 @@ fn incremental_var_three_positions() -> TestResult {
     let covariance = [0.04, 0.01, 0.005, 0.01, 0.09, 0.02, 0.005, 0.02, 0.0625];
     let ids = [String::from("A"), String::from("B"), String::from("C")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), true)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, true)?;
 
     for c in &result.var_contributions {
         assert!(
@@ -829,7 +817,7 @@ fn historical_decomposition_basic() -> TestResult {
 
     let ids = [String::from("A"), String::from("B")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.95)?;
 
     assert!(
         result.portfolio_var < 0.0,
@@ -851,14 +839,14 @@ fn historical_rejects_dimension_mismatch() {
         &[String::from("A"), String::from("B")],
         &[1.0, 2.0, 3.0], // 3 values, but 2 scenarios x 2 positions = 4.
         2,
-        Some(0.95),
+        0.95,
     );
     assert!(result.is_err());
 }
 
 #[test]
 fn historical_empty_returns_zero() -> TestResult {
-    let result = historical_decomposition(&[], &[], 0, Some(0.95))?;
+    let result = historical_decomposition(&[], &[], 0, 0.95)?;
 
     assert!(result.portfolio_var.abs() < 1e-12);
     assert_eq!(result.n_positions, 0);
@@ -883,7 +871,7 @@ fn historical_var_uses_boundary_tail_index() -> TestResult {
 
     let ids = [String::from("X")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.95)?;
 
     // n_tail = 5, var_idx = 4, sorted pnl[4] = 4/100 - 0.5 = -0.46.
     // Losses-negative convention: portfolio VaR = -0.46.
@@ -905,7 +893,7 @@ fn historical_rejects_underspecified_tail() {
     let pnls = vec![0.0; n_scenarios * n];
     let ids = [String::from("X")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.99);
     assert!(
         result.is_err(),
         "expected rejection when (1 - conf) * n_scenarios < 1"
@@ -926,7 +914,7 @@ fn historical_reports_none_for_marginals_and_residual() -> TestResult {
     }
     let ids = [String::from("A"), String::from("B")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.95)?;
 
     assert!(
         result.euler_residual.is_none(),
@@ -960,7 +948,7 @@ fn incremental_var_non_positive_for_long_only_portfolio() -> TestResult {
     let covariance = [0.04, 0.01, 0.005, 0.01, 0.09, 0.02, 0.005, 0.02, 0.0625];
     let ids = [String::from("A"), String::from("B"), String::from("C")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.99), true)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.99, true)?;
 
     for c in &result.var_contributions {
         let ivar = c
@@ -994,7 +982,7 @@ fn parametric_reports_some_for_marginals_and_residual() -> TestResult {
     let covariance = [0.04, 0.0, 0.0, 0.09];
     let ids = [String::from("A"), String::from("B")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
     assert!(
         result.euler_residual.is_some(),
@@ -1038,7 +1026,7 @@ fn historical_tail_component_es_matches_sorted_serial_fold() -> TestResult {
     }
     let ids: Vec<String> = (0..n).map(|i| format!("P{i}")).collect();
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(confidence))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, confidence)?;
 
     // Serial reference: replicate the inner accumulation directly so we
     // know exactly which order was used.
@@ -1088,7 +1076,7 @@ fn historical_tail_count_is_exact_at_rational_boundaries() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 500.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.90))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.90)?;
 
     // Tail = worst 100 scenarios [-500, -401]; VaR = boundary index 99.
     assert!(
@@ -1113,7 +1101,7 @@ fn historical_requires_two_tail_scenarios() {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 50.0).collect();
     let ids = [String::from("A")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.99));
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.99);
     assert!(
         result.is_err(),
         "single-observation tail must be rejected, got {result:?}"
@@ -1132,11 +1120,34 @@ fn parametric_rejects_negative_portfolio_variance() {
     let covariance = [1e-12, 1e-6, 1e-6, 0.04];
     let ids = [String::from("A"), String::from("B")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false);
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false);
     assert!(
         result.is_err(),
         "negative portfolio variance must error, got {result:?}"
     );
+}
+
+#[test]
+fn tiny_weights_preserve_euler_shares_marginals_and_removal_risk() -> TestResult {
+    let ids = ["A".to_owned(), "B".to_owned()];
+    let covariance = [1.0, 0.0, 0.0, 1.0];
+    let z = standard_normal_inv_cdf(0.95)?;
+    for scale in [1e-160, 1e-200] {
+        let risk = parametric_var_decomposition(
+            &ids,
+            &[3.0 * scale, -4.0 * scale],
+            &covariance,
+            0.95,
+            true,
+        )?;
+        let a = &risk.var_contributions[0];
+        assert!((risk.portfolio_var / scale + 5.0 * z).abs() < 1e-12);
+        assert!((a.incremental_var.unwrap() / scale + z).abs() < 1e-12);
+        assert!((a.marginal_var.unwrap() + 0.6 * z).abs() < 1e-12);
+        assert!((a.relative_var - 0.36).abs() < 1e-12);
+        assert!((risk.es_contributions[1].relative_es - 0.64).abs() < 1e-12);
+    }
+    Ok(())
 }
 
 #[test]
@@ -1145,7 +1156,7 @@ fn parametric_rejects_non_finite_overflow_portfolio_variance() {
     let covariance = [1e200];
     let ids = [String::from("A")];
 
-    let result = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false);
+    let result = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false);
     assert!(
         result.is_err(),
         "overflowing portfolio variance must fail via validated_variance, got {result:?}"
@@ -1164,11 +1175,34 @@ fn historical_gain_tail_zeroes_components_and_totals() -> TestResult {
     let pnls: Vec<f64> = (0..n_scenarios).map(|s| 1.0 + s as f64).collect();
     let ids = [String::from("A")];
 
-    let result = historical_decomposition(&ids, &pnls, n_scenarios, Some(0.95))?;
+    let result = historical_decomposition(&ids, &pnls, n_scenarios, 0.95)?;
 
     assert_eq!(result.portfolio_var, 0.0);
     assert_eq!(result.portfolio_es, 0.0);
     assert_eq!(result.var_contributions[0].component_var, 0.0);
     assert_eq!(result.es_contributions[0].component_es, 0.0);
+    Ok(())
+}
+
+#[test]
+fn small_positive_parametric_risk_preserves_euler_shares() -> TestResult {
+    let report = parametric_var_decomposition(&["A".into()], &[1e-18], &[1.0], 0.95, false)?;
+    assert!((report.var_contributions[0].relative_var - 1.0).abs() < 1e-14);
+    assert!((report.es_contributions[0].relative_es - 1.0).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
+fn historical_tail_has_consistent_shares_across_monetary_scales() -> TestResult {
+    let ids = ["A".into(), "B".into()];
+    for scale in [1e-18, 1e307] {
+        let mut pnl = vec![scale; 500];
+        for (value, x) in pnl.iter_mut().zip([-6., -4., -8., 0., 0., -2., -2., 0.]) {
+            *value = x * scale;
+        }
+        let result = historical_decomposition(&ids, &pnl, 250, 0.99)?;
+        assert!((result.portfolio_es / scale + 7.6).abs() < 1e-12);
+        assert!((result.var_contributions[0].relative_var - 5.8 / 7.6).abs() < 1e-12);
+    }
     Ok(())
 }

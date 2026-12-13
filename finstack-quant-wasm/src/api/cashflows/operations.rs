@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 /// @param annual - Finite annual mortality as a decimal in `[0, 1]` (CPR or CDR); no calendar day-count adjustment applies.
 /// @returns Monthly mortality as a decimal; zero and one map to themselves.
 /// @throws If `annual` is not a number (kind `invalid_type`), is non-finite, or lies outside `[0, 1]` (kind `validation`).
+/// A `computation` error means the positive monthly rate is too small to represent.
 #[wasm_bindgen(js_name = annualToMonthly)]
 pub fn annual_to_monthly(
     #[wasm_bindgen(unchecked_param_type = "number")] annual: JsValue,

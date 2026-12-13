@@ -142,12 +142,9 @@ impl SimulatedPath {
 pub enum PathSamplingMethod {
     /// Every path in the run was captured.
     All,
-    /// Deterministic sample with target size `count`.
-    ///
-    /// The engine uses deterministic Bernoulli sampling, so `count` is the
-    /// target number of captured paths on average rather than a strict promise.
+    /// Exactly the first count physical IDs ranked by seeded integer score.
     RandomSample {
-        /// Target number of paths to capture on average.
+        /// Number of retained paths.
         count: usize,
         /// Seed used by the deterministic sampling rule.
         #[serde(with = "finstack_quant_core::wire::seed")]
@@ -239,7 +236,18 @@ impl ProcessParams {
     /// * `correlation` is present but empty
     /// * `factor_names` is present and its length does not match the implied
     ///   correlation dimension
+    /// * process parameters or correlation entries are nonfinite
     pub fn validate(&self) -> Result<()> {
+        if self
+            .parameters
+            .values()
+            .chain(self.correlation.iter().flatten())
+            .any(|x| !x.is_finite())
+        {
+            return Err(Error::Validation(
+                "nonfinite captured process metadata".into(),
+            ));
+        }
         if let Some(correlation) = &self.correlation {
             let dim = self.dim().ok_or_else(|| {
                 Error::Validation(
@@ -266,23 +274,122 @@ impl ProcessParams {
     }
 }
 
-/// Captured-path collection plus the metadata needed to interpret it.
-///
-/// The dataset may contain every path or only a deterministic sample of the
-/// full simulation, depending on the value of `sampling_method`.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct PathDataset {
-    /// Captured paths in deterministic order.
-    pub paths: Vec<SimulatedPath>,
-    /// Total number of paths simulated by the engine.
-    pub num_paths_total: usize,
-    /// Sampling method used to retain `paths`.
-    pub sampling_method: PathSamplingMethod,
-    /// Metadata needed to interpret captured state vectors.
-    pub process_params: ProcessParams,
+finstack_quant_core::wire_fields! {
+    /// Captured-path collection plus the metadata needed to interpret it.
+    ///
+    /// The dataset may contain every path or only a deterministic sample of the
+    /// full simulation, depending on the value of `sampling_method`.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    pub struct PathDataset {
+        /// Captured paths in deterministic order.
+        pub paths: Vec<SimulatedPath>,
+        /// Total number of paths simulated by the engine.
+        pub num_paths_total: usize,
+        /// Sampling method used to retain `paths`.
+        pub sampling_method: PathSamplingMethod,
+        /// Metadata needed to interpret captured state vectors.
+        pub process_params: ProcessParams,
+    }
+
+    #[serde(remote = "PathDataset")]
+    struct PathDatasetWire;
+}
+
+impl Serialize for PathDataset {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        PathDatasetWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PathDataset {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let dataset = PathDatasetWire::deserialize(deserializer)?;
+        dataset.validate().map_err(serde::de::Error::custom)?;
+        Ok(dataset)
+    }
 }
 
 impl PathDataset {
+    // The engine emits one point per stored knot, including the common
+    // initial state. Validate this before a nonfinite snapshot can become null.
+    fn validate(&self) -> Result<()> {
+        use super::engine::{MAX_NUM_PATHS, PathCaptureConfig};
+        self.process_params.validate()?;
+        let total = self.num_paths_total;
+        let capture = match self.sampling_method {
+            PathSamplingMethod::All => PathCaptureConfig::all(),
+            PathSamplingMethod::RandomSample { count, seed } => {
+                PathCaptureConfig::sample(count, seed)
+            }
+        };
+        if !(2..=MAX_NUM_PATHS).contains(&total)
+            || self.paths.len() != capture.retained_count(total)?
+            || self.paths.windows(2).any(|p| p[0].path_id >= p[1].path_id)
+        {
+            return Err(Error::Validation(
+                "invalid captured path counts or ordering".into(),
+            ));
+        }
+        let reference = &self.paths[0].points;
+        if reference.len() < 2
+            || reference[0].time != 0.0
+            || reference
+                .windows(2)
+                .any(|p| !p[1].time.is_finite() || p[1].time <= p[0].time)
+        {
+            return Err(Error::Validation("invalid captured time grid".into()));
+        }
+        let initial = &reference[0].state;
+        let names = &self.process_params.factor_names;
+        if initial.is_empty() || (!names.is_empty() && names.len() != initial.len()) {
+            return Err(Error::Validation("invalid captured state dimension".into()));
+        }
+        let steps = reference.len() - 1;
+        capture.storage_bytes(total, steps, initial.len(), false)?;
+        let snapshots = reference[steps].payoff_value.is_some();
+        for path in &self.paths {
+            if !path.final_value.is_finite()
+                || path.points.len() != reference.len()
+                || &path.points[0].state != initial
+                || path.points[steps].payoff_value.is_some() != snapshots
+            {
+                return Err(Error::Validation("inconsistent captured path".into()));
+            }
+            for (step, point) in path.points.iter().enumerate() {
+                if point.step != step
+                    || point.time.to_bits() != reference[step].time.to_bits()
+                    || point.state.len() != initial.len()
+                    || point.state.iter().any(|x| !x.is_finite())
+                    || point
+                        .payoff_value
+                        .is_some_and(|v| !snapshots || !v.is_finite())
+                {
+                    return Err(Error::Validation(format!(
+                        "invalid captured point at path {}, step {step}",
+                        path.path_id
+                    )));
+                }
+            }
+        }
+        let selected = capture.selection(total)?;
+        if self
+            .paths
+            .iter()
+            .any(|path| path.path_id >= total || !selected.contains(path.path_id))
+        {
+            return Err(Error::Validation(
+                "captured path IDs conflict with the sampling seed".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Create an empty captured-path dataset.
     pub fn new(
         num_paths_total: usize,
@@ -313,7 +420,12 @@ impl PathDataset {
 
     /// Return `true` when the dataset contains every simulated path.
     pub fn is_complete(&self) -> bool {
-        self.sampling_method == PathSamplingMethod::All && self.paths.len() == self.num_paths_total
+        self.paths.len() == self.num_paths_total
+            && self
+                .paths
+                .iter()
+                .enumerate()
+                .all(|(id, path)| path.path_id == id)
     }
 
     /// Return names describing the captured state-vector layout.

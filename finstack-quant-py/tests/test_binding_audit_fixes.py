@@ -185,8 +185,8 @@ def test_decompose_factors_exposes_position_residual_contributions() -> None:
 
 
 def test_lvar_bangia_validation_failure_is_value_error() -> None:
-    with pytest.raises(ValueError, match="confidence"):
-        lvar_bangia(-100.0, 0.01, 0.005, 0.3, 1_000_000.0)
+    with pytest.raises(ValueError, match="stressed_spread"):
+        lvar_bangia(-100.0, 1_000_000.0, -0.01)
 
 
 # MD10: OptimizationStatus equality and hashing
@@ -311,6 +311,7 @@ def test_zero_target_breach_reports_infinite_utilization_everywhere() -> None:
         actual_var=[-50.0, -50.0],
         target_var_share=[0.0, 1.0],
         portfolio_var=-100.0,
+        utilization_threshold=1.2,
     )
     entry = result.positions[0]
     assert math.isinf(entry.utilization)
@@ -334,7 +335,10 @@ def test_zero_target_breach_reports_infinite_utilization_everywhere() -> None:
 def test_days_to_liquidate_uses_rust_share_space_keywords() -> None:
     from finstack_quant.models.liquidity import days_to_liquidate
 
-    assert days_to_liquidate(position_quantity=1000.0, adv=100.0, participation_rate=0.1) == 100.0
+    assert days_to_liquidate(position_quantity=1000.0, adv=100.0, participation_rate=0.1) == {
+        "kind": "finite",
+        "days": 100.0,
+    }
 
 
 # Minor (g): NumPy column-mismatch message no longer claims "row 0"

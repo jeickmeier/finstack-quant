@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
+from typing import TYPE_CHECKING
 
 from finstack_quant.calibration import CdsQuote, calibrate_bermudan_lmm_base_vol
 from finstack_quant.cashflows.builder import (
@@ -24,6 +26,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, DayCountContext, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.models import asian_option_price
 from finstack_quant.portfolio import Portfolio, Position, attribute_portfolio_pnl
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
@@ -68,6 +71,24 @@ from finstack_quant.valuations.instruments import (
     StructuredCredit,
     validate_instrument_json,
 )
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.models import AsianPriceParams
+
+
+def call_asian_with_explicit_fixing_rows() -> None:
+    params: AsianPriceParams = {
+        "strike": 100.0,
+        "option_type": "call",
+        "averaging": "arithmetic",
+        "volatility": 0.0,
+        "payment_time": 1.5,
+        "payment_df": 0.875,
+        "observed_fixings": [90.0],
+        "projected_fixings": [{"time": 1.0, "forward": 126.0}],
+    }
+    assert asian_option_price(params) == 7.0
+    assert asian_option_price(json.dumps(params)) == 7.0
 
 
 def call_a_native_instrument_outside_the_old_union() -> None:

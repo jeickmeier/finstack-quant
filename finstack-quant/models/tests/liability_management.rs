@@ -1,37 +1,93 @@
 //! Behavioral tests for distressed-exchange and LME analytics.
 
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::wire::{serde_label, serde_parse};
 use finstack_quant_models::credit::liability_management::{
-    ExchangeOffer, ExchangeType, LmeAnalysis, LmeTerms, LmeType, TENDER_RECOMMENDATION_HURDLE,
-    analyze_lme,
+    ExchangeOffer, ExchangeOfferAnalysis, ExchangeType, LmeAnalysis, LmeTerms, LmeType,
+    analyze_exchange_offer, analyze_lme,
 };
 
-fn analyze_exchange_offer(
-    old_pv: f64,
-    new_pv: f64,
-    consent_fee: f64,
-    equity_sweetener_value: f64,
-    exchange_type: ExchangeType,
-) -> finstack_quant_core::Result<
-    finstack_quant_models::credit::liability_management::ExchangeOfferAnalysis,
-> {
-    finstack_quant_models::credit::liability_management::analyze_exchange_offer(&ExchangeOffer {
-        old_pv,
-        new_pv,
-        consent_fee,
-        equity_sweetener_value,
-        exchange_type,
-    })
+fn usd(value: &str) -> Money {
+    Money::from_decimal_str(value, Currency::USD).unwrap()
+}
+
+fn exchange() -> ExchangeOffer {
+    ExchangeOffer {
+        position_id: "loan-42".into(),
+        valuation_date: time::macros::date!(2026 - 03 - 31),
+        exchange_type: ExchangeType::Discount,
+        holdout_pv: usd("60"),
+        replacement_claims_pv: usd("75"),
+        tender_cash_pv: usd("2"),
+        equity_pv: usd("3"),
+        minimum_gain: usd("20"),
+        old_par: Some(usd("50")),
+    }
+}
+
+#[test]
+fn direct_serde_calls_validate_exchange_inputs_results_and_lme_terms() {
+    use serde::{Deserialize, Serialize};
+    use serde_json::value::Serializer;
+
+    let mut offer = exchange();
+    let mut analysis = analyze_exchange_offer(&offer).unwrap();
+    let terms = LmeTerms::Dropdown {
+        asset_basis: "IP".into(),
+        transfer_fraction: 0.25,
+    };
+    let mut offer_wire = ExchangeOffer::serialize(&offer, Serializer).unwrap();
+    let mut result_wire = ExchangeOfferAnalysis::serialize(&analysis, Serializer).unwrap();
+    let mut terms_wire = LmeTerms::serialize(&terms, Serializer).unwrap();
+    assert_eq!(
+        ExchangeOffer::deserialize(offer_wire.clone()).unwrap(),
+        offer
+    );
+    assert_eq!(
+        ExchangeOfferAnalysis::deserialize(result_wire.clone()).unwrap(),
+        analysis
+    );
+    assert_eq!(LmeTerms::deserialize(terms_wire.clone()).unwrap(), terms);
+
+    offer_wire["position_id"] = " ".into();
+    result_wire["clears_hurdle"] = true.into();
+    terms_wire["transfer_fraction"] = 2.0.into();
+    assert!(ExchangeOffer::deserialize(offer_wire).is_err());
+    assert!(ExchangeOfferAnalysis::deserialize(result_wire).is_err());
+    assert!(LmeTerms::deserialize(terms_wire).is_err());
+
+    offer.position_id.clear();
+    analysis.clears_hurdle = true;
+    let invalid = LmeTerms::Dropdown {
+        asset_basis: "IP".into(),
+        transfer_fraction: 2.0,
+    };
+    assert!(ExchangeOffer::serialize(&offer, Serializer).is_err());
+    assert!(ExchangeOfferAnalysis::serialize(&analysis, Serializer).is_err());
+    assert!(LmeTerms::serialize(&invalid, Serializer).is_err());
 }
 
 #[test]
 fn wire_terms_are_strict() {
-    let offer: ExchangeOffer = serde_json::from_value(serde_json::json!({
-        "old_pv": 45.0, "new_pv": 80.0, "consent_fee": 2.0,
-        "equity_sweetener_value": 0.0, "exchange_type": "discount",
-    }))
-    .expect("offer");
-    assert_eq!(offer.exchange_type, ExchangeType::Discount);
+    let mut wire = serde_json::to_value(exchange()).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ExchangeOffer>(wire.clone()).unwrap(),
+        exchange()
+    );
+    for retired in ["old_pv", "new_pv", "consent_fee", "equity_sweetener_value"] {
+        wire[retired] = 1.0.into();
+        assert!(serde_json::from_value::<ExchangeOffer>(wire.clone()).is_err());
+        wire.as_object_mut().unwrap().remove(retired);
+    }
+    let result = analyze_exchange_offer(&exchange()).unwrap();
+    let mut output = serde_json::to_value(&result).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ExchangeOfferAnalysis>(output.clone()).unwrap(),
+        result
+    );
+    output["clears_hurdle"] = true.into();
+    assert!(serde_json::from_value::<ExchangeOfferAnalysis>(output).is_err());
     let tender = serde_json::json!({
         "lme_type": "tender_offer", "notional": 100.0,
         "purchase_price_fraction": 0.9, "participation_fraction": 1.0,
@@ -85,59 +141,104 @@ fn lme_inputs_are_exclusive_to_the_transaction() {
 }
 
 #[test]
-fn discount_exchange_matches_reference_economics() {
-    let offer = analyze_exchange_offer(45.0, 80.0, 2.0, 0.0, ExchangeType::Discount)
-        .expect("valid exchange offer");
-
-    assert_eq!(offer.exchange_type, ExchangeType::Discount);
-    assert_eq!(offer.tender_total, 82.0);
-    assert_eq!(offer.delta_npv, 37.0);
-    assert_eq!(offer.breakeven_recovery, 1.0);
-    assert!(offer.tender_recommended);
+fn tender_compares_exact_money_and_preserves_uncapped_old_par_ratio() {
+    let mut offer = exchange();
+    let at = analyze_exchange_offer(&offer).unwrap();
+    assert_eq!(at.tender_pv, usd("80"));
+    assert_eq!(at.breakeven_holdout_pv, usd("80"));
+    assert_eq!(at.pv_gain, usd("20"));
+    assert_eq!(at.tender_pv_per_old_par, Some(1.6));
+    assert!(!at.clears_hurdle);
+    offer.tender_cash_pv = usd("2.00000000000000000001");
+    let above = analyze_exchange_offer(&offer).unwrap();
+    assert_eq!(above.pv_gain, usd("20.00000000000000000001"));
+    assert!(above.clears_hurdle);
+    offer.old_par = None;
+    offer.holdout_pv = usd("0");
+    let zero = analyze_exchange_offer(&offer).unwrap();
+    assert_eq!(zero.tender_pv_per_old_par, None);
+    assert!(zero.clears_hurdle);
+    offer.minimum_gain = usd("0");
+    offer.holdout_pv = usd("100");
+    let loss = analyze_exchange_offer(&offer).unwrap();
+    assert_eq!(loss.pv_gain, usd("-19.99999999999999999999"));
+    assert!(!loss.clears_hurdle);
 }
 
 #[test]
-fn breakeven_recovery_is_uncapped_below_par_and_defaults_when_hold_out_is_worthless() {
-    let below_par = analyze_exchange_offer(100.0, 60.0, 0.0, 5.0, ExchangeType::ParForPar)
-        .expect("valid exchange offer");
-    assert_eq!(below_par.tender_total, 65.0);
-    assert_eq!(below_par.delta_npv, -35.0);
-    assert!((below_par.breakeven_recovery - 0.65).abs() < 1e-12);
-    assert!(!below_par.tender_recommended);
-
-    let worthless =
-        analyze_exchange_offer(0.0, 10.0, 0.0, 0.0, ExchangeType::Uptier).expect("valid offer");
-    assert_eq!(worthless.breakeven_recovery, 1.0);
-    assert!(worthless.tender_recommended);
-}
-
-#[test]
-fn tender_hurdle_requires_more_than_two_percent_pickup() {
-    let old_pv = 100.0;
-
-    let at_hurdle = analyze_exchange_offer(
-        old_pv,
-        old_pv * TENDER_RECOMMENDATION_HURDLE,
-        0.0,
-        0.0,
-        ExchangeType::Downtier,
-    )
-    .expect("valid offer");
-    assert!(!at_hurdle.tender_recommended);
-
-    let above_hurdle = analyze_exchange_offer(old_pv, 102.5, 0.0, 0.0, ExchangeType::Downtier)
-        .expect("valid offer");
-    assert!(above_hurdle.tender_recommended);
-}
-
-#[test]
-fn exchange_offer_rejects_negative_and_non_finite_amounts() {
-    assert!(analyze_exchange_offer(-1.0, 1.0, 0.0, 0.0, ExchangeType::Discount).is_err());
-    assert!(analyze_exchange_offer(1.0, -1.0, 0.0, 0.0, ExchangeType::Discount).is_err());
-    assert!(analyze_exchange_offer(1.0, 1.0, -1.0, 0.0, ExchangeType::Discount).is_err());
-    assert!(analyze_exchange_offer(1.0, 1.0, 0.0, -1.0, ExchangeType::Discount).is_err());
-    assert!(analyze_exchange_offer(f64::NAN, 1.0, 0.0, 0.0, ExchangeType::Discount).is_err());
-    assert!(analyze_exchange_offer(1.0, f64::INFINITY, 0.0, 0.0, ExchangeType::Discount).is_err());
+fn inconsistent_and_unrepresentable_comparisons_fail_on_analysis_and_restore() {
+    let euros = Money::zero(Currency::EUR);
+    for bad in [
+        ExchangeOffer {
+            position_id: " ".into(),
+            ..exchange()
+        },
+        ExchangeOffer {
+            holdout_pv: usd("-1"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            replacement_claims_pv: usd("-1"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            tender_cash_pv: usd("-1"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            equity_pv: usd("-1"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            minimum_gain: usd("-1"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            old_par: Some(usd("0")),
+            ..exchange()
+        },
+        ExchangeOffer {
+            old_par: Some(usd("-1")),
+            ..exchange()
+        },
+        ExchangeOffer {
+            tender_cash_pv: euros,
+            ..exchange()
+        },
+        ExchangeOffer {
+            minimum_gain: euros,
+            ..exchange()
+        },
+        ExchangeOffer {
+            old_par: Some(Money::from((1_i64, Currency::EUR))),
+            ..exchange()
+        },
+        ExchangeOffer {
+            replacement_claims_pv: usd("79228162514264337593543950335"),
+            ..exchange()
+        },
+        ExchangeOffer {
+            replacement_claims_pv: usd("10000000000000000000000000000"),
+            equity_pv: usd("0.00001"),
+            ..exchange()
+        },
+    ] {
+        assert!(analyze_exchange_offer(&bad).is_err());
+        assert!(serde_json::to_value(&bad).is_err());
+        // Construct an invalid incoming wire without relying on unchecked serialization.
+        let wire = serde_json::json!({
+            "position_id": bad.position_id,
+            "valuation_date": bad.valuation_date,
+            "exchange_type": bad.exchange_type,
+            "holdout_pv": bad.holdout_pv,
+            "replacement_claims_pv": bad.replacement_claims_pv,
+            "tender_cash_pv": bad.tender_cash_pv,
+            "equity_pv": bad.equity_pv,
+            "minimum_gain": bad.minimum_gain,
+            "old_par": bad.old_par,
+        });
+        assert!(serde_json::from_value::<ExchangeOffer>(wire).is_err());
+    }
 }
 
 #[test]
@@ -340,4 +441,23 @@ fn enums_round_trip_through_serde_snake_case() {
 
     let parsed: LmeType = serde_json::from_str("\"open_market_repurchase\"").expect("deserialize");
     assert_eq!(parsed, LmeType::OpenMarketRepurchase);
+}
+
+#[test]
+fn a_nonzero_lme_leverage_reduction_must_remain_representable() {
+    let tender = |fraction| LmeTerms::TenderOffer {
+        notional: 1.0,
+        participation_fraction: fraction,
+        purchase_price_fraction: 1.0,
+        ebitda: Some(1e300),
+    };
+    assert!(analyze_lme(&tender(1e-30)).is_err());
+    assert_eq!(
+        analyze_lme(&tender(0.0))
+            .unwrap()
+            .leverage_impact
+            .unwrap()
+            .leverage_reduction,
+        0.0
+    );
 }

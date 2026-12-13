@@ -13,20 +13,22 @@ use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::credit::liability_management as lm;
 use wasm_bindgen::prelude::*;
 
-/// Compare hold-versus-tender economics for a distressed exchange offer.
-///
-/// Returns an object with `exchange_type`, `old_npv`, `new_npv`,
-/// `consent_fee`, `equity_sweetener_value`, `tender_total`, `delta_npv`,
-/// `breakeven_recovery` and `tender_recommended`. Tendering is recommended
-/// only when the total consideration exceeds the hold-out value by more than
-/// 2%.
-/// @param offer - `ExchangeOffer` object or JSON text: `old_pv`, `new_pv`, `consent_fee` and `equity_sweetener_value` (non-negative, one monetary unit) and `exchange_type` (`par_for_par`, `discount`, `uptier` or `downtier`).
-/// @returns Tender total, NPV pickup, breakeven recovery, and recommendation.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the offer is malformed, has an unknown
-/// field or structure, or any monetary input is negative or non-finite.
+/// Check the resolved values for one holder position before comparing alternatives.
+/// @param offer - An object or JSON text with a nonblank `position_id`, ISO `valuation_date`, `exchange_type` and same-currency Money fields. Supply exact decimal strings for the nonnegative holdout, replacement, separate cash, equity and minimum gain amounts. Optional `old_par` must be positive.
+/// @returns The checked offer with canonical Money amounts including the caller's hurdle.
+/// @throws FinstackError for malformed fields, invalid amounts, mixed currencies or unrepresentable totals.
+#[wasm_bindgen(js_name = exchangeOffer, unchecked_return_type = "generated.models.ExchangeOffer")]
+pub fn exchange_offer(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.ExchangeOffer | string")]
+    offer: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<lm::ExchangeOffer>(&offer, "offer")?)
+}
+
+/// Compare the present values of tendering and holding out for the same claim quantity.
+/// @param offer - Resolved holder position as accepted by `exchangeOffer`. Include each entitlement once and use zero for absent consideration.
+/// @returns The offer, exact tender PV, signed gain, break-even holdout PV and a strict gain-above-hurdle test. The uncapped ratio of tender PV to old face is null without old par.
+/// @throws FinstackError for malformed fields, invalid amounts, mixed currencies or unrepresentable results.
 #[wasm_bindgen(js_name = analyzeExchangeOffer, unchecked_return_type = "ExchangeOfferAnalysis")]
 pub fn analyze_exchange_offer(
     #[wasm_bindgen(unchecked_param_type = "generated.models.ExchangeOffer | string")]
@@ -58,13 +60,4 @@ pub fn analyze_lme(
 ) -> Result<JsValue, JsValue> {
     let terms: lm::LmeTerms = from_js_json(&terms, "terms")?;
     to_js_value(&lm::analyze_lme(&terms).map_err(to_js_err)?)
-}
-
-/// Minimum NPV ratio at which a tender is recommended. Twin of the Rust and
-/// Python constant `TENDER_RECOMMENDATION_HURDLE`: a holder is advised to
-/// tender when the tender NPV exceeds `old_npv` times this hurdle.
-/// @returns The dimensionless hurdle multiple.
-#[wasm_bindgen(js_name = tenderRecommendationHurdle)]
-pub fn tender_recommendation_hurdle() -> f64 {
-    finstack_quant_models::credit::liability_management::TENDER_RECOMMENDATION_HURDLE
 }

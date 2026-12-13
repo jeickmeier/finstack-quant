@@ -1,14 +1,14 @@
 //! Copula models for portfolio default correlation.
 //!
 //! Provides a trait-based copula abstraction enabling pluggable correlation
-//! models with the one-factor Gaussian copula as the default.
+//! models with explicit family selection.
 //!
 //! # Supported Models
 //!
 //! - **Gaussian**: Standard one-factor Gaussian copula (market default)
 //! - **Student-t**: Fat-tailed copula capturing tail dependence
 //! - **Random Factor Loading (RFL)**: Stochastic correlation model
-//! - **Multi-Factor**: Sector-based correlation structure
+//! - **Two-factor Gaussian**: Sector-based correlation structure
 //!
 //! # References
 //!
@@ -20,15 +20,14 @@
 //!
 
 pub(crate) mod gaussian;
-pub(crate) mod multi_factor;
 pub(crate) mod random_factor_loading;
 pub(crate) mod spec;
 pub(crate) mod student_t;
 #[cfg(test)]
 mod tests;
+pub(crate) mod two_factor_gaussian;
 
 pub(crate) use gaussian::GaussianCopula;
-pub(crate) use multi_factor::MultiFactorCopula;
 pub(crate) use random_factor_loading::RandomFactorLoadingCopula;
 pub(crate) use spec::Copula;
 #[cfg(test)]
@@ -37,6 +36,7 @@ pub(super) use spec::CopulaSpec;
 use spec::FactorPairIntegrand;
 use spec::validate_mixing_uniform;
 pub(crate) use student_t::StudentTCopula;
+pub(crate) use two_factor_gaussian::TwoFactorGaussianCopula;
 
 #[cfg(test)]
 pub(crate) mod oracle;

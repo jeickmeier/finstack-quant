@@ -66,6 +66,7 @@ pub fn calibrate_local_vol(
 /// 2006, eq. 1.10), with the time derivative taken at fixed `k`.
 /// @param surface - `core.VolSurface` handle of unshifted Black implied volatilities (decimals) on expiries in years and positive cash strikes, at least two expiries and three strikes.
 /// @param forwards - Forward price of the underlying for each surface expiry, in strike units and in the order of `surface.expiries`; finite and positive. For a flat carry, `F(T) = S * exp((r - q) * T)`.
+/// @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
 /// @returns The `LocalVolSurface` object: `expiries` in years, `strikes`, and `local_vols` as annualized decimals in row-major order (`local_vols[i * strikes.length + j]` for expiry `i`, strike `j`).
 ///
 /// @example
@@ -79,7 +80,7 @@ pub fn calibrate_local_vol(
 ///   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
 ///   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
 /// );
-/// const local = models.volatility.localVolFromImpliedVol(implied, [100, 100]);
+/// const local = models.volatility.localVolFromImpliedVol(implied, [100, 100], 'flat');
 /// console.log(local.expiries, local.strikes); // [0.5, 1] [90, 100, 110]
 /// console.log(local.local_vols.every((v) => Math.abs(v - 0.2) < 1e-12)); // true
 /// ```
@@ -89,15 +90,19 @@ pub fn calibrate_local_vol(
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
 /// `validation` error if `surface` has fewer than two expiries or three
 /// strikes, is not an unshifted Black strike surface, `forwards` has
-/// the wrong length or a non-positive entry, or the surface has butterfly or
-/// calendar arbitrage at a node (the message names the node).
+/// the wrong length or a non-positive entry, the policy is unknown, strict
+/// remapping leaves observed support, or a node fails the Dupire checks.
 #[wasm_bindgen(js_name = localVolFromImpliedVol, unchecked_return_type = "generated.models.LocalVolSurface")]
 pub fn local_vol_from_implied_vol(
     surface: &JsVolSurface,
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] forwards: JsValue,
+    #[wasm_bindgen(js_name = "wingPolicy", unchecked_param_type = "\"strict\" | \"flat\"")]
+    wing_policy: JsValue,
 ) -> Result<JsValue, JsValue> {
+    let wing_policy = js_wire(&wing_policy, "wingPolicy")?;
     let forwards = js_f64_seq(&forwards, "forwards")?;
-    let local = LocalVolSurface::from_implied_vol(&surface.inner, &forwards).map_err(to_js_err)?;
+    let local = LocalVolSurface::from_implied_vol(&surface.inner, &forwards, wing_policy)
+        .map_err(to_js_err)?;
     to_js_value(&local)
 }
 
@@ -110,6 +115,7 @@ pub fn local_vol_from_implied_vol(
 /// @param surface - `core.VolSurface` handle, as for `localVolFromImpliedVol`.
 /// @param forwards - One forward per surface expiry, as for `localVolFromImpliedVol`.
 /// @param sigmaStrikes - Standard deviation of the Gaussian kernel in strike (price) units, non-negative; zero disables smoothing.
+/// @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
 /// @returns The `LocalVolSurface` object on the grid of `surface`.
 ///
 /// @example
@@ -123,7 +129,7 @@ pub fn local_vol_from_implied_vol(
 ///   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
 ///   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
 /// );
-/// const local = models.volatility.localVolFromImpliedVolSmoothed(implied, [100, 100], 5.0);
+/// const local = models.volatility.localVolFromImpliedVolSmoothed(implied, [100, 100], 5.0, 'flat');
 /// console.log(local.local_vols.length); // 6
 /// ```
 ///
@@ -138,19 +144,26 @@ pub fn local_vol_from_implied_vol_smoothed(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] forwards: JsValue,
     #[wasm_bindgen(js_name = "sigmaStrikes", unchecked_param_type = "number")]
     sigma_strikes: JsValue,
+    #[wasm_bindgen(js_name = "wingPolicy", unchecked_param_type = "\"strict\" | \"flat\"")]
+    wing_policy: JsValue,
 ) -> Result<JsValue, JsValue> {
+    let wing_policy = js_wire(&wing_policy, "wingPolicy")?;
     let forwards = js_f64_seq(&forwards, "forwards")?;
     let sigma_strikes = js_f64(&sigma_strikes, "sigmaStrikes")?;
-    let local =
-        LocalVolSurface::from_implied_vol_smoothed(&surface.inner, &forwards, sigma_strikes)
-            .map_err(to_js_err)?;
+    let local = LocalVolSurface::from_implied_vol_smoothed(
+        &surface.inner,
+        &forwards,
+        sigma_strikes,
+        wing_policy,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&local)
 }
 
 /// Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and flat strike extrapolation.
 ///
 /// Twin of the Rust and Python `LocalVolSurface.value`.
-/// @param localVol - `LocalVolSurface` object or JSON (`expiries`, `strikes`, `local_vols`), validated on decode.
+/// @param localVol - `LocalVolSurface` object or JSON (`kind`, `expiries`, `strikes`, `local_vols`), validated on decode.
 /// @param expiry - Time in years from the valuation date.
 /// @param strike - Level of the underlying in price units.
 /// @returns The local volatility as an annualized decimal.
@@ -186,14 +199,12 @@ pub fn local_vol_value(
 
 /// Report the requested arbitrage and volatility-bound checks on a volatility surface.
 /// @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
-/// @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
-/// The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
-/// enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
-/// or all knots from both rows inside their shared support. Missing shared support appears in
-/// `calendar_coverage_gaps` and marks the calendar check incomplete when no probe breaches.
-/// Supply exactly one finite positive forward per expiry in `forward_prices` for all forward-dependent checks.
-/// An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
-/// non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
+/// @param config - Select at least one check. Supply a finite nonnegative total_variance_abs_tol
+/// to compare fixed-moneyness calendar variances at both rows’ knots in common support, or
+/// price_abs_tol for call bounds, vertical spreads and convexity in unit premium.
+/// Spreads include the zero-strike call at the forward. Set check_butterfly or check_local_vol_density
+/// for density or Dupire signs. Supply one positive forward_prices entry per expiry for these checks.
+/// A positive max_volatility cap in native annual quote units works without forwards.
 /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
 ///
 /// # Errors
@@ -224,10 +235,8 @@ pub fn check_surface(
 /// @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.
 /// @returns The interpolated volatility, as a decimal, or the level of a flat surface.
 ///
-/// # Errors
-///
-/// Throws a `validation` error if a coordinate is non-finite, is outside the
-/// nodes of a grid, or is a non-positive expiry on a flat surface.
+/// @throws A validation error for non-finite coordinates, unsupported grid
+/// coordinates, non-positive expiry or different active quote displacements.
 #[wasm_bindgen(js_name = getSurfaceVol)]
 pub fn get_surface_vol(
     surface: &JsVolSurface,
@@ -244,25 +253,24 @@ pub fn get_surface_vol(
 
 /// Interpolate a volatility surface with flat clamping to the grid edges.
 /// @param surface - `core.VolSurface` handle.
-/// @param expiry - Option expiry in years; clamped to the surface grid.
+/// @param expiry - Positive finite option expiry in years, clamped to the surface grid.
 /// @param strike - Strike in the surface's own units; clamped to the surface grid.
-/// @returns The interpolated volatility, as a decimal; `NaN` for non-finite coordinates.
+/// @returns The interpolated volatility, as a decimal.
 ///
-/// # Errors
-///
-/// Throws a `TypeError` (`kind: "invalid_type"`) if `expiry` or `strike`
-/// is not a number.
+/// @throws A type error for nonnumeric coordinates or a validation error
+/// for invalid coordinates or different active quote displacements.
 #[wasm_bindgen(js_name = getSurfaceVolClamped)]
 pub fn get_surface_vol_clamped(
     surface: &JsVolSurface,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(vol::get_surface_vol_clamped(
+    vol::get_surface_vol_clamped(
         &surface.inner,
         js_f64(&expiry, "expiry")?,
         js_f64(&strike, "strike")?,
-    ))
+    )
+    .map_err(to_js_err)
 }
 
 /// Materialize the volatility slice of a SABR cube at one underlying tenor.
@@ -338,10 +346,8 @@ pub fn materialize_cube_expiry_slice(
 /// @param strike - Strike in forward-rate units, within the slice's strike axis.
 /// @returns The bilinearly interpolated volatility in the slice's quote convention.
 ///
-/// # Errors
-///
-/// Throws a `validation` error if a coordinate is non-finite or outside the
-/// grid.
+/// @throws A validation error for non-finite or unsupported coordinates
+/// or tenors with different quote displacements.
 #[wasm_bindgen(js_name = getCubeExpirySliceVol)]
 pub fn get_cube_expiry_slice_vol(
     slice: &JsVolCubeExpirySlice,
@@ -360,23 +366,22 @@ pub fn get_cube_expiry_slice_vol(
 /// @param slice - `core.VolCubeExpirySlice` handle.
 /// @param tenor - Underlying tenor in years; clamped to the slice's tenor axis.
 /// @param strike - Strike in forward-rate units; clamped to the slice's strike axis.
-/// @returns The interpolated volatility in the slice's quote convention; `NaN` for non-finite coordinates.
+/// @returns The interpolated volatility in the slice's quote convention.
 ///
-/// # Errors
-///
-/// Throws a `TypeError` (`kind: "invalid_type"`) if `tenor` or `strike`
-/// is not a number.
+/// @throws A type error for nonnumeric coordinates or a validation error
+/// for invalid coordinates or different active quote displacements.
 #[wasm_bindgen(js_name = getCubeExpirySliceVolClamped)]
 pub fn get_cube_expiry_slice_vol_clamped(
     slice: &JsVolCubeExpirySlice,
     #[wasm_bindgen(unchecked_param_type = "number")] tenor: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(vol::get_cube_expiry_slice_vol_clamped(
+    vol::get_cube_expiry_slice_vol_clamped(
         &slice.inner,
         js_f64(&tenor, "tenor")?,
         js_f64(&strike, "strike")?,
-    ))
+    )
+    .map_err(to_js_err)
 }
 
 /// Materialize an FX delta-quoted surface as an expiry by strike volatility surface.
@@ -410,4 +415,26 @@ pub fn materialize_fx_delta_surface(
     let materialized = vol::materialize_fx_delta_surface(&surface.inner, &delivery_forwards, mode)
         .map_err(to_js_err)?;
     Ok(JsVolSurface::from_inner(Arc::new(materialized)))
+}
+
+/// Construct a validated explicit local volatility grid.
+/// @param expiries - Nonempty, strictly increasing nonnegative times in model years.
+/// @param strikes - Nonempty, strictly increasing positive levels in underlying units.
+/// @param localVols - Nonnegative annual relative volatilities in expiry-major order, strikes varying fastest.
+/// @returns The validated local volatility surface with kind "explicit".
+/// @throws A type error for nonnumeric inputs or a validation error for invalid coordinates, quotes or dimensions.
+#[wasm_bindgen(js_name = localVolSurfaceNew, unchecked_return_type = "generated.models.LocalVolSurface")]
+pub fn local_vol_surface_new(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] expiries: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
+    #[wasm_bindgen(js_name = "localVols", unchecked_param_type = "NumericArray")]
+    local_vols: JsValue,
+) -> Result<JsValue, JsValue> {
+    let local = LocalVolSurface::new(
+        js_f64_seq(&expiries, "expiries")?,
+        js_f64_seq(&strikes, "strikes")?,
+        js_f64_seq(&local_vols, "localVols")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&local)
 }

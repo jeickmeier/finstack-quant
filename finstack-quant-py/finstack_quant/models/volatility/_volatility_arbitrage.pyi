@@ -52,7 +52,15 @@ class ArbitrageReport(_FactoryOnly):
     ...     quote_type="black_lognormal",
     ...     interpolation_mode="vol",
     ... )
-    >>> report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
+    >>> report = check_surface(
+    ...     surface,
+    ...     {
+    ...         "forward_prices": [100.0, 100.0],
+    ...         "total_variance_abs_tol": 1e-10,
+    ...         "check_butterfly": True,
+    ...         "check_local_vol_density": True,
+    ...     },
+    ... )
     >>> (report.status, report.total_violations)
     ('passed', 0)
     """
@@ -292,7 +300,15 @@ class ArbitrageReport(_FactoryOnly):
         ...     quote_type="black_lognormal",
         ...     interpolation_mode="vol",
         ... )
-        >>> r = check_surface(surface, {"forward_prices": [100.0, 100.0]})
+        >>> r = check_surface(
+        ...     surface,
+        ...     {
+        ...         "forward_prices": [100.0, 100.0],
+        ...         "total_variance_abs_tol": 1e-10,
+        ...         "check_butterfly": True,
+        ...         "check_local_vol_density": True,
+        ...     },
+        ... )
         >>> ArbitrageReport.from_json(r.to_json()).status
         'passed'
         """
@@ -331,19 +347,15 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
         accept any quote convention and secondary axis.
     config : ArbitrageCheckConfig
         Serde form of the Rust ``ArbitrageCheckConfig``, as a dict.
-        Omitted fields use the Rust defaults. Three checks are on by default:
-        ``check_butterfly`` (density), ``check_calendar_spread``, and
-        ``check_local_vol_density`` (Dupire). Enable
-        ``check_call_price_spreads`` to test Black premium convexity and vertical
-        payoff bounds. Calendar probes default to ``"earlier_clamped"``; use
-        ``"common_overlap"`` to probe strikes from both rows throughout their
-        overlapping support at common moneyness. All forward-dependent checks
-        require one finite positive ``forward_prices`` entry per expiry in surface order.
-        Setting
-        ``max_volatility`` checks every grid volatility is positive and at or
-        below that cap in the surface's native annualized quote units. That
-        check alone requires no forward prices. The default ``tolerance`` is 1e-10 in total variance units;
-        the call-price tolerance is ``max(tolerance, 1e-12) * forward``.
+        Select at least one check. Supply a nonnegative ``total_variance_abs_tol``
+        to compare total variance at both rows’ knots on common forward-moneyness
+        support. Empty or point-only overlap has incomplete coverage. Supply a
+        nonnegative ``price_abs_tol`` for call bounds, vertical spreads and convexity
+        in unit premium. Spread checks include the zero-strike call at the forward.
+        Set ``check_butterfly`` or ``check_local_vol_density`` to check density or
+        Dupire signs. These checks require one positive ``forward_prices`` entry
+        per expiry. A positive ``max_volatility`` cap in the surface's native annual
+        quote units works without forwards.
 
     Returns
     -------
@@ -375,7 +387,15 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     ...     quote_type="black_lognormal",
     ...     interpolation_mode="vol",
     ... )
-    >>> report = check_surface(surface, {"forward_prices": [100.0, 100.0]})
+    >>> report = check_surface(
+    ...     surface,
+    ...     {
+    ...         "forward_prices": [100.0, 100.0],
+    ...         "total_variance_abs_tol": 1e-10,
+    ...         "check_butterfly": True,
+    ...         "check_local_vol_density": True,
+    ...     },
+    ... )
     >>> (report.status, report.vol_surface_id)
     ('passed', 'SPX-VOL')
 

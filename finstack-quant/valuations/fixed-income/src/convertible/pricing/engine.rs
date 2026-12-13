@@ -282,11 +282,7 @@ fn resolve_volatility(
     let surface = ctx.get_surface(vol_surface_id)?;
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    Ok(finstack_quant_models::volatility::get_surface_vol_clamped(
-        &surface,
-        time_to_maturity,
-        strike,
-    ))
+    finstack_quant_models::volatility::get_surface_vol_clamped(&surface, time_to_maturity, strike)
 }
 
 /// Aggregated data required for tree pricing

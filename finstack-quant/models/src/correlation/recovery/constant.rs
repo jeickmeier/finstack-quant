@@ -17,6 +17,20 @@
 
 use super::{Result, validate_finite_recovery_input, validate_recovery_input};
 
+/// Scale an exact zero or a representable LGD without losing a positive payment.
+pub(in crate::correlation) fn fixed_loss_amount(
+    notional: f64,
+    lgd: f64,
+) -> finstack_quant_core::Result<f64> {
+    let amount = notional * lgd;
+    if amount == 0.0 && notional > 0.0 && lgd > 0.0 {
+        return Err(crate::invalid_input(
+            "positive fixed loss cannot be represented",
+        ));
+    }
+    Ok(amount)
+}
+
 /// Constant recovery rate model.
 ///
 /// Recovery is fixed and does not vary with market conditions.

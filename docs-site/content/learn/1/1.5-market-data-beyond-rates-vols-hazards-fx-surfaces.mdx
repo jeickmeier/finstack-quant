@@ -113,7 +113,15 @@ inverted = VolSurface(
     quote_type="black_lognormal",
     interpolation_mode="vol",
 )
-broken = check_surface(inverted, {"forward_prices": [100.0, 100.0]})
+broken = check_surface(
+    inverted,
+    {
+        "total_variance_abs_tol": 1e-10,
+        "check_butterfly": True,
+        "check_local_vol_density": True,
+        "forward_prices": [100.0, 100.0],
+    },
+)
 
 # EUR/USD quoted the FX way: ATM, 25-delta risk reversal and butterfly at each expiry.
 fx_surface = FxDeltaVolSurface(
@@ -298,7 +306,15 @@ inverted = VolSurface(
     quote_type="black_lognormal",
     interpolation_mode="vol",
 )
-report = check_surface(inverted, {"forward_prices": [100.0, 100.0]})
+report = check_surface(
+    inverted,
+    {
+        "total_variance_abs_tol": 1e-10,
+        "check_butterfly": True,
+        "check_local_vol_density": True,
+        "forward_prices": [100.0, 100.0],
+    },
+)
 print({
     "short_total_variance": short_vol**2 * short_t,
     "long_total_variance": long_vol**2 * long_t,

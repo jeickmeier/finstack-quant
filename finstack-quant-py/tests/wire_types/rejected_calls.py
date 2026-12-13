@@ -10,6 +10,7 @@ from finstack_quant.analytics import BetaResult
 from finstack_quant.calibration import CdsQuote
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.models import asian_option_price
 from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
 from finstack_quant.statements import ModelBuilder
 from finstack_quant.statements_analytics import (
@@ -31,6 +32,35 @@ from finstack_quant.valuations.instruments import (
     price_instrument,
     validate_instrument_json,
 )
+
+
+def call_asian_with_retired_count() -> None:
+    asian_option_price(
+        {
+            "spot": 100.0,
+            "strike": 100.0,
+            "rate": 0.05,
+            "dividend_yield": 0.0,
+            "time_to_expiry": 1.0,
+            "volatility": 0.2,
+            "option_type": "call",
+        },
+        12,
+        "arithmetic",
+    )
+
+
+def call_asian_without_a_projected_forward() -> None:
+    asian_option_price({
+        "strike": 100.0,
+        "option_type": "put",
+        "averaging": "geometric",
+        "volatility": 0.2,
+        "payment_time": 1.5,
+        "payment_df": 0.95,
+        "observed_fixings": [],
+        "projected_fixings": [{"time": 1.0}],
+    })
 
 
 def call_a_return_only_class_directly() -> None:

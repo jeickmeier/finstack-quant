@@ -112,9 +112,9 @@ class StressPositionEntry(_FactoryOnly):
         Returns
         -------
         float
-            Average P&L across tail scenarios, weighted by tail mass: the tail
-            holds exactly ``(1 - confidence) * n`` of probability, boundary
-            ties at a fractional weight, as historical expected shortfall does.
+            Weighted sum of the position's P&Ls divided by the tail mass in
+            observation equivalents. Scenarios tied at the boundary share
+            the remaining weight equally.
 
         Notes
         -----
@@ -244,7 +244,9 @@ class TailScenarioBreakdown(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import TailScenarioBreakdown
-    >>> scenario = TailScenarioBreakdown.from_json('{"scenario_index":0,"portfolio_pnl":-10.0,"position_pnls":[-10.0]}')
+    >>> scenario = TailScenarioBreakdown.from_json(
+    ...     '{"scenario_index":0,"weight":1.0,"portfolio_pnl":-10.0,"position_pnls":[-10.0]}'
+    ... )
     >>> (scenario.scenario_index, scenario.portfolio_pnl)
     (0, -10.0)
     """
@@ -276,7 +278,7 @@ class TailScenarioBreakdown(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import TailScenarioBreakdown
         >>> scenario = TailScenarioBreakdown.from_json(
-        ...     '{"scenario_index":0,"portfolio_pnl":-10.0,"position_pnls":[-10.0]}'
+        ...     '{"scenario_index":0,"weight":1.0,"portfolio_pnl":-10.0,"position_pnls":[-10.0]}'
         ... )
         >>> scenario.position_pnls
         [-10.0]
@@ -310,6 +312,21 @@ class TailScenarioBreakdown(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def weight(self) -> float:
+        """Return the scenario's share of one observation in the empirical tail.
+
+        Returns
+        -------
+        float
+            Observation weight in ``(0, 1]``. Tied boundary rows share the remaining mass equally.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored weight.
         """
         ...
 
@@ -511,14 +528,11 @@ class StressAttribution(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.factor.risk import StressAttribution
-    >>> doc = (
-    ...     '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],'
-    ...     '"tail_scenarios":[{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-5.0]}]}'
-    ... )
-    >>> result = StressAttribution.from_json(doc)
+    >>> from finstack_quant.models.factor.risk import build_stress_attribution
+    >>> pnl = [[-5.0, -5.0] + [1.0] * 18]
+    >>> result = build_stress_attribution(["P1"], pnl, confidence=0.9)
     >>> (result.var_threshold, result.n_tail_scenarios)
-    (-5.0, 1)
+    (-5.0, 2)
     """
 
     @staticmethod
@@ -541,16 +555,15 @@ class StressAttribution(_FactoryOnly):
         ------
         ValueError
             If the payload is malformed, the tail scenario count differs from the
-            number of scenarios, or a scenario has a different number of P&Ls
-            than the position axis.
+            number of scenarios, weights disagree with the mass, position IDs are blank,
+            repeated or inconsistent across the contribution rows and position axis,
+            or a scenario has a different number of P&Ls than the position axis.
 
         Examples
         --------
-        >>> from finstack_quant.models.factor.risk import StressAttribution
-        >>> doc = (
-        ...     '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],'
-        ...     '"tail_scenarios":[{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-5.0]}]}'
-        ... )
+        >>> from finstack_quant.models.factor.risk import StressAttribution, build_stress_attribution
+        >>> pnl = [[-5.0, -5.0] + [1.0] * 18]
+        >>> doc = build_stress_attribution(["P1"], pnl, confidence=0.9).to_json()
         >>> StressAttribution.from_json(doc).position_ids
         ['P1']
         """
@@ -599,6 +612,21 @@ class StressAttribution(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def tail_mass(self) -> float:
+        """Return the effective number of observations in the tail.
+
+        Returns
+        -------
+        float
+            Sum of the selected scenario weights, possibly fractional. An empty portfolio has zero mass.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored mass.
         """
         ...
 
@@ -755,23 +783,22 @@ class StressAttribution(_FactoryOnly):
         """
         Export the tail scenario x position P&L matrix as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Column 0 is the integer scenario index ``scenario_index`` (from
-        ``TailScenarioBreakdown.scenario_index``); remaining columns are the
-        position identifiers from :attr:`position_ids`, in that order. Every
-        cell is a portfolio-currency P&L (a loss is negative).
+        Each row starts with the original ``scenario_index`` and fractional
+        observation ``weight``. Subsequent columns contain portfolio-currency
+        P&L in :attr:`position_ids` order. Losses are negative.
 
         Returns
         -------
         ArrowTable
-            One row per tail scenario with ``scenario_index`` followed by one
+            One row per tail scenario with ``scenario_index`` and ``weight`` followed by one
             column per entry of :attr:`position_ids`.
 
         Raises
         ------
         ValueError
-            If any tail scenario's ``position_pnls`` width disagrees with
-            ``len(position_ids)`` (only reachable through a hand-built
-            :meth:`from_json` payload).
+            If a position identifier conflicts with a table column such as
+            ``weight`` or ``scenario_index``, or an index exceeds the signed
+            64-bit range.
         """
         ...
 
@@ -786,7 +813,7 @@ class StressAttribution(_FactoryOnly):
 def build_stress_attribution(
     position_ids: list[str] | None,
     position_pnls: Sequence[Sequence[float]] | npt.NDArray[Any] | pd.DataFrame | pl.DataFrame | Any,
-    confidence: float | None = None,
+    confidence: float,
 ) -> StressAttribution:
     """
     Build tail-scenario stress attribution from position P&Ls.
@@ -794,7 +821,7 @@ def build_stress_attribution(
     Parameters
     ----------
     position_ids : list[str] | None
-        Position identifiers. May be ``None`` when ``position_pnls`` is a
+        Unique nonblank position identifiers. May be ``None`` when ``position_pnls`` is a
         pandas DataFrame, Polars DataFrame, or Arrow table (its column labels
         are used).
     position_pnls : sequence[sequence[float]] | numpy.ndarray | pd.DataFrame | pl.DataFrame | Any
@@ -803,30 +830,32 @@ def build_stress_attribution(
         numeric array is read as ``n_positions x n_scenarios`` (position-major,
         one row per position). C-contiguous ``float64`` arrays use the direct
         buffer path.
-    confidence : float | None
-        Tail confidence level in ``(0.5, 1)``. The Rust engine selects
-        ``floor((1 - confidence) * n_scenarios)`` tail scenarios. ``None``
-        uses ``0.95``.
+    confidence : float
+        Required decimal confidence in ``(0.5, 1)``. The tail contains
+        ``(1 - confidence) * n_scenarios`` observation equivalents. All rows
+        tied at the boundary share the remaining mass equally.
 
     Returns
     -------
     StressAttribution
-        VaR threshold, tail scenario count, per-position tail contributions
-        and scenario-level P&L breakdowns.
+        VaR threshold, tail mass, count of scenarios with positive weight,
+        per-position tail contributions and scenario-level P&L breakdowns.
 
     Raises
     ------
     ValueError
         If dimensions are inconsistent or the matrix does not have one row per
-        position id, confidence is outside ``(0.5, 1)``, the requested tail
-        has zero scenarios, or any P&L is non-finite.
+        position id, identifiers repeat, confidence is outside ``(0.5, 1)``,
+        a nonempty book has less than two observations of tail mass, or any P&L is non-finite.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import build_stress_attribution
-    >>> pnl = [list(range(-10, 10)), [2 * value for value in range(-10, 10)]]
-    >>> result = build_stress_attribution(["A", "B"], pnl)
-    >>> (result.var_threshold, result.n_tail_scenarios)
-    (-30.0, 1)
+    >>> pnl = [[-6.0, -8.0, 0.0, -2.0] + [1.0] * 246, [-4.0, 0.0, -2.0, 0.0] + [1.0] * 246]
+    >>> result = build_stress_attribution(["A", "B"], pnl, confidence=0.99)
+    >>> (result.var_threshold, result.tail_mass, result.n_tail_scenarios)
+    (-2.0, 2.5, 4)
+    >>> [row.weight for row in result.tail_scenarios]
+    [1.0, 1.0, 0.25, 0.25]
     """
     ...

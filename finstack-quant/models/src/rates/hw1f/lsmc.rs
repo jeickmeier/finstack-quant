@@ -5,10 +5,13 @@ use crate::monte_carlo::results::MoneyEstimate;
 use crate::monte_carlo::rng::fbm::dot_product;
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
-use crate::rates::hw1f::mc::{Hw1fPaths, build_event_aligned_grid, money_estimate_from_pairs};
+use crate::rates::hw1f::mc::{
+    Hw1fPaths, build_event_aligned_grid, check_run_storage, money_estimate_from_pairs,
+};
 use finstack_quant_core::Error;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use nalgebra::{DMatrix, DVector};
 
@@ -24,6 +27,10 @@ pub struct Hw1fLsmcPricer {
     pub svd_iterations: usize,
     /// Event (coupon/observation) times driving the payoff, strictly increasing.
     pub event_times: Vec<f64>,
+    /// Positive terminal time in model years, at or after all payoff events.
+    pub terminal_time: f64,
+    /// Explicit additional sampling times in model years, without payoff dispatch.
+    pub sampling_times: Vec<f64>,
     /// Exercise times — must be a subset of `event_times`.
     ///
     /// The at-exercise call amounts themselves live on the payoff
@@ -276,6 +283,8 @@ impl Policy {
 
 impl Hw1fLsmcPricer {
     /// Fit each issuer decision on training groups and price the frozen decisions on independent groups.
+    /// Both sample counts in the returned estimate describe pricing only.
+    /// Additional training uses `training_groups` with the same pairing configuration.
     ///
     /// # Arguments
     ///
@@ -286,19 +295,6 @@ impl Hw1fLsmcPricer {
         P: ExerciseBoundaryPayoff + 'static,
     {
         self.validate_inputs()?;
-
-        let Some(&maturity) = self.event_times.last() else {
-            return Err(finstack_quant_core::Error::Validation(
-                "Hw1fLsmcPricer requires at least one event time".into(),
-            ));
-        };
-
-        let (grid, event_step_indices, exercise_event_indices) = build_grid_with_exercise_map(
-            &self.event_times,
-            &self.exercise_times,
-            maturity,
-            self.config.min_steps_between_events,
-        )?;
 
         let overflow = || Error::Validation("issuer path allocation overflows".into());
         let config = Hw1fMcConfig {
@@ -316,15 +312,38 @@ impl Hw1fLsmcPricer {
             .ok_or_else(overflow)?;
         let training_legs = self.training_groups * split.multiplicity;
         let n_ex = self.exercise_times.len();
+        let count = n_paths.checked_mul(n_ex).ok_or_else(overflow)?;
+        let fixed_bytes = count as u128 * (size_of::<Snapshot>() + size_of::<f64>()) as u128
+            + n_paths as u128 * size_of::<f64>() as u128
+            + self.event_times.len() as u128 * size_of::<Option<usize>>() as u128
+            + n_ex as u128 * (size_of::<usize>() + size_of::<Policy>()) as u128
+            + training_legs as u128 * (size_of::<&[f64]>() + size_of::<f64>()) as u128;
+        let allocated = check_run_storage(
+            &config,
+            self.terminal_time,
+            self.event_times.len(),
+            self.sampling_times.len(),
+            fixed_bytes,
+        )?;
+        let (grid, event_step_indices, exercise_event_indices) = build_grid_with_exercise_map(
+            &self.event_times,
+            &self.exercise_times,
+            self.terminal_time,
+            &self.sampling_times,
+        )?;
         let mut event_exercise = vec![None; event_step_indices.len()];
         for (ex, event) in exercise_event_indices.into_iter().enumerate() {
             event_exercise[event] = Some(ex);
         }
-        let count = n_paths.checked_mul(n_ex).ok_or_else(overflow)?;
         let mut snapshots = Vec::new();
         snapshots.try_reserve_exact(count).map_err(|_| overflow())?;
         snapshots.resize(count, Snapshot::default());
-        let mut basis_data = Vec::with_capacity(count * 4);
+        let max_basis =
+            ((MAX_WORKSPACE_BYTES as u128 - allocated) / size_of::<f64>() as u128) as usize;
+        let mut basis_data = Vec::new();
+        basis_data
+            .try_reserve_exact((count * 4).min(max_basis))
+            .map_err(|_| overflow())?;
         let mut full = vec![0.0; n_paths];
         let mut retained = vec![0.0; count];
 
@@ -355,6 +374,18 @@ impl Hw1fLsmcPricer {
                     }
                     let basis_start = basis_data.len();
                     let basis_len = basis.len();
+                    let needed = basis_start.checked_add(basis_len).ok_or_else(overflow)?;
+                    if needed > max_basis {
+                        return Err(Error::Validation(
+                            "issuer continuation basis exceeds the workspace budget".into(),
+                        ));
+                    }
+                    if needed > basis_data.capacity() {
+                        let next = needed.max(basis_data.capacity() * 2).min(max_basis);
+                        basis_data
+                            .try_reserve_exact(next - basis_start)
+                            .map_err(|_| overflow())?;
+                    }
                     basis_data.extend_from_slice(&basis);
                     snapshots[p * n_ex + ex] = Snapshot {
                         basis_start,
@@ -416,6 +447,25 @@ impl Hw1fLsmcPricer {
                 rows.push(s.basis(&basis_data));
                 response.push((pv - s.retained_pv) * s.bank);
             }
+            let width = rows.first().map_or(0, |row| row.len());
+            let scratch = rows.len() as u128 * (width as u128 + 1);
+            let policy_slots = 2 * n_ex as u128 * width as u128;
+            let svd_slots = 8 * width as u128 * width as u128;
+            if basis_data.capacity() as u128
+                + scratch.max(qr_scratch.capacity() as u128)
+                + svd_slots
+                + policy_slots
+                > max_basis as u128
+            {
+                return Err(Error::Validation(
+                    "issuer regression exceeds the workspace budget".into(),
+                ));
+            }
+            if scratch > qr_scratch.capacity() as u128 {
+                qr_scratch
+                    .try_reserve_exact(scratch as usize - qr_scratch.len())
+                    .map_err(|_| overflow())?;
+            }
             let policy = Policy::fit(
                 &rows,
                 &response,
@@ -450,10 +500,7 @@ impl Hw1fLsmcPricer {
                 }
             }
         }
-        let mut estimate =
-            money_estimate_from_pairs(&full[training_legs..], split, 1.0, self.currency)?;
-        estimate.num_simulated_paths = n_paths;
-        Ok(estimate)
+        money_estimate_from_pairs(&full[training_legs..], split, 1.0, self.currency)
     }
 
     fn validate_inputs(&self) -> Result<()> {
@@ -497,9 +544,10 @@ fn build_grid_with_exercise_map(
     event_times: &[f64],
     exercise_times: &[f64],
     maturity: f64,
-    min_steps: usize,
+    sampling_times: &[f64],
 ) -> Result<GridWithExerciseMap> {
-    let (grid, event_step_indices) = build_event_aligned_grid(event_times, maturity, min_steps)?;
+    let (grid, event_step_indices) =
+        build_event_aligned_grid(event_times, maturity, sampling_times)?;
     let mut exercise_event_indices = Vec::with_capacity(exercise_times.len());
     for &t in exercise_times {
         let pos = event_times
@@ -601,6 +649,8 @@ mod tests {
             training_groups: 1000,
             rank_tolerance: 1e-12,
             svd_iterations: 1000,
+            terminal_time: 2.0,
+            sampling_times: Vec::new(),
             event_times: vec![1.0, 2.0],
             exercise_times: vec![1.0, 2.0],
             config: Hw1fMcConfig {
@@ -625,6 +675,8 @@ mod tests {
             training_groups: 4000,
             rank_tolerance: 1e-12,
             svd_iterations: 1000,
+            terminal_time: 5.0,
+            sampling_times: Vec::new(),
             event_times: vec![2.0, 5.0],
             exercise_times: vec![2.0],
             config: Hw1fMcConfig {
@@ -642,13 +694,15 @@ mod tests {
             })
             .expect("single call");
         assert!(
-            (result.mean.amount() - 85.0525230976).abs() < 4.0 * result.stderr + 0.01,
+            (result.mean.amount() - 85.0525230976).abs()
+                < 4.0 * result.stderr.expect("sampled HW1F estimate") + 0.01,
             "{} ± {}",
             result.mean.amount(),
-            result.stderr
+            result.stderr.expect("sampled HW1F estimate")
         );
         assert_eq!(result.num_paths, 8000);
-        assert_eq!(result.num_simulated_paths, 24000);
+        assert_eq!(result.num_simulated_paths, 16000);
+        result.validate().expect("pricing legs exclude training");
     }
 
     /// Coupon-bearing payoff: pays `coupon` at the first event (t=1.0) and
@@ -718,6 +772,8 @@ mod tests {
             training_groups: 1000,
             rank_tolerance: 1e-12,
             svd_iterations: 1000,
+            terminal_time: 2.0,
+            sampling_times: Vec::new(),
             event_times: vec![1.0, 1.5, 2.0],
             exercise_times: vec![1.5],
             config: Hw1fMcConfig {
@@ -767,6 +823,8 @@ mod tests {
             training_groups: 1000,
             rank_tolerance: 1e-12,
             svd_iterations: 1000,
+            terminal_time: 2.0,
+            sampling_times: Vec::new(),
             event_times: vec![1.0, 2.0],
             exercise_times: vec![1.0, 2.0],
             config: Hw1fMcConfig {

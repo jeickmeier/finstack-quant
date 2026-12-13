@@ -14,6 +14,7 @@
             },
             "gamma": {
               "description": "Gamma sensitivity per unit.",
+              "exclusiveMinimum": 0,
               "format": "double",
               "type": "number"
             },
@@ -38,6 +39,7 @@
             },
             "vega": {
               "description": "Vega per percentage point (0.01) of volatility.",
+              "exclusiveMinimum": 0,
               "format": "double",
               "type": "number"
             }
@@ -60,10 +62,13 @@
             "delta": {
               "description": "Sensitivity of the undiscounted premium to the forward (`dV/dF`).",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": -1.0,
               "type": "number"
             },
             "gamma": {
               "description": "Second derivative of the undiscounted premium to the forward (`d2V/dF2`).",
+              "exclusiveMinimum": 0,
               "format": "double",
               "type": "number"
             },
@@ -73,6 +78,7 @@
             },
             "vega": {
               "description": "Sensitivity of the undiscounted premium to a unit (1.0) change in vol.",
+              "exclusiveMinimum": 0,
               "format": "double",
               "type": "number"
             }
@@ -102,22 +108,24 @@
           "type": "null"
         }
       ],
-      "description": "Greeks at the solved or supplied volatility, absent at zero volatility or expiry."
-    },
-    "implied_vol": {
-      "description": "Volatility the price and Greeks are at: the supplied vol for a price\nsolve, the solved implied volatility otherwise.",
-      "format": "double",
-      "type": "number"
+      "description": "Whole Greek bundle, null at zero volatility or zero time."
     },
     "price": {
-      "description": "Option price per unit: computed for a price solve, the supplied price\nfor an implied-volatility solve.",
+      "description": "Price per unit, equal to the supplied premium for an inverse.",
       "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "vol": {
+      "description": "Supplied or solved annual model volatility.",
+      "format": "double",
+      "minimum": 0.0,
       "type": "number"
     }
   },
   "required": [
     "price",
-    "implied_vol",
+    "vol",
     "greeks"
   ],
   "title": "OptionCalculationResult",

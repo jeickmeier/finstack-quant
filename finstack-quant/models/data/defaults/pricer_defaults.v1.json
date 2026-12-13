@@ -18,14 +18,7 @@
       "chunk_size": 1000,
       "steps_per_year": 252.0,
       "min_steps": 8,
-      "use_sobol": false,
-      "antithetic": false,
-      "use_brownian_bridge": false
-    },
-    "lsmc": {
-      "seed": "42",
-      "use_parallel": false,
-      "antithetic": true
+      "antithetic": false
     },
     "hw1f": {
       "num_paths": 10000,
@@ -46,24 +39,6 @@
       "num_paths": 100000,
       "seed": "42",
       "use_parallel": false
-    },
-    "lsmc": {
-      "num_paths": 100000,
-      "seed": "42",
-      "use_parallel": false,
-      "basis": "laguerre",
-      "basis_degree": 3,
-      "num_steps": 50,
-      "antithetic": true
-    },
-    "greeks": {
-      "num_paths": 10000,
-      "seed": "42",
-      "num_steps": 50,
-      "bump_size": 0.01,
-      "use_parallel": false,
-      "chunk_size": 1000,
-      "antithetic": true
     }
   }
 }

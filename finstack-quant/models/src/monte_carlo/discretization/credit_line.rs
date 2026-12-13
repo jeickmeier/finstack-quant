@@ -259,6 +259,10 @@ impl CreditLineDiscretization {
     }
 }
 impl Discretization<CreditLineProcess> for CreditLineDiscretization {
+    fn scheme_id(&self) -> &'static str {
+        "credit_line"
+    }
+
     fn prepare(&mut self, process: &CreditLineProcess, time_grid: &TimeGrid) {
         self.prepared = None;
         let num_steps = time_grid.num_steps();

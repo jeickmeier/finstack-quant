@@ -218,6 +218,7 @@ from finstack_quant._wire._common import (
     EndogenousHazardSpec as EndogenousHazardSpec,
     Equity as Equity,
     EquityBridge as EquityBridge,
+    EquityComparison as EquityComparison,
     EquityFuture as EquityFuture,
     EquityFutureOption as EquityFutureOption,
     EquityOption as EquityOption,
@@ -350,7 +351,6 @@ from finstack_quant._wire._common import (
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -435,6 +435,7 @@ from finstack_quant._wire._common import (
     RoundingMode as RoundingMode,
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
+    Sampling as Sampling,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
@@ -453,6 +454,8 @@ from finstack_quant._wire._common import (
     SimulatedPath as SimulatedPath,
     Snowball as Snowball,
     SnowballVariant as SnowballVariant,
+    SobolConstruction as SobolConstruction,
+    SobolProfile as SobolProfile,
     SpecialServicingSpec as SpecialServicingSpec,
     StepDownSpec as StepDownSpec,
     StepDownTrigger as StepDownTrigger,
@@ -1963,17 +1966,9 @@ class MonteCarloValuationDetails(TypedDict):
     Reproducibility and convergence diagnostics for a Monte Carlo valuation.
     """
 
-    antithetic: bool
-    """
-    Whether antithetic variates were enabled.
-    """
-    brownian_bridge: bool
-    """
-    Whether Brownian-bridge ordering was enabled for Sobol paths.
-    """
     estimator_paths: int
     """
-    Number of independent path estimators contributing to the mean.
+    Number of independent path estimators or Sobol replicate means.
     """
     make_whole_training_paths: int
     """
@@ -1989,6 +1984,10 @@ class MonteCarloValuationDetails(TypedDict):
     """
     Registered model used for the simulation.
     """
+    sampling: Sampling
+    """
+    Estimator design, including block diagnostics for Sobol integration.
+    """
     seed: SeedWire
     """
     Deterministic random seed used for the run.
@@ -1997,11 +1996,7 @@ class MonteCarloValuationDetails(TypedDict):
     """
     Total number of simulated paths, including antithetic partners.
     """
-    sobol: bool
-    """
-    Whether Sobol quasi-random sampling was enabled.
-    """
-    standard_error: float
+    standard_error: NotRequired[float | None]
     """
     Sampling standard error of the discounted PV mean in the result
     currency. For LSMC valuations, this measures pricing-path uncertainty
@@ -5087,6 +5082,7 @@ __all__ = [
     "EnhancedMonteCarloResult",
     "Equity",
     "EquityBridge",
+    "EquityComparison",
     "EquityFuture",
     "EquityFutureOption",
     "EquityMetrics",
@@ -5251,7 +5247,6 @@ __all__ = [
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -5351,6 +5346,7 @@ __all__ = [
     "RoundingMode",
     "RunMetadata",
     "SabrParameters",
+    "Sampling",
     "ScenarioCell",
     "ScenarioGrid",
     "ScenarioPricingOverrides",
@@ -5377,6 +5373,8 @@ __all__ = [
     "SimulationRun",
     "Snowball",
     "SnowballVariant",
+    "SobolConstruction",
+    "SobolProfile",
     "SpecialServicingSpec",
     "StandardDealFamily",
     "StandardDealParams",

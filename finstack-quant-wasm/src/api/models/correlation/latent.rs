@@ -363,8 +363,8 @@ impl JsLatentMultiFactor {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `independentZ` does not hold exactly
-    /// `numFactors` entries.
+    /// @throws A `validation` error for a nonfinite draw or a length different from
+    /// `numFactors`. A `computation` error indicates overflow in the transform or scaling.
     #[wasm_bindgen(js_name = generateCorrelatedFactors)]
     pub fn generate_correlated_factors(
         &self,

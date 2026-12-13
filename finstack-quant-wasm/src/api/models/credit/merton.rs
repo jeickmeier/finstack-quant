@@ -463,13 +463,15 @@ impl JsMertonModel {
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `horizon` is not a number.
+    /// Throws a `TypeError` for a nonnumeric horizon and a validation error for nonfinite horizons or unresolved drift or distance.
     #[wasm_bindgen(js_name = distanceToDefault)]
     pub fn distance_to_default(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
     ) -> Result<f64, JsValue> {
-        Ok(self.inner.distance_to_default(js_f64(&horizon, "horizon")?))
+        self.inner
+            .distance_to_default(js_f64(&horizon, "horizon")?)
+            .map_err(to_js_err)
     }
 
     /// Physical-measure (Moody's KMV) distance to default.
@@ -504,7 +506,8 @@ impl JsMertonModel {
     /// # Errors
     ///
     /// Throws a `TypeError` if `horizon` is not a number. A non-finite horizon or undefined variate raises
-    /// a validation error. Numerically unresolved structural probabilities raise a computation error.
+    /// a validation error, as does an active jump mixture exceeding one million terms.
+    /// Numerically unresolved structural probabilities raise a computation error.
     #[wasm_bindgen(js_name = defaultProbability)]
     pub fn default_probability(
         &self,
@@ -545,8 +548,8 @@ impl JsMertonModel {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `assetDrift` is not finite or the model
-    /// uses driftless CreditGrades dynamics.
+    /// Throws a `validation` error if `assetDrift` is not finite, the jump mixture
+    /// exceeds one million terms or the model uses driftless CreditGrades dynamics.
     #[wasm_bindgen(js_name = defaultProbabilityWithDrift)]
     pub fn default_probability_with_drift(
         &self,
@@ -689,13 +692,13 @@ impl JsMertonModel {
     /// @param horizon - Simulation horizon in years; positive and finite.
     /// @param seed - Seed for reproducible draws, as a safe integer or a decimal string; the Rust generator (PCG64) gives equal paths for equal seeds in every host.
     /// @param antithetic - When `true`, use antithetic variates for variance reduction.
-    /// @returns The simulated paths.
+    /// @returns The simulated paths. Zero intensity or identically zero log marks reproduce seeded GBM paths.
     ///
     /// # Errors
     ///
     /// Throws a `TypeError` if a count is not a safe integer, and a
     /// `validation` error if `numSteps` is zero, `horizon` is not positive and
-    /// finite, or the path storage size overflows.
+    /// finite, time knots coincide, storage exceeds 512,000,000 bytes, or log drift or positive path values are unrepresentable.
     #[wasm_bindgen(js_name = simulatePaths)]
     pub fn simulate_paths(
         &self,

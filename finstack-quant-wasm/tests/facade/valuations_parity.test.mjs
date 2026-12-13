@@ -228,6 +228,20 @@ test('creditModel takes any subset of its keys and refuses a key the model does 
   }
 });
 
+test('creditModel rejects invalid copula probabilities on input', () => {
+  const builder = instruments.StructuredCredit.builder();
+  const copula = { model: 'copula', copula_spec: { type: 'gaussian' } };
+  for (const [base_cdr, correlation] of [
+    [-0.1, 0.3],
+    [0.02, 1.1],
+  ]) {
+    assert.throws(
+      () => builder.creditModel({ stochastic_default_spec: { ...copula, base_cdr, correlation } }),
+      (error) => error.kind === 'validation' && error.message.includes('finite number in [0, 1]')
+    );
+  }
+});
+
 test('builder setters check their argument types and report missing fields', () => {
   const builder = instruments.InterestRateSwap.builder();
   assert.throws(
@@ -521,7 +535,7 @@ test('structured-credit deal analytics match Python', () => {
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
   assert.equal(deal.withStandardFees().toJson(), sc.with_standard_fees);
-  const stochastic = deal.enableStochastic();
+  const stochastic = deal.enableStochastic('per_name');
   assert.equal(stochastic.toJson(), sc.enable_stochastic);
   const priced = instruments.StructuredCredit.fromJson(sc.stochastic_deal).priceStochastic(
     sc.market,
@@ -653,19 +667,22 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
     LOOSE,
     'path dispersion'
   );
-  const toggle = config.pikSchedule({ uniform: 'toggle' });
+  const toggleMode = { toggle: { cash_rate: 0.08, pik_rate: 0.1 } };
+  const toggle = config.pikSchedule({ uniform: toggleMode }).toggleModel({
+    threshold: { state_variable: 'leverage', threshold: 0.8, direction: 'above' },
+  });
   const bond = instruments.Bond.fromJson(merton.bond);
   const withoutBenchmark = bond.priceMertonMc(toggle, 0.04, '2024-01-15');
   assert.equal(withoutBenchmark.expected_loss, null);
   assert.equal(withoutBenchmark.expected_shortfall_95, null);
   assert.equal(withoutBenchmark.effective_spread_bp, null);
   assert.throws(
-    () => toggle.benchmarkPikSchedule({ uniform: 'toggle' }),
+    () => toggle.benchmarkPikSchedule({ uniform: toggleMode }),
     (error) => error.kind === 'validation'
   );
   const malformed = {
     ...JSON.parse(toggle.toJson()),
-    benchmark_pik_schedule: { uniform: 'toggle' },
+    benchmark_pik_schedule: { uniform: toggleMode },
   };
   assert.throws(
     () => instruments.MertonMcConfig.fromJson(malformed),
@@ -682,22 +699,45 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
   );
 });
 
+test('PIK terms reject malformed alternatives and unordered steps before pricing', () => {
+  const invalid = (error) => error.kind === 'validation';
+  assert.throws(() => instruments.pikModeToggle(NaN, 0.1), invalid);
+  assert.throws(() => instruments.pikModeSplit(0.2, 0.3), invalid);
+  const unordered = [
+    [1, 'pik'],
+    [0.5, 'cash'],
+  ];
+  assert.throws(() => instruments.pikScheduleStepped(unordered), invalid);
+  for (const schedule of [
+    { stepped: unordered },
+    { uniform: { split: { cash_fraction: 0.2, pik_fraction: 0.3 } } },
+    { uniform: { toggle: { cash_rate: -0.1, pik_rate: 0.1 } } },
+  ]) {
+    assert.throws(() => instruments.pikScheduleModeAt(schedule, 0.75), invalid);
+    assert.throws(() => instruments.pikScheduleModeAt(JSON.stringify(schedule), 0.75), invalid);
+  }
+  assert.throws(() => instruments.pikScheduleModeAt({ uniform: 'cash' }, NaN), invalid);
+});
+
 test('instrument data-type constructors match Python', () => {
   const data = golden.data;
   const usd = (amount) => ({ amount: String(amount), currency: 'USD' });
   same(['discrete', 'brownian_bridge'], data.barrier_crossing, 'BarrierCrossing');
   same(
-    plain(['cash', 'pik', { split: { cash_fraction: 0.6, pik_fraction: 0.4 } }, 'toggle']),
+    plain([
+      'cash',
+      'pik',
+      instruments.pikModeSplit(0.6, 0.4),
+      instruments.pikModeToggle(0.08, 0.1),
+    ]),
     data.pik_mode,
     'PikMode'
   );
   same(plain({ uniform: 'pik' }), data.pik_schedule_uniform, 'uniform');
-  const stepped = {
-    stepped: [
-      [0.0, 'pik'],
-      [2.0, 'cash'],
-    ],
-  };
+  const stepped = instruments.pikScheduleStepped([
+    [0.0, 'pik'],
+    [2.0, 'cash'],
+  ]);
   same(plain(stepped), data.pik_schedule_stepped, 'stepped');
   same(
     plain([

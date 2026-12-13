@@ -4,17 +4,10 @@
 //! position (or group of positions). The budgeting engine compares actual
 //! component VaR against targets and computes utilization ratios.
 
+use super::kernel::validate_position_ids;
 use super::position::engine::PositionRiskDecomposition;
 use finstack_quant_core::wire::NonFiniteFields;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-
-/// Default maximum acceptable utilization before a budget breach is flagged.
-///
-/// 1.20 means a position may use up to 120% of its budgeted component VaR
-/// before [`RiskBudgetResult::has_breach`] is raised. This is the single
-/// source of truth for the default consumed by both language bindings.
-pub const DEFAULT_UTILIZATION_THRESHOLD: f64 = 1.20;
 
 /// Result of comparing actual risk decomposition against a risk budget.
 ///
@@ -26,7 +19,11 @@ pub const DEFAULT_UTILIZATION_THRESHOLD: f64 = 1.20;
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskBudgetResult {
-    /// Per-position budget comparison.
+    /// Per-position budget comparison in source order, with unique nonblank IDs.
+    #[serde(
+        serialize_with = "serialize_positions",
+        deserialize_with = "deserialize_positions"
+    )]
     pub positions: Vec<PositionBudgetEntry>,
 
     /// Total over-budget amount: sum of positive consuming-side exceedances.
@@ -34,6 +31,24 @@ pub struct RiskBudgetResult {
 
     /// Whether any position exceeds its utilization threshold.
     pub has_breach: bool,
+}
+
+fn serialize_positions<S: serde::Serializer>(
+    positions: &[PositionBudgetEntry],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    validate_position_ids(positions.iter().map(|row| &row.position_id))
+        .map_err(serde::ser::Error::custom)?;
+    positions.serialize(serializer)
+}
+
+fn deserialize_positions<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<PositionBudgetEntry>, D::Error> {
+    let positions = Vec::<PositionBudgetEntry>::deserialize(deserializer)?;
+    validate_position_ids(positions.iter().map(|row| &row.position_id))
+        .map_err(serde::de::Error::custom)?;
+    Ok(positions)
 }
 
 /// Budget comparison for a single position.
@@ -87,7 +102,7 @@ impl NonFiniteFields for PositionBudgetEntry {
 /// # Arguments
 ///
 /// * `position_ids` - Position identifiers, one per entry of `actual_var` and
-///   `target_var_share`. Duplicates are rejected.
+///   `target_var_share`. Blank identifiers and duplicates are rejected.
 /// * `actual_var` - Finite actual component VaR per position (loss convention;
 ///   signs are kept — a component whose sign opposes `portfolio_var` is a
 ///   diversifier and reports negative utilization).
@@ -96,7 +111,7 @@ impl NonFiniteFields for PositionBudgetEntry {
 /// * `portfolio_var` - Finite total portfolio VaR used to convert target fractions
 ///   into levels.
 /// * `utilization_threshold` - Finite, strictly positive utilization ratio above which a breach is
-///   flagged (see [`DEFAULT_UTILIZATION_THRESHOLD`]).
+///   flagged.
 ///
 /// # Errors
 ///
@@ -126,14 +141,7 @@ pub fn evaluate_risk_budget(
         )));
     }
 
-    let mut seen = BTreeSet::new();
-    for id in &position_ids {
-        if !seen.insert(id.as_str()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "duplicate position_id '{id}' in position_ids"
-            )));
-        }
-    }
+    validate_position_ids(&position_ids)?;
     if !portfolio_var.is_finite() {
         return Err(finstack_quant_core::Error::Validation(
             "portfolio_var must be finite".into(),
@@ -165,7 +173,7 @@ pub fn evaluate_risk_budget(
         }
     }
     let portfolio_var_magnitude = portfolio_var.abs();
-    if portfolio_var_magnitude <= 1e-15 && actual_var.iter().any(|c| c.abs() > 1e-15) {
+    if portfolio_var_magnitude == 0.0 && actual_var.iter().any(|&c| c != 0.0) {
         return Err(finstack_quant_core::Error::Validation(
             "portfolio VaR must be non-zero when component VaR is non-zero".to_string(),
         ));
@@ -192,9 +200,9 @@ pub fn evaluate_risk_budget(
 
         let target_component = target_frac * portfolio_var_magnitude;
 
-        let utilization = if target_component.abs() > 1e-15 {
+        let utilization = if target_component != 0.0 {
             consuming_actual / target_component
-        } else if consuming_actual.abs() > 1e-15 {
+        } else if consuming_actual != 0.0 {
             // Zero target, non-zero component: infinitely over budget on
             // the consuming side, infinitely under on the diversifying
             // side.
@@ -251,7 +259,7 @@ pub fn evaluate_risk_budget(
 ///   with `decomposition.var_contributions`; a non-empty budget must sum to ~1.0
 ///   (within 0.05).
 /// * `utilization_threshold` - Finite, strictly positive utilization ratio above
-///   which a breach is flagged; `None` uses [`DEFAULT_UTILIZATION_THRESHOLD`].
+///   which a breach is flagged.
 ///
 /// # Errors
 ///
@@ -261,8 +269,9 @@ pub fn evaluate_risk_budget(
 pub fn evaluate_risk_budget_from_decomposition(
     decomposition: &PositionRiskDecomposition,
     target_var_share: &[f64],
-    utilization_threshold: Option<f64>,
+    utilization_threshold: f64,
 ) -> finstack_quant_core::Result<RiskBudgetResult> {
+    decomposition.validate_positions()?;
     let (position_ids, actual_var): (Vec<String>, Vec<f64>) = decomposition
         .var_contributions
         .iter()
@@ -273,7 +282,7 @@ pub fn evaluate_risk_budget_from_decomposition(
         &actual_var,
         target_var_share,
         decomposition.portfolio_var,
-        utilization_threshold.unwrap_or(DEFAULT_UTILIZATION_THRESHOLD),
+        utilization_threshold,
     )
 }
 
@@ -350,11 +359,7 @@ mod tests {
                 .eq(targets.iter().map(|(id, _)| *id))
         );
         let target_share: Vec<f64> = targets.iter().map(|(_, pct)| *pct).collect();
-        evaluate_risk_budget_from_decomposition(
-            decomposition,
-            &target_share,
-            Some(utilization_threshold),
-        )
+        evaluate_risk_budget_from_decomposition(decomposition, &target_share, utilization_threshold)
     }
 
     /// S18 (F4-9). A position with no budget (target 0) that uses none
@@ -419,7 +424,7 @@ mod tests {
 
         let targets = [("A", 0.33), ("B", 0.34), ("C", 0.33)];
 
-        let result = evaluate(&targets, DEFAULT_UTILIZATION_THRESHOLD, &decomp)?;
+        let result = evaluate(&targets, 1.2, &decomp)?;
 
         // Position A: actual 40/100 = 40%, target 33% => over-budget.
         let a_entry = result
@@ -518,7 +523,7 @@ mod tests {
         let weights = [1.0, 0.2];
         let covariance = [0.04, -0.03, -0.03, 0.09];
         let ids = [String::from("A"), String::from("B")];
-        let decomp = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+        let decomp = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
         // B is a hedge: its component VaR carries the opposite sign of the
         // portfolio VaR.
@@ -537,7 +542,7 @@ mod tests {
         );
 
         let targets = [("A", 0.9), ("B", 0.1)];
-        let result = evaluate(&targets, DEFAULT_UTILIZATION_THRESHOLD, &decomp)?;
+        let result = evaluate(&targets, 1.2, &decomp)?;
 
         let a_entry = result
             .positions
@@ -602,7 +607,7 @@ mod tests {
 
         let targets = [("A", 0.5), ("B", 0.5), ("C", 0.5)];
 
-        let result = evaluate(&targets, DEFAULT_UTILIZATION_THRESHOLD, &decomp);
+        let result = evaluate(&targets, 1.2, &decomp);
         assert!(result.is_err());
     }
 
@@ -612,7 +617,7 @@ mod tests {
             &["A".to_string(), "B".to_string()],
             &[0.6, 0.4],
             &[0.04, 0.0, 0.0, 0.01],
-            None,
+            0.95,
             false,
         )?;
         let joined = evaluate_risk_budget(
@@ -623,20 +628,19 @@ mod tests {
             ],
             &[0.5, 0.5],
             decomposition.portfolio_var,
-            DEFAULT_UTILIZATION_THRESHOLD,
+            1.2,
         )?;
-        let result = evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], None)?;
+        let result = evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], 1.2)?;
         assert_eq!(
             serde_json::to_value(&result).expect("serializes"),
             serde_json::to_value(&joined).expect("serializes")
         );
         assert_eq!(result.positions[0].position_id.as_str(), "A");
 
-        let strict =
-            evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], Some(0.01))?;
+        let strict = evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], 0.01)?;
         assert!(strict.has_breach);
 
-        let err = evaluate_risk_budget_from_decomposition(&decomposition, &[1.0], None)
+        let err = evaluate_risk_budget_from_decomposition(&decomposition, &[1.0], 1.2)
             .expect_err("one target per position");
         assert!(err.to_string().contains("target_var_share length"));
         Ok(())
@@ -649,7 +653,7 @@ mod tests {
             &[40.0, 60.0],
             &[0.5, 0.5],
             100.0,
-            DEFAULT_UTILIZATION_THRESHOLD,
+            1.2,
         )
         .expect_err("duplicate ids must be rejected");
         assert!(
@@ -665,7 +669,7 @@ mod tests {
             &[40.0],
             &[0.5, 0.5],
             100.0,
-            DEFAULT_UTILIZATION_THRESHOLD,
+            1.2,
         )
         .expect_err("actual_var length mismatch must be rejected");
         assert!(
@@ -679,7 +683,7 @@ mod tests {
             &[40.0, 60.0],
             &[1.0],
             100.0,
-            DEFAULT_UTILIZATION_THRESHOLD,
+            1.2,
         )
         .expect_err("target_var_share length mismatch must be rejected");
         assert!(
@@ -718,11 +722,11 @@ mod tests {
         let covariance = [0.04, 0.01, 0.005, 0.01, 0.09, 0.02, 0.005, 0.02, 0.0625];
         let ids = [String::from("A"), String::from("B"), String::from("C")];
 
-        let decomp = parametric_var_decomposition(&ids, &weights, &covariance, Some(0.95), false)?;
+        let decomp = parametric_var_decomposition(&ids, &weights, &covariance, 0.95, false)?;
 
         let targets = [("A", 0.33), ("B", 0.34), ("C", 0.33)];
 
-        let result = evaluate(&targets, DEFAULT_UTILIZATION_THRESHOLD, &decomp)?;
+        let result = evaluate(&targets, 1.2, &decomp)?;
 
         assert_eq!(result.positions.len(), 3);
 

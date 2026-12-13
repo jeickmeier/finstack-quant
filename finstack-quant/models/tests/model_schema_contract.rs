@@ -5,7 +5,7 @@
 //! `[data, nrows, ncols]` tuple), `SmallVec` state vectors and date adapters.
 //! Each value is serialized, validated against the schema the registry
 //! publishes for its type (a root artifact or a `$defs` entry of one) and read
-//! back.
+//! back for inputs. Read-only outputs have serialization checks only.
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_models::credit::migration::{
@@ -138,21 +138,108 @@ fn raw_parameter_wires_validate_against_their_schemas() {
 }
 
 #[test]
-fn bangia_ratio_is_required_and_nullable_in_the_schema() {
-    for var in [0.0, -1e-16] {
-        let result = lvar_bangia(var, 0.02, 0.0, 0.99, 100.0).expect("valid adjustment");
-        assert_wire_matches_schema("LvarBangiaScalar", &result);
+fn liquidity_output_schemas_require_nullable_ratios_and_distinguish_capacity() {
+    use finstack_quant_models::liquidity::{KyleLambdaModel, TradeParams, days_to_liquidate};
+
+    let model = KyleLambdaModel::new(1.0).unwrap();
+    for (schema, key, values) in [
+        (
+            "LvarBangiaScalar",
+            "lvar_ratio",
+            [0.0, -1e-16]
+                .map(|var| serde_json::to_value(lvar_bangia(var, 100.0, 0.02).unwrap()).unwrap()),
+        ),
+        (
+            "ImpactEstimate",
+            "cost_bp",
+            [0.0, 100.0].map(|q| {
+                let trade = TradeParams::new(q, 1.0, 0.0, 100.0).unwrap();
+                serde_json::to_value(model.estimate_cost(&trade).unwrap()).unwrap()
+            }),
+        ),
+    ] {
+        let validator = jsonschema::options()
+            .build(&schema_for(schema))
+            .expect("schema");
+        for (i, mut value) in values.into_iter().enumerate() {
+            assert_eq!(value[key].is_null(), i == 0);
+            assert!(validator.is_valid(&value));
+            value.as_object_mut().unwrap().remove(key);
+            assert!(!validator.is_valid(&value));
+        }
     }
     let validator = jsonschema::options()
-        .build(&schema_for("LvarBangiaScalar"))
-        .expect("schema compiles");
-    assert!(!validator.is_valid(&json!({"var": 0.0, "spread_cost": 1.0, "lvar": -1.0})));
+        .build(&schema_for("LiquidationHorizon"))
+        .expect("capacity schema");
+    for adv in [0.0, 100.0] {
+        let days = days_to_liquidate(1.0, adv, 0.5).unwrap();
+        assert!(validator.is_valid(&serde_json::to_value(days).unwrap()));
+    }
+    assert!(!validator.is_valid(&json!({"kind": "finite"})));
+    assert!(!validator.is_valid(&json!({"kind": "no_capacity", "days": 1.0})));
+}
+
+#[test]
+fn liquidity_input_schemas_enforce_positive_quotes_clocks_and_coefficients() {
+    let profile = json!({
+        "instrument_id":"AC", "bid":1.0, "ask":1.0, "avg_daily_volume":0.0,
+        "observation_days":1, "spread_volatility":{"kind":"absolute", "value":0.0},
+    });
+    let trade = json!({
+        "quantity":-1.0, "horizon_days":1.0, "daily_volatility":0.0, "reference_price":1.0
+    });
+    let ac = json!({"gamma":0.0, "eta":1.0, "delta":1.0});
+    for (name, wire, invalid) in [
+        (
+            "LiquidityProfile",
+            profile,
+            vec![
+                ("bid", json!(0.0)),
+                ("ask", json!(-1.0)),
+                ("avg_daily_volume", json!(-1.0)),
+                ("observation_days", json!(0)),
+            ],
+        ),
+        (
+            "TradeParams",
+            trade,
+            vec![
+                ("horizon_days", json!(0.0)),
+                ("daily_volatility", json!(-1.0)),
+                ("reference_price", json!(0.0)),
+            ],
+        ),
+        (
+            "AlmgrenChrissModel",
+            ac,
+            vec![
+                ("gamma", json!(-1.0)),
+                ("eta", json!(0.0)),
+                ("delta", json!(0.0)),
+                ("delta", json!(1.01)),
+            ],
+        ),
+        (
+            "KyleLambdaModel",
+            json!({"lambda": 0.0}),
+            vec![("lambda", json!(-1.0))],
+        ),
+    ] {
+        let validator = jsonschema::options()
+            .build(&schema_for(name))
+            .expect("schema");
+        assert!(validator.is_valid(&wire));
+        for (field, value) in invalid {
+            let mut bad = wire.clone();
+            bad[field] = value;
+            assert!(!validator.is_valid(&bad), "{name} accepted {bad}");
+        }
+    }
 }
 
 #[test]
 fn liquidity_profile_and_path_point_validate_against_their_schemas() {
-    let profile =
-        LiquidityProfile::new("BOND-1", 100.0, 99.5, 100.5, 1.0e6, 0.02).expect("profile");
+    let profile = LiquidityProfile::new("BOND-1", 99.5, 100.5, 1.0e6, 20, None).expect("profile");
     assert_wire_matches_schema("LiquidityProfile", &profile);
     let mut unknown = serde_json::to_value(&profile).expect("serialize");
     unknown["typo"] = json!(1);
@@ -233,41 +320,89 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
 }
 
 #[test]
-fn optimal_toggle_schema_matches_constructor_bounds() {
-    use finstack_quant_models::credit::ToggleExerciseModel;
+fn equity_comparison_schema_and_restoration_reject_invalid_controls() {
+    use finstack_quant_models::credit::{EquityComparisonParams, ToggleExerciseModel};
+    let params = EquityComparisonParams {
+        paths: 1,
+        steps: 4,
+        asset_vol: 0.0,
+        risk_free_rate: -0.01,
+        horizon: 1.0,
+        seed: u64::MAX,
+        stream: 2,
+        work_budget: 4,
+    };
+    let model = ToggleExerciseModel::equity_comparison(params).expect("valid comparison");
+    assert_wire_matches_schema("ToggleExerciseModel", &model);
     let validator = jsonschema::options()
         .build(&schema_for("ToggleExerciseModel"))
         .expect("schema");
-    let model = ToggleExerciseModel::optimal(1, 0.0, -0.01, 1.0).unwrap();
-    let wire = serde_json::to_value(&model).unwrap();
-    assert!(validator.is_valid(&wire));
+    let wire = serde_json::to_value(&model).expect("wire");
     for (field, invalid) in [
-        ("nested_paths", json!(0)),
+        ("paths", json!(0)),
+        ("steps", json!(0)),
         ("asset_vol", json!(-0.1)),
         ("horizon", json!(0.0)),
+        ("seed", json!(2)),
+        ("stream", json!("bad")),
+        ("work_budget", json!(0)),
+        ("equity_discount_rate", json!(0.03)),
     ] {
-        let mut payload = wire.clone();
-        payload["optimal_exercise"][field] = invalid;
-        assert!(!validator.is_valid(&payload), "{field} should be rejected");
+        let mut invalid_wire = wire.clone();
+        invalid_wire["equity_comparison"][field] = invalid;
+        assert!(!validator.is_valid(&invalid_wire), "{field}");
+        assert!(serde_json::from_value::<ToggleExerciseModel>(invalid_wire).is_err());
     }
 }
 
 #[test]
-fn optimal_toggle_schema_and_serde_reject_the_removed_discount_rate() {
-    use finstack_quant_models::credit::{OptimalToggle, ToggleExerciseModel};
-    let model = ToggleExerciseModel::optimal(100, 0.3, 0.03, 1.0).expect("valid optimal toggle");
-    assert_wire_matches_schema("ToggleExerciseModel", &model);
-    let mut wire = serde_json::to_value(&model).expect("serialize");
-    assert!(
-        wire["optimal_exercise"]
-            .get("equity_discount_rate")
-            .is_none()
-    );
-    wire["optimal_exercise"]["equity_discount_rate"] = json!(1000.0);
-    assert!(serde_json::from_value::<ToggleExerciseModel>(wire.clone()).is_err());
-    assert!(serde_json::from_value::<OptimalToggle>(wire["optimal_exercise"].clone()).is_err());
-    let validator = jsonschema::options()
-        .build(&schema_for("ToggleExerciseModel"))
-        .expect("schema");
-    assert!(!validator.is_valid(&wire));
+fn sobol_profile_and_unavailable_inference_match_wire_contracts() {
+    use finstack_quant_models::monte_carlo::pricer::path_dependent::{
+        SobolConstruction, SobolProfile,
+    };
+    use finstack_quant_models::monte_carlo::results::{MoneyEstimate, Sampling};
+
+    let profile = SobolProfile {
+        seed: u64::MAX,
+        replicates: 3,
+        points_per_replicate: 4,
+        construction: SobolConstruction::BrownianBridge,
+    };
+    assert_wire_matches_schema("SobolProfile", &profile);
+    let sampling = Sampling::Sobol {
+        profile,
+        times: vec![0.0, 0.5, 1.0],
+        use_parallel: false,
+        replicate_std_dev: 0.25,
+    };
+    assert_wire_matches_schema("Sampling", &sampling);
+    let mut wire = json!({
+        "mean":{"amount":"2","currency":"USD"}, "stderr":null, "ci_95":null,
+        "num_paths":3, "num_simulated_paths":12, "sampling":sampling,
+    });
+    let result: MoneyEstimate = serde_json::from_value(wire.clone()).expect("valid Sobol wire");
+    assert_wire_matches_schema("MoneyEstimate", &result);
+    for key in ["sampling", "stderr", "ci_95"] {
+        let mut omitted = wire.clone();
+        omitted.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<MoneyEstimate>(omitted.clone()).is_err());
+        assert!(
+            !jsonschema::options()
+                .build(&schema_for("MoneyEstimate"))
+                .unwrap()
+                .is_valid(&omitted)
+        );
+    }
+    for (key, bad) in [
+        ("times", json!([0.0, 0.5, 0.5])),
+        ("replicate_std_dev", json!(-0.1)),
+        ("use_parallel", json!(true)),
+    ] {
+        let mut invalid = wire.clone();
+        invalid["sampling"][key] = bad;
+        assert!(serde_json::from_value::<Sampling>(invalid["sampling"].clone()).is_err());
+        assert!(serde_json::from_value::<MoneyEstimate>(invalid).is_err());
+    }
+    wire["sampling"]["profile"]["points_per_replicate"] = json!(5);
+    assert!(serde_json::from_value::<MoneyEstimate>(wire).is_err());
 }

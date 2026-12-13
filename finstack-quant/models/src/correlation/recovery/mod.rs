@@ -39,6 +39,7 @@ mod tests;
 
 use super::error::Result;
 pub(crate) use constant::ConstantRecovery;
+pub(super) use constant::fixed_loss_amount;
 pub(crate) use correlated::CorrelatedRecovery;
 #[cfg(test)]
 pub(super) use spec::RecoverySpec;

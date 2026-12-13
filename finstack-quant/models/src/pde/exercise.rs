@@ -82,12 +82,12 @@ pub(crate) struct EarlyExercise {
     /// Intrinsic payoff value at each interior grid node.
     payoff_values: Vec<f64>,
     /// Exercise schedule (American = every time level, Bermudan = listed times).
-    pub(crate) exercise_type: ExerciseType,
+    exercise_type: ExerciseType,
 }
 
 /// Exercise schedule type.
 #[derive(Debug, Clone)]
-pub(crate) enum ExerciseType {
+enum ExerciseType {
     /// Exercisable at every time level, enforced inside each implicit solve.
     American,
     /// Exercisable only at specified times (must align with time grid).
@@ -128,14 +128,35 @@ impl EarlyExercise {
         matches!(self.exercise_type, ExerciseType::American)
     }
 
-    /// Check whether a Bermudan exercise date falls on time `t`.
-    pub(crate) fn is_exercise_time(&self, t: f64) -> bool {
-        match &self.exercise_type {
-            ExerciseType::American => true,
-            ExerciseType::Bermudan { exercise_times } => {
-                exercise_times.iter().any(|&et| (et - t).abs() < 1e-10)
-            }
+    /// Mark the receiving steps once, using exact equality on the descending
+    /// time grid. Maturity is the initial payoff, never a receiving step.
+    pub(super) fn bermudan_steps(&self, levels: &[f64]) -> Result<Vec<bool>> {
+        let ExerciseType::Bermudan { exercise_times } = &self.exercise_type else {
+            return Err(Error::Validation(
+                "American exercise uses the penalty solve".into(),
+            ));
+        };
+        if exercise_times.is_empty() {
+            return Err(Error::Validation(
+                "Bermudan exercise requires at least one receiving time".into(),
+            ));
         }
+        let receiving = &levels[1..];
+        let mut selected = vec![false; receiving.len()];
+        for &time in exercise_times {
+            let index = receiving.partition_point(|&level| level > time);
+            if !time.is_finite()
+                || !(0.0..levels[0]).contains(&time)
+                || receiving.get(index) != Some(&time)
+                || selected[index]
+            {
+                return Err(Error::Validation(format!(
+                    "Bermudan exercise time {time} must be a distinct exact PDE time grid knot in [0, maturity)"
+                )));
+            }
+            selected[index] = true;
+        }
+        Ok(selected)
     }
 
     /// Check the obstacle shape before any state is changed.
@@ -302,9 +323,12 @@ mod tests {
     #[test]
     fn bermudan_respects_schedule() {
         let exercise = EarlyExercise::bermudan(vec![1.0, 1.0, 1.0], vec![0.5, 1.0]);
-        assert!(exercise.is_exercise_time(0.5));
-        assert!(exercise.is_exercise_time(1.0));
-        assert!(!exercise.is_exercise_time(0.75));
+        assert_eq!(
+            exercise
+                .bermudan_steps(&[1.25, 1.0, 0.75, 0.5, 0.0])
+                .unwrap(),
+            [true, false, true, false]
+        );
     }
 
     #[test]

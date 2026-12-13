@@ -3,13 +3,13 @@
 //! Mirrors `finstack-quant-py/src/bindings/models/monte_carlo/`: Heston and
 //! GBM convenience pricers, path simulation for the built-in processes (Markov
 //! and path-dependent) and finite-difference Greeks. Estimates cross the boundary as the canonical
-//! Rust `MoneyEstimate` / `Estimate` serde objects, and simulated paths as the
+//! Rust `MoneyEstimate`, `Estimate` and `FiniteDiffEstimate` serde objects, and simulated paths as the
 //! `PathSummary` object. Closed-form Black-Scholes references live in
 //! `models.bsPrice`; `simulatePaths` selects a process and discretization by
 //! spec, while the process, discretization and RNG types remain Rust-only.
 
 use crate::utils::input::{
-    from_js_json, js_opt_bool, js_opt_currency, js_opt_string, js_opt_u64, js_opt_uint, js_u64,
+    from_js_json, js_opt_bool, js_opt_currency, js_opt_u64, js_opt_uint, js_u64, opt_from_js_json,
 };
 
 use crate::utils::{to_js_err, to_js_value};
@@ -108,44 +108,40 @@ pub fn simulate_paths(
 ///
 /// Twin of the Rust and Python `MoneyEstimate.relative_stderr`.
 /// @param estimate - `MoneyEstimate` object or JSON, as returned by the pricing functions of this namespace.
-/// @returns The relative standard error; `Infinity` when the mean is numerically zero.
+/// @returns Standard error divided by absolute mean, or null for zero mean, unavailable inference or an unrepresentable ratio.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if `estimate` is malformed.
-#[wasm_bindgen(js_name = relativeStderr)]
+#[wasm_bindgen(js_name = relativeStderr, unchecked_return_type = "number | null")]
 pub fn relative_stderr(
     #[wasm_bindgen(unchecked_param_type = "MoneyEstimate | string")] estimate: JsValue,
-) -> Result<f64, JsValue> {
+) -> Result<JsValue, JsValue> {
     let estimate: MoneyEstimate = from_js_json(&estimate, "estimate")?;
-    Ok(estimate.relative_stderr())
+    to_js_value(&estimate.relative_stderr())
 }
 
-/// Monte Carlo finite-difference delta of a GBM European option under common random numbers.
+/// Estimate the endpoint secant of a unit European payoff on one exact GBM step.
 ///
-/// The up and down valuations share each path's random draws; the estimate
-/// is the mean of the per-path central differences and `stderr` is their
-/// paired (common-random-number) standard error.
-/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
-/// @returns The `Estimate` object for delta (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
+/// Every represented spot reuses the same draws. The 95% Student-t interval
+/// covers conditional sampling uncertainty. It excludes model and bump errors.
+/// Constant groups give a point interval even when a rare crossing was missed.
+/// @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
+/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+/// @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
 ///
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const delta = models.monteCarlo.finiteDiffDelta({
-///   spot: 100, strike: 100, rate: 0.05,
-///   dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0,
-///   option_type: "call", num_paths: 2000, seed: "42", num_steps: 16,
+/// const estimate = models.monteCarlo.finiteDiffDelta({
+///   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, volatility: 0.2,
+///   time_to_expiry: 1, option_type: "call", currency: "USD", bump_fraction: 0.01,
+///   num_paths: 2000, seed: "42", antithetic: true, use_parallel: false,
 /// });
-/// console.log(delta.mean, delta.stderr);
+/// console.log(estimate.mean, estimate.ci_95[0], estimate.ci_95[1]);
 /// ```
-///
-/// # Errors
-///
-/// Throws a `validation` error if `spec` does not match `GbmEuropeanFdSpec`,
-/// an input is non-finite or out of range or the currency code is unknown.
-#[wasm_bindgen(js_name = finiteDiffDelta, unchecked_return_type = "generated.models.Estimate")]
+#[wasm_bindgen(js_name = finiteDiffDelta, unchecked_return_type = "generated.models.FiniteDiffEstimate")]
 pub fn finite_diff_delta(
     #[wasm_bindgen(unchecked_param_type = "generated.models.GbmEuropeanFdSpec | string")]
     spec: JsValue,
@@ -154,19 +150,27 @@ pub fn finite_diff_delta(
     to_js_value(&gbm_european::finite_diff_delta(spec).map_err(to_js_err)?)
 }
 
-/// Monte Carlo finite-difference gamma of a GBM European option under common random numbers.
+/// Estimate the three-point quadratic curvature of a unit European payoff on one exact GBM step.
 ///
-/// The three stencil valuations share each path's random draws; the estimate
-/// is the mean of the per-path second differences and `stderr` is their
-/// paired (common-random-number) standard error.
-/// @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
-/// @returns The `Estimate` object for gamma (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
+/// Every represented spot reuses the same draws. The 95% Student-t interval
+/// covers conditional sampling uncertainty. It excludes model and bump errors.
+/// Constant groups give a point interval even when a rare crossing was missed.
+/// @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
+/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+/// @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
 ///
-/// # Errors
-///
-/// Throws a `validation` error if `spec` does not match `GbmEuropeanFdSpec`,
-/// an input is non-finite or out of range or the currency code is unknown.
-#[wasm_bindgen(js_name = finiteDiffGamma, unchecked_return_type = "generated.models.Estimate")]
+/// @example
+/// ```typescript
+/// import init, { models } from "finstack-quant-wasm";
+/// await init();
+/// const estimate = models.monteCarlo.finiteDiffGamma({
+///   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, volatility: 0.2,
+///   time_to_expiry: 1, option_type: "call", currency: "USD", bump_fraction: 0.01,
+///   num_paths: 2000, seed: "42", antithetic: true, use_parallel: false,
+/// });
+/// console.log(estimate.mean, estimate.ci_95[0], estimate.ci_95[1]);
+/// ```
+#[wasm_bindgen(js_name = finiteDiffGamma, unchecked_return_type = "generated.models.FiniteDiffEstimate")]
 pub fn finite_diff_gamma(
     #[wasm_bindgen(unchecked_param_type = "generated.models.GbmEuropeanFdSpec | string")]
     spec: JsValue,
@@ -234,7 +238,7 @@ impl JsEuropeanPricer {
     /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
     /// @param timeGrid - Object or JSON text specifying a uniform grid with positive `num_steps` or strictly increasing `times` in years, starting at zero and ending at market expiry.
     /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
-    /// @returns Discounted price, sampling standard error, 95% confidence interval and path counts.
+    /// @returns Discounted price, sampling standard error, 95% confidence bounds and path counts.
     /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
     #[wasm_bindgen(js_name = priceGbm, unchecked_return_type = "MoneyEstimate")]
     pub fn price_gbm(
@@ -280,7 +284,7 @@ pub struct JsPathDependentPricer {
 }
 
 wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
-    /// Number of Monte Carlo paths.
+    /// Configured Philox estimator count or total Sobol point count.
     num_paths as numPaths -> usize = s.inner.config().num_paths;
     /// Seed of the random streams, as a decimal string.
     seed -> String = s.inner.config().seed.to_string();
@@ -288,27 +292,17 @@ wasm_getters!(JsPathDependentPricer, PathDependentPricer |s| {
     use_parallel as useParallel -> bool = s.inner.config().use_parallel;
     /// Whether antithetic variates are used.
     antithetic -> bool = s.inner.config().antithetic;
-    /// Whether Sobol quasi-random numbers are used.
-    use_sobol as useSobol -> bool = s.inner.config().use_sobol;
-    /// Whether paths are built by Brownian bridge.
-    use_brownian_bridge as useBrownianBridge -> bool = s.inner.config().use_brownian_bridge;
 });
 
 #[wasm_bindgen(js_class = PathDependentPricer)]
 impl JsPathDependentPricer {
-    /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
-    /// @param numPaths - Optional path budget from 2 to 10,000,000. Each antithetic pair counts once. Omission uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer or a decimal string. Omitted uses the registry default.
-    /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
-    /// @param antithetic - Optional; use antithetic variates. Omitted keeps the Rust configuration default.
-    /// @param useSobol - Optional; use Sobol quasi-random numbers. Omitted keeps the Rust configuration default.
-    /// @param useBrownianBridge - Build paths by Brownian bridge. Requires Sobol sampling and defaults to true with Sobol and false otherwise.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the configuration is invalid, for example
-    /// an invalid path count, Sobol combined with antithetic variates or
-    /// parallel execution, or a Brownian bridge without Sobol.
+    /// Choose Philox pricing with registry defaults or an explicit Sobol profile.
+    /// @param numPaths - Optional budget from 2 to 10,000,000. Omission uses the Philox default or the total Sobol point count. Each antithetic pair counts once.
+    /// @param seed - Optional safe integer or decimal string. Omission uses the Philox default or the explicit Sobol root seed.
+    /// @param useParallel - Optional request for threaded execution. WebAssembly runs serially. Omission uses the Philox default or false for Sobol, which rejects true.
+    /// @param antithetic - Optional request for antithetic pairs. Omission uses the Philox default or false for Sobol, which rejects true.
+    /// @param sobol - Optional serial Sobol profile or JSON for Asian GBM on 1–40 intervals. Set an explicit decimal seed, construction, 2–16 replicates and a positive power of two points per replicate. A repeated seed or path count must match the profile. At most 10,000,000 points in total.
+    /// @throws TypeError for non-JSON input and FinstackError for an invalid profile, path budget or conflicting Philox arguments.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
@@ -317,30 +311,33 @@ impl JsPathDependentPricer {
         #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
         use_parallel: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "boolean")] antithetic: Option<JsValue>,
-        #[wasm_bindgen(js_name = "useSobol", unchecked_optional_param_type = "boolean")] use_sobol: Option<JsValue>,
-        #[wasm_bindgen(
-            js_name = "useBrownianBridge",
-            unchecked_optional_param_type = "boolean"
-        )]
-        use_brownian_bridge: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "generated.models.SobolProfile | string")]
+        sobol: Option<JsValue>,
     ) -> Result<JsPathDependentPricer, JsValue> {
         convenience::path_dependent_pricer(
             js_opt_uint(num_paths.as_ref(), "numPaths")?,
             js_opt_u64(seed.as_ref(), "seed")?,
             js_opt_bool(use_parallel.as_ref(), "useParallel")?,
             js_opt_bool(antithetic.as_ref(), "antithetic")?,
-            js_opt_bool(use_sobol.as_ref(), "useSobol")?,
-            js_opt_bool(use_brownian_bridge.as_ref(), "useBrownianBridge")?,
+            opt_from_js_json(sobol.as_ref(), "sobol")?,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
+    }
+
+    /// Explicit Sobol integration profile for this run, or null for Philox.
+    /// @returns Seed, replicate count, dyadic point count and path construction, or null.
+    /// @throws FinstackError if serialization fails.
+    #[wasm_bindgen(getter, unchecked_return_type = "generated.models.SobolProfile | null")]
+    pub fn sobol(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.inner.config().sobol)
     }
 
     /// Price a scheduled arithmetic or geometric Asian option under GBM.
     /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
     /// @param settings - Object or JSON text with `time_grid` in years from zero to expiry, `averaging` ("arithmetic" or "geometric"), ordered `fixings` (steps from zero through the final grid index) and `history` of finite observed levels in strike units (nonnegative for geometric averaging). Each fixing contributes spot at `step` times its positive `multiplier` once, including repeated steps. Use [] for no history.
     /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
-    /// @returns Discounted price, sampling standard error, 95% confidence interval and path counts.
+    /// @returns Discounted price, sampling design and counts. Sobol returns the descriptive standard deviation of replicate means and null standard error and confidence interval.
     /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
     #[wasm_bindgen(js_name = priceAsian, unchecked_return_type = "MoneyEstimate")]
     pub fn price_asian(
@@ -408,7 +405,19 @@ impl JsPathDependentPricer {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const pricer = new models.monteCarlo.LsmcPricer(10000, 42, false, 50);
+/// const pricer = new models.monteCarlo.LsmcPricer({
+///     time_grid: {type: 'uniform', expiry: 1.0, num_steps: 20},
+///     exercise_at_start: true,
+///     training_paths: 2000,
+///     num_paths: 2000,
+///     seed: '42',
+///     antithetic: true,
+///     use_parallel: false,
+///     basis_degree: 2,
+///     rank_tolerance: 1e-10,
+///     max_iterations: 100,
+///     currency: 'USD',
+/// });
 /// const put = pricer.priceAmerican(
 ///   { spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0, option_type: "put" },
 /// );
@@ -421,143 +430,69 @@ pub struct JsLsmcPricer {
 }
 
 wasm_getters!(JsLsmcPricer, LsmcPricer |s| {
-    /// Number of Monte Carlo paths.
-    num_paths as numPaths -> usize = s.inner.pricer().config().num_paths;
-    /// Seed of the random streams, as a decimal string.
-    seed -> String = s.inner.pricer().config().seed.to_string();
-    /// Whether paths run on the thread pool on native targets.
-    use_parallel as useParallel -> bool = s.inner.pricer().config().use_parallel;
-    /// Whether antithetic variates are used.
-    antithetic -> bool = s.inner.pricer().config().antithetic;
-    /// Default regression basis name.
-    basis -> String = s.inner.basis().as_str().to_owned();
-    /// Default highest polynomial degree of the regression basis.
-    basis_degree as basisDegree -> usize = s.inner.basis_degree();
+    /// Independent groups reserved for fitting the policy.
+    training_paths as trainingPaths -> usize = s.inner.settings().training_paths;
+    /// Independent groups reserved for valuing the frozen policy.
+    num_paths as numPaths -> usize = s.inner.settings().num_paths;
+    /// Root seed of the disjoint streams as a decimal string.
+    seed -> String = s.inner.settings().seed.to_string();
+    /// Whether path simulation runs in parallel. Always false on WASM.
+    use_parallel as useParallel -> bool = s.inner.settings().use_parallel;
+    /// Whether each independent group contains an antithetic pair.
+    antithetic -> bool = s.inner.settings().antithetic;
+    /// Maximum degree of the strike-centered polynomial, zero through four.
+    basis_degree as basisDegree -> usize = s.inner.settings().basis_degree;
 });
 
 #[wasm_bindgen(js_class = LsmcPricer)]
 impl JsLsmcPricer {
-    /// Pricer whose omitted settings come from the Rust Monte Carlo registry.
-    /// @param numPaths - Optional number of paths; a positive safe integer. Omitted uses the registry default.
-    /// @param seed - Optional seed of the random streams, as a safe integer or a decimal string. Omitted uses the registry default.
-    /// @param useParallel - Optional; run paths on the thread pool. WebAssembly always runs sequentially with identical results. Omitted uses the registry default.
-    /// @param numSteps - Optional number of exercise dates between 0 and expiry. Omitted uses the registry default.
-    /// @param basis - Optional regression basis name, `"laguerre"` or `"polynomial"`. Omitted uses the registry default.
-    /// @param basisDegree - Optional highest polynomial degree of the regression basis. Omitted uses the registry default.
-    /// @param antithetic - Optional; use antithetic variates. Omitted uses the registry default.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error for an unknown basis name or a zero path or
-    /// step count.
+    /// Exercise is allowed at every positive grid time and optionally at inception.
+    /// @param settings - Required LsmcSettings object or JSON text. Specify a grid in years, inception eligibility, ISO currency, decimal seed string, antithetic pairing, use_parallel false and 2 to 10 million groups per stage. Choose degree 0 through 4, a strict singular-value ratio threshold in (0, 1) and a positive SVD iteration budget.
+    /// @throws A validation error for malformed settings, invalid numerical controls, more than 100000 steps, more than 64 million spot values per stage or a workspace above 512 million bytes.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        #[wasm_bindgen(js_name = "numPaths", unchecked_optional_param_type = "number")]
-        num_paths: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "number | string")] seed: Option<JsValue>,
-        #[wasm_bindgen(js_name = "useParallel", unchecked_optional_param_type = "boolean")]
-        use_parallel: Option<JsValue>,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] basis: Option<JsValue>,
-        #[wasm_bindgen(js_name = "basisDegree", unchecked_optional_param_type = "number")]
-        basis_degree: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "boolean")] antithetic: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.LsmcSettings | string")]
+        settings: JsValue,
     ) -> Result<JsLsmcPricer, JsValue> {
-        let basis = js_opt_string(basis.as_ref(), "basis")?;
-        LsmcPricer::new(
-            js_opt_uint(num_paths.as_ref(), "numPaths")?,
-            js_opt_u64(seed.as_ref(), "seed")?,
-            js_opt_bool(use_parallel.as_ref(), "useParallel")?,
-            js_opt_uint(num_steps.as_ref(), "numSteps")?,
-            basis.as_deref(),
-            js_opt_uint(basis_degree.as_ref(), "basisDegree")?,
-            js_opt_bool(antithetic.as_ref(), "antithetic")?,
-        )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
+        LsmcPricer::new(from_js_json(&settings, "settings")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
-    /// Price an American option by Longstaff-Schwartz regression (in-sample exercise policy).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or the regression is ill-conditioned.
-    /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
-    /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
-    /// @param basisDegree - Optional basis degree for this call; omitted keeps the pricer's degree.
-    /// @returns The `LsmcResult` object with the price estimate and diagnostics of the fitted training policy.
+    /// Value the policy on the streams immediately after the training groups.
+    /// @param market - OptionMarketParams object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative decimal volatility, expiry in years matching the grid and call or put direction.
+    /// @returns Held-out LsmcResult with training diagnostics and sampling uncertainty conditional on the policy.
+    /// @throws A validation error for inconsistent inputs, an inadmissible fit or an unrepresentable result.
     #[wasm_bindgen(js_name = priceAmerican, unchecked_return_type = "generated.models.LsmcResult")]
     pub fn price_american(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] basis: Option<JsValue>,
-        #[wasm_bindgen(js_name = "basisDegree", unchecked_optional_param_type = "number")]
-        basis_degree: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
-        let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
-        let currency = js_opt_currency(currency.as_ref(), "currency")?;
-        let basis = js_opt_string(basis.as_ref(), "basis")?;
-        let basis_degree = js_opt_uint(basis_degree.as_ref(), "basisDegree")?;
-        let estimate = self
-            .inner
-            .price_american(&market, num_steps, currency, basis.as_deref(), basis_degree)
-            .map_err(to_js_err)?;
-        to_js_value(&estimate)
+        let market = from_js_json(&market, "market")?;
+        to_js_value(&self.inner.price_american(&market).map_err(to_js_err)?)
     }
 
-    /// Price an American option with an out-of-sample exercise policy: the
-    /// regression is fitted on the pricer's paths and applied to fresh paths
-    /// drawn from `pricing_seed`, removing the in-sample high bias.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range, the basis name or currency code is unknown, or `pricingSeed` equals the training seed.
-    /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-    /// @param pricingSeed - Seed of the independent pricing paths, as a safe integer or a decimal string; must differ from the pricer's seed.
-    /// @param numSteps - Optional exercise dates for this call; omitted keeps the pricer's value.
-    /// @param currency - Optional ISO-4217 code stamped on the estimate; omitted uses the registry default.
-    /// @param basis - Optional regression basis for this call; omitted keeps the pricer's basis.
-    /// @param basisDegree - Optional basis degree for this call; omitted keeps the pricer's degree.
-    /// @returns The `LsmcResult` object with the price estimate and diagnostics of the fitted training policy.
+    /// Evaluate the fitted policy on an explicit independent stream range. The policy may be suboptimal.
+    /// @param market - OptionMarketParams object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative decimal volatility, expiry in years matching the grid and call or put direction.
+    /// @param pricingStart - First pricing group under the same root seed, as a nonnegative safe integer or decimal string. The range must fit u64 and exclude all training groups.
+    /// @returns Held-out LsmcResult with the same training diagnostics for each pricing range.
+    /// @throws A validation error for overlapping or overflowing ranges, invalid inputs, an inadmissible fit or an unrepresentable result.
     #[wasm_bindgen(js_name = priceAmericanUnbiased, unchecked_return_type = "generated.models.LsmcResult")]
     pub fn price_american_unbiased(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
-        #[wasm_bindgen(js_name = "pricingSeed", unchecked_param_type = "number | string")]
-        pricing_seed: JsValue,
-        #[wasm_bindgen(js_name = "numSteps", unchecked_optional_param_type = "number")]
-        num_steps: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string")] basis: Option<JsValue>,
-        #[wasm_bindgen(js_name = "basisDegree", unchecked_optional_param_type = "number")]
-        basis_degree: Option<JsValue>,
+        #[wasm_bindgen(js_name = "pricingStart", unchecked_param_type = "number | string")]
+        pricing_start: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let market: OptionMarketParams = from_js_json(&market, "market")?;
-        let pricing_seed = js_u64(&pricing_seed, "pricingSeed")?;
-        let num_steps = js_opt_uint(num_steps.as_ref(), "numSteps")?;
-        let currency = js_opt_currency(currency.as_ref(), "currency")?;
-        let basis = js_opt_string(basis.as_ref(), "basis")?;
-        let basis_degree = js_opt_uint(basis_degree.as_ref(), "basisDegree")?;
-        let estimate = self
-            .inner
-            .price_american_unbiased(
-                &market,
-                pricing_seed,
-                num_steps,
-                currency,
-                basis.as_deref(),
-                basis_degree,
-            )
-            .map_err(to_js_err)?;
-        to_js_value(&estimate)
+        let market = from_js_json(&market, "market")?;
+        let start = js_u64(&pricing_start, "pricingStart")?;
+        to_js_value(
+            &self
+                .inner
+                .price_american_unbiased(&market, start)
+                .map_err(to_js_err)?,
+        )
     }
 }

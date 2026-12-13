@@ -60,7 +60,6 @@ impl AutocallableMcPricer {
         // date-based factors on the curve's own basis.
         let final_date = inst.expiry;
         let model_day_count = inst.day_count;
-        let t = model_day_count.year_fraction(as_of, final_date, DayCountContext::default())?;
         let discount_factor = disc_curve.df_between_dates(as_of, final_date)?;
 
         // Reference (strike-set) level S_0 for barrier and payoff ratios.
@@ -137,20 +136,13 @@ impl AutocallableMcPricer {
                     inst.id, last_obs
                 ))
             })?;
-            let payoff = AutocallablePayoff::new(AutocallableParams {
-                observation_dates: vec![],
-                autocall_barriers: vec![],
-                coupon_barriers: vec![],
-                coupons: vec![],
-                memory_coupons: inst.memory_coupons,
-                final_barrier: inst.final_barrier,
-                final_payoff_type: inst.final_payoff_type,
-                cap_level: inst.cap_level,
-                notional: inst.notional.amount(),
-                initial_spot: s0,
-                payment_df_ratios: vec![],
-            })?;
-            let redemption_ratio = payoff.final_payoff_ratio(final_fixing, past_min_spot);
+            let redemption_ratio = inst.final_payoff_type.redemption_ratio(
+                final_fixing,
+                past_min_spot,
+                s0,
+                inst.final_barrier,
+                inst.cap_level,
+            );
             let pv = (redemption_ratio + fixed_coupon_expiry_ratio)
                 * inst.notional.amount()
                 * discount_factor;
@@ -175,25 +167,16 @@ impl AutocallableMcPricer {
             .map(|&date| model_day_count.year_fraction(as_of, date, DayCountContext::default()))
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
 
-        // Bootstrap a piecewise-constant forward GBM over the autocall observation
-        // schedule (plus the final maturity) so the simulation carries the term
-        // structure of volatility and rates. A single flat-vol GBM misprices the
-        // knock-in put and the path-dependent autocall probabilities when the
-        // surface/curve is not flat; for a flat surface this reduces exactly to the
-        // previous constant-GBM process.
-        //
-        // Check points carry (model_time, date) pairs: the vol surface is
-        // sampled on the instrument clock while discount factors come from
-        // exact curve dates.
-        let mut check_points: Vec<(f64, Date)> = observation_times
+        // The last fixing closes the stochastic path. A later payment
+        // changes the discount factor only.
+        let t = *observation_times.last().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("Autocallable needs a future observation".into())
+        })?;
+        let check_points: Vec<_> = observation_times
             .iter()
             .copied()
             .zip(future_dates.iter().copied())
-            .filter(|&(ct, _)| ct > 0.0)
             .collect();
-        check_points.push((t, final_date));
-        check_points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        check_points.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-10);
         let process = bootstrap_forward_gbm(
             disc_curve.as_ref(),
             GbmVolSource {
@@ -241,11 +224,9 @@ impl AutocallableMcPricer {
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
 
-        // Identical grid to the previous constant-GBM path (uniform steps plus the
-        // observation dates as required times), so a flat surface reproduces the
-        // prior prices bit-for-bit.
         let time_grid = merged_cfg.build_time_grid(t, &observation_times)?;
 
         // Mirror `PathDependentPricer::price` (non-Sobol path) but drive
@@ -253,7 +234,6 @@ impl AutocallableMcPricer {
         let result = PiecewiseGbmMc {
             config: &merged_cfg,
             overrides: &inst.instrument_pricing_overrides,
-            instrument_id: &inst.id,
             time_grid,
             process: &process,
             initial_spot,

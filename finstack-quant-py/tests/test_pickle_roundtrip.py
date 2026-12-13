@@ -25,6 +25,7 @@ import pytest
 from finstack_quant import finstack_quant
 from finstack_quant.core.dates import StubKind
 from finstack_quant.models.factor.risk import StressAttribution
+from finstack_quant.models.liquidity import ExecutionTrajectory, ImpactEstimate, LvarBangiaScalar
 from tests.pickle_statement_fixtures import statement_pickle_values
 from tests.pickle_value_fixtures import EXTRA_PICKLE_FACTORIES
 
@@ -51,6 +52,9 @@ def _walk_classes() -> list[tuple[str, type]]:
 
 ROOT = Path(__file__).resolve().parents[2]
 _VALUE_OPERATIONS = ("__eq__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__", "to_json", "from_json")
+# Computed liquidity outputs require their original inputs to establish financial
+# consistency. Their export-only contract is tested in test_models_liquidity.
+_OUTPUT_ONLY = frozenset({ExecutionTrajectory, ImpactEstimate, LvarBangiaScalar})
 
 
 def _value_classes() -> dict[str, type]:
@@ -64,6 +68,8 @@ def _value_classes() -> dict[str, type]:
 
     values = {}
     for export, cls in _walk_classes():
+        if cls in _OUTPUT_ONLY:
+            continue
         if (
             export in wire_classes
             or cls.__name__ in schema_types
@@ -117,9 +123,12 @@ def _assert_pickle_state(value: object) -> None:
 def test_tail_breakdown_pickle_preserves_position_order() -> None:
     """An extracted tail row keeps its position IDs and usable table after pickle."""
     attribution = StressAttribution.from_json(
-        '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P2","P1"],'
-        '"position_contributions":[],"tail_scenarios":['
-        '{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]}]}'
+        '{"var_threshold":-5.0,"n_tail_scenarios":2,"tail_mass":2.0,"position_ids":["P2","P1"],'
+        '"position_contributions":['
+        '{"position_id":"P2","avg_tail_pnl":-3.0,"tail_loss_share":0.6,"worst_scenario_pnl":-3.0},'
+        '{"position_id":"P1","avg_tail_pnl":-2.0,"tail_loss_share":0.4,"worst_scenario_pnl":-2.0}],"tail_scenarios":['
+        '{"scenario_index":1,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]},'
+        '{"scenario_index":0,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]}]}'
     )
     breakdown = attribution.tail_scenarios[0]
     restored = pickle.loads(pickle.dumps(breakdown, protocol=pickle.HIGHEST_PROTOCOL))  # noqa: S301

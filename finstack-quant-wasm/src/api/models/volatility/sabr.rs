@@ -397,21 +397,24 @@ impl JsSabrSmile {
     ///
     /// # Errors
     ///
-    /// Throws a `FinstackError` (kind `validation`) if `delta` is outside
-    /// `(0, 1)`, the smile coordinates are outside the model domain, or the
-    /// strike overflows.
+    /// Throws a validation error if delta or deltaRelTol is outside (0, 1),
+    /// the strike is outside the model domain or it misses the requested tolerance.
     /// @param delta - Absolute undiscounted forward delta strictly between 0 and 1.
     /// @param isCall - `true` for call delta, `false` for absolute put delta.
-    #[wasm_bindgen(js_name = strikeFromDelta)]
-    pub fn strike_from_delta(
+    /// @param deltaRelTol - Relative tolerance in (0, 1) for the smaller delta tail at the returned strike.
+    #[wasm_bindgen(js_name = strikeFromAtmDelta)]
+    pub fn strike_from_atm_delta(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] delta: JsValue,
         #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
+        #[wasm_bindgen(js_name = "deltaRelTol", unchecked_param_type = "number")]
+        delta_rel_tol: JsValue,
     ) -> Result<f64, JsValue> {
+        let delta_rel_tol = js_f64(&delta_rel_tol, "deltaRelTol")?;
         let delta = js_f64(&delta, "delta")?;
         let is_call = js_bool(&is_call, "isCall")?;
         self.inner
-            .strike_from_delta(delta, is_call)
+            .strike_from_atm_delta(delta, is_call, delta_rel_tol)
             .map_err(to_js_err)
     }
 

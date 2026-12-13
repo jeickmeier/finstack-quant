@@ -31,6 +31,7 @@
 //!     VolatilityConvention::Lognormal,
 //!     rate_level,
 //!     1.0,
+//!     1e-12, 1e-9,
 //! )?;
 //! assert!(lognormal_vol > 0.15 && lognormal_vol < 0.25);
 //!
@@ -40,6 +41,7 @@
 //!     VolatilityConvention::Normal,
 //!     rate_level,
 //!     1.0,
+//!     1e-12, 1e-9,
 //! )?;
 //! assert!((back_to_normal - normal_vol).abs() < 1e-10);
 //! # Ok::<(), finstack_quant_core::Error>(())

@@ -12,6 +12,7 @@
 
 use finstack_quant_core::InputError;
 use finstack_quant_core::Result;
+use finstack_quant_core::validation::{require_finite_f64, validate_f64_non_negative};
 
 /// Credit Conversion Factor (CCF) for off-balance-sheet exposures.
 ///
@@ -140,48 +141,123 @@ impl EadCalculator {
         })
     }
 
-    /// Create for a fully drawn term loan (no undrawn component).
+    /// Create a fully drawn term loan with no undrawn commitment.
+    ///
+    /// # Arguments
+    ///
+    /// * `drawn` - Finite nonnegative principal in the facility currency.
     pub fn term_loan(drawn: f64) -> Result<Self> {
         Self::new(drawn, 0.0, CreditConversionFactor::full_draw())
     }
 
-    /// Compute exposure at default.
-    pub fn ead(&self) -> f64 {
-        self.drawn + self.undrawn * self.ccf.value()
+    /// Project cash exposure at default, independently of the full commitment.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the projected amount is unrepresentable.
+    pub fn ead(&self) -> Result<f64> {
+        let exposure = self.undrawn.mul_add(self.ccf.value(), self.drawn);
+        if exposure == 0.0 && self.undrawn > 0.0 && self.ccf.value() > 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "positive EAD underflowed".into(),
+            ));
+        }
+        require_finite_f64(exposure, "exposure at default")
     }
 
-    /// Compute Loan Equivalency (LEQ) given observed EAD at default.
+    /// Raw realized loan equivalency, including negative and above-one values.
     ///
-    /// LEQ = (EAD_observed - Drawn) / Undrawn
+    /// # Arguments
     ///
-    /// This is the ex-post CCF estimated from actual default data.
-    /// Returns `None` if undrawn is zero (fully drawn, LEQ undefined).
-    pub fn leq_from_observed_ead(&self, observed_ead: f64) -> Option<f64> {
-        if self.undrawn <= 0.0 {
+    /// * `observed_ead` - Finite nonnegative realized exposure in the same currency
+    ///   and on the same measurement basis as the drawn and undrawn balances.
+    ///
+    /// # Returns
+    ///
+    /// The change from drawn exposure divided by undrawn commitment, or
+    /// `None` when the facility is fully drawn.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an invalid observation or unrepresentable ratio.
+    pub fn leq_from_observed_ead(&self, observed_ead: f64) -> Result<Option<f64>> {
+        validate_f64_non_negative(observed_ead, "observed_ead")?;
+        if self.undrawn == 0.0 {
+            return Ok(None);
+        }
+        let change = observed_ead - self.drawn;
+        let leq = change / self.undrawn;
+        if leq == 0.0 && change != 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "nonzero LEQ underflowed".into(),
+            ));
+        }
+        require_finite_f64(leq, "loan equivalency").map(Some)
+    }
+
+    /// Drawn share of the commitment, or `None` for zero commitment.
+    /// Scaling keeps the fraction available even when the sum overflows.
+    pub fn utilization(&self) -> Option<f64> {
+        let total = self.drawn + self.undrawn;
+        if total == 0.0 {
             return None;
         }
-        Some((observed_ead - self.drawn) / self.undrawn)
-    }
-
-    /// Current utilization rate = drawn / (drawn + undrawn).
-    pub fn utilization(&self) -> f64 {
-        let total = self.drawn + self.undrawn;
-        if total <= 0.0 {
-            0.0
-        } else {
-            self.drawn / total
+        if total.is_finite() {
+            return Some(self.drawn / total);
         }
+        // Halving both operands suffices for any two finite balances and
+        // preserves the significands of the large components exactly.
+        let drawn = self.drawn * 0.5;
+        Some(drawn / (drawn + self.undrawn * 0.5))
     }
 
-    /// Total commitment = drawn + undrawn.
-    pub fn total_commitment(&self) -> f64 {
-        self.drawn + self.undrawn
+    /// Total drawn and undrawn cash commitment.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the sum overflows.
+    pub fn total_commitment(&self) -> Result<f64> {
+        require_finite_f64(self.drawn + self.undrawn, "total commitment")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independently_checked_amounts_preserve_scaled_utilization() {
+        let max = f64::MAX;
+        let full = EadCalculator::new(max, max, CreditConversionFactor::full_draw()).unwrap();
+        assert_eq!(full.utilization(), Some(0.5));
+        assert!(full.total_commitment().is_err());
+        assert!(full.ead().is_err());
+        let partial =
+            EadCalculator::new(max, max, CreditConversionFactor::new(0.0).unwrap()).unwrap();
+        assert_eq!(partial.ead().unwrap(), max);
+        assert_eq!(partial.utilization(), Some(0.5));
+        assert!(partial.total_commitment().is_err());
+        let large =
+            EadCalculator::new(max / 2.0, max / 2.0, CreditConversionFactor::full_draw()).unwrap();
+        assert_eq!(large.total_commitment().unwrap(), max);
+        assert_eq!(large.ead().unwrap(), max);
+    }
+
+    #[test]
+    fn observed_ead_is_validated_before_division_or_absence() {
+        for available in [0.0, f64::MIN_POSITIVE] {
+            let facility =
+                EadCalculator::new(1.0, available, CreditConversionFactor::full_draw()).unwrap();
+            for observed in [-1.0, f64::INFINITY, f64::NAN] {
+                assert!(facility.leq_from_observed_ead(observed).is_err());
+            }
+            if available == 0.0 {
+                assert_eq!(facility.leq_from_observed_ead(1.0).unwrap(), None);
+            } else {
+                assert!(facility.leq_from_observed_ead(10.0).is_err());
+            }
+        }
+    }
 
     #[test]
     fn serde_uses_checked_credit_conversion_and_exposure_construction() {
@@ -208,7 +284,7 @@ mod tests {
             let wire = serde_json::json!({"drawn": 100.0, "undrawn": 20.0, "ccf": {"ccf": ccf}});
             let restored: EadCalculator =
                 serde_json::from_value(wire.clone()).expect("valid exposure wire");
-            assert_eq!(restored.ead(), 100.0 + 20.0 * ccf);
+            assert_eq!(restored.ead().unwrap(), 100.0 + 20.0 * ccf);
             assert_eq!(
                 serde_json::to_value(restored).expect("canonical wire"),
                 wire
@@ -233,8 +309,8 @@ mod tests {
     #[test]
     fn ead_term_loan() {
         let calc = EadCalculator::term_loan(100.0).expect("valid");
-        assert!((calc.ead() - 100.0).abs() < 1e-12);
-        assert!((calc.utilization() - 1.0).abs() < 1e-12);
+        assert!((calc.ead().unwrap() - 100.0).abs() < 1e-12);
+        assert!((calc.utilization().unwrap() - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -243,9 +319,9 @@ mod tests {
             .expect("valid");
         // EAD = 60 + 40 * 0.75 = 60 + 30 = 90
         assert!(
-            (calc.ead() - 90.0).abs() < 1e-12,
+            (calc.ead().unwrap() - 90.0).abs() < 1e-12,
             "EAD = {}, expected 90.0",
-            calc.ead()
+            calc.ead().unwrap()
         );
     }
 
@@ -254,9 +330,9 @@ mod tests {
         let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
             .expect("valid");
         assert!(
-            (calc.utilization() - 0.60).abs() < 1e-12,
+            (calc.utilization().unwrap() - 0.60).abs() < 1e-12,
             "utilization = {}, expected 0.60",
-            calc.utilization()
+            calc.utilization().unwrap()
         );
     }
 
@@ -264,15 +340,18 @@ mod tests {
     fn ead_total_commitment() {
         let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
             .expect("valid");
-        assert!((calc.total_commitment() - 100.0).abs() < 1e-12);
+        assert!((calc.total_commitment().unwrap() - 100.0).abs() < 1e-12);
     }
 
     #[test]
     fn ead_leq_roundtrip() {
         let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
             .expect("valid");
-        let ead = calc.ead(); // 90
-        let leq = calc.leq_from_observed_ead(ead).expect("undrawn > 0");
+        let ead = calc.ead().unwrap(); // 90
+        let leq = calc
+            .leq_from_observed_ead(ead)
+            .unwrap()
+            .expect("undrawn > 0");
         // LEQ = (90 - 60) / 40 = 0.75 = CCF
         assert!(
             (leq - 0.75).abs() < 1e-12,
@@ -286,14 +365,14 @@ mod tests {
         let calc = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
             .expect("valid");
 
-        assert_eq!(calc.leq_from_observed_ead(120.0), Some(1.5));
-        assert_eq!(calc.leq_from_observed_ead(40.0), Some(-0.5));
+        assert_eq!(calc.leq_from_observed_ead(120.0).unwrap(), Some(1.5));
+        assert_eq!(calc.leq_from_observed_ead(40.0).unwrap(), Some(-0.5));
     }
 
     #[test]
     fn ead_leq_fully_drawn() {
         let calc = EadCalculator::term_loan(100.0).expect("valid");
-        assert!(calc.leq_from_observed_ead(100.0).is_none());
+        assert!(calc.leq_from_observed_ead(100.0).unwrap().is_none());
     }
 
     #[test]
@@ -312,15 +391,15 @@ mod tests {
         let ccf = CreditConversionFactor::new(0.50).expect("valid");
         let calc = EadCalculator::new(60.0, 40.0, ccf).expect("valid");
         // EAD = 60 + 40 * 0.50 = 80
-        assert!((calc.ead() - 80.0).abs() < 1e-12);
+        assert!((calc.ead().unwrap() - 80.0).abs() < 1e-12);
     }
 
     #[test]
     fn ead_zero_commitment() {
         let calc =
             EadCalculator::new(0.0, 0.0, CreditConversionFactor::full_draw()).expect("valid");
-        assert!((calc.ead() - 0.0).abs() < 1e-12);
-        assert!((calc.utilization() - 0.0).abs() < 1e-12);
+        assert!((calc.ead().unwrap() - 0.0).abs() < 1e-12);
+        assert_eq!(calc.utilization(), None);
     }
 
     #[test]
@@ -329,6 +408,6 @@ mod tests {
             .expect("valid");
         let json = serde_json::to_string(&calc).expect("serialize");
         let calc2: EadCalculator = serde_json::from_str(&json).expect("deserialize");
-        assert!((calc.ead() - calc2.ead()).abs() < 1e-12);
+        assert!((calc.ead().unwrap() - calc2.ead().unwrap()).abs() < 1e-12);
     }
 }

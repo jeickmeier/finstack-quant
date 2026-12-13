@@ -20,39 +20,22 @@
 //!
 //! - Li, D. X. (2000). "On Default Correlation: A Copula Function Approach." `docs/REFERENCES.md#li-2000-gaussian-copula`
 
-use super::super::capped_annual_to_monthly;
 use super::traits::StochasticDefault;
-use crate::correlation::{Copula, CopulaSpec};
+use crate::correlation::{CopulaSpec, PreparedCopula, PreparedMarginal};
+use finstack_quant_cashflows::builder::annual_to_monthly;
 
 /// Copula-based stochastic default model.
 ///
 /// Uses the shared copula infrastructure for default correlation modeling.
 ///
 /// Dispatches threshold computation based on copula type:
-/// - Gaussian/RFL/Multi-factor: Φ⁻¹(PD)
+/// - Gaussian/RFL: Φ⁻¹(PD)
 /// - Student-t: t_ν⁻¹(PD)
+#[derive(Debug)]
 pub(crate) struct CopulaBasedDefault {
-    /// Base annual CDR
-    base_cdr: f64,
-    /// Copula specification
-    copula_spec: CopulaSpec,
-    /// Asset correlation
     correlation: f64,
-    /// Precomputed default threshold for `base_cdr`
-    default_threshold: f64,
-    /// Copula instance
-    copula: Box<dyn Copula>,
-}
-
-impl std::fmt::Debug for CopulaBasedDefault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CopulaBasedDefault")
-            .field("base_cdr", &self.base_cdr)
-            .field("copula_spec", &self.copula_spec)
-            .field("correlation", &self.correlation)
-            .field("copula_model", &self.copula.model_name())
-            .finish()
-    }
+    marginal: PreparedMarginal,
+    copula: PreparedCopula,
 }
 
 impl CopulaBasedDefault {
@@ -71,22 +54,15 @@ impl CopulaBasedDefault {
         copula_spec: CopulaSpec,
         correlation: f64,
     ) -> finstack_quant_core::Result<Self> {
-        let copula = copula_spec.build().map_err(|e| {
-            finstack_quant_core::Error::Validation(format!(
-                "copula construction failed for {copula_spec:?}: {e}"
-            ))
-        })?;
-        let base_cdr = base_cdr.clamp(0.0, 1.0);
-        let base_mdr = capped_annual_to_monthly(base_cdr)?;
-        let default_threshold =
-            copula_spec.default_threshold(base_mdr.clamp(1e-10, 1.0 - 1e-10))?;
-
+        if copula_spec.is_two_factor_gaussian() {
+            return Err(finstack_quant_core::Error::Validation(
+                "pool defaults require a single systematic factor".into(),
+            ));
+        }
         Ok(Self {
-            base_cdr,
-            copula_spec,
-            correlation: correlation.clamp(0.0, 0.99),
-            default_threshold,
-            copula,
+            correlation,
+            copula: copula_spec.prepare(correlation)?,
+            marginal: copula_spec.prepare_marginal(annual_to_monthly(base_cdr)?)?,
         })
     }
 }
@@ -97,10 +73,7 @@ impl StochasticDefault for CopulaBasedDefault {
         _seasoning: u32,
         factors: &[f64],
     ) -> finstack_quant_core::Result<f64> {
-        Ok(self
-            .copula
-            .conditional_default_prob(self.default_threshold, factors, self.correlation)
-            .clamp(0.0, 1.0))
+        self.copula.condition(factors)?.probability(self.marginal)
     }
 
     fn correlation(&self) -> f64 {
@@ -108,7 +81,7 @@ impl StochasticDefault for CopulaBasedDefault {
     }
 
     fn expected_mdr(&self, _seasoning: u32) -> finstack_quant_core::Result<f64> {
-        finstack_quant_cashflows::builder::annual_to_monthly(self.base_cdr)
+        Ok(self.marginal.get_probability())
     }
 }
 
@@ -117,11 +90,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn copula_endpoints_survive_extreme_shocks() {
+        for pd in [0.0, 1.0] {
+            let model = CopulaBasedDefault::new(pd, CopulaSpec::Gaussian, 0.99).unwrap();
+            for z in [-8.0, 8.0] {
+                assert_eq!(model.conditional_mdr(12, &[z]).unwrap(), pd);
+            }
+        }
+        assert!(CopulaBasedDefault::new(-0.1, CopulaSpec::Gaussian, 0.3).is_err());
+        assert!(CopulaBasedDefault::new(0.1, CopulaSpec::Gaussian, 1.1).is_err());
+    }
+
+    #[test]
+    fn monthly_model_reuses_its_law_but_checks_every_factor_realization() {
+        for spec in [
+            CopulaSpec::student_t(5.0).unwrap(),
+            CopulaSpec::random_factor_loading(0.2).unwrap(),
+        ] {
+            let model = CopulaBasedDefault::new(0.08, spec.clone(), 0.4).unwrap();
+            let scalar = spec.build().unwrap();
+            let pd = annual_to_monthly(0.08).unwrap();
+            for factors in [[-1.0, 0.3], [0.4, 1.2], [-1.0, 0.3]] {
+                assert_eq!(
+                    model.conditional_mdr(6, &factors).unwrap(),
+                    scalar.conditional_default_prob(pd, &factors, 0.4).unwrap()
+                );
+            }
+            assert!(model.conditional_mdr(6, &[1.0]).is_err());
+            assert!(model.conditional_mdr(6, &[1.0, f64::NAN]).is_err());
+        }
+    }
+
+    #[test]
     fn test_copula_based_creation() {
         let model = CopulaBasedDefault::new(0.02, CopulaSpec::Gaussian, 0.20)
             .expect("valid Gaussian copula");
 
-        assert!((model.base_cdr - 0.02).abs() < 1e-10);
+        assert_eq!(
+            model.expected_mdr(12).unwrap(),
+            annual_to_monthly(0.02).unwrap()
+        );
         assert!((model.correlation() - 0.20).abs() < 1e-10);
     }
 

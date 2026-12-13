@@ -32,6 +32,7 @@
 //!     .expect("surface should build");
 //!
 //! let report = check_surface(&surface, &ArbitrageCheckConfig {
+//!     total_variance_abs_tol: Some(1e-10),
 //!     forward_prices: Some(vec![100.0; 3]),
 //!     ..Default::default()
 //! })?;
@@ -53,8 +54,7 @@ mod surface_acceptance;
 mod tests;
 mod types;
 
-pub use checks::CalendarProbeScope;
-pub use engine::{ArbitrageCheckConfig, DEFAULT_ARBITRAGE_TOLERANCE, check_surface};
+pub use engine::{ArbitrageCheckConfig, check_surface};
 pub use types::{
     ArbitrageReport, ArbitrageStatus, ArbitrageType, ArbitrageViolation, CheckCoverage,
     ViolationLocation,

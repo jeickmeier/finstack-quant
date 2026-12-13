@@ -6,6 +6,7 @@
 //! module holds only the serializable vocabulary stored directly on
 //! [`Bond::merton_mc_config`](crate::bond::Bond::merton_mc_config).
 
+use finstack_quant_core::{Error, Result};
 use finstack_quant_models::credit::DynamicRecoverySpec;
 use finstack_quant_models::credit::EndogenousHazardSpec;
 use finstack_quant_models::credit::ToggleExerciseModel;
@@ -29,7 +30,7 @@ use finstack_quant_models::credit::{MertonBarrierType, MertonModel};
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BarrierCrossing {
-    /// Discrete monitoring: default if `V(t_i) < B(t_i)` at time steps.
+    /// Discrete monitoring: default if `V(t_i) <= B(t_i)` at origin or any monitored node.
     Discrete,
     /// Brownian-bridge correction for continuous monitoring between steps.
     BrownianBridge,
@@ -93,10 +94,8 @@ impl Default for MertonMcCalibrationSpec {
 /// Determines how each coupon payment is handled: paid in cash, accreted
 /// to notional (PIK), split between cash and PIK, or decided dynamically
 /// by a [`ToggleExerciseModel`].
-#[derive(
-    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PikMode {
     /// Coupon paid in cash.
     Cash,
@@ -105,13 +104,116 @@ pub enum PikMode {
     /// Coupon split between cash and PIK.
     Split {
         /// Fraction paid in cash (e.g. 0.5 for 50%).
+        #[schemars(range(min = 0.0, max = 1.0))]
         cash_fraction: f64,
         /// Fraction accreted to notional.
+        #[schemars(range(min = 0.0, max = 1.0))]
         pik_fraction: f64,
     },
-    /// Deferred to the [`ToggleExerciseModel`] on the config.
-    /// Falls back to `Cash` if no toggle model is set.
-    Toggle,
+    /// Two eligible alternatives. The selected annual decimal rate replaces
+    /// the scheduled coupon rate for this payment only.
+    Toggle {
+        /// Nonnegative annual decimal rate if paid in cash.
+        #[schemars(range(min = 0.0))]
+        cash_rate: f64,
+        /// Nonnegative annual decimal rate if capitalized.
+        #[schemars(range(min = 0.0))]
+        pik_rate: f64,
+    },
+}
+
+impl PikMode {
+    /// Split a coupon between immediate payment and capitalization.
+    ///
+    /// # Arguments
+    ///
+    /// * `cash_fraction` - Fraction of the coupon paid in cash, in [0, 1].
+    /// * `pik_fraction` - Fraction added to principal, in [0, 1]. The sum must be one within 1e-10.
+    pub fn split(cash_fraction: f64, pik_fraction: f64) -> Result<Self> {
+        Self::Split {
+            cash_fraction,
+            pik_fraction,
+        }
+        .checked()
+    }
+
+    /// Authorize two alternative coupon rates for an exercise decision.
+    ///
+    /// # Arguments
+    ///
+    /// * `cash_rate` - Finite nonnegative annual decimal rate paid in cash.
+    /// * `pik_rate` - Finite nonnegative annual decimal rate capitalized into principal.
+    pub fn toggle(cash_rate: f64, pik_rate: f64) -> Result<Self> {
+        Self::Toggle {
+            cash_rate,
+            pik_rate,
+        }
+        .checked()
+    }
+
+    fn checked(self) -> Result<Self> {
+        match self {
+            Self::Split {
+                cash_fraction,
+                pik_fraction,
+            } if !(0.0..=1.0).contains(&cash_fraction)
+                || !(0.0..=1.0).contains(&pik_fraction)
+                || (cash_fraction + pik_fraction - 1.0).abs() > 1e-10 =>
+            {
+                Err(Error::Validation(
+                    "cash and PIK fractions must be non-negative and sum to one".into(),
+                ))
+            }
+            Self::Toggle {
+                cash_rate,
+                pik_rate,
+            } if !cash_rate.is_finite()
+                || cash_rate < 0.0
+                || !pik_rate.is_finite()
+                || pik_rate < 0.0 =>
+            {
+                Err(Error::Validation(
+                    "Merton toggle requires nonnegative finite cash and PIK rates".into(),
+                ))
+            }
+            _ => Ok(self),
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "PikMode", rename_all = "snake_case", deny_unknown_fields)]
+enum PikModeWire {
+    Cash,
+    Pik,
+    Split {
+        cash_fraction: f64,
+        pik_fraction: f64,
+    },
+    Toggle {
+        cash_rate: f64,
+        pik_rate: f64,
+    },
+}
+
+impl serde::Serialize for PikMode {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.checked().map_err(serde::ser::Error::custom)?;
+        PikModeWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PikMode {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        PikModeWire::deserialize(deserializer)?
+            .checked()
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 /// Time-varying PIK schedule for the MC engine.
@@ -128,19 +230,26 @@ pub enum PikMode {
 /// let uniform = PikSchedule::Uniform(PikMode::Pik);
 ///
 /// // PIK for first 2 years, then cash
-/// let stepped = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);
+/// let stepped = PikSchedule::stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)])?;
 ///
 /// // Toggle for 3 years, then mandatory cash
-/// let toggle_window = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);
+/// let toggle_window = PikSchedule::stepped(vec![(0.0, PikMode::toggle(0.08, 0.10)?), (3.0, PikMode::Cash)])?;
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PikSchedule {
     /// Same mode for all coupon dates.
     Uniform(PikMode),
     /// Step function: each `(t, mode)` entry means `mode` applies from
     /// time `t` onward. Entries must be sorted by time ascending.
-    Stepped(Vec<(f64, PikMode)>),
+    Stepped(
+        #[serde(
+            serialize_with = "serialize_steps",
+            deserialize_with = "deserialize_steps"
+        )]
+        Vec<(f64, PikMode)>,
+    ),
 }
 
 impl Default for PikSchedule {
@@ -149,22 +258,81 @@ impl Default for PikSchedule {
     }
 }
 
+fn validate_step_times(steps: &[(f64, PikMode)]) -> Result<()> {
+    if steps.iter().any(|(t, _)| !t.is_finite()) || !steps.windows(2).all(|w| w[0].0 < w[1].0) {
+        return Err(Error::Validation(
+            "PIK step times must be finite and strictly ascending".into(),
+        ));
+    }
+    Ok(())
+}
+
+// Each nested mode checks its own rates and fractions on the wire.
+fn serialize_steps<S: serde::Serializer>(
+    steps: &[(f64, PikMode)],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    validate_step_times(steps).map_err(serde::ser::Error::custom)?;
+    serde::Serialize::serialize(steps, serializer)
+}
+
+fn deserialize_steps<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Vec<(f64, PikMode)>, D::Error> {
+    let steps: Vec<_> = serde::Deserialize::deserialize(deserializer)?;
+    validate_step_times(&steps).map_err(serde::de::Error::custom)?;
+    Ok(steps)
+}
+
 impl PikSchedule {
-    /// Look up the active [`PikMode`] at time `t`.
-    pub fn mode_at(&self, t: f64) -> PikMode {
+    /// Build a schedule that pays cash before the first step.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - Strictly ascending finite year fractions from valuation paired with the
+    ///   coupon mode in force from that time, including equality.
+    pub fn stepped(steps: Vec<(f64, PikMode)>) -> Result<Self> {
+        let schedule = Self::Stepped(steps);
+        schedule.validate()?;
+        Ok(schedule)
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::Uniform(mode) => {
+                mode.checked()?;
+            }
+            Self::Stepped(steps) => {
+                validate_step_times(steps)?;
+                for (_, mode) in steps {
+                    mode.checked()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Look up the active coupon mode, including a step at the query time.
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Finite year fraction from valuation. Before the first step, coupons pay cash.
+    pub fn mode_at(&self, t: f64) -> Result<PikMode> {
+        self.validate()?;
+        if !t.is_finite() {
+            return Err(Error::Validation("PIK query time must be finite".into()));
+        }
+        Ok(self.mode_at_validated(t))
+    }
+
+    // The engine validates the entire configuration before entering its path loop.
+    pub(super) fn mode_at_validated(&self, t: f64) -> PikMode {
         match self {
             Self::Uniform(mode) => *mode,
-            Self::Stepped(steps) => {
-                let mut active = PikMode::Cash;
-                for &(step_t, mode) in steps {
-                    if t >= step_t {
-                        active = mode;
-                    } else {
-                        break;
-                    }
-                }
-                active
-            }
+            Self::Stepped(steps) => match steps.partition_point(|(time, _)| *time <= t) {
+                0 => PikMode::Cash,
+                i => steps[i - 1].1,
+            },
         }
     }
 }
@@ -181,7 +349,8 @@ pub struct MertonMcConfig {
     /// benchmark only. Fixed cash, PIK and split dates keep their contract.
     /// Without these elections a live toggle leaves loss and spread unavailable.
     pub benchmark_pik_schedule: Option<PikSchedule>,
-    /// Optional endogenous (leverage-dependent) hazard rate model.
+    /// Explicit annual leverage-intensity map required by a hazard toggle.
+    /// This map does not drive structural default.
     pub endogenous_hazard: Option<EndogenousHazardSpec>,
     /// Optional dynamic (notional-dependent) recovery rate model.
     ///
@@ -192,9 +361,11 @@ pub struct MertonMcConfig {
     /// the clamped region all contribute the same (floored/capped) recovery.
     /// No smoothed (e.g. logistic) recovery rule is applied.
     pub dynamic_recovery: Option<DynamicRecoverySpec>,
-    /// Optional toggle exercise model for PIK/cash coupon decisions.
-    /// Active only for coupon dates where [`PikSchedule`] resolves to
-    /// [`PikMode::Toggle`].
+    /// Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].
+    /// Each equity comparison advances the configured PCG stream by
+    /// `(path * leg_count + leg) * coupon_count + coupon`, all zero-based.
+    /// Nonzero volatility requires streams disjoint from the outer simulation
+    /// when seeds match. A distance trigger requires positive remaining maturity.
     pub toggle_model: Option<ToggleExerciseModel>,
     /// Time steps per year for the simulation grid.
     pub steps_per_year: usize,
@@ -304,7 +475,7 @@ impl MertonMcConfig {
     ///
     /// # Arguments
     ///
-    /// * `n` - Time steps per year; the grid is sized to end exactly at
+    /// * `n` - Positive time steps per year; the grid is sized to end exactly at
     ///   maturity.
     #[must_use]
     pub fn steps_per_year(mut self, n: usize) -> Self {
@@ -383,23 +554,47 @@ impl MertonMcConfig {
     ///
     /// # Errors
     ///
-    /// Returns a validation error for an invalid recovery rate or a benchmark
-    /// without explicit cash or PIK elections from year zero.
+    /// Returns a validation error for invalid recovery or toggle rates, a
+    /// missing exercise model, a hazard trigger without a leverage map, or a
+    /// benchmark without explicit cash or PIK elections from year zero.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         finstack_quant_core::validation::validate_f64_unit_interval(
             self.recovery_rate,
             "MertonMcConfig recovery_rate",
         )?;
+        if self.steps_per_year == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton MC requires positive steps_per_year".into(),
+            ));
+        }
+        self.pik_schedule.validate()?;
+        let has_toggle = match &self.pik_schedule {
+            PikSchedule::Uniform(mode) => matches!(mode, PikMode::Toggle { .. }),
+            PikSchedule::Stepped(steps) => steps
+                .iter()
+                .any(|(_, mode)| matches!(mode, PikMode::Toggle { .. })),
+        };
+        if has_toggle {
+            let model = self.toggle_model.as_ref().ok_or_else(|| {
+                Error::Validation("Merton toggle requires an exercise model".into())
+            })?;
+            if model.state_variable()
+                == Some(finstack_quant_models::credit::CreditStateVariable::HazardRate)
+                && self.endogenous_hazard.is_none()
+            {
+                return Err(Error::Validation(
+                    "Merton hazard trigger requires an explicit leverage-intensity map".into(),
+                ));
+            }
+        }
         if let Some(schedule) = &self.benchmark_pik_schedule {
+            schedule.validate()?;
             let elected = |mode: &PikMode| matches!(mode, PikMode::Cash | PikMode::Pik);
             let valid = match schedule {
                 PikSchedule::Uniform(mode) => elected(mode),
                 PikSchedule::Stepped(steps) => {
                     steps.first().is_some_and(|(time, _)| *time == 0.0)
-                        && steps.windows(2).all(|pair| pair[0].0 < pair[1].0)
-                        && steps
-                            .iter()
-                            .all(|(time, mode)| time.is_finite() && elected(mode))
+                        && steps.iter().all(|(_, mode)| elected(mode))
                 }
             };
             if !valid {
@@ -415,6 +610,30 @@ impl MertonMcConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pik_terms_reject_invalid_queries_and_wire_values() {
+        for mode in [
+            PikMode::Toggle {
+                cash_rate: f64::NAN,
+                pik_rate: 0.1,
+            },
+            PikMode::Split {
+                cash_fraction: 0.2,
+                pik_fraction: 0.3,
+            },
+        ] {
+            assert!(serde_json::to_value(mode).is_err());
+            assert!(PikSchedule::Uniform(mode).mode_at(1.0).is_err());
+        }
+        let unsorted = PikSchedule::Stepped(vec![(1.0, PikMode::Pik), (0.5, PikMode::Cash)]);
+        assert!(serde_json::to_value(&unsorted).is_err());
+        assert!(unsorted.mode_at(0.75).is_err());
+        assert!(PikSchedule::default().mode_at(f64::NAN).is_err());
+        let valid = PikSchedule::stepped(vec![(1.0, PikMode::Pik)]).unwrap();
+        assert_eq!(valid.mode_at(0.75).unwrap(), PikMode::Cash);
+        assert_eq!(valid.mode_at(1.0).unwrap(), PikMode::Pik);
+    }
 
     #[test]
     // schema-rejection-test

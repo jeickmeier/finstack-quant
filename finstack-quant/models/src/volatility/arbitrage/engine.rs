@@ -9,47 +9,24 @@ use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSu
 
 /// Configuration for the arbitrage detection suite.
 ///
-/// Omitted fields take their [`Default`] values. Supply `forward_prices`
-/// in expiry order for the default butterfly, calendar and local-volatility checks.
-/// Unknown fields are rejected.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// All checks are opt-in. Supply the corresponding tolerance to select a
+/// price or calendar check. At least one check must be selected.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ArbitrageCheckConfig {
-    /// Run butterfly (strike convexity) check.
+    /// Check interior Durrleman density at the observed strike knots.
     pub check_butterfly: bool,
-    /// Run calendar spread (expiry monotonicity) check.
-    pub check_calendar_spread: bool,
-    /// Run Dupire local vol density check.
+    /// Check the signs of Dupire density and time slope on strict matched support.
     pub check_local_vol_density: bool,
-    /// Check undiscounted Black call convexity and vertical-spread payoff bounds.
-    pub check_call_price_spreads: bool,
-    /// Select the forward-moneyness probes for calendar checks.
-    pub calendar_probe_scope: CalendarProbeScope,
-    /// When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
+    /// Maximum nonnegative excess of unit call premiums above sampled price constraints.
+    pub price_abs_tol: Option<f64>,
+    /// Maximum nonnegative fall in total variance at matched forward moneyness.
+    pub total_variance_abs_tol: Option<f64>,
+    /// When supplied, require each grid volatility to lie in (0, cap] in its native annualized quote units.
     pub max_volatility: Option<f64>,
     /// One finite positive forward per expiry in surface order, in the strike's units.
     /// May be omitted only when checking volatility bounds alone.
     pub forward_prices: Option<Vec<f64>>,
-    /// Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
-    pub tolerance: f64,
-}
-
-/// Default violation tolerance of every arbitrage check.
-pub const DEFAULT_ARBITRAGE_TOLERANCE: f64 = 1e-10;
-
-impl Default for ArbitrageCheckConfig {
-    fn default() -> Self {
-        Self {
-            check_butterfly: true,
-            check_calendar_spread: true,
-            check_local_vol_density: true,
-            check_call_price_spreads: false,
-            calendar_probe_scope: CalendarProbeScope::EarlierClamped,
-            max_volatility: None,
-            forward_prices: None,
-            tolerance: DEFAULT_ARBITRAGE_TOLERANCE,
-        }
-    }
 }
 
 fn validate_tolerance(tolerance: f64) -> finstack_quant_core::Result<()> {
@@ -73,9 +50,9 @@ fn validate_tolerance(tolerance: f64) -> finstack_quant_core::Result<()> {
 /// Volatility bounds alone need no forwards.
 /// Every breached criterion remains in the report. Missing probes produce an incomplete verdict.
 ///
-/// Calendar tolerances are in total-variance units. The call-price checks use
-/// `max(tolerance, 1e-12) * forward` in undiscounted premium units. This detector reports violations; it does not repair the surface or
-/// prove the absence of arbitrage between the sampled checks.
+/// The absolute tolerances apply independently in total-variance units for
+/// calendar checks and in undiscounted premium units for call-price checks.
+/// The report covers only the sampled checks and does not repair the surface.
 ///
 /// # Errors
 ///
@@ -88,14 +65,19 @@ pub fn check_surface(
     config: &ArbitrageCheckConfig,
 ) -> finstack_quant_core::Result<ArbitrageReport> {
     let needs_forwards = config.check_butterfly
-        || config.check_calendar_spread
+        || config.total_variance_abs_tol.is_some()
         || config.check_local_vol_density
-        || config.check_call_price_spreads;
+        || config.price_abs_tol.is_some();
     if needs_forwards {
         surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
         surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     }
-    validate_tolerance(config.tolerance)?;
+    for tolerance in [config.total_variance_abs_tol, config.price_abs_tol]
+        .into_iter()
+        .flatten()
+    {
+        validate_tolerance(tolerance)?;
+    }
     if config
         .max_volatility
         .is_some_and(|cap| !cap.is_finite() || cap <= 0.0)
@@ -141,7 +123,7 @@ pub fn check_surface(
 
     if config.check_butterfly {
         let mut evaluated = 0;
-        let findings = butterfly_violations(surface, forwards, config.tolerance, &mut evaluated);
+        let findings = butterfly_violations(surface, forwards, &mut evaluated);
         record(
             "butterfly_density",
             evaluated,
@@ -151,14 +133,8 @@ pub fn check_surface(
     }
 
     let mut calendar = CalendarCoverage::default();
-    if config.check_calendar_spread {
-        let findings = calendar_violations(
-            surface,
-            forwards,
-            config.tolerance,
-            config.calendar_probe_scope,
-            &mut calendar,
-        )?;
+    if let Some(tolerance) = config.total_variance_abs_tol {
+        let findings = calendar_violations(surface, forwards, tolerance, &mut calendar)?;
         record(
             "calendar_spread",
             calendar.evaluated,
@@ -168,7 +144,7 @@ pub fn check_surface(
     }
 
     if config.check_local_vol_density {
-        let probes = local_vol_probes(surface, forwards, config.tolerance);
+        let probes = local_vol_probes(surface, forwards);
         for (family, (evaluated, findings)) in ["dupire_density", "dupire_time_slope"]
             .into_iter()
             .zip(probes)
@@ -177,13 +153,15 @@ pub fn check_surface(
         }
     }
 
-    if config.check_call_price_spreads {
-        let probes = columns + columns.saturating_sub(1);
+    if let Some(tolerance) = config.price_abs_tol {
+        // One bound and one vertical per observed strike, then one convexity
+        // triple per adjacent observed pair, including the zero-strike anchor.
+        let probes = 2 * columns + columns.saturating_sub(1);
         record(
             "call_price_spreads",
             rows * probes,
-            rows * probes.max(3),
-            call_price_violations(surface, forwards, config.tolerance)?,
+            rows * probes.max(5),
+            call_price_violations(surface, forwards, tolerance)?,
         );
     }
     if let Some(cap) = config.max_volatility {

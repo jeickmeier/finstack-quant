@@ -9,7 +9,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 const STRIKE_ZERO_TOL: f64 = 1e-12;
@@ -124,7 +124,15 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
         return Money::from_model_value(unit_price * signed_notional, inst.quote_currency);
     }
 
-    let price = bs_price_unchecked(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type);
+    let price = bs_price(&OptionMarketParams {
+        spot,
+        strike: inst.strike,
+        rate: r_d,
+        dividend_yield: r_f,
+        volatility: sigma,
+        time_to_expiry: t,
+        option_type: inst.option_type,
+    })?;
     Money::from_model_value(price * signed_notional, inst.quote_currency)
 }
 
@@ -166,9 +174,6 @@ pub(crate) fn implied_vol(
         t,
         ..
     } = collect_fx_option_inputs_no_vol(input_request(inst, curves, as_of))?;
-    if t <= 0.0 {
-        return Ok(0.0);
-    }
     if spot <= 0.0 || inst.strike <= 0.0 || inst.notional.amount() <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Implied vol requires spot > 0, strike > 0, and notional > 0; got spot={spot}, strike={}, notional={}",
@@ -179,14 +184,20 @@ pub(crate) fn implied_vol(
 
     let target_unit = target_price / (inst.notional.amount() * inst.delivery.position_sign());
 
-    finstack_quant_models::closed_form::bs_implied_vol(
+    use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+    let model = OptionModel::BlackScholes {
         spot,
-        inst.strike,
-        r_d,
-        r_f,
-        t,
+        strike: inst.strike,
+        rate: r_d,
+        div_yield: r_f,
+        expiry: t,
+        is_call: inst.option_type == finstack_quant_models::types::OptionType::Call,
+        theta_days_per_year: None,
+    };
+    implied_vol(
+        &model,
         target_unit,
-        inst.option_type,
+        &IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?,
     )
 }
 
@@ -336,7 +347,8 @@ pub(crate) fn compute_greeks(
             "live FX option Greeks are unavailable at zero volatility or expiry".into(),
         )
     })?;
-    let (d1, d2) = finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f);
+    let (d1, d2) =
+        finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f)?;
     let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
     let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
     let exp_rd_t = (-r_d * t).exp();
@@ -352,7 +364,7 @@ pub(crate) fn compute_greeks(
     let delta_premium_adjusted_spot_unit = if premium_in_base {
         (inst.strike / spot) * exp_rd_t * signed_cdf_d2
     } else {
-        greeks_unit.delta
+        greeks_unit.get_delta()
     };
     let forward = spot * ((r_d - r_f) * t).exp();
     let delta_premium_adjusted_forward_unit = if premium_in_base {
@@ -374,17 +386,17 @@ pub(crate) fn compute_greeks(
             day_count.year_fraction(as_of, date, Default::default())?
         }
     };
-    let bridge_rho = spot_time * spot * greeks_unit.delta * scale * 0.0001;
+    let bridge_rho = spot_time * spot * greeks_unit.get_delta() * scale * 0.0001;
     Ok(FxOptionGreeks {
-        delta: greeks_unit.delta * scale * spot_conversion,
+        delta: greeks_unit.get_delta() * scale * spot_conversion,
         delta_forward: delta_forward_unit * scale,
         delta_premium_adjusted_spot: delta_premium_adjusted_spot_unit * scale,
         delta_premium_adjusted_forward: delta_premium_adjusted_forward_unit * scale,
-        gamma: greeks_unit.gamma * scale * spot_conversion * spot_conversion,
-        vega: greeks_unit.vega * scale,
-        theta: greeks_unit.theta * scale,
-        rho_domestic_bp: greeks_unit.rho_r * scale * delivery_scale / 100.0 - bridge_rho,
-        rho_foreign_bp: greeks_unit.rho_q * scale * delivery_scale / 100.0 + bridge_rho,
+        gamma: greeks_unit.get_gamma() * scale * spot_conversion * spot_conversion,
+        vega: greeks_unit.get_vega() * scale,
+        theta: greeks_unit.get_theta() * scale,
+        rho_domestic_bp: greeks_unit.get_rho_r() * scale * delivery_scale / 100.0 - bridge_rho,
+        rho_foreign_bp: greeks_unit.get_rho_q() * scale * delivery_scale / 100.0 + bridge_rho,
     })
 }
 

@@ -10,10 +10,10 @@
 //! # Algorithm
 //!
 //! For each Monte Carlo path:
-//! 1. Evolve asset value via GBM time steps.
-//! 2. Determine the hazard rate (endogenous or Merton-implied).
+//! 1. Merge coupon times exactly into the uniform base grid.
+//! 2. Evolve asset value by GBM over each interval's actual width.
 //! 3. Check the selected terminal or first-passage default barrier.
-//! 4. At coupon dates, apply PIK/cash toggle logic.
+//! 4. At surviving coupon dates, apply cash, PIK, split or toggle terms.
 //! 5. Compute terminal payment for surviving paths.
 //!
 //! Price uncertainty uses independent estimators. Dispersion and signed

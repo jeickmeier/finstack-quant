@@ -141,24 +141,26 @@ impl HwSwaptionCashflows {
     ///
     /// The sign lets the lattice locate the exercise boundary between nodes;
     /// flooring belongs to the level-wide exercise decision.
-    pub(crate) fn value(&self, node: HwExerciseNode<'_>, terms: HwExerciseTerms) -> f64 {
+    pub(crate) fn value(&self, node: HwExerciseNode<'_>, terms: HwExerciseTerms) -> Result<f64> {
         let HwExerciseNode {
             tree,
             step,
             index,
             discount,
         } = node;
-        let bond = |t| Ok::<_, std::convert::Infallible>(tree.bond_price(step, index, t, discount));
-        match self.exercise_terms(
+        let (_, _, moneyness, payoff_annuity) = self.exercise_terms(
             tree.time_at_step(step),
             tree.config().kappa,
             tree.config().sigma,
-            bond,
+            |t| tree.bond_price(step, index, t, discount),
             terms,
-        ) {
-            Ok((_, _, moneyness, payoff_annuity)) => moneyness * payoff_annuity * terms.notional,
-            Err(never) => match never {},
-        }
+        )?;
+        let value = moneyness * payoff_annuity * terms.notional;
+        finstack_quant_core::validation::validate_f64_finite(
+            value,
+            "Hull-White swaption exercise value",
+        )?;
+        Ok(value)
     }
 
     /// Precompute path-independent Hull-White affine bond coefficients
@@ -288,8 +290,8 @@ impl HwSwaptionCashflows {
         let payoff_annuity = match self.payoff {
             PayoffAnnuity::ParYield { payments_per_year } => {
                 // Extreme short-rate tree states where 1 + S/m <= 0 have no
-                // finite par-yield compounding factor; fall back to 0.0 inside
-                // the infallible lattice induction.
+                // finite par-yield compounding factor. Those states carry
+                // zero par-yield annuity.
                 par_yield_annuity(self.fixed.len(), payments_per_year, swap_rate).unwrap_or(0.0)
                     * bond(self.cash_settlement_time)?
             }

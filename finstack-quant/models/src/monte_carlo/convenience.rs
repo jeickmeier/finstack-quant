@@ -36,7 +36,8 @@ use super::engine::MAX_NUM_PATHS;
 use super::pricer::european::EuropeanPricer;
 use super::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
 use super::registry::{self, ConvenienceDefaults};
-use super::simulate::{MAX_STORED_VALUES, TimeGridSpec};
+use super::simulate::TimeGridSpec;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 fn defaults() -> Result<&'static ConvenienceDefaults> {
@@ -94,7 +95,7 @@ pub(in crate::monte_carlo) fn check_pricing_work(
         .checked_mul(2 * size_of::<f64>() + prepared)
         .and_then(|n| n.checked_add(size_of::<f64>()))
         .and_then(|n| n.checked_add(extra_bytes));
-    if bytes.is_none_or(|n| n > MAX_STORED_VALUES * size_of::<f64>()) {
+    if bytes.is_none_or(|n| n > MAX_WORKSPACE_BYTES) {
         return Err(Error::Validation(
             "Monte Carlo live storage exceeds the pricing budget".into(),
         ));
@@ -188,22 +189,19 @@ pub fn european_pricer(
     )
 }
 
-/// Build a path-dependent (Asian) pricer, taking omitted settings from the
-/// registry and from [`PathDependentPricerConfig`].
+/// Build a path-dependent (Asian) pricer with Philox or serial Sobol sampling.
 ///
 /// # Arguments
 ///
-/// * `num_paths` - Number of Monte Carlo paths; `None` uses the registry
-///   default.
-/// * `seed` - Seed of the random streams; `None` uses the registry default.
-/// * `use_parallel` - Whether paths run on the thread pool (ignored on
-///   `wasm32`); `None` uses the registry default.
-/// * `antithetic` - Whether antithetic variates are used; `None` keeps the
-///   configuration default.
-/// * `use_sobol` - Whether Sobol quasi-random numbers replace the
-///   pseudo-random stream; `None` keeps the configuration default.
-/// * `use_brownian_bridge` - Build paths by Brownian bridge. Requires
-///   Sobol sampling and defaults to true with Sobol and false otherwise.
+/// * `num_paths` - Independent Philox estimators (pairs count once) or total
+///   Sobol points in `2..=10_000_000`. Defaults to the registry or profile count.
+/// * `seed` - Effective stream seed. Defaults to the registry or profile seed.
+/// * `use_parallel` - Request native thread-pool execution. Defaults to the
+///   Philox registry value or false for Sobol, which rejects true.
+/// * `antithetic` - Request antithetic pairs. Defaults to the Philox
+///   configuration value or false for Sobol, which rejects true.
+/// * `sobol` - Complete serial equal-block design, including the seed. None uses Philox.
+///   A supplied path count or seed must agree with the Sobol design.
 ///
 /// # Errors
 ///
@@ -214,42 +212,22 @@ pub fn path_dependent_pricer(
     seed: Option<u64>,
     use_parallel: Option<bool>,
     antithetic: Option<bool>,
-    use_sobol: Option<bool>,
-    use_brownian_bridge: Option<bool>,
+    sobol: Option<super::pricer::path_dependent::SobolProfile>,
 ) -> Result<PathDependentPricer> {
-    let defaults = &defaults()?.path_dependent_pricer;
-    let mut config = PathDependentPricerConfig::new(num_paths.unwrap_or(defaults.num_paths))
-        .with_seed(seed.unwrap_or(defaults.seed))
-        .with_parallel(use_parallel.unwrap_or(defaults.use_parallel));
-    if let Some(antithetic) = antithetic {
-        config = config.with_antithetic(antithetic);
-    }
-    if let Some(use_sobol) = use_sobol {
-        config = config.with_sobol(use_sobol);
-    }
-    if let Some(use_brownian_bridge) = use_brownian_bridge {
-        config = config.with_brownian_bridge(use_brownian_bridge);
-    }
+    let mut config = if let Some(profile) = sobol {
+        PathDependentPricerConfig::sobol(profile)?
+    } else {
+        let defaults = &defaults()?.path_dependent_pricer;
+        PathDependentPricerConfig::new(defaults.num_paths)
+            .with_seed(defaults.seed)
+            .with_parallel(defaults.use_parallel)
+    };
+    config.num_paths = num_paths.unwrap_or(config.num_paths);
+    config.seed = seed.unwrap_or(config.seed);
+    config.use_parallel = use_parallel.unwrap_or(config.use_parallel);
+    config.antithetic = antithetic.unwrap_or(config.antithetic);
     config.validate()?;
     Ok(PathDependentPricer::new(config))
-}
-
-/// Reject a non-finite or non-positive volatility before a convenience pricer runs.
-///
-/// This restriction applies only to the calling estimator. Plain exact GBM
-/// prices also admit deterministic carry.
-///
-/// # Arguments
-///
-/// * `vol` - Annualized lognormal volatility as a decimal; must be finite and
-///   strictly positive.
-pub(crate) fn require_positive_vol(vol: f64) -> finstack_quant_core::Result<()> {
-    if !vol.is_finite() || vol <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Monte Carlo convenience pricers require a finite, strictly positive volatility, got {vol}"
-        )));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -280,7 +258,7 @@ mod tests {
         assert_eq!(european.seed(), defaults.european_pricer.seed);
 
         let asian =
-            path_dependent_pricer(None, None, None, None, None, None).expect("defaults are valid");
+            path_dependent_pricer(None, None, None, None, None).expect("defaults are valid");
         assert_eq!(
             asian.config().num_paths,
             defaults.path_dependent_pricer.num_paths
@@ -303,8 +281,6 @@ mod tests {
         assert!(!european.use_parallel());
         assert!(european_pricer(Some(0), None, None).is_err());
         assert!(european_pricer(Some(MAX_NUM_PATHS + 1), None, None).is_err());
-        assert!(
-            path_dependent_pricer(Some(MAX_NUM_PATHS + 1), None, None, None, None, None).is_err()
-        );
+        assert!(path_dependent_pricer(Some(MAX_NUM_PATHS + 1), None, None, None, None).is_err());
     }
 }

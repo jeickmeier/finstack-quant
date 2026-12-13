@@ -1,8 +1,9 @@
 //! Credit state and PIK toggle exercise model Python bindings.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::optional_real;
 use crate::bindings::extract;
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -29,42 +30,15 @@ pub(crate) struct PyCreditState {
 impl PyCreditState {
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.__init__")]
     #[new]
-    #[pyo3(signature = (hazard_rate=None, distance_to_default=None, leverage=None, accreted_notional=None, coupon_due=None, asset_value=None))]
-    #[pyo3(
-        text_signature = "(hazard_rate=None, distance_to_default=None, leverage=None, accreted_notional=None, coupon_due=None, asset_value=None)"
-    )]
-    fn new(
-        hazard_rate: Option<f64>,
-        distance_to_default: Option<f64>,
-        leverage: Option<f64>,
-        accreted_notional: Option<f64>,
-        coupon_due: Option<f64>,
-        asset_value: Option<f64>,
-    ) -> PyResult<Self> {
-        let defaults = CreditState::default();
-        CreditState::new(
-            hazard_rate.unwrap_or(defaults.hazard_rate),
-            distance_to_default.or(defaults.distance_to_default),
-            leverage.unwrap_or(defaults.leverage),
-            accreted_notional.unwrap_or(defaults.accreted_notional),
-            coupon_due.unwrap_or(defaults.coupon_due),
-            asset_value.or(defaults.asset_value),
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
+    #[pyo3(text_signature = "(params)")]
+    fn new(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: py_to_serde(params.py(), params, "CreditState")?,
+        })
     }
 }
 
 serde_repr!(PyCreditState, "CreditState");
-
-py_getters!(PyCreditState("CreditState", module = "finstack_quant.models.credit._toggle") |s| {
-    hazard_rate -> f64 = s.inner.hazard_rate;
-    distance_to_default -> Option<f64> = s.inner.distance_to_default;
-    leverage -> f64 = s.inner.leverage;
-    accreted_notional -> f64 = s.inner.accreted_notional;
-    coupon_due -> f64 = s.inner.coupon_due;
-    asset_value -> Option<f64> = s.inner.asset_value;
-});
 
 impl PyCreditState {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -125,24 +99,38 @@ impl PyToggleExerciseModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.should_pik")]
-    #[pyo3(text_signature = "($self, state, u)")]
-    fn should_pik(&self, py: Python<'_>, state: &PyCreditState, u: f64) -> PyResult<bool> {
+    #[pyo3(signature = (state, u=None), text_signature = "($self, state, u=None)")]
+    fn should_pik(
+        &self,
+        py: Python<'_>,
+        state: &PyCreditState,
+        #[pyo3(from_py_with = optional_real)] u: Option<f64>,
+    ) -> PyResult<bool> {
         py.detach(|| self.inner.should_pik(&state.inner, u))
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.optimal")]
+    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.equity_comparison")]
     #[staticmethod]
-    #[pyo3(text_signature = "(nested_paths, asset_vol, risk_free_rate, horizon)")]
-    fn optimal(
-        nested_paths: usize,
-        asset_vol: f64,
-        risk_free_rate: f64,
-        horizon: f64,
-    ) -> PyResult<Self> {
-        ToggleExerciseModel::optimal(nested_paths, asset_vol, risk_free_rate, horizon)
+    #[pyo3(text_signature = "(params)")]
+    fn equity_comparison(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params = py_to_serde(params.py(), params, "EquityComparisonParams")?;
+        ToggleExerciseModel::equity_comparison(params)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.compare_equity")]
+    #[pyo3(text_signature = "($self, state)")]
+    fn compare_equity<'py>(
+        &self,
+        py: Python<'py>,
+        state: &PyCreditState,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let result = py
+            .detach(|| self.inner.compare_equity(&state.inner))
+            .map_err(core_to_py)?;
+        serde_to_py(py, &result)
     }
 }
 
@@ -154,7 +142,7 @@ py_py_getters!(PyToggleExerciseModel("ToggleExerciseModel", module = "finstack_q
     params -> PyResult<Bound<'py, PyAny>> = match &s.inner {
         ToggleExerciseModel::Threshold(spec) => serde_to_py(py, spec),
         ToggleExerciseModel::Stochastic(spec) => serde_to_py(py, spec),
-        ToggleExerciseModel::OptimalExercise(spec) => serde_to_py(py, spec),
+        ToggleExerciseModel::EquityComparison(spec) => serde_to_py(py, spec),
     };
 });
 

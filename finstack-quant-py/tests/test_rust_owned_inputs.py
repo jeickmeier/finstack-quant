@@ -114,24 +114,27 @@ def test_vol_quote_optional_fields_take_the_rust_authoring_defaults() -> None:
     assert cap["cap_floor_vol"]["is_cap"] is True
 
 
-def test_liquidity_profile_defaults_and_rejects_unknown_keywords_in_rust() -> None:
+def test_liquidity_profile_validates_source_fields_in_rust() -> None:
     fields = {
         "instrument_id": "X",
-        "mid": 100.0,
         "bid": 99.9,
         "ask": 100.1,
         "avg_daily_volume": 1e6,
-        "spread_volatility": 0.1,
+        "spread_volatility": None,
     }
     with pytest.raises(ValueError, match="observation_days"):
-        liquidity.LiquidityProfile(**fields, observation_days=20)
-    default = liquidity.LiquidityProfile(**fields)
-    assert default.spread_volatility_kind == "relative"
-    explicit = liquidity.LiquidityProfile(**fields, spread_volatility_kind="absolute")
+        liquidity.LiquidityProfile(**fields)
+    explicit = liquidity.LiquidityProfile(**fields, observation_days=20)
+    assert explicit.relative_spread_volatility is None
     assert pickle.loads(pickle.dumps(explicit)) == explicit  # noqa: S301
+    for key, value in [("mid", 100), ("spread_volatility_kind", "absolute"), ("instrument_id", " X")]:
+        with pytest.raises(ValueError, match=key):
+            liquidity.LiquidityProfile(**(fields | {key: value}), observation_days=20)
+        with pytest.raises(ValueError, match=key):
+            liquidity.LiquidityProfile.from_json(json.dumps(json.loads(explicit.to_json()) | {key: value}))
 
 
-def test_arbitrage_checks_default_to_the_rust_tolerance() -> None:
+def test_calendar_check_uses_only_its_explicit_total_variance_tolerance() -> None:
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     expiries = [0.5, 1.0]
     # Total variance at K=100 falls by 5e-8 between the two expiries: a minor
@@ -146,11 +149,13 @@ def test_arbitrage_checks_default_to_the_rust_tolerance() -> None:
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    config = {"forward_prices": [100.0, 100.0], "check_butterfly": False, "check_local_vol_density": False}
-    default = volatility.check_surface(surface, config)
-    explicit = volatility.check_surface(surface, config | {"tolerance": 1e-10})
-    assert default.violations == explicit.violations
-    assert default.counts_by_type == {"calendar_spread": 1}
+    config = {"forward_prices": [100.0, 100.0], "total_variance_abs_tol": 1e-10}
+    strict = volatility.check_surface(surface, config)
+    relaxed = volatility.check_surface(surface, config | {"total_variance_abs_tol": 1e-6})
+    assert strict.counts_by_type == {"calendar_spread": 1}
+    assert not relaxed.violations
+    with pytest.raises(ValueError, match=r"unknown field .*tolerance"):
+        volatility.check_surface(surface, config | {"tolerance": 1e-10})
 
 
 def test_per_position_metric_json_rejects_unknown_metric_ids() -> None:

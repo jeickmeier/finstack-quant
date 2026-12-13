@@ -94,7 +94,8 @@ fn five_point_smile_evaluates_and_clamps_wings() {
     ] {
         let got = get_fx_delta_vol(&delta_surface, 1.0, k, fwd_10).expect("direct vol at pillar");
         assert!((got - expected).abs() < 1e-12);
-        let mat_got = get_surface_vol_clamped(&materialized, 1.0, k);
+        let mat_got =
+            get_surface_vol_clamped(&materialized, 1.0, k).expect("valid volatility lookup");
         assert!((mat_got - expected).abs() < 1e-12);
     }
 
@@ -266,7 +267,8 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     // Exact match on stored expiry knot with matching delivery forward.
     let k_on_knot = 1.14;
     let on_knot_direct = get_fx_delta_vol(&surface, 0.5, k_on_knot, fwd0).expect("knot direct");
-    let on_knot_grid = get_surface_vol_clamped(&materialized, 0.5, k_on_knot);
+    let on_knot_grid =
+        get_surface_vol_clamped(&materialized, 0.5, k_on_knot).expect("valid volatility lookup");
     assert!((on_knot_direct - on_knot_grid).abs() < 1e-12);
 
     // Off-knot linear quote interpolation diverges from bilinear Vol-grid interpolation.
@@ -274,7 +276,8 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     let fwd_mid = 1.15;
     let k_mid = 1.25;
     let direct_mid = get_fx_delta_vol(&surface, t_mid, k_mid, fwd_mid).expect("direct mid");
-    let grid_mid = get_surface_vol_clamped(&materialized, t_mid, k_mid);
+    let grid_mid =
+        get_surface_vol_clamped(&materialized, t_mid, k_mid).expect("valid volatility lookup");
     assert!((direct_mid - grid_mid).abs() > 1e-4);
 }
 
@@ -318,7 +321,7 @@ fn models_analytic_17_table_fixtures_hold() {
     assert!((direct - 0.20).abs() < 1e-12);
     let mat = materialize_fx_delta_surface(&div_surface, &[1.0, 1.0], VolInterpolationMode::Vol)
         .expect("materialization for ADR fixture 3 succeeds");
-    let grid = get_surface_vol_clamped(&mat, 2.0, query_k);
+    let grid = get_surface_vol_clamped(&mat, 2.0, query_k).expect("valid volatility lookup");
     assert!((grid - 0.20473735).abs() < 1e-6);
 }
 

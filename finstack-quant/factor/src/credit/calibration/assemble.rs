@@ -236,6 +236,7 @@ pub(super) fn assemble_factor_model_config(
         .map_err(|e| validation_err(format!("FactorCovarianceMatrix::new failed: {e}")))?;
 
     let matching = MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+        horizon_years: 1.0,
         dependency_filter: Default::default(),
         hierarchy: hierarchy.clone(),
         issuer_betas: issuer_betas.to_vec(),

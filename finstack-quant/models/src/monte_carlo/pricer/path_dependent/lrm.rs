@@ -114,7 +114,7 @@ pub(super) fn lrm_storage_bytes(config: &PathDependentPricerConfig, steps: usize
 
 impl PathDependentPricer {
     pub(super) fn validate_lrm_mode(&self) -> Result<()> {
-        if self.config.use_sobol || self.config.use_brownian_bridge {
+        if self.config.sobol.is_some() {
             return Err(Error::Validation(
                 "LRM does not support Sobol or Brownian bridge sampling".into(),
             ));
@@ -263,9 +263,9 @@ impl PathDependentPricer {
         let estimate = |stats: &OnlineStats| -> Result<Estimate> {
             Ok(Estimate::from_stats(stats)?.with_num_simulated_paths(simulated))
         };
-        let price = apply_captured_path_statistics_from_values(estimate(&price)?, &mut prices)?;
+        let price = MoneyEstimate::from_estimate(estimate(&price)?, currency)?;
         Ok(LrmGreeks {
-            price: MoneyEstimate::from_estimate(price, currency)?,
+            price: apply_captured_path_statistics_from_values(price, &mut prices)?,
             delta: estimate(&delta)?,
             vega: estimate(&vega)?,
         })

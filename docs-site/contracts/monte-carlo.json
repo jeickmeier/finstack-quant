@@ -156,7 +156,7 @@
       }
     ],
     "support_notes": [
-      "asian_option_price with arithmetic averaging is the Turnbull-Wakeman approximation; geometric averaging uses the exact benchmark. One terminal fixing reduces both to the matched European contract.",
+      "asian_option_price takes observed levels, projected fixing times and forwards, and a separate payment discount. Arithmetic averaging uses the two-moment lognormal approximation. Geometric averaging is exact under GBM. With no history and one terminal fixing both match the European price.",
       "barrier_option_price prices continuous monitoring and accepts no monitoring-frequency parameter. The discrete sweep uses nested observations on the same captured fine paths.",
       "price_american_put_unbiased evaluates a fitted exercise policy on independent pricing paths. Its Monte Carlo interval does not include exercise-grid or learned-policy error.",
       "No exercise-boundary object is exposed by LsmcPricer. A clearly labelled prescribed schematic is independent of engine output; actual spot-price and path-count plots report held-out policy values with sampling bars and explicit policy/grid-error limits.",

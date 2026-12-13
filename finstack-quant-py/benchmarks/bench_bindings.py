@@ -769,7 +769,7 @@ class TestCorrelationBenchmarks:
 
         def _build_and_query():
             copula = CopulaSpec.gaussian().build()
-            return copula.conditional_default_prob(-1.5, [0.0], 0.3)
+            return copula.conditional_default_prob(0.05, [0.0], 0.3)
 
         _ccm_bench(
             benchmark,
@@ -905,20 +905,24 @@ class TestMonteCarloBenchmarks:
         )
 
     def test_lsmc_american_put(self, benchmark) -> None:
-        pricer = LsmcPricer(
-            num_paths=5_000,
-            seed=42,
-            use_parallel=False,
-            num_steps=50,
-            basis="laguerre",
-            basis_degree=3,
-            antithetic=True,
-        )
+        pricer = LsmcPricer({
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
+            "exercise_at_start": False,
+            "training_paths": 5000,
+            "num_paths": 5000,
+            "seed": "42",
+            "antithetic": True,
+            "use_parallel": False,
+            "basis_degree": 3,
+            "rank_tolerance": 1e-10,
+            "max_iterations": 100,
+            "currency": "USD",
+        })
         assert pricer.num_paths == 5_000
         assert pricer.seed == 42
         assert pricer.use_parallel is False
         assert pricer.antithetic is True
-        assert pricer.basis == "laguerre"
+        assert pricer.training_paths == 5_000
         assert pricer.basis_degree == 3
 
         def _price():
@@ -932,8 +936,7 @@ class TestMonteCarloBenchmarks:
                     "time_to_expiry": 1.0,
                     "option_type": "put",
                 },
-                currency="USD",
-            )
+            ).estimate
 
         _ccm_bench(
             benchmark,
@@ -960,10 +963,10 @@ class TestMonteCarloBenchmarks:
                 "seed": "42",
                 "parallel": False,
                 "antithetic": True,
-                "basis": "laguerre",
+                "training_physical_paths": 10_000,
                 "basis_degree": 3,
                 "retained_spot_values": 510_000,
-                "estimator": "in-sample Bermudan LSMC",
+                "estimator": "held-out Bermudan LSMC",
             },
             boundary="Pricer construction is outside timing; market-dict conversion, all path generation/storage, backward induction and full MoneyEstimate conversion are timed.",
         )
@@ -1020,15 +1023,12 @@ class TestMonteCarloBenchmarks:
             seed=42,
             use_parallel=False,
             antithetic=False,
-            use_sobol=False,
-            use_brownian_bridge=False,
         )
         assert pricer.num_paths == 5_000
         assert pricer.seed == 42
         assert pricer.use_parallel is False
         assert pricer.antithetic is False
-        assert pricer.use_sobol is False
-        assert pricer.use_brownian_bridge is False
+        assert pricer.sobol is None
 
         settings = {
             "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
@@ -1578,6 +1578,7 @@ class TestPortfolioRiskInputBenchmarks:
     def test_parametric_report_256x256(self, benchmark) -> None:
         request = {
             "position_ids": _RISK_POSITION_IDS,
+            "confidence": 0.95,
             "source": {"kind": "parametric", "weights": _RISK_WEIGHTS, "covariance": _RISK_COVARIANCE_LIST},
         }
         benchmark(position_risk_report, request)
@@ -1585,6 +1586,7 @@ class TestPortfolioRiskInputBenchmarks:
     def test_historical_report_200x1000(self, benchmark) -> None:
         request = {
             "position_ids": _HISTORICAL_POSITION_IDS,
+            "confidence": 0.95,
             "source": {"kind": "historical", "pnls": _HISTORICAL_PNLS_LIST},
         }
         benchmark(position_risk_report, request)
@@ -1594,6 +1596,7 @@ class TestPortfolioRiskInputBenchmarks:
             build_stress_attribution,
             _HISTORICAL_POSITION_IDS,
             _HISTORICAL_PNLS_LIST,
+            0.95,
         )
 
     def test_stress_attribution_numpy_200x1000(self, benchmark) -> None:
@@ -1601,6 +1604,7 @@ class TestPortfolioRiskInputBenchmarks:
             build_stress_attribution,
             _HISTORICAL_POSITION_IDS,
             _HISTORICAL_PNLS_NUMPY,
+            0.95,
         )
 
 

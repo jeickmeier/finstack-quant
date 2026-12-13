@@ -832,7 +832,9 @@ mod tests {
                         utilization_process: UtilizationProcess::MeanReverting {
                             theta: 0.5,
                             kappa: 0.75,
-                            sigma: 0.05,
+                            // Exercise the utilization limits so antithetic averages
+                            // retain measurable variation across independent groups.
+                            sigma: 0.5,
                             spread_sensitivity: 0.0,
                         },
                         mc_config: Some(McConfig {
@@ -878,6 +880,8 @@ mod tests {
             .expect("second run should price");
 
         assert_eq!(r1.path_results.len(), r2.path_results.len());
+        assert!(r1.mc_result.estimate.stderr.is_some_and(|se| se > 0.0));
+        assert_eq!(r1.mc_result.estimate.stderr, r2.mc_result.estimate.stderr);
         // Mean PV must be bit-identical (same seed → same paths → same PVs).
         let m1 = r1.mc_result.estimate.mean.amount();
         let m2 = r2.mc_result.estimate.mean.amount();
@@ -1119,7 +1123,11 @@ mod tests {
         .mc_result
         .estimate;
         assert_eq!(base.num_paths, 2_000);
-        let tol = 4.0 * base.stderr.hypot(fixed_seed.stderr);
+        let tol = 4.0
+            * base
+                .stderr
+                .expect("standard error")
+                .hypot(fixed_seed.stderr.expect("standard error"));
         assert!(
             tol > 0.0,
             "the utilization process must be stochastic for this reference"

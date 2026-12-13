@@ -209,10 +209,15 @@ impl PySabrSmile {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.strike_from_delta")]
-    fn strike_from_delta(&self, delta: f64, is_call: bool) -> PyResult<f64> {
+    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.strike_from_atm_delta")]
+    fn strike_from_atm_delta(
+        &self,
+        delta: f64,
+        is_call: bool,
+        delta_rel_tol: f64,
+    ) -> PyResult<f64> {
         self.inner
-            .strike_from_delta(delta, is_call)
+            .strike_from_atm_delta(delta, is_call, delta_rel_tol)
             .map_err(core_to_py)
     }
 
@@ -379,32 +384,6 @@ py_getters!(PySabrCalibrator("SabrCalibrator", module = "finstack_quant.models.v
     shift -> Option<f64> = s.inner.shift();
 });
 
-#[doc = pydoc!("finstack_quant.models.volatility", "implied_vol_bachelier")]
-#[pyfunction]
-#[pyo3(signature = (price, forward, strike, t, is_call))]
-fn implied_vol_bachelier(
-    price: f64,
-    forward: f64,
-    strike: f64,
-    t: f64,
-    is_call: bool,
-) -> PyResult<f64> {
-    vol::implied_vol_bachelier(price, forward, strike, t, is_call).map_err(core_to_py)
-}
-
-#[doc = pydoc!("finstack_quant.models.volatility", "implied_vol_black")]
-#[pyfunction]
-#[pyo3(signature = (price, forward, strike, t, is_call))]
-fn implied_vol_black(
-    price: f64,
-    forward: f64,
-    strike: f64,
-    t: f64,
-    is_call: bool,
-) -> PyResult<f64> {
-    vol::implied_vol_black(price, forward, strike, t, is_call).map_err(core_to_py)
-}
-
 #[doc = pydoc!("finstack_quant.models.volatility", "get_surface_vol")]
 #[pyfunction]
 fn get_surface_vol(surface: &PyVolSurface, expiry: f64, strike: f64) -> PyResult<f64> {
@@ -413,8 +392,8 @@ fn get_surface_vol(surface: &PyVolSurface, expiry: f64, strike: f64) -> PyResult
 
 #[doc = pydoc!("finstack_quant.models.volatility", "get_surface_vol_clamped")]
 #[pyfunction]
-fn get_surface_vol_clamped(surface: &PyVolSurface, expiry: f64, strike: f64) -> f64 {
-    vol::get_surface_vol_clamped(&surface.inner, expiry, strike)
+fn get_surface_vol_clamped(surface: &PyVolSurface, expiry: f64, strike: f64) -> PyResult<f64> {
+    vol::get_surface_vol_clamped(&surface.inner, expiry, strike).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.volatility", "get_cube_vol")]
@@ -489,8 +468,12 @@ fn get_cube_expiry_slice_vol(
 
 #[doc = pydoc!("finstack_quant.models.volatility", "get_cube_expiry_slice_vol_clamped")]
 #[pyfunction]
-fn get_cube_expiry_slice_vol_clamped(slice: &PyVolCubeExpirySlice, tenor: f64, strike: f64) -> f64 {
-    vol::get_cube_expiry_slice_vol_clamped(&slice.inner, tenor, strike)
+fn get_cube_expiry_slice_vol_clamped(
+    slice: &PyVolCubeExpirySlice,
+    tenor: f64,
+    strike: f64,
+) -> PyResult<f64> {
+    vol::get_cube_expiry_slice_vol_clamped(&slice.inner, tenor, strike).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.volatility", "get_fx_delta_pillar_vols")]
@@ -555,18 +538,29 @@ fn strike_to_delta(
 
 #[doc = pydoc!("finstack_quant.models.volatility", "convert_atm_volatility")]
 #[pyfunction]
-#[pyo3(signature = (vol, from_convention, to_convention, forward_rate, time_to_expiry))]
+#[pyo3(signature = (vol, from_convention, to_convention, forward_rate, time_to_expiry, price_abs_tol, price_rel_tol))]
 fn convert_atm_volatility(
-    py: Python<'_>,
     vol: f64,
     from_convention: &Bound<'_, PyAny>,
     to_convention: &Bound<'_, PyAny>,
     forward_rate: f64,
     time_to_expiry: f64,
+    price_abs_tol: f64,
+    price_rel_tol: f64,
 ) -> PyResult<f64> {
+    let py = from_convention.py();
     let from: VolatilityConvention = py_to_serde(py, from_convention, "from_convention")?;
     let to: VolatilityConvention = py_to_serde(py, to_convention, "to_convention")?;
-    vol::convert_atm_volatility(vol, from, to, forward_rate, time_to_expiry).map_err(core_to_py)
+    vol::convert_atm_volatility(
+        vol,
+        from,
+        to,
+        forward_rate,
+        time_to_expiry,
+        price_abs_tol,
+        price_rel_tol,
+    )
+    .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.volatility", "SviParams")]
@@ -611,11 +605,11 @@ impl PySviParams {
 serde_repr!(PySviParams, "SviParams");
 
 py_getters!(PySviParams("SviParams", module = "finstack_quant.models.volatility") |s| {
-    a -> f64 = s.inner.a;
-    b -> f64 = s.inner.b;
-    rho -> f64 = s.inner.rho;
-    m -> f64 = s.inner.m;
-    sigma -> f64 = s.inner.sigma;
+    a -> f64 = s.inner.a();
+    b -> f64 = s.inner.b();
+    rho -> f64 = s.inner.rho();
+    m -> f64 = s.inner.m();
+    sigma -> f64 = s.inner.sigma();
 });
 
 wire_methods!(
@@ -674,28 +668,37 @@ impl PyLocalVolSurface {
 
     #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.from_implied_vol")]
     #[staticmethod]
-    #[pyo3(signature = (surface, forwards))]
+    #[pyo3(signature = (surface, forwards, wing_policy))]
     fn from_implied_vol(
         py: Python<'_>,
         surface: &PyVolSurface,
         forwards: Vec<f64>,
+        wing_policy: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        py.detach(|| LocalVolSurface::from_implied_vol(&surface.inner, &forwards))
+        let wing_policy = py_to_serde(py, wing_policy, "wing_policy")?;
+        py.detach(|| LocalVolSurface::from_implied_vol(&surface.inner, &forwards, wing_policy))
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.from_implied_vol_smoothed")]
     #[staticmethod]
-    #[pyo3(signature = (surface, forwards, sigma_strikes))]
+    #[pyo3(signature = (surface, forwards, sigma_strikes, wing_policy))]
     fn from_implied_vol_smoothed(
         py: Python<'_>,
         surface: &PyVolSurface,
         forwards: Vec<f64>,
         sigma_strikes: f64,
+        wing_policy: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
+        let wing_policy = py_to_serde(py, wing_policy, "wing_policy")?;
         py.detach(|| {
-            LocalVolSurface::from_implied_vol_smoothed(&surface.inner, &forwards, sigma_strikes)
+            LocalVolSurface::from_implied_vol_smoothed(
+                &surface.inner,
+                &forwards,
+                sigma_strikes,
+                wing_policy,
+            )
         })
         .map(|inner| Self { inner })
         .map_err(core_to_py)
@@ -792,8 +795,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_fx_delta_vol, &m)?)?;
     m.add_function(wrap_pyfunction!(materialize_fx_delta_surface, &m)?)?;
     m.add_function(wrap_pyfunction!(delta_to_strike, &m)?)?;
-    m.add_function(wrap_pyfunction!(implied_vol_bachelier, &m)?)?;
-    m.add_function(wrap_pyfunction!(implied_vol_black, &m)?)?;
     m.add_function(wrap_pyfunction!(strike_to_delta, &m)?)?;
     super::volatility_arbitrage::register(py, &m)?;
     m.setattr(
@@ -820,8 +821,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
                 "get_fx_delta_vol",
                 "get_surface_vol",
                 "get_surface_vol_clamped",
-                "implied_vol_bachelier",
-                "implied_vol_black",
                 "materialize_cube_expiry_slice",
                 "materialize_cube_tenor_slice",
                 "materialize_fx_delta_surface",

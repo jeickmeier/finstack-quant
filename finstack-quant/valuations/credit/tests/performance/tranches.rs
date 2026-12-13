@@ -13,7 +13,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
-use finstack_quant_models::correlation::{Copula, CopulaSpec, StudentTCopula};
+use finstack_quant_models::correlation::{CopulaSpec, StudentTCopula};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,44 +147,6 @@ fn uniform(values: &[f64], tolerance: f64) -> bool {
             .iter()
             .all(|value| (value - first).abs() <= tolerance)
     })
-}
-
-/// Counts existing conditional-PD calls only in this ignored diagnostic test.
-struct CountedCopula {
-    inner: Box<dyn Copula>,
-    calls: Arc<AtomicUsize>,
-}
-
-impl Copula for CountedCopula {
-    fn conditional_default_prob(&self, threshold: f64, factors: &[f64], rho: f64) -> f64 {
-        self.calls.fetch_add(1, Ordering::Relaxed);
-        self.inner.conditional_default_prob(threshold, factors, rho)
-    }
-
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        threshold: f64,
-        systematic: f64,
-        mixing: f64,
-        rho: f64,
-    ) -> f64 {
-        self.inner
-            .conditional_default_prob_given_systematic_and_mixing(
-                threshold, systematic, mixing, rho,
-            )
-    }
-
-    fn num_factors(&self) -> usize {
-        self.inner.num_factors()
-    }
-
-    fn model_name(&self) -> &'static str {
-        self.inner.model_name()
-    }
-
-    fn tail_dependence(&self, rho: f64) -> f64 {
-        self.inner.tail_dependence(rho)
-    }
 }
 
 #[derive(Clone)]
@@ -338,15 +300,8 @@ fn scenario_market(case: &FrozenCase, market: &MarketContext, bump: f64) -> Mark
 
 fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: f64) -> Value {
     let calls = Arc::new(AtomicUsize::new(0));
-    let pricer = CdsTranchePricer {
-        fixed_correlation: None,
-        copula_spec: case.copula.clone(),
-        student_t_rules: Default::default(),
-        copula: Arc::new(CountedCopula {
-            inner: case.copula.build().expect("frozen copula"),
-            calls: Arc::clone(&calls),
-        }),
-    };
+    let mut pricer = CdsTranchePricer::with_copula(case.copula.clone()).expect("frozen copula");
+    pricer.conditional_pd_calls = Some(Arc::clone(&calls));
     let market = scenario_market(case, market, bump);
     let tranche = &case.instrument;
     if matches!(case.copula, CopulaSpec::StudentT { .. }) {
@@ -492,7 +447,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             })
         }).collect();
         let node_records: Vec<_> = nodes.iter().map(|node| {
-            let probabilities: Vec<_> = pool.pds.iter().map(|pd| pricer.conditional_default_prob_copula(pricer.copula(), pricer.default_threshold_for_copula(*pd).expect("valid marginal probability"), &node.factors, pricer.smooth_correlation_boundary(definitions[0].correlation))).collect();
+            let probabilities: Vec<_> = pool.pds.iter().map(|pd| pricer.copula().conditional_default_prob_prepared(pricer.copula_spec.prepare_marginal(*pd).expect("valid marginal probability"), &node.factors, pricer.smooth_correlation_boundary(definitions[0].correlation)).expect("valid copula inputs")).collect();
             let actual_caps = conditional_cap_values(&pricer, &pool, &probabilities, &definitions);
             let conditioning_hash = content_hash(&json!({
                 "probability_bits": probabilities.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),

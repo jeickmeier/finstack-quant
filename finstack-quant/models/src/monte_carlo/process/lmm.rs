@@ -545,6 +545,20 @@ impl LmmProcess {
 }
 
 impl StochasticProcess for LmmProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if initial_state.iter().map(|x| x.to_bits()).ne(self
+            .params
+            .initial_forwards
+            .iter()
+            .map(|x| x.to_bits()))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM initial_state must equal initial_forwards".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_time_grid(
         &self,
         time_grid: &finstack_quant_core::math::time_grid::TimeGrid,

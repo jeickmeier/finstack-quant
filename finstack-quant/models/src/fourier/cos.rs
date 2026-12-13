@@ -73,10 +73,7 @@ impl CosConfig {
 /// * `config` - Initial search geometry and required absolute discounted premium tolerance.
 pub fn bs_cos_price(market: &OptionMarketParams, config: &CosConfig) -> Result<f64> {
     market.validate_allow_zero_vol()?;
-    let variance = (market.volatility * market.time_to_expiry.sqrt()).powi(2);
-    if variance == 0.0 && market.volatility > 0.0 && market.time_to_expiry > 0.0 {
-        return Err(numerical("positive Gaussian variance is unrepresentable"));
-    }
+    let variance = super::law::diffusion_variance(market.volatility, market.time_to_expiry)?;
     price(&market.contract(), config, &Law::Gaussian { variance })
 }
 
@@ -172,13 +169,24 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
             .intrinsic(contract.spot, contract.strike));
     }
     let call = contract.option_type == OptionType::Call;
-    let relative = (contract.strike - contract.spot) / contract.spot;
-    let log_ratio = if relative.abs() < 0.5 {
-        relative.ln_1p()
+    let log_strike_over_forward = if law.deterministic() {
+        -crate::closed_form::deterministic_log_moneyness(
+            contract.spot,
+            contract.strike,
+            contract.rate,
+            contract.dividend_yield,
+            t,
+        )
+        .ok_or_else(|| numerical("COS deterministic geometry is unresolved"))?
     } else {
-        contract.strike.ln() - contract.spot.ln()
+        let relative = (contract.strike - contract.spot) / contract.spot;
+        let log_ratio = if relative.abs() < 0.5 {
+            relative.ln_1p()
+        } else {
+            contract.strike.ln() - contract.spot.ln()
+        };
+        log_ratio - (contract.rate - contract.dividend_yield) * t
     };
-    let log_strike_over_forward = log_ratio - (contract.rate - contract.dividend_yield) * t;
     let (kink, base, rate) = if call {
         (
             -log_strike_over_forward,
@@ -188,21 +196,33 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
     } else {
         (log_strike_over_forward, contract.strike, contract.rate)
     };
-    let scale = if rate == 0.0 {
-        base
-    } else {
-        (base.ln() - rate * t).exp()
-    };
-    let intrinsic = if kink > 0.0 { -(-kink).exp_m1() } else { 0.0 };
-    if !scale.is_finite() || scale <= 0.0 || !kink.is_finite() {
+    if !kink.is_finite() {
+        return Err(numerical("COS payoff geometry is unrepresentable"));
+    }
+    let exact = law.deterministic() || law.constant_payoff(kink);
+    if exact && kink <= 0.0 {
+        return Ok(0.0);
+    }
+    let log_scale = (-rate).mul_add(t, base.ln());
+    if !log_scale.is_finite() {
         return Err(numerical(
             "COS discounted payoff geometry is unrepresentable",
         ));
     }
-    if law.deterministic() || law.constant_payoff(kink) {
-        return native_price(intrinsic, scale);
+    let scale = if rate == 0.0 { base } else { log_scale.exp() };
+    let intrinsic = if kink > 0.0 { -(-kink).exp_m1() } else { 0.0 };
+    if exact {
+        return native_price(intrinsic, scale, log_scale);
     }
-    let tau = (config.price_abs_tol / scale).next_down();
+    let tau = if scale.is_normal() {
+        config.price_abs_tol / scale
+    } else {
+        (config.price_abs_tol.ln() - log_scale).exp()
+    }
+    .next_down();
+    if tau <= 0.0 {
+        return Err(numerical("COS normalized tolerance is unrepresentable"));
+    }
     let (center, variance, fourth) = law.cumulants();
     if ![center, variance, fourth].iter().all(|v| v.is_finite()) || variance <= 0.0 || fourth < 0.0
     {
@@ -275,17 +295,22 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
     let gap = (half_width - relative_kink).min(0.0);
     let mut sum = NeumaierAccumulator::new();
     let mut mass = NeumaierAccumulator::new();
-    let remainder = if ell < 1e-4 {
-        ell * ell * (0.5 + ell * (-1.0 / 6.0 + ell / 24.0))
+    let (remainder, scaled_remainder) = if ell < 1e-4 {
+        let factor = ell * (0.5 + ell * (-1.0 / 6.0 + ell / 24.0));
+        (ell * factor, (ell / width) * factor)
     } else {
-        ell + (-ell).exp_m1()
+        let value = ell + (-ell).exp_m1();
+        (value, value / width)
     };
     let du = PI / width;
+    if !du.is_finite() || !(du * n as f64).is_finite() {
+        return Err(numerical("COS frequencies are unrepresentable"));
+    }
     let neg_ell_expm1 = (-ell).exp_m1();
     let gap_exp = gap.exp();
     let two_over_width_gap = (2.0 / width) * gap_exp;
     let full_ell = ell >= width;
-    let coeff_0 = (ell * (-gap.exp_m1()) + gap_exp * remainder) / width;
+    let coeff_0 = (ell / width) * (-gap.exp_m1()) + gap_exp * scaled_remainder;
 
     // `u == 0` gives `(log_modulus, phase) = (0, 0)` for every law.
     sum.add(coeff_0)?;
@@ -376,7 +401,7 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
             error,
         ));
     }
-    native_price(value, scale)
+    native_price(value, scale, log_scale)
 }
 
 struct CosSeriesCtx {
@@ -389,6 +414,49 @@ struct CosSeriesCtx {
     full_ell: bool,
 }
 
+impl CosSeriesCtx {
+    // Keep the half-angle recurrence in one place. The Gaussian series
+    // skips every odd mode, so its step is twice the general one.
+    #[inline]
+    fn coefficients<const STEP: usize>(&self) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
+        let (s_step, c_step) = if self.full_ell {
+            (0.0, 1.0)
+        } else {
+            (0.5 * STEP as f64 * self.du * self.ell).sin_cos()
+        };
+        let (mut s, mut c) = (0.0, 1.0);
+        let mut have_angle = false;
+        (STEP..self.n).step_by(STEP).map(move |i| {
+            let u = i as f64 * self.du;
+            let z = u * self.ell;
+            let integral = if self.full_ell {
+                self.neg_ell_expm1 + if i.is_multiple_of(2) { 0.0 } else { 2.0 }
+            } else if z.abs() < 1e-4 {
+                let s_tiny = (0.5 * z).sin();
+                self.remainder - self.ell * z * z * (1.0 / 6.0 - z * z / 120.0)
+                    + 2.0 * s_tiny * s_tiny
+            } else {
+                if !have_angle || (i / STEP).is_multiple_of(32) {
+                    (s, c) = (0.5 * z).sin_cos();
+                    have_angle = true;
+                } else {
+                    (s, c) = (s * c_step + c * s_step, c * c_step - s * s_step);
+                }
+                let sinc = (2.0 * s * c) / z;
+                self.ell * sinc + self.neg_ell_expm1 + 2.0 * s * s
+            };
+            // For u = iπ/width, (2/width)/u ≤ 2/π. Divide out u before
+            // squaring can overflow. Keep one division for ordinary modes.
+            let coefficient = if u > f64::MAX.sqrt() {
+                (self.two_over_width_gap / u) * integral / (u + u.recip())
+            } else {
+                self.two_over_width_gap * integral / (1.0 + u * u)
+            };
+            (i, u, coefficient)
+        })
+    }
+}
+
 #[inline]
 fn eval_gaussian_cos_series(
     ctx: &CosSeriesCtx,
@@ -396,42 +464,7 @@ fn eval_gaussian_cos_series(
     sum: &mut NeumaierAccumulator,
     mass: &mut NeumaierAccumulator,
 ) -> Result<()> {
-    let dz = ctx.du * ctx.ell;
-    let (s_step, c_step) = if ctx.full_ell {
-        (0.0, 1.0)
-    } else {
-        dz.sin_cos()
-    };
-    let mut s = 0.0_f64;
-    let mut c = 1.0_f64;
-    let mut have_sc = false;
-
-    for i in (2..ctx.n).step_by(2) {
-        let u = i as f64 * ctx.du;
-        let coefficient = if ctx.full_ell {
-            ctx.two_over_width_gap * ctx.neg_ell_expm1 / (1.0 + u * u)
-        } else {
-            let z = u * ctx.ell;
-            let integral = if z.abs() < 1e-4 {
-                let s_tiny = (0.5 * z).sin();
-                ctx.remainder - ctx.ell * z * z * (1.0 / 6.0 - z * z / 120.0)
-                    + 2.0 * s_tiny * s_tiny
-            } else {
-                let step_idx = i >> 1;
-                if !have_sc || (step_idx & 31) == 0 {
-                    (s, c) = (0.5 * z).sin_cos();
-                    have_sc = true;
-                } else {
-                    let ns = s * c_step + c * s_step;
-                    let nc = c * c_step - s * s_step;
-                    s = ns;
-                    c = nc;
-                }
-                let sinc = (2.0 * s * c) / z;
-                ctx.ell * sinc + ctx.neg_ell_expm1 + 2.0 * s * s
-            };
-            ctx.two_over_width_gap * integral / (1.0 + u * u)
-        };
+    for (i, u, coefficient) in ctx.coefficients::<2>() {
         let log_modulus = -0.5 * variance * u * u;
         if log_modulus.is_nan() || log_modulus > 0.0 {
             return Err(numerical("invalid centered COS characteristic function"));
@@ -455,42 +488,7 @@ fn eval_general_cos_series<F>(
 where
     F: FnMut(usize, f64) -> (f64, f64),
 {
-    let half_dz = 0.5 * ctx.du * ctx.ell;
-    let (s_step, c_step) = if ctx.full_ell {
-        (0.0, 1.0)
-    } else {
-        half_dz.sin_cos()
-    };
-    let mut s = 0.0_f64;
-    let mut c = 1.0_f64;
-    let mut have_sc = false;
-
-    for i in 1..ctx.n {
-        let u = i as f64 * ctx.du;
-        let coefficient = if ctx.full_ell {
-            let one_minus_cos = if i.is_multiple_of(2) { 0.0 } else { 2.0 };
-            ctx.two_over_width_gap * (ctx.neg_ell_expm1 + one_minus_cos) / (1.0 + u * u)
-        } else {
-            let z = u * ctx.ell;
-            let integral = if z.abs() < 1e-4 {
-                let s_tiny = (0.5 * z).sin();
-                ctx.remainder - ctx.ell * z * z * (1.0 / 6.0 - z * z / 120.0)
-                    + 2.0 * s_tiny * s_tiny
-            } else {
-                if !have_sc || (i & 31) == 0 {
-                    (s, c) = (0.5 * z).sin_cos();
-                    have_sc = true;
-                } else {
-                    let ns = s * c_step + c * s_step;
-                    let nc = c * c_step - s * s_step;
-                    s = ns;
-                    c = nc;
-                }
-                let sinc = (2.0 * s * c) / z;
-                ctx.ell * sinc + ctx.neg_ell_expm1 + 2.0 * s * s
-            };
-            ctx.two_over_width_gap * integral / (1.0 + u * u)
-        };
+    for (i, u, coefficient) in ctx.coefficients::<1>() {
         let (log_modulus, phase) = cf(i, u);
         if !phase.is_finite() || log_modulus.is_nan() || log_modulus > 0.0 {
             return Err(numerical("invalid centered COS characteristic function"));
@@ -511,8 +509,12 @@ where
     Ok(())
 }
 
-fn native_price(value: f64, scale: f64) -> Result<f64> {
-    let premium = value * scale;
+fn native_price(value: f64, scale: f64, log_scale: f64) -> Result<f64> {
+    let premium = if scale.is_normal() {
+        value * scale
+    } else {
+        (value.ln() + log_scale).exp()
+    };
     if !premium.is_finite() || (value > 0.0 && premium == 0.0) {
         return Err(numerical(
             "COS native premium outside the representable range",
@@ -534,6 +536,86 @@ mod tests {
             dividend_yield: 0.0,
             option_type: OptionType::Call,
         }
+    }
+
+    #[test]
+    fn high_frequencies_preserve_the_atm_limit_in_both_series() {
+        let config = CosConfig::new(4096, 512.0, 1e-8).unwrap();
+        let scale = 2.0_f64.powi(520);
+        let sigma = scale.recip();
+        let expected = (2.0 * PI).sqrt().recip();
+        for option_type in [OptionType::Call, OptionType::Put] {
+            let contract = OptionContractParams {
+                spot: scale,
+                option_type,
+                ..market(scale, 1.0)
+            };
+            let inputs = contract.with_volatility(sigma).unwrap();
+            // Zero public jump intensity selects the Gaussian fast path. An
+            // equivalent degenerate jump distribution probes the general path.
+            let general = Law::Merton {
+                variance: sigma * sigma,
+                intensity: 1.0,
+                mean: 0.0,
+                jump_var: 0.0,
+            };
+            for actual in [
+                bs_cos_price(&inputs, &config).unwrap(),
+                merton_jump_cos_price(&contract, sigma, 0.1, 0.2, 0.0, &config).unwrap(),
+                price(&contract, &config, &general).unwrap(),
+            ] {
+                assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn reject_unresolved_subnormal_half_variance() {
+        // Five subnormal units round to two when halved. Using that value
+        // in the Gaussian exponent would silently shrink σ by sqrt(4/5).
+        let sigma = f64::from_bits(5).sqrt();
+        let contract = OptionContractParams {
+            spot: sigma.recip(),
+            ..market(sigma.recip(), 1.0)
+        };
+        let cfg = CosConfig::new(4096, 512.0, 1e-8).unwrap();
+        assert!(bs_cos_price(&contract.with_volatility(sigma).unwrap(), &cfg).is_err());
+        assert!(merton_jump_cos_price(&contract, sigma, 0.1, 0.2, 0.0, &cfg).is_err());
+    }
+
+    #[test]
+    fn deterministic_zero_precedes_discount_scale_overflow() {
+        let cfg = CosConfig::new(32, 10.0, 1e-8).unwrap();
+        let contract = OptionContractParams {
+            spot: 1.0,
+            rate: -1001.0,
+            dividend_yield: -1000.0,
+            ..market(1.0, 1.0)
+        };
+        assert_eq!(
+            bs_cos_price(&contract.with_volatility(0.0).unwrap(), &cfg).unwrap(),
+            0.0
+        );
+        let put = OptionContractParams {
+            option_type: OptionType::Put,
+            ..contract
+        };
+        assert!(bs_cos_price(&put.with_volatility(0.0).unwrap(), &cfg).is_err());
+    }
+
+    #[test]
+    fn deterministic_premium_can_fit_when_both_discounted_legs_overflow() {
+        let cfg = CosConfig::new(32, 10.0, 1e-8).unwrap();
+        let contract = OptionContractParams {
+            spot: 1.0,
+            rate: -710.0,
+            dividend_yield: -710.0001,
+            ..market(1.0, 1.0)
+        };
+        // 100-digit subtraction of the exponentials of the represented rates.
+        let expected = 2.234_106_469_062_602e304;
+        let actual = bs_cos_price(&contract.with_volatility(0.0).unwrap(), &cfg).unwrap();
+        assert!((actual / expected - 1.0).abs() < 1e-13);
     }
 
     #[test]

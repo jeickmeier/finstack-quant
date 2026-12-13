@@ -262,7 +262,7 @@ mod tests {
         };
         let price = pricer.price_gbm(&market, &grid, None).unwrap();
         assert_eq!(price.mean.amount(), 10.0);
-        assert_eq!(price.stderr, 0.0);
+        assert_eq!(price.stderr, Some(0.0));
         for invalid in [
             OptionMarketParams {
                 spot: -1.0,
@@ -317,9 +317,23 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 1), &call, Currency::USD, 0.95)
             .expect("minimum-size estimate");
         assert_eq!(estimate.num_paths, 2);
-        assert!(estimate.stderr.is_finite());
-        assert!(estimate.ci_95.0.amount().is_finite());
-        assert!(estimate.ci_95.1.amount().is_finite());
+        assert!(estimate.stderr.expect("standard error").is_finite());
+        assert!(
+            estimate
+                .ci_95
+                .expect("confidence interval")
+                .0
+                .amount()
+                .is_finite()
+        );
+        assert!(
+            estimate
+                .ci_95
+                .expect("confidence interval")
+                .1
+                .amount()
+                .is_finite()
+        );
     }
 
     #[test]
@@ -469,13 +483,14 @@ mod tests {
             .expect("valid Black-Scholes inputs");
 
             assert!(
-                result.stderr.is_finite() && result.stderr > 0.0,
+                result.stderr.expect("standard error").is_finite()
+                    && result.stderr.expect("standard error") > 0.0,
                 "{}: expected a finite positive standard error, got {}",
                 case.name,
-                result.stderr
+                result.stderr.expect("standard error")
             );
             let error = (result.mean.amount() - expected).abs();
-            let tolerance = 6.0 * result.stderr;
+            let tolerance = 6.0 * result.stderr.expect("standard error");
             assert!(
                 error <= tolerance,
                 "{}: MC={} BS={} error={} exceeds 6*stderr={}",

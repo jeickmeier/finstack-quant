@@ -1,6 +1,7 @@
 {
   "$id": "https://finstack_quant.dev/schemas/models/1/credit_exposure.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "One name in a finite credit portfolio.",
   "properties": {
     "default_probability": {
@@ -17,7 +18,7 @@
       "type": "array"
     },
     "id": {
-      "description": "Stable exposure identifier.",
+      "description": "Unique, nonempty literal UTF-8 identifier without leading or trailing whitespace.",
       "type": "string"
     },
     "lgd": {

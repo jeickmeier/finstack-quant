@@ -251,7 +251,10 @@ mod tests {
             let put = price_heston(&contract, &model, &config).expect("put");
             let parity = call.mean.amount() - put.mean.amount();
             assert!(
-                parity.abs() < 5.0 * (call.stderr + put.stderr),
+                parity.abs()
+                    < 5.0
+                        * (call.stderr.expect("standard error")
+                            + put.stderr.expect("standard error")),
                 "vol-of-vol={sigma} parity={parity}"
             );
             if sigma == 0.0 {
@@ -262,7 +265,9 @@ mod tests {
                         * finstack_quant_core::math::special_functions::norm_cdf(0.5 * var.sqrt())
                             .unwrap()
                         - 1.0);
-                assert!((call.mean.amount() - exact).abs() < 5.0 * call.stderr);
+                assert!(
+                    (call.mean.amount() - exact).abs() < 5.0 * call.stderr.expect("standard error")
+                );
             }
         }
     }
@@ -272,9 +277,15 @@ mod tests {
         let first = atm_call(42);
         let second = atm_call(42);
         assert_eq!(first.mean, second.mean);
-        assert_eq!(first.stderr, second.stderr);
+        assert_eq!(
+            first.stderr.expect("standard error"),
+            second.stderr.expect("standard error")
+        );
         assert!(first.mean.amount() > 0.0);
-        assert!(first.stderr.is_finite() && first.stderr > 0.0);
+        assert!(
+            first.stderr.expect("standard error").is_finite()
+                && first.stderr.expect("standard error") > 0.0
+        );
     }
 
     #[test]

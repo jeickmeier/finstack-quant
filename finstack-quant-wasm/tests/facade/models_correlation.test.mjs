@@ -140,3 +140,16 @@ test('exposure JSON cannot bypass checked construction', () => {
     115
   );
 });
+
+test('checked copula parameters, layouts and endpoint probabilities', () => {
+  const { CopulaSpec } = correlation;
+  assert.throws(() => CopulaSpec.randomFactorLoading(0.75));
+  const spec = CopulaSpec.twoFactorGaussian(0.25);
+  const model = spec.build();
+  assert.equal(model.tailDependence(1), 1);
+  assert.equal(model.conditionalDefaultProb(0, [-8, -8], 0.99), 0);
+  assert.throws(() => model.tailDependence(-0.1));
+  assert.throws(() => model.conditionalDefaultProb(0.2, [0], 0.2));
+  model.free();
+  spec.free();
+});

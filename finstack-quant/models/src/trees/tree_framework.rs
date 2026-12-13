@@ -12,9 +12,7 @@
 //! configuration structs (e.g. `EvolutionParams`) and keep runtime engine types
 //! (`BinomialTree`, etc.) non-serializable.
 //!
-//! Tree discounting helpers ([`tree_df`], [`tree_rate_from_df`],
-//! [`tree_to_continuous`]) hold the per-node discount-factor conventions shared
-//! by the short-rate and Hull-White lattices.
+//! Core compounding conversions govern calibration and rollback on the same clock.
 
 use crate::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_core::Result;
@@ -149,13 +147,25 @@ pub(crate) fn resolve_level_with_scratch(
     claims: &[NodeClaim],
     values: &mut [f64],
     scratch: &mut LevelResolveScratch,
-) {
-    debug_assert_eq!(claims.len(), values.len());
+) -> Result<()> {
+    if claims.len() != values.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "one value slot is required per tree claim".into(),
+        ));
+    }
     let mut any_floor = false;
     let mut all_floor = !claims.is_empty();
     let mut any_cap = false;
     let mut all_cap = !claims.is_empty();
     for claim in claims {
+        checked_node(claim.hold)?;
+        checked_node(claim.cashflow)?;
+        if let Some(floor) = claim.floor {
+            checked_node(floor)?;
+        }
+        if let Some(cap) = claim.cap {
+            checked_node(cap.price + cap.friction)?;
+        }
         let has_floor = claim.floor.is_some();
         let has_cap = claim.cap.is_some();
         any_floor |= has_floor;
@@ -165,9 +175,9 @@ pub(crate) fn resolve_level_with_scratch(
     }
     if !any_floor && !any_cap {
         for (value, claim) in values.iter_mut().zip(claims) {
-            *value = claim.hold + claim.cashflow;
+            *value = checked_node(claim.hold + claim.cashflow)?;
         }
-        return;
+        return Ok(());
     }
 
     for (value, claim) in values.iter_mut().zip(claims) {
@@ -208,8 +218,9 @@ pub(crate) fn resolve_level_with_scratch(
         }
     }
     for (value, claim) in values.iter_mut().zip(claims) {
-        *value += claim.cashflow;
+        *value = checked_node(*value + claim.cashflow)?;
     }
+    Ok(())
 }
 
 /// Resolve the exercise decisions of one lattice level.
@@ -228,8 +239,12 @@ pub(crate) fn resolve_level_with_scratch(
 ///   level, in the instrument's value units.
 /// * `values` - Receives the resolved node values in the same order and
 ///   units; must have the same length as `claims`.
-pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) {
-    resolve_level_with_scratch(claims, values, &mut LevelResolveScratch::default());
+///
+/// # Errors
+///
+/// Rejects mismatched lengths and nonfinite claims, exercise thresholds or values.
+pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) -> Result<()> {
+    resolve_level_with_scratch(claims, values, &mut LevelResolveScratch::default())
 }
 
 /// State handed to a [`TreeValuator`] at one lattice node.
@@ -252,91 +267,34 @@ pub struct NodeState {
     pub df: Option<f64>,
 }
 
-/// Per-node discount-factor conventions of the short-rate trees, expressed
-/// over the canonical core [`Compounding`].
-///
-/// | Convention | Formula | Use Case |
-/// |------------|---------|----------|
-/// | `Continuous` | `exp(-r * dt)` | Default; matches continuous short-rate dynamics |
-/// | `Simple` | `1 / (1 + r * dt)` | Money-market / Bloomberg BDT convention |
-/// | `Annual` / `Periodic(n)` | `(1 + r/n)^(-n * dt)` | Bond-market conventions (`n = 2` US) |
-///
-/// The bases are clamped to a small positive floor so that pathological
-/// inputs (deeply negative rates) never produce negative or NaN factors.
-/// Per-step discount factor for `rate` over the year-fraction step `dt` under
-/// `compounding`.
-///
-/// Clamps bases to a small positive floor so deeply negative node rates never
-/// produce negative or NaN discount factors.
+/// Validate a tree OAS quote and convert basis points to an annual decimal spread.
 ///
 /// # Arguments
 ///
-/// * `compounding` - Compounding convention for the lattice node rate.
-/// * `rate` - Annualized node rate in decimal form.
-/// * `dt` - Year-fraction step size.
-#[inline]
-pub fn tree_df(compounding: Compounding, rate: f64, dt: f64) -> f64 {
-    if matches!(compounding, Compounding::Continuous) {
-        if !rate.is_finite() || !dt.is_finite() || dt < 0.0 {
-            return 0.0;
-        }
-        if dt == 0.0 || rate == 0.0 {
-            return 1.0;
-        }
-        let df = (-rate * dt).exp();
-        return if df.is_finite() && df > 0.0 { df } else { 0.0 };
+/// * `oas_bp` - Finite signed spread in basis points, including fractional bp.
+/// * `basis` - Continuous or periodic spread quote basis. Simple compounding
+///   is supported only for the underlying rate.
+///
+/// # Errors
+///
+/// Rejects unsupported bases, nonfinite inputs or loss of a nonzero spread.
+pub fn tree_oas_rate(oas_bp: f64, basis: Compounding) -> Result<f64> {
+    if basis == Compounding::Simple {
+        return Err(finstack_quant_core::Error::Validation(
+            "tree OAS requires a continuous or periodic quote basis".into(),
+        ));
     }
-    const FLOOR: f64 = 1e-15;
-    match (compounding, compounding.periods_per_year().map(f64::from)) {
-        (_, Some(n)) if 1.0 + rate / n < FLOOR => FLOOR.powf(-n * dt),
-        (Compounding::Simple, None) if 1.0 + rate * dt < FLOOR => 1.0 / FLOOR,
-        _ => compounding.df_from_rate(rate, dt).unwrap_or(0.0),
-    }
+    Ok(finstack_quant_core::types::Rate::from_bp(oas_bp)?.as_decimal())
 }
 
-/// Invert [`tree_df`]: per-step rate reproducing `df` over `dt` under
-/// `compounding`.
-///
-/// Returns `0.0` (with a warning) for `dt ≈ 0` or `df <= 0`.
-///
-/// # Arguments
-///
-/// * `compounding` - Compounding convention for the recovered node rate.
-/// * `df` - Positive discount factor over `dt`.
-/// * `dt` - Year-fraction step size.
 #[inline]
-pub fn tree_rate_from_df(compounding: Compounding, df: f64, dt: f64) -> f64 {
-    if dt.abs() < f64::EPSILON || df <= 0.0 {
-        tracing::warn!(
-            "tree_rate_from_df: degenerate input df={df:.6e}, dt={dt}, \
-             convention={compounding:?}; returning 0"
-        );
-        return 0.0;
-    }
-    compounding.rate_from_df(df, dt).unwrap_or(0.0)
-}
-
-/// Continuous rate `r_cont` satisfying `exp(-r_cont * dt) = tree_df(compounding, rate, dt)`.
-///
-/// # Arguments
-///
-/// * `compounding` - Compounding convention of `rate`.
-/// * `rate` - Annualized node rate in decimal form.
-/// * `dt` - Year-fraction step size.
-#[inline]
-pub fn tree_to_continuous(compounding: Compounding, rate: f64, dt: f64) -> f64 {
-    if dt.abs() < f64::EPSILON {
-        return rate;
-    }
-    let d = tree_df(compounding, rate, dt);
-    if d > 0.0 {
-        -d.ln() / dt
+pub(super) fn checked_node(value: f64) -> Result<f64> {
+    if value.is_finite() {
+        Ok(value)
     } else {
-        tracing::warn!(
-            "tree_to_continuous: non-positive DF {d:.6e} for rate={rate}, \
-             dt={dt}, convention={compounding:?}; falling back to raw rate"
-        );
-        rate
+        Err(finstack_quant_core::Error::Validation(
+            "non-finite node value during tree induction".into(),
+        ))
     }
 }
 
@@ -469,6 +427,28 @@ mod tests {
     }
 
     #[test]
+    fn exercise_rights_cannot_mask_invalid_claims() {
+        let mut values = [0.0];
+        for invalid in [
+            claim(f64::NAN, Some(1.0), None, 0.0),
+            claim(1.0, Some(f64::NAN), None, 0.0),
+            claim(
+                2.0,
+                None,
+                Some(CallCap {
+                    price: 1.0,
+                    friction: f64::INFINITY,
+                }),
+                0.0,
+            ),
+            claim(f64::MAX, None, None, f64::MAX),
+        ] {
+            assert!(resolve_level(&[invalid], &mut values).is_err());
+        }
+        assert!(resolve_level(&[], &mut values).is_err());
+    }
+
+    #[test]
     fn resolve_level_matches_the_node_rule_away_from_an_exercise_boundary() {
         let cap = Some(CallCap {
             price: 100.0,
@@ -481,7 +461,7 @@ mod tests {
                 .map(|&hold| claim(hold, Some(90.0), cap, 2.5))
                 .collect();
             let mut values = vec![0.0; claims.len()];
-            resolve_level(&claims, &mut values);
+            resolve_level(&claims, &mut values).unwrap();
             for (value, claim) in values.iter().zip(&claims) {
                 assert_eq!(value.to_bits(), claim.value().to_bits());
             }
@@ -489,7 +469,7 @@ mod tests {
         // A claim with no exercise right resolves to its value unchanged.
         let settled = [NodeClaim::settled(1.25), NodeClaim::settled(-3.5)];
         let mut values = [0.0; 2];
-        resolve_level(&settled, &mut values);
+        resolve_level(&settled, &mut values).unwrap();
         assert_eq!(values, [1.25, -3.5]);
     }
 
@@ -504,7 +484,7 @@ mod tests {
             .map(|&hold| claim(hold, None, cap, 0.0))
             .collect();
         let mut values = vec![0.0; claims.len()];
-        resolve_level(&claims, &mut values);
+        resolve_level(&claims, &mut values).unwrap();
         // The boundary sits midway between nodes 1 and 2 with a rise of 2:
         // each takes back 2 * (1/2) / 24 against the plain minimum.
         assert_eq!(values[0], 100.0);
@@ -525,7 +505,7 @@ mod tests {
             .map(|&hold| claim(hold, None, frictional, 1.0))
             .collect();
         let mut values = vec![0.0; 3];
-        resolve_level(&with_friction, &mut values);
+        resolve_level(&with_friction, &mut values).unwrap();
         // The threshold 100.5 is crossed just before node 1, so nearly half
         // of that node's cell is called: its value falls from the node rule's
         // 101.4 towards the called 101.0. Node 0 is called and node 2 held.
@@ -538,7 +518,7 @@ mod tests {
             claim(99.0, None, None, 0.0),
         ];
         let mut values = [0.0; 2];
-        resolve_level(&mixed, &mut values);
+        resolve_level(&mixed, &mut values).unwrap();
         assert_eq!(values, [98.0, 99.0]);
     }
 

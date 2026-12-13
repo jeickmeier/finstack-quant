@@ -40,6 +40,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "Estimate",
             "EuropeanPricer",
             "ExerciseBoundaryPoint",
+            "FiniteDiffEstimate",
             "LrmGreeks",
             "LsmcPricer",
             "LsmcResult",

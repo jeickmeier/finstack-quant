@@ -67,14 +67,14 @@ impl PyMasterScaleGrade {
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__init__")]
     #[new]
     #[pyo3(text_signature = "(label, upper_pd, central_pd)")]
-    fn new(label: String, upper_pd: f64, central_pd: f64) -> Self {
-        Self {
-            inner: MasterScaleGrade {
-                label,
-                upper_pd,
-                central_pd,
-            },
-        }
+    fn new(label: String, upper_pd: f64, central_pd: f64) -> PyResult<Self> {
+        let inner = MasterScaleGrade {
+            label,
+            upper_pd,
+            central_pd,
+        };
+        inner.validate_finite().map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 

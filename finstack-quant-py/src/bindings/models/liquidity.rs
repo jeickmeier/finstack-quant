@@ -4,13 +4,16 @@
 //! (Roll, Amihud), liquidity-adjusted VaR (Bangia et al.), market impact
 //! (Almgren-Chriss, Kyle) and tier classification.
 //!
-//! Series inputs are plain `Vec<f64>` so callers can pass numpy arrays or
-//! lists directly. Results are typed wrappers over the canonical Rust structs
+//! Series inputs accept real numeric arrays and sequences. Results are
+//! typed wrappers over the canonical Rust structs
 //! (`LvarBangiaScalar`, `ImpactEstimate`, `ExecutionTrajectory`) with JSON,
-//! pickle and pandas exits.
+//! Arrow and pandas exports. Only source inputs support restoration.
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::dataframe_utils::{extract_f64_vec, integer, real};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::liquidity::{
@@ -18,7 +21,6 @@ use finstack_quant_models::liquidity::{
     LiquidityProfile, LvarBangiaScalar, TradeParams,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyType;
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile")]
 #[pyclass(
@@ -33,18 +35,12 @@ pub struct PyLiquidityProfile {
     pub(crate) inner: LiquidityProfile,
 }
 
-impl PyLiquidityProfile {
-    pub(crate) fn from_inner(inner: LiquidityProfile) -> Self {
-        Self { inner }
-    }
-}
-
 #[pymethods]
 impl PyLiquidityProfile {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, instrument_id, mid, bid, ask, avg_daily_volume, spread_volatility, spread_volatility_kind='relative')"
+        text_signature = "(*, instrument_id, bid, ask, avg_daily_volume, observation_days, spread_volatility)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: LiquidityProfile =
@@ -56,18 +52,27 @@ impl PyLiquidityProfile {
 serde_repr!(PyLiquidityProfile, "LiquidityProfile");
 
 py_getters!(PyLiquidityProfile("LiquidityProfile", module = "finstack_quant.models.liquidity") |s| {
-    instrument_id -> String = s.inner.instrument_id.clone();
-    mid -> f64 = s.inner.mid;
-    bid -> f64 = s.inner.bid;
-    ask -> f64 = s.inner.ask;
-    avg_daily_volume -> f64 = s.inner.avg_daily_volume;
-    spread_volatility -> f64 = s.inner.spread_volatility;
-    spread_volatility_kind -> PyResult<String> = crate::bindings::extract::label(&s.inner.spread_volatility_kind);
+    instrument_id -> String = s.inner.instrument_id().to_owned();
+    mid -> f64 = s.inner.mid();
+    bid -> f64 = s.inner.bid();
+    ask -> f64 = s.inner.ask();
+    avg_daily_volume -> f64 = s.inner.avg_daily_volume();
+    observation_days -> u32 = s.inner.observation_days();
     spread -> f64 = s.inner.spread();
-    relative_spread -> f64 = s.inner.relative_spread();
-    half_spread -> f64 = s.inner.half_spread();
-    relative_spread_volatility -> f64 = s.inner.relative_spread_volatility();
+    relative_spread -> PyResult<f64> = s.inner.relative_spread().map_err(core_to_py);
+    half_spread -> PyResult<f64> = s.inner.half_spread().map_err(core_to_py);
+    relative_spread_volatility -> PyResult<Option<f64>> = s.inner.relative_spread_volatility().map_err(core_to_py);
 });
+
+serde_getters!(
+    PyLiquidityProfile(
+        "LiquidityProfile",
+        module = "finstack_quant.models.liquidity"
+    ) | s
+        | {
+            spread_volatility = &s.inner.spread_volatility();
+        }
+);
 
 wire_methods!(
     PyLiquidityProfile,
@@ -91,38 +96,26 @@ pub struct PyTradeParams {
 #[pymethods]
 impl PyTradeParams {
     #[new]
-    #[pyo3(signature = (quantity, horizon_days, daily_volatility, profile, reference_price = None))]
-    #[pyo3(
-        text_signature = "(quantity, horizon_days, daily_volatility, profile, reference_price=None)"
-    )]
+    #[pyo3(text_signature = "(quantity, horizon_days, daily_volatility, reference_price)")]
     fn new(
-        quantity: f64,
-        horizon_days: f64,
-        daily_volatility: f64,
-        profile: PyLiquidityProfile,
-        reference_price: Option<f64>,
-    ) -> Self {
-        Self {
-            inner: TradeParams {
-                quantity,
-                horizon_days,
-                daily_volatility,
-                profile: profile.inner,
-                reference_price,
-            },
-        }
+        #[pyo3(from_py_with = real)] quantity: f64,
+        #[pyo3(from_py_with = real)] horizon_days: f64,
+        #[pyo3(from_py_with = real)] daily_volatility: f64,
+        #[pyo3(from_py_with = real)] reference_price: f64,
+    ) -> PyResult<Self> {
+        TradeParams::new(quantity, horizon_days, daily_volatility, reference_price)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 }
 
 serde_repr!(PyTradeParams, "TradeParams");
 
 py_getters!(PyTradeParams("TradeParams", module = "finstack_quant.models.liquidity") |s| {
-    quantity -> f64 = s.inner.quantity;
-    horizon_days -> f64 = s.inner.horizon_days;
-    daily_volatility -> f64 = s.inner.daily_volatility;
-    profile -> PyLiquidityProfile = PyLiquidityProfile::from_inner(s.inner.profile.clone());
-    reference_price -> Option<f64> = s.inner.reference_price;
-    effective_reference_price -> f64 = s.inner.effective_reference_price();
+    quantity -> f64 = s.inner.quantity();
+    horizon_days -> f64 = s.inner.horizon_days();
+    daily_volatility -> f64 = s.inner.daily_volatility();
+    reference_price -> f64 = s.inner.reference_price();
 });
 
 wire_methods!(
@@ -163,11 +156,11 @@ impl PyImpactEstimate {
 serde_repr!(PyImpactEstimate, "ImpactEstimate");
 
 py_getters!(PyImpactEstimate("ImpactEstimate", module = "finstack_quant.models.liquidity") |s| {
-    permanent_impact -> f64 = s.inner.permanent_impact;
-    temporary_impact -> f64 = s.inner.temporary_impact;
-    total_cost -> f64 = s.inner.total_cost;
-    cost_bp -> f64 = s.inner.cost_bp;
-    execution_risk -> f64 = s.inner.execution_risk;
+    permanent_impact -> f64 = s.inner.permanent_impact();
+    temporary_impact -> f64 = s.inner.temporary_impact();
+    total_cost -> f64 = s.inner.total_cost();
+    cost_bp -> Option<f64> = s.inner.cost_bp();
+    execution_risk -> f64 = s.inner.execution_risk();
 });
 
 impl PyImpactEstimate {
@@ -182,12 +175,16 @@ tabular_methods!(
     "ImpactEstimate",
     module = "finstack_quant.models.liquidity"
 );
-wire_methods!(
-    PyImpactEstimate,
-    ImpactEstimate,
-    "ImpactEstimate",
-    module = "finstack_quant.models.liquidity"
-);
+#[pymethods]
+impl PyImpactEstimate {
+    #[doc = pydoc!("finstack_quant.models.liquidity","ImpactEstimate.to_json")]
+    fn to_json(&self) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize ImpactEstimate",
+        )
+    }
+}
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory")]
 #[pyclass(
@@ -210,11 +207,11 @@ impl PyExecutionTrajectory {
 serde_repr!(PyExecutionTrajectory, "ExecutionTrajectory");
 
 py_getters!(PyExecutionTrajectory("ExecutionTrajectory", module = "finstack_quant.models.liquidity") |s| {
-    quantities -> Vec<f64> = s.inner.quantities.clone();
-    remaining -> Vec<f64> = s.inner.remaining.clone();
-    time_points -> Vec<f64> = s.inner.time_points.clone();
-    expected_cost -> f64 = s.inner.expected_cost;
-    cost_variance -> f64 = s.inner.cost_variance;
+    quantities -> Vec<f64> = s.inner.quantities().to_vec();
+    remaining -> Vec<f64> = s.inner.remaining().to_vec();
+    time_points -> Vec<f64> = s.inner.time_points().to_vec();
+    expected_cost -> f64 = s.inner.expected_cost();
+    cost_variance -> f64 = s.inner.cost_variance();
 });
 
 impl PyExecutionTrajectory {
@@ -229,12 +226,16 @@ tabular_methods!(
     "ExecutionTrajectory",
     module = "finstack_quant.models.liquidity"
 );
-wire_methods!(
-    PyExecutionTrajectory,
-    ExecutionTrajectory,
-    "ExecutionTrajectory",
-    module = "finstack_quant.models.liquidity"
-);
+#[pymethods]
+impl PyExecutionTrajectory {
+    #[doc = pydoc!("finstack_quant.models.liquidity","ExecutionTrajectory.to_json")]
+    fn to_json(&self) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize ExecutionTrajectory",
+        )
+    }
+}
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar")]
 #[pyclass(
@@ -267,10 +268,10 @@ impl PyLvarBangiaScalar {
 serde_repr!(PyLvarBangiaScalar, "LvarBangiaScalar");
 
 py_getters!(PyLvarBangiaScalar("LvarBangiaScalar", module = "finstack_quant.models.liquidity") |s| {
-    var -> f64 = s.inner.var;
-    spread_cost -> f64 = s.inner.spread_cost;
-    lvar -> f64 = s.inner.lvar;
-    lvar_ratio -> Option<f64> = s.inner.lvar_ratio;
+    var -> f64 = s.inner.var();
+    spread_cost -> f64 = s.inner.spread_cost();
+    lvar -> f64 = s.inner.lvar();
+    lvar_ratio -> Option<f64> = s.inner.lvar_ratio();
 });
 
 impl PyLvarBangiaScalar {
@@ -285,12 +286,16 @@ tabular_methods!(
     "LvarBangiaScalar",
     module = "finstack_quant.models.liquidity"
 );
-wire_methods!(
-    PyLvarBangiaScalar,
-    LvarBangiaScalar,
-    "LvarBangiaScalar",
-    module = "finstack_quant.models.liquidity"
-);
+#[pymethods]
+impl PyLvarBangiaScalar {
+    #[doc = pydoc!("finstack_quant.models.liquidity","LvarBangiaScalar.to_json")]
+    fn to_json(&self) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize LvarBangiaScalar",
+        )
+    }
+}
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel")]
 #[pyclass(
@@ -315,21 +320,12 @@ impl PyAlmgrenChrissModel {
 impl PyAlmgrenChrissModel {
     #[new]
     #[pyo3(text_signature = "(gamma, eta, delta)")]
-    fn new(gamma: f64, eta: f64, delta: f64) -> PyResult<Self> {
-        AlmgrenChrissModel::new(gamma, eta, delta)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.from_profile")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, profile, daily_volatility)")]
-    fn from_profile(
-        _cls: &Bound<'_, PyType>,
-        profile: PyLiquidityProfile,
-        daily_volatility: f64,
+    fn new(
+        #[pyo3(from_py_with = real)] gamma: f64,
+        #[pyo3(from_py_with = real)] eta: f64,
+        #[pyo3(from_py_with = real)] delta: f64,
     ) -> PyResult<Self> {
-        AlmgrenChrissModel::from_profile(&profile.inner, daily_volatility)
+        AlmgrenChrissModel::new(gamma, eta, delta)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -348,8 +344,8 @@ impl PyAlmgrenChrissModel {
         &self,
         py: Python<'_>,
         params: PyTradeParams,
-        num_buckets: usize,
-        risk_aversion: f64,
+        #[pyo3(from_py_with = integer)] num_buckets: usize,
+        #[pyo3(from_py_with = real)] risk_aversion: f64,
     ) -> PyResult<PyExecutionTrajectory> {
         py.detach(|| {
             self.inner
@@ -398,7 +394,7 @@ impl PyKyleLambdaModel {
 impl PyKyleLambdaModel {
     #[new]
     #[pyo3(text_signature = "(lambda_)")]
-    fn new(lambda_: f64) -> PyResult<Self> {
+    fn new(#[pyo3(from_py_with = real)] lambda_: f64) -> PyResult<Self> {
         KyleLambdaModel::new(lambda_)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -418,7 +414,7 @@ impl PyKyleLambdaModel {
         &self,
         py: Python<'_>,
         params: PyTradeParams,
-        num_buckets: usize,
+        #[pyo3(from_py_with = integer)] num_buckets: usize,
     ) -> PyResult<PyExecutionTrajectory> {
         py.detach(|| self.inner.uniform_trajectory(&params.inner, num_buckets))
             .map(PyExecutionTrajectory::from_inner)
@@ -441,47 +437,59 @@ wire_methods!(
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "roll_effective_spread")]
 #[pyfunction]
-fn roll_effective_spread(py: Python<'_>, returns: Vec<f64>) -> Option<f64> {
+fn roll_effective_spread(py: Python<'_>, returns: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
+    let returns = extract_f64_vec(returns, "returns")?;
     py.detach(move || liquidity::roll_effective_spread(&returns))
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "amihud_illiquidity")]
 #[pyfunction]
 fn amihud_illiquidity(
     py: Python<'_>,
-    returns: Vec<f64>,
-    cash_turnover: Vec<f64>,
+    returns: &Bound<'_, PyAny>,
+    cash_turnover: &Bound<'_, PyAny>,
 ) -> PyResult<Option<f64>> {
+    let returns = extract_f64_vec(returns, "returns")?;
+    let cash_turnover = extract_f64_vec(cash_turnover, "cash_turnover")?;
     py.detach(move || liquidity::amihud_illiquidity(&returns, &cash_turnover))
         .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "days_to_liquidate")]
 #[pyfunction]
-fn days_to_liquidate(position_quantity: f64, adv: f64, participation_rate: f64) -> f64 {
-    liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
+fn days_to_liquidate(
+    py: Python<'_>,
+    #[pyo3(from_py_with = real)] position_quantity: f64,
+    #[pyo3(from_py_with = real)] adv: f64,
+    #[pyo3(from_py_with = real)] participation_rate: f64,
+) -> PyResult<Bound<'_, PyAny>> {
+    let horizon = liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
+        .map_err(core_to_py)?;
+    crate::bindings::json_bridge::serde_to_py(py, &horizon)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "liquidity_tier")]
 #[pyfunction]
-#[pyo3(signature = (days_to_liquidate, thresholds = None))]
-#[pyo3(text_signature = "(days_to_liquidate, thresholds=None)")]
-fn liquidity_tier(days_to_liquidate: f64, thresholds: Option<[f64; 4]>) -> PyResult<String> {
+fn liquidity_tier(
+    #[pyo3(from_py_with = real)] days_to_liquidate: f64,
+    thresholds: &Bound<'_, PyAny>,
+) -> PyResult<String> {
+    let thresholds = extract_f64_vec(thresholds, "thresholds")?
+        .try_into()
+        .map_err(|_| crate::errors::type_error("thresholds must contain four cutoffs"))?;
     let tier = liquidity::liquidity_tier(days_to_liquidate, thresholds).map_err(core_to_py)?;
     crate::bindings::extract::label(&tier)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "lvar_bangia")]
 #[pyfunction]
-#[pyo3(signature = (var, spread_mean, spread_vol, confidence, position_value))]
 fn lvar_bangia(
-    var: f64,
-    spread_mean: f64,
-    spread_vol: f64,
-    confidence: f64,
-    position_value: f64,
+    #[pyo3(from_py_with = real)] var: f64,
+    #[pyo3(from_py_with = real)] position_value: f64,
+    #[pyo3(from_py_with = real)] stressed_spread: f64,
 ) -> PyResult<PyLvarBangiaScalar> {
-    liquidity::lvar_bangia(var, spread_mean, spread_vol, confidence, position_value)
+    liquidity::lvar_bangia(var, position_value, stressed_spread)
         .map(PyLvarBangiaScalar::from_inner)
         .map_err(core_to_py)
 }
@@ -490,10 +498,12 @@ fn lvar_bangia(
 #[pyfunction]
 fn kyle_volume_proxy(
     py: Python<'_>,
-    returns: Vec<f64>,
-    share_volumes: Vec<f64>,
-    reference_price: f64,
+    returns: &Bound<'_, PyAny>,
+    share_volumes: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] reference_price: f64,
 ) -> PyResult<Option<f64>> {
+    let returns = extract_f64_vec(returns, "returns")?;
+    let share_volumes = extract_f64_vec(share_volumes, "share_volumes")?;
     py.detach(move || liquidity::kyle_volume_proxy(&returns, &share_volumes, reference_price))
         .map_err(core_to_py)
 }

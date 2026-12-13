@@ -32,7 +32,7 @@
 //! |-----------|-----------|-------|
 //! | Rates (r, q) | Continuously compounded | Decimal (0.05 = 5%) |
 //! | Volatility (σ) | Annualized | Decimal (0.20 = 20%) |
-//! | Time (T) | ACT/365-style | Years (1.0 = 1 year) |
+//! | Time (T) | Model clock | Years from valuation to expiry |
 //! | Prices | Per unit of underlying | Currency units |
 //! | Greeks (vega, rho) | Per percentage point | Scaled by 0.01 |
 //!
@@ -43,7 +43,7 @@
 //! - Garman, M. B., & Kohlhagen, S. W. (1983). "Foreign Currency Option Values." `docs/REFERENCES.md#garman-kohlhagen-1983`
 //!
 
-use super::black::D1D2Terms;
+use super::black::{D1D2Terms, discounted_leg};
 use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
@@ -59,29 +59,62 @@ use std::fmt;
 /// FX options (with foreign rate), as it includes both `rho_r` (domestic) and
 /// `rho_q` (foreign/dividend) sensitivities.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawBsGreeks")]
 pub struct BsGreeks {
     /// Delta sensitivity per unit.
-    pub delta: f64,
+    delta: f64,
     /// Gamma sensitivity per unit.
-    pub gamma: f64,
+    gamma: f64,
     /// Vega per percentage point (0.01) of volatility.
-    pub vega: f64,
+    vega: f64,
     /// Theta per day (scaled by provided day-count basis).
-    pub theta: f64,
+    theta: f64,
     /// Rho per percentage point (0.01) of domestic risk-free rate.
-    pub rho_r: f64,
+    rho_r: f64,
     /// Rho per percentage point (0.01) of foreign rate or dividend yield.
-    pub rho_q: f64,
+    rho_q: f64,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RawBsGreeks {
+    /// Delta sensitivity per unit.
+    delta: f64,
+    /// Gamma sensitivity per unit.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    gamma: f64,
+    /// Vega per percentage point (0.01) of volatility.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    vega: f64,
+    /// Theta per day (scaled by provided day-count basis).
+    theta: f64,
+    /// Rho per percentage point (0.01) of domestic risk-free rate.
+    rho_r: f64,
+    /// Rho per percentage point (0.01) of foreign rate or dividend yield.
+    rho_q: f64,
+}
+
+impl TryFrom<RawBsGreeks> for BsGreeks {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: RawBsGreeks) -> Result<Self> {
+        let g = Self {
+            delta: raw.delta,
+            gamma: raw.gamma,
+            vega: raw.vega,
+            theta: raw.theta,
+            rho_r: raw.rho_r,
+            rho_q: raw.rho_q,
+        };
+        if g.is_valid() {
+            Ok(g)
+        } else {
+            Err(Error::Validation(
+                "invalid Black-Scholes Greek signs or magnitudes".into(),
+            ))
+        }
+    }
 }
 
 impl fmt::Display for BsGreeks {
@@ -95,6 +128,42 @@ impl fmt::Display for BsGreeks {
 }
 
 impl BsGreeks {
+    /// Read the computed delta in the bundle's stated units.
+    #[must_use]
+    pub fn get_delta(&self) -> f64 {
+        self.delta
+    }
+
+    /// Read the computed gamma in the bundle's stated units.
+    #[must_use]
+    pub fn get_gamma(&self) -> f64 {
+        self.gamma
+    }
+
+    /// Read the computed vega in the bundle's stated units.
+    #[must_use]
+    pub fn get_vega(&self) -> f64 {
+        self.vega
+    }
+
+    /// Read the computed theta in the bundle's stated units.
+    #[must_use]
+    pub fn get_theta(&self) -> f64 {
+        self.theta
+    }
+
+    /// Read the computed rho_r in the bundle's stated units.
+    #[must_use]
+    pub fn get_rho_r(&self) -> f64 {
+        self.rho_r
+    }
+
+    /// Read the computed rho_q in the bundle's stated units.
+    #[must_use]
+    pub fn get_rho_q(&self) -> f64 {
+        self.rho_q
+    }
+
     /// Export Black-Scholes Greeks as a single-row table.
     ///
     /// # Errors
@@ -115,35 +184,19 @@ impl BsGreeks {
         )
     }
 
-    /// Validate that Greeks are within their carry-independent bounds.
-    ///
-    /// Returns `true` if all Greeks satisfy the constraints that hold for
-    /// EVERY carry regime:
-    /// - Gamma: must be non-negative (≥ 0)
-    /// - Vega: must be non-negative (≥ 0)
-    /// - All values finite
-    ///
-    /// Delta is deliberately NOT bounded here: the true bound is
-    /// `|Δ| ≤ e^{−qT}`, which exceeds 1 whenever the carry `q` is negative (a
-    /// negative dividend yield, or foreign rate above domestic in the
-    /// Garman-Kohlhagen reuse of this struct). This type does not know `q`
-    /// and `T`, so a ±1 delta check would reject correct values — callers
-    /// that want the carry-aware bound must apply `e^{−qT}` themselves.
-    /// Theta and rhos have no strict sign constraints.
+    /// Check finite values, positive convexity and vega, and coherent call/put
+    /// signs. Carry can make spot delta exceed one in absolute value.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        if self.gamma < 0.0 {
-            return false;
-        }
-        if self.vega < 0.0 {
-            return false;
-        }
-        self.delta.is_finite()
-            && self.gamma.is_finite()
-            && self.vega.is_finite()
-            && self.theta.is_finite()
-            && self.rho_r.is_finite()
-            && self.rho_q.is_finite()
+        [
+            self.delta, self.gamma, self.vega, self.theta, self.rho_r, self.rho_q,
+        ]
+        .iter()
+        .all(|x| x.is_finite())
+            && self.gamma > 0.0
+            && self.vega > 0.0
+            && ((self.delta > 0.0 && self.rho_r > 0.0 && self.rho_q < 0.0)
+                || (self.delta < 0.0 && self.rho_r < 0.0 && self.rho_q > 0.0))
     }
 }
 
@@ -279,7 +332,7 @@ pub(crate) fn validate_spot_model_inputs(
 ///
 #[must_use]
 #[inline]
-pub fn bs_price_unchecked(
+pub(crate) fn bs_price_unchecked(
     spot: f64,
     strike: f64,
     rate: f64,
@@ -306,9 +359,6 @@ pub fn bs_price_unchecked(
 
 /// Checked Black–Scholes / Garman–Kohlhagen price for host-language bindings.
 ///
-/// The raw `bs_price_unchecked` primitive remains an infallible formula for Rust call
-/// sites that intentionally handle `NaN` / infinity. Bindings should use this
-/// checked wrapper so invalid inputs cross the host boundary as errors.
 /// Spot and strike must be finite and positive; rates must be finite, and
 /// volatility and expiry must be finite and non-negative. Zero expiry returns
 /// intrinsic value; zero volatility returns discounted deterministic payoff.
@@ -355,9 +405,18 @@ impl<'a> BsTerms<'a> {
 
     #[inline]
     fn checked_price(&self, spot: f64, strike: f64) -> Result<f64> {
-        // Validate both legs before the deterministic payoff clamp can mask overflow.
-        let disc_spot = checked_closed_form_value(spot * self.exp_q_t, "discounted spot")?;
-        let disc_strike = checked_closed_form_value(strike * self.exp_r_t, "discounted strike")?;
+        // A standalone discount factor can overflow or become subnormal
+        // even when the discounted leg fits. Validate both complete legs
+        // before a deterministic payoff can mask an unrepresentable amount.
+        let expiry = self.market.time_to_expiry;
+        let disc_spot = checked_closed_form_value(
+            discounted_leg(spot, self.market.dividend_yield, expiry, self.exp_q_t),
+            "discounted spot",
+        )?;
+        let disc_strike = checked_closed_form_value(
+            discounted_leg(strike, self.market.rate, expiry, self.exp_r_t),
+            "discounted strike",
+        )?;
         checked_closed_form_value(
             self.price(spot, strike, disc_spot, disc_strike),
             "Black-Scholes price",
@@ -367,21 +426,36 @@ impl<'a> BsTerms<'a> {
     #[inline]
     fn price(&self, spot: f64, strike: f64, disc_spot: f64, disc_strike: f64) -> f64 {
         if self.market.time_to_expiry == 0.0 || self.market.volatility <= 0.0 {
-            return self.market.option_type.intrinsic(disc_spot, disc_strike);
+            return super::black::deterministic_price_on_legs(
+                spot,
+                strike,
+                self.market.rate,
+                self.market.dividend_yield,
+                self.market.time_to_expiry,
+                self.market.option_type,
+                (disc_spot, disc_strike),
+            );
         }
-        let (d1, d2) = self.d.evaluate(spot, strike);
-        let raw_price = match self.market.option_type {
-            OptionType::Call => disc_spot * norm_cdf_or_nan(d1) - disc_strike * norm_cdf_or_nan(d2),
-            OptionType::Put => {
-                disc_strike * norm_cdf_or_nan(-d2) - disc_spot * norm_cdf_or_nan(-d1)
-            }
+        if self.d.sigma_sqrt_t >= super::black::SMALL_SD
+            && let Some(price) = super::black::regular_price(
+                self.d.evaluate(spot, strike),
+                disc_spot,
+                disc_strike,
+                self.market.option_type,
+            )
+        {
+            return price;
+        }
+        let Some(m) = self.d.log_moneyness(spot, strike) else {
+            return f64::NAN;
         };
-        // Numerical cancellation can produce tiny negative values for deep OTM options.
-        if raw_price.is_finite() {
-            raw_price.max(0.0)
-        } else {
-            raw_price
-        }
+        super::black::scaled_price(
+            m,
+            self.d.sigma_sqrt_t,
+            disc_spot,
+            disc_strike,
+            self.market.option_type,
+        )
     }
 
     #[inline]
@@ -401,59 +475,57 @@ impl<'a> BsTerms<'a> {
         let exp_q_t = self.exp_q_t;
         let exp_r_t = self.exp_r_t;
         let sqrt_t = self.d.sqrt_t;
-        let pdf_d1 = norm_pdf_or_nan(d1);
-        // Keep the scalar multiplication order even though σ√T is precomputed.
-        let gamma = exp_q_t * pdf_d1 / (spot * vol * sqrt_t);
-        let vega = spot * exp_q_t * pdf_d1 * sqrt_t / DECIMAL_TO_PERCENT;
-        let theta_common = -spot * pdf_d1 * vol * exp_q_t / (2.0 * sqrt_t);
-        let (delta, theta, rho_r, rho_q) = match option_type {
-            OptionType::Call => {
-                let cdf_d1 = norm_cdf_or_nan(d1);
-                let cdf_d2 = norm_cdf_or_nan(d2);
-                let term2 = div_yield * spot * cdf_d1 * exp_q_t;
-                let term3 = -rate * strike * exp_r_t * cdf_d2;
-                (
-                    exp_q_t * cdf_d1,
-                    (theta_common + term2 + term3) / theta_days_per_year,
-                    strike * expiry * exp_r_t * cdf_d2 / DECIMAL_TO_PERCENT,
-                    -spot * expiry * exp_q_t * cdf_d1 / DECIMAL_TO_PERCENT,
-                )
-            }
-            OptionType::Put => {
-                let cdf_m_d1 = norm_cdf_or_nan(-d1);
-                let cdf_m_d2 = norm_cdf_or_nan(-d2);
-                let term2 = -div_yield * spot * cdf_m_d1 * exp_q_t;
-                let term3 = rate * strike * exp_r_t * cdf_m_d2;
-                (
-                    -exp_q_t * cdf_m_d1,
-                    (theta_common + term2 + term3) / theta_days_per_year,
-                    -strike * expiry * exp_r_t * cdf_m_d2 / DECIMAL_TO_PERCENT,
-                    spot * expiry * exp_q_t * cdf_m_d1 / DECIMAL_TO_PERCENT,
-                )
-            }
+        let sign = match option_type {
+            OptionType::Call => 1.0,
+            OptionType::Put => -1.0,
         };
-
-        let greeks = BsGreeks {
+        let pdf = norm_pdf_or_nan(d1);
+        let p1 = norm_cdf_or_nan(sign * d1);
+        let p2 = norm_cdf_or_nan(sign * d2);
+        let delta = sign * exp_q_t * p1;
+        // Preserve the multiplication order for ordinary sensitivities.
+        let gamma = exp_q_t * pdf / (spot * vol * sqrt_t);
+        let vega = spot * exp_q_t * pdf * sqrt_t / DECIMAL_TO_PERCENT;
+        let theta = (-spot * pdf * vol * exp_q_t / (2.0 * sqrt_t)
+            + sign * div_yield * spot * p1 * exp_q_t
+            - sign * rate * strike * exp_r_t * p2)
+            / theta_days_per_year;
+        let fast = BsGreeks {
             delta,
             gamma,
             vega,
             theta,
-            rho_r,
-            rho_q,
+            rho_r: sign * strike * expiry * exp_r_t * p2 / DECIMAL_TO_PERCENT,
+            rho_q: -sign * spot * expiry * exp_q_t * p1 / DECIMAL_TO_PERCENT,
         };
-        for (name, value) in [
-            ("delta", greeks.delta),
-            ("gamma", greeks.gamma),
-            ("vega", greeks.vega),
-            ("theta", greeks.theta),
-            ("rho_r", greeks.rho_r),
-            ("rho_q", greeks.rho_q),
-        ] {
-            if !value.is_finite() {
-                return Err(Error::Validation(format!(
-                    "Black-Scholes Greek '{name}' is non-finite for the supplied inputs"
-                )));
-            }
+        if pdf.is_normal() && p1.is_normal() && p2.is_normal() && fast.is_valid() {
+            return Ok(Some(fast));
+        }
+
+        // Scale each complete derivative before rounding the normal tail,
+        // the density, or a product such as strike * expiry to binary64.
+        use finstack_quant_core::math::special_functions::log_norm_cdf;
+        let log_asset = spot.ln() - div_yield * expiry;
+        let log_delta = log_norm_cdf(sign * d1)? - div_yield * expiry;
+        let log_cash = strike.ln() - rate * expiry + log_norm_cdf(sign * d2)?;
+        let log_spot_delta = spot.ln() + log_delta;
+        let log_density = -0.5 * (d1 * d1 + std::f64::consts::TAU.ln());
+        let log_unit = expiry.ln() - DECIMAL_TO_PERCENT.ln();
+        let log_days = theta_days_per_year.ln();
+        let theta_rate = |r: f64, leg: f64| r.signum() * (r.abs().ln() + leg - log_days).exp();
+        let greeks = BsGreeks {
+            delta: sign * log_delta.exp(),
+            gamma: (log_density - div_yield * expiry - spot.ln() - self.d.sigma_sqrt_t.ln()).exp(),
+            vega: (log_asset + log_density + sqrt_t.ln() - DECIMAL_TO_PERCENT.ln()).exp(),
+            theta: -(log_asset + log_density + vol.ln() - (2.0 * sqrt_t).ln() - log_days).exp()
+                + sign * (theta_rate(div_yield, log_spot_delta) - theta_rate(rate, log_cash)),
+            rho_r: sign * (log_cash + log_unit).exp(),
+            rho_q: -sign * (log_spot_delta + log_unit).exp(),
+        };
+        if !greeks.is_valid() {
+            return Err(Error::Internal(
+                "Black-Scholes regular Greeks are outside their representable domain".into(),
+            ));
         }
         Ok(Some(greeks))
     }

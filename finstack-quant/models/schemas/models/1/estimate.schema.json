@@ -78,7 +78,7 @@
       ]
     },
     "std_dev": {
-      "description": "Optional sample standard deviation of discounted path values.",
+      "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
       "format": "double",
       "type": [
         "number",

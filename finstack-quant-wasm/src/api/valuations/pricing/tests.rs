@@ -1,59 +1,26 @@
 use super::super::results::valuation_result_json;
 use super::engine::*;
-use crate::utils::to_js_err;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_valuations::metrics::risk::MarketHistory;
 use finstack_quant_valuations::pricer::{PriceExtras, parse_boxed_instrument_from_json};
 use finstack_quant_valuations::results::ValuationResult;
-use wasm_bindgen::JsValue;
 
-fn price_instrument_with_context(
+// On native targets report the Rust error before the JavaScript boundary.
+fn price_instrument_result(
     instrument_json: &str,
     market: &MarketContext,
     as_of: &str,
     model: &str,
     metrics: Vec<String>,
-    metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
-    market_history: Option<&MarketHistory>,
-) -> Result<String, JsValue> {
-    let instrument =
-        parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides, None)
-            .map_err(to_js_err)?;
-    valuation_result_json(price_result_with_context(
+) -> finstack_quant_core::Result<ValuationResult> {
+    let instrument = parse_boxed_instrument_from_json(instrument_json, None, None)?;
+    price_result_with_context(
         &instrument,
         market,
         as_of,
         model,
         metrics,
-        PriceExtras {
-            market_history: market_history.cloned(),
-            ..Default::default()
-        },
-    )?)
-}
-
-/// Native-testable core of [`price_instrument`].
-///
-/// Kept separate from the `#[wasm_bindgen]` wrapper because `JsValue`
-/// construction aborts on non-wasm32 targets, so the unit tests below drive
-/// this function and assert on the `ValuationResult` directly.
-fn price_instrument_result(
-    instrument_json: &str,
-    market_json: &str,
-    as_of: &str,
-    model: Option<&str>,
-) -> Result<ValuationResult, JsValue> {
-    let instrument =
-        parse_boxed_instrument_from_json(instrument_json, None, None).map_err(to_js_err)?;
-    let market: MarketContext = serde_json::from_str(market_json).map_err(to_js_err)?;
-    price_result_with_context(
-        &instrument,
-        &market,
-        as_of,
-        model.unwrap_or("default"),
-        Vec::new(),
         PriceExtras::default(),
     )
 }
@@ -218,7 +185,7 @@ pub(crate) fn tarn_json() -> String {
     instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.05);
-    instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-12);
+    instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
     let tarn = Tarn {
         id: InstrumentId::new("TARN-WASM-E2E"),
@@ -259,7 +226,7 @@ pub(crate) fn snowball_json() -> String {
     instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.05);
-    instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-12);
+    instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
     let snowball = Snowball {
         id: InstrumentId::new("SNOWBALL-WASM-E2E"),
@@ -344,7 +311,7 @@ pub(crate) fn callable_range_accrual_json() -> String {
     instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.05);
-    instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-12);
+    instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
     let range_accrual = RangeAccrualTerms::builder()
         .underlying_ticker("SOFR".to_string())
@@ -541,8 +508,9 @@ fn priced_document(
     as_of: &str,
     model: &str,
 ) -> serde_json::Value {
+    let market = serde_json::from_str(market_json).expect("market fixture");
     let result =
-        price_instrument_result(instrument_json, market_json, as_of, Some(model)).expect("price");
+        price_instrument_result(instrument_json, &market, as_of, model, Vec::new()).expect("price");
     serde_json::to_value(&result).expect("serialize valuation result")
 }
 
@@ -593,7 +561,7 @@ fn revolving_credit_metrics_and_cashflow_fail_closed_cross_wasm_context() {
     // 2024-02-01 and must not enter the as-of metrics.
     let instrument = revolving_credit_json(false, false);
     let market = revolving_credit_market(false);
-    let result = price_instrument_with_context(
+    let result = price_instrument_result(
         &instrument,
         &market,
         "2024-02-01",
@@ -602,11 +570,9 @@ fn revolving_credit_metrics_and_cashflow_fail_closed_cross_wasm_context() {
             "utilization_rate".to_string(),
             "available_capacity".to_string(),
         ],
-        None,
-        None,
     )
     .expect("metrics");
-    let parsed: serde_json::Value = serde_json::from_str(&result).expect("result");
+    let parsed = serde_json::to_value(result).expect("result");
     assert_eq!(parsed["measures"]["utilization_rate"], 0.20);
     assert_eq!(parsed["measures"]["available_capacity"], 40_000_000.0);
 
@@ -666,18 +632,45 @@ fn parsed_market_prices_and_exports_cashflows() {
     assert!(parsed_cashflows.is_object());
 }
 
-#[test]
-fn price_instrument_tarn_hull_white_mc() {
+fn assert_hull_white_estimate(trade: &str) {
     let parsed = priced_document(
-        &tarn_json(),
+        trade,
         &tarn_market_context_json(),
         "2025-01-01",
         "monte_carlo_hull_white_1f",
     );
     let amount = amount_from_result(&parsed);
+    let measures = &parsed["measures"];
     assert!(amount > 0.0);
-    assert_eq!(parsed["measures"]["mc_num_paths"], 32.0);
-    assert_eq!(parsed["measures"]["mc_num_simulated_paths"], 64.0);
+    assert_eq!(measures["mc_num_paths"], 32.0);
+    assert_eq!(measures["mc_num_simulated_paths"], 64.0);
+    assert!(measures["mc_stderr"].as_f64().expect("standard error") > 0.0);
+    assert!(measures["mc_ci_95_low"].as_f64().expect("lower bound") < amount);
+    assert!(measures["mc_ci_95_high"].as_f64().expect("upper bound") > amount);
+}
+
+#[test]
+fn price_instrument_tarn_hull_white_mc() {
+    assert_hull_white_estimate(&tarn_json());
+}
+
+#[test]
+fn hull_white_rejects_unresolved_antithetic_intervals() {
+    let market = serde_json::from_str(&tarn_market_context_json()).expect("market");
+    for fixture in [tarn_json(), snowball_json()] {
+        let mut trade: serde_json::Value = serde_json::from_str(&fixture).expect("trade");
+        trade["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["hw1f_sigma"] =
+            1e-12.into();
+        let error = price_instrument_result(
+            &trade.to_string(),
+            &market,
+            "2025-01-01",
+            "monte_carlo_hull_white_1f",
+            Vec::new(),
+        )
+        .expect_err("tiny antithetic variation cannot resolve a confidence interval");
+        assert!(error.to_string().contains("interval"), "{error}");
+    }
 }
 
 #[test]
@@ -705,15 +698,7 @@ fn price_instrument_mc_is_deterministic_without_explicit_seed() {
 
 #[test]
 fn price_instrument_snowball_hull_white_mc() {
-    let parsed = priced_document(
-        &snowball_json(),
-        &tarn_market_context_json(),
-        "2025-01-01",
-        "monte_carlo_hull_white_1f",
-    );
-    assert!(amount_from_result(&parsed) > 0.0);
-    assert_eq!(parsed["measures"]["mc_num_paths"], 32.0);
-    assert_eq!(parsed["measures"]["mc_num_simulated_paths"], 64.0);
+    assert_hull_white_estimate(&snowball_json());
 }
 
 #[test]
@@ -745,13 +730,8 @@ fn price_instrument_callable_range_accrual_hull_white_mc() {
         );
         assert!(amount_from_result(&priced) > 0.0);
         assert_eq!(priced["measures"]["mc_num_paths"], 8.0);
-        // Each independent group has two antithetic legs. Only pricing groups
-        // count toward the standard error; total work also includes training.
-        let total = 2 * (8 + training_groups.unwrap_or(8));
-        assert_eq!(
-            priced["measures"]["mc_num_simulated_paths"],
-            f64::from(total)
-        );
+        // Only the eight held-out antithetic pairs contribute to this estimate.
+        assert_eq!(priced["measures"]["mc_num_simulated_paths"], 16.0);
     }
 }
 
@@ -778,9 +758,10 @@ fn validate_valuation_result_json_roundtrip() {
     // returns; the wire document is unchanged by that conversion.
     let result = price_instrument_result(
         &bond_instrument_json(),
-        &market_context_json(),
+        &serde_json::from_str(&market_context_json()).expect("market"),
         "2024-01-01",
-        Some("discounting"),
+        "discounting",
+        Vec::new(),
     )
     .expect("price");
     let result_json = valuation_result_json(result).expect("serialize");
@@ -877,10 +858,9 @@ fn return_floor_bond_moic_floor_validates_and_prices() {
         "xirr".to_string(),
         "xirr_to_worst".to_string(),
     ];
-    let result_json =
-        price_instrument_with_context(&inst, &market, "2024-01-01", "tree", metrics, None, None)
-            .expect("price_with_metrics");
-    let parsed: serde_json::Value = serde_json::from_str(&result_json).expect("parse");
+    let result = price_instrument_result(&inst, &market, "2024-01-01", "tree", metrics)
+        .expect("price_with_metrics");
+    let parsed = serde_json::to_value(result).expect("result");
 
     // 10% annual 5Y par bullet: MOIC ≈ 1.50 (5 × 0.10 + 1.0 principal)
     let moic = parsed["measures"]["moic"].as_f64().expect("moic");
@@ -914,10 +894,9 @@ fn return_floor_bond_xirr_floor_prices_without_error() {
     let mkt = return_floor_market_json();
     let market = serde_json::from_str::<MarketContext>(&mkt).expect("market");
     let metrics = vec!["xirr".to_string(), "xirr_to_worst".to_string()];
-    let result_json =
-        price_instrument_with_context(&inst, &market, "2024-01-01", "tree", metrics, None, None)
-            .expect("xirr floor bond prices");
-    let parsed: serde_json::Value = serde_json::from_str(&result_json).expect("parse");
+    let result = price_instrument_result(&inst, &market, "2024-01-01", "tree", metrics)
+        .expect("xirr floor bond prices");
+    let parsed = serde_json::to_value(result).expect("result");
     // Price > 0 and xirr metric present
     let amount = parsed["value"]["amount"]
         .as_f64()

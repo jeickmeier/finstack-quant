@@ -119,7 +119,6 @@ impl InflationLinkedBond {
         let floor = finstack_quant_models::closed_form::black76_price(
             forward,
             1.0,
-            1.0,
             sigma,
             expiry,
             finstack_quant_models::types::OptionType::Put,

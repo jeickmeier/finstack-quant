@@ -3560,7 +3560,7 @@
     },
     "SviParams": {
       "additionalProperties": false,
-      "description": "SVI (Stochastic Volatility Inspired) raw parameterization.\n\nRepresents one slice of the volatility surface at a fixed expiry\nusing five parameters that control the shape of the smile.\n\n# Examples\n\n```rust\nuse finstack_quant_models::volatility::svi::SviParams;\n\nlet params = SviParams {\n    a: 0.04, b: 0.4, rho: -0.4, m: 0.0, sigma: 0.1,\n};\nparams.validate().expect(\"valid SVI params\");\n\nlet w = params.total_variance(0.0); // ATM total variance\nassert!(w > 0.0);\n\nlet vol = params.implied_vol(0.0, 1.0).expect(\"valid checked inputs\"); // ATM implied vol at T=1\nassert!(vol > 0.0);\n```",
+      "description": "SVI (Stochastic Volatility Inspired) raw parameterization.\n\nRepresents one slice of the volatility surface at a fixed expiry\nusing five parameters that control the shape of the smile.\n\n# Examples\n\n```rust\nuse finstack_quant_models::volatility::svi::SviParams;\n\nlet params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect(\"valid SVI params\");\n\nlet w = params.total_variance(0.0); // ATM total variance\nassert!(w > 0.0);\n\nlet vol = params.implied_vol(0.0, 1.0).expect(\"valid checked inputs\"); // ATM implied vol at T=1\nassert!(vol > 0.0);\n```",
       "properties": {
         "a": {
           "description": "Overall variance level.",

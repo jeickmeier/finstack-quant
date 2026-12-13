@@ -49,7 +49,8 @@ impl FactorModel {
     ///
     /// * `config` - Factor definitions, covariance matrix (axes in factor
     ///   order), dependency matching rules, bump sizes and risk
-    ///   measure. Validated before the model is assembled.
+    ///   measure. Credit covariance is at the declared horizon. Annual issuer
+    ///   variances are scaled to the same horizon during construction.
     ///
     /// # Returns
     ///
@@ -692,7 +693,7 @@ pub(super) fn credit_idiosyncratic_variance(
         for row in &config.issuer_betas {
             out.insert(
                 row.issuer_id.clone(),
-                row.adder_vol_annualized * row.adder_vol_annualized,
+                row.adder_vol_annualized.powi(2) * config.horizon_years,
             );
         }
     }

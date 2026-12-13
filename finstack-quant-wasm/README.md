@@ -289,9 +289,16 @@ in a result and on a pricer handle alike.
 
 **Determinism.** The Rust registry supplies a fixed seed when callers omit
 one, including for `models.monteCarlo.priceHeston`. Reusing the same market,
-model, grid, path count and seed reproduces the estimate. Asian prices and
+model, grid, path count and seed reproduces the estimate. Monte Carlo Asian prices and
 likelihood-ratio Greeks also require the same averaging convention, fixing
 rows and observed history.
+
+**Discrete Asian pricing.** `models.asianOptionPrice(params)` takes observed
+levels, projected time-forward pairs and an independent payment time and
+discount factor. Supply both arrays even if one is empty. Each entry has equal
+weight, including repeated projected times. Use `geometric` for the exact
+lognormal price or `arithmetic` for a two-moment approximation to the future
+contribution with the observed amount held fixed.
 
 **Serde strictness.** JSON envelopes deny unknown fields and are versioned
 (`finstack_quant.instrument/1`, `finstack_quant.calibration/1`, …). See

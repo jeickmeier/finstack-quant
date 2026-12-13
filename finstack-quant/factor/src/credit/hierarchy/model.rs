@@ -245,7 +245,7 @@ pub struct GenericFactorSpec {
 /// - [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.
 /// - All maps using `BTreeMap`.
 /// - [`crate::FactorModelConfig`] respecting its own factor ordering.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditFactorModel {
     /// Exact namespaced v1 schema marker.
@@ -294,6 +294,37 @@ pub struct CreditFactorModel {
     pub factor_histories: Option<FactorHistories>,
     /// Structured calibration diagnostics for programmatic coverage checks.
     pub diagnostics: CreditCalibrationDiagnostics,
+}
+
+// Nested attribution payloads must pass the same checks as standalone artifacts.
+#[derive(Deserialize)]
+#[serde(remote = "CreditFactorModel", deny_unknown_fields)]
+struct CreditFactorModelWire {
+    schema: CreditFactorModelSchema,
+    as_of: Date,
+    calibration_window: DateRange,
+    policy: IssuerBetaPolicy,
+    generic_factor: GenericFactorSpec,
+    hierarchy: CreditHierarchySpec,
+    panel_frequency: PanelFrequency,
+    use_returns_or_levels: PanelSpace,
+    bucket_weighting: BucketWeighting,
+    config: FactorModelConfig,
+    issuer_betas: Vec<IssuerBetaRow>,
+    anchor_state: LevelsAtAnchor,
+    static_correlation: FactorCorrelationMatrix,
+    vol_state: VolState,
+    #[serde(default)]
+    factor_histories: Option<FactorHistories>,
+    diagnostics: CreditCalibrationDiagnostics,
+}
+
+impl<'de> Deserialize<'de> for CreditFactorModel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let model = CreditFactorModelWire::deserialize(deserializer)?;
+        model.validate().map_err(serde::de::Error::custom)?;
+        Ok(model)
+    }
 }
 
 impl CreditFactorModel {
@@ -347,13 +378,11 @@ impl CreditFactorModel {
     /// malformed, does not match the artifact shape, or fails
     /// [`Self::validate`].
     pub fn from_json(json: &str) -> finstack_quant_core::Result<Self> {
-        let model: Self = serde_json::from_str(json).map_err(|error| {
+        serde_json::from_str(json).map_err(|error| {
             finstack_quant_core::Error::Validation(format!(
                 "invalid CreditFactorModel JSON: {error}"
             ))
-        })?;
-        model.validate()?;
-        Ok(model)
+        })
     }
 
     /// Serialize the artifact to compact canonical JSON.
@@ -370,11 +399,60 @@ impl CreditFactorModel {
         })
     }
 
-    /// Validate the artifact's internal consistency.
+    pub(crate) fn annual_issuer_variance(
+        &self,
+        issuer: &IssuerId,
+    ) -> finstack_quant_core::Result<f64> {
+        match self.vol_state.idiosyncratic.get(issuer) {
+            Some(VolModel::Sample { variance } | VolModel::Ewma { variance }) => Ok(*variance),
+            None => Err(finstack_quant_core::Error::Validation(format!(
+                "no idiosyncratic vol model for issuer {issuer}"
+            ))),
+        }
+    }
+
+    /// Annual issuer variances in bp² must agree in calibration and portfolio risk.
+    pub(crate) fn validate_annual_basis(&self) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::Error;
+        for credit in self.config.matching.credit_configs() {
+            if credit.horizon_years.to_bits() != 1.0_f64.to_bits() {
+                return Err(Error::Validation(
+                    "credit forecast requires annual calibration".into(),
+                ));
+            }
+            if credit.issuer_betas != self.issuer_betas || credit.hierarchy != self.hierarchy {
+                return Err(Error::Validation(
+                    "credit forecast matching rows disagree with calibration".into(),
+                ));
+            }
+        }
+        let residuals = &self.vol_state.idiosyncratic;
+        if residuals.len() != self.issuer_betas.len() {
+            return Err(Error::Validation(
+                "credit issuer variance keys disagree with calibration".into(),
+            ));
+        }
+        for row in &self.issuer_betas {
+            let issuer = &row.issuer_id;
+            let annual = self.annual_issuer_variance(issuer)?;
+            if !annual.is_finite()
+                || row.adder_vol_annualized < 0.0
+                || annual.to_bits() != row.adder_vol_annualized.powi(2).to_bits()
+            {
+                return Err(Error::Validation(format!(
+                    "issuer {issuer} annual residual variance disagrees with calibrated volatility"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate the credit model artifact before use.
     ///
     /// # Errors
     ///
     /// Returns `Err` when:
+    /// - A credit matching horizon is not one year, or issuer rows and annual variances disagree.
     /// - `issuer_betas` contains duplicate `issuer_id` values.
     /// - `hierarchy.levels` contains duplicate dimension names.
     /// - any issuer tag value used by a hierarchy dimension contains `'.'`
@@ -453,6 +531,7 @@ impl CreditFactorModel {
         // an undeclared factor would silently contribute zero risk at
         // covariance-lookup time.
         self.config.validate()?;
+        self.validate_annual_basis()?;
 
         // The static correlation and vol-state factor universes must agree
         // with `config.factors`; otherwise unknown IDs silently zero risk.

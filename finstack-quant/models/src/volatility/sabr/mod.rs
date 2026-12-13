@@ -35,7 +35,6 @@ mod calibration;
 mod expansion;
 mod parameters;
 mod smile;
-mod smile_grid;
 #[cfg(test)]
 mod tests;
 

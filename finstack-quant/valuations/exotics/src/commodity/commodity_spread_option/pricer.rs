@@ -31,7 +31,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{black_call, black_put};
+use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
 
 /// Minimum denominator for Kirk's approximation (F2 + K).
@@ -97,12 +97,12 @@ fn kirk_price(
     let surface1 = market.get_surface(inst.leg1_vol_surface_id.as_str())?;
     surface1.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface1.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    let sigma1 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface1, t, f1);
+    let sigma1 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface1, t, f1)?;
 
     let surface2 = market.get_surface(inst.leg2_vol_surface_id.as_str())?;
     surface2.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface2.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    let sigma2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface2, t, f2);
+    let sigma2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface2, t, f2)?;
 
     let rho = inst.correlation;
 
@@ -140,16 +140,8 @@ fn kirk_price(
         return Ok(intrinsic * df);
     }
 
-    // Black-76 on F1 vs K_adj with sigma_kirk
-    match inst.option_type {
-        OptionType::Call => Ok(df * black_call(f1, k_adj, sigma_kirk, t)),
-        OptionType::Put => {
-            // Price the put DIRECTLY with the Black-76 put formula.
-            // P = df * (K_adj * N(-d2) - F1 * N(-d1))
-            // This avoids injecting Kirk approximation error via put-call parity.
-            Ok(df * black_put(f1, k_adj, sigma_kirk, t))
-        }
-    }
+    // Price the requested Kirk leg directly to avoid a parity subtraction.
+    Ok(df * black76_price(f1, k_adj, sigma_kirk, t, inst.option_type)?)
 }
 
 #[cfg(test)]

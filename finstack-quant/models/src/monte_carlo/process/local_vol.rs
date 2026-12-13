@@ -155,6 +155,10 @@ impl LocalVolProcess {
 }
 
 impl StochasticProcess for LocalVolProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -218,10 +222,10 @@ impl ProcessMetadata for LocalVolProcess {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::closed_form::{IvControls, OptionModel, implied_vol};
     use crate::monte_carlo::simulate::{
         PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
     };
-    use crate::volatility::implied_vol_black;
     use crate::volatility::local_vol::test_support::{SKEWED, forwards, linspace};
     use finstack_quant_core::math::stats::OnlineStats;
 
@@ -343,12 +347,18 @@ mod tests {
             for strike in [80.0, 90.0, 100.0, 110.0, 120.0] {
                 let is_call = strike >= forward;
                 let (price, stderr) = forward_price(&paths, step, strike, is_call);
-                let vol = implied_vol_black(price, forward, strike, expiry, is_call)
-                    .expect("Monte Carlo price inverts");
+                let model = OptionModel::Black76 {
+                    forward,
+                    strike,
+                    expiry,
+                    is_call,
+                };
+                let controls = IvControls::new(5.0, 1e-13, 100, 0.0, 1e-9).expect("controls");
+                let vol = implied_vol(&model, price, &controls).expect("Monte Carlo price inverts");
                 let target = SKEWED.implied_vol((strike / forward).ln(), expiry);
                 // Sampling error of the implied vol: price error over vega.
-                let bumped = implied_vol_black(price + stderr, forward, strike, expiry, is_call)
-                    .expect("bumped price inverts");
+                let bumped =
+                    implied_vol(&model, price + stderr, &controls).expect("bumped price inverts");
                 let error_bp = (vol - target) * 1e4;
                 let stderr_bp = (bumped - vol) * 1e4;
                 println!(

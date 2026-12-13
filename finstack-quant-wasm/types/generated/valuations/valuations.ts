@@ -172,6 +172,7 @@ export type {
   EndogenousHazardSpec,
   Equity,
   EquityBridge,
+  EquityComparison,
   EquityFuture,
   EquityFutureOption,
   EquityOption,
@@ -304,7 +305,6 @@ export type {
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
-  OptimalToggle,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -387,6 +387,7 @@ export type {
   RoundingMode,
   RunMetadata,
   SabrParameters,
+  Sampling,
   ScenarioPricingOverrides,
   ScheduledFee,
   SchemaVersion,
@@ -405,6 +406,8 @@ export type {
   SimulatedPath,
   Snowball,
   SnowballVariant,
+  SobolConstruction,
+  SobolProfile,
   SpecialServicingSpec,
   StepDownSpec,
   StepDownTrigger,
@@ -2008,15 +2011,7 @@ export interface FxValuationDetails {
  */
 export interface MonteCarloValuationDetails {
   /**
-   * Whether antithetic variates were enabled.
-   */
-  antithetic: boolean;
-  /**
-   * Whether Brownian-bridge ordering was enabled for Sobol paths.
-   */
-  brownian_bridge: boolean;
-  /**
-   * Number of independent path estimators contributing to the mean.
+   * Number of independent path estimators or Sobol replicate means.
    */
   estimator_paths: number;
   /**
@@ -2034,6 +2029,10 @@ export interface MonteCarloValuationDetails {
    */
   model_key: ModelKey;
   /**
+   * Estimator design, including block diagnostics for Sobol integration.
+   */
+  sampling: _common.Sampling;
+  /**
    * Deterministic random seed used for the run.
    */
   seed: _common.SeedWire;
@@ -2042,16 +2041,12 @@ export interface MonteCarloValuationDetails {
    */
   simulated_paths: number;
   /**
-   * Whether Sobol quasi-random sampling was enabled.
-   */
-  sobol: boolean;
-  /**
    * Sampling standard error of the discounted PV mean in the result
    * currency. For LSMC valuations, this measures pricing-path uncertainty
    * under the frozen fitted exercise policy. It excludes regression
    * approximation, time-grid discretization, and model error.
    */
-  standard_error: number;
+  standard_error?: number | null;
   /**
    * Simulation times in year fractions, including zero and maturity.
    */

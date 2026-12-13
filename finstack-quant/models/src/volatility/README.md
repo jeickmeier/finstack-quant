@@ -2,9 +2,9 @@
 
 Product-independent volatility evaluation, fitting, convention conversion,
 arbitrage checks, and model parameterizations. The module owns SABR, SVI,
-Heston, rough Heston, Dupire local volatility, implied-volatility inversion,
+Heston, rough Heston, Dupire local volatility,
 and concrete evaluation of the data-only volatility artifacts stored by core.
-Black and Bachelier pricing formulas live in [`models::closed_form`](../closed_form/).
+Black and Bachelier pricing formulas and implied-volatility inversion live in [`models::closed_form`](../closed_form/).
 
 ## Position in the stack
 
@@ -21,7 +21,7 @@ instrument pricers — `rates/{swaption, cap_floor, cms_option, cms_swap}`,
 the asset-owned futures-option instruments, `fx/fx_digital_option`,
 `exotics/range_accrual` — which reach for `volatility::sabr::SabrParameters` /
 `volatility::VolatilityConvention` here and for `closed_form::{d1_d2, d1_d2_black76,
-bachelier_price_with_annuity}`.
+bachelier_price}`.
 
 ## Layout
 
@@ -30,7 +30,6 @@ bachelier_price_with_annuity}`.
 | [`mod.rs`](mod.rs) | Facade: flat re-exports of the private children below, plus the public submodules |
 | [`source.rs`](source.rs) | `VolSource` plus surface and cube evaluation/materialization (private, re-exported flat) |
 | [`fx.rs`](fx.rs) | FX delta quotes: `get_fx_delta_vol`, `materialize_fx_delta_surface`, checked delta/strike conversion (private, re-exported flat) |
-| [`implied.rs`](implied.rs) | `implied_vol_black`, `implied_vol_bachelier` (private, re-exported flat) |
 | [`convert.rs`](convert.rs) | `VolatilityConvention` and `convert_atm_volatility` (private, re-exported flat) |
 | [`dupire.rs`](dupire.rs) | Crate-private Dupire kernel shared by `local_vol` and the arbitrage density check |
 | [`sabr/`](sabr/) | `volatility::sabr::{SabrParameters, SabrCalibrator, SabrSmile, ...}`; children private |
@@ -52,9 +51,9 @@ loops.
 | `d1_d2` | `d₁ = [ln(S/K) + (r - q + σ²/2)T] / (σ√T)`, `d₂ = d₁ - σ√T` | `(spot, strike, r, sigma, t, q)` |
 | `d1_d2_black76` | `d₁ = [ln(F/K) + σ²T/2] / (σ√T)`, `d₂ = d₁ - σ√T` | `(forward, strike, sigma, t)` |
 
-Note the `d1_d2` argument order: rate, then **volatility**, then time, then
-dividend yield. `d1_d2` / `d1_d2_black76` return both terms from one `ln` and
-one `sqrt`.
+`d1_d2` returns a checked pair for strictly positive spot, strike, volatility
+and time. Pass finite rates as continuously compounded decimals. Handle
+expiry and deterministic exercise in the payoff before requesting the pair.
 
 Degenerate inputs (`t <= 0` or `σ <= 0`) return the limiting values:
 
@@ -66,28 +65,24 @@ Degenerate inputs (`t <= 0` or `σ <= 0`) return the limiting values:
 
 References: Black & Scholes (1973); Black (1976).
 
-## Bachelier / normal model (`closed_form::bachelier_price_with_annuity`, in [`closed_form/bachelier.rs`](../closed_form/bachelier.rs))
+## Bachelier / normal model
 
-Arithmetic Brownian motion on the underlying, so negative forwards and strikes
-are admissible. This is the quoting convention for EUR/JPY/CHF swaptions and
-caps/floors and for inflation rate options.
+Use `closed_form::bachelier_price(forward, strike, normal_vol, expiry, option_type)`
+for the undiscounted unit premium. Negative forwards and strikes are valid.
+Normal volatility is annualized in absolute rate or price units. Zero expiry
+or volatility returns the intrinsic payoff.
 
 ```text
-Call = A · [(F − K)·N(d) + σ√T·n(d)]
-Put  = A · [(K − F)·N(−d) + σ√T·n(d)]
+Call = (F − K)·N(d) + σ√T·n(d)
+Put  = (K − F)·N(−d) + σ√T·n(d)
 d = (F − K) / (σ√T)
 ```
 
-| Function | Signature |
-|----------|-----------|
-| `bachelier_price_with_annuity` | `(OptionType, forward, strike, sigma, t, annuity) -> f64` |
-
-`sigma` is **normal** volatility in absolute rate/price units, not a percentage
-of the forward. `annuity` is the PV01 (sum of discount factors × accrual
-fractions), so the returned premium is in the annuity's currency units. At
-`t <= 0` the function returns `intrinsic × annuity`.
-
-Reference: Bachelier (1900).
+A swaption pricer multiplies the unit premium by its discounted accrual
+annuity and notional. A caplet pricer uses its own discounted accrual factor.
+For implied volatility, divide the market premium by the same scale before
+calling `closed_form::implied_vol` with `OptionModel::Bachelier` and explicit
+`IvControls`.
 
 ## SABR (`sabr/`)
 
@@ -178,14 +173,33 @@ outside this budget fails, including stalled and iteration-limited solves.
 | `atm_vol()` | `-> Result<f64>` |
 | `implied_vol(strike)` | `-> Result<f64>`; one strike |
 | `generate_smile(&strikes)` | `-> Result<Vec<f64>>` |
-| `strike_from_delta(delta, is_call)` | Delta-to-strike inversion |
+| `strike_from_atm_delta(delta, is_call, delta_rel_tol)` | Premium-unadjusted absolute forward delta at the ATM quote, with relative tolerance on the smaller tail |
 | `validate_no_arbitrage(&strikes, price_abs_tol)` | `-> Result<ArbitrageReport>` |
 | `repair_arbitrage(&strikes, price_abs_tol, max_abs_reduction)` | Down-only convex premium repair |
 
 `ArbitrageReport` carries a verdict, probe coverage, violations and counts by
 type. Smile price checks use an absolute tolerance in unit-forward premium.
-For a core volatility surface, use `arbitrage::check_surface` with one finite
-positive forward per expiry in surface order. Bounds-only checks need no forwards.
+Smile tables use signed `strike_offset` (K−F) for Normal and `log_moneyness`
+for Black, including any displacement.
+
+## Stored quotes and sampled diagnostics
+
+A shifted Black grid can interpolate only when the contributing rows share
+one displacement. Exact knots remain valid. Clamping moves a coordinate to a
+grid edge and propagates any error on the active rows.
+
+Select at least one check in `arbitrage::check_surface`. Supply
+`total_variance_abs_tol` to compare both rows’ knots on common forward-moneyness
+support or `price_abs_tol` for call spreads in unit premium. Empty or point-only
+calendar overlap leaves coverage incomplete. `check_butterfly` samples interior
+density. `check_local_vol_density` checks positive Dupire density and nonnegative
+time slope independently on observed support. Each requires one positive forward
+per expiry. A `max_volatility` cap in the surface’s native annual units can run alone.
+
+For pointwise extraction, choose `ImpliedWingPolicy::Strict` to require observed
+support or `Flat` to extend the boundary implied volatility. Interior slopes
+use the local quadratic through three expiries at fixed forward moneyness.
+Use `LocalVolSurface::calibrate` for simulation.
 
 ## Model ownership
 
@@ -193,12 +207,13 @@ positive forward per expiry in surface order. Bounds-only checks need no forward
 |-------|------|
 | Heston parameters and characteristic function | `models::volatility::heston` |
 | Heston Fourier *pricing* | [`models::closed_form::heston_price`](../closed_form/heston/) |
-| Dupire local volatility (`LocalVolSurface::from_implied_vol(surface, forwards)`, one forward per expiry) | `models::volatility::local_vol` |
+| Dupire local volatility (`LocalVolSurface::from_implied_vol(surface, forwards, finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat)`, one forward per expiry) | `models::volatility::local_vol` |
 | SVI surface | `models::volatility::svi` |
 | Rough Heston | `models::volatility::rough_heston` |
 | SABR parameters, smile, and calibration | `models::volatility::sabr` |
 | Black-76 / Bachelier pricing, vega and `d1`/`d2` | `models::closed_form` |
-| Normal↔lognormal conversion and implied-volatility inversion | `models::volatility` |
+| ATM conversion with explicit absolute and relative premium tolerances | `models::volatility::convert_atm_volatility` |
+| Bounded implied volatility inversion | `models::closed_form::implied_vol` |
 
 ## Model selection
 
@@ -216,19 +231,19 @@ positive forward per expiry in surface order. Bounds-only checks need no forward
 use finstack_quant_models::types::OptionType;
 use finstack_quant_core::math::norm_cdf;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::closed_form::{bachelier_price_with_annuity, d1_d2, d1_d2_black76};
+use finstack_quant_models::closed_form::{bachelier_price, d1_d2, d1_d2_black76};
 use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
 use finstack_quant_models::volatility::VolatilityConvention;
 
 // Black-Scholes delta: note the (spot, strike, r, sigma, t, q) order.
-let (d1, _d2) = d1_d2(100.0, 105.0, 0.05, 0.20, 0.5, 0.02);
+let (d1, _d2) = d1_d2(100.0, 105.0, 0.05, 0.20, 0.5, 0.02).expect("regular spot option");
 let call_delta = (-0.02_f64 * 0.5).exp() * norm_cdf(d1).expect("finite standardized moneyness");
 
 // Black-76 for a forward-quoted swaption leg.
 let (d1_76, d2_76) = d1_d2_black76(0.05, 0.045, 0.20, 2.0);
 
 // Bachelier with a negative forward and strike.
-let receiver = bachelier_price_with_annuity(OptionType::Put, -0.002, -0.003, 0.0050, 1.0, 9.5);
+let receiver = 9.5 * bachelier_price(-0.002, -0.003, 0.0050, 1.0, OptionType::Put)?;
 assert!(receiver >= 0.0);
 
 // SABR: build a rates smile at beta = 0.5 and read one vol off it.
@@ -255,12 +270,12 @@ if !report.passed {
 ## Conventions
 
 - Black volatilities and rates are decimals (`0.20` = 20%). Normal volatilities
-  are annualized in absolute forward units, including `bachelier_price_with_annuity`'s `sigma`.
+  are annualized in absolute forward units, including `bachelier_price`'s `normal_vol`.
 - Time is a year fraction; the day-count basis is the caller's choice.
 - Everything here is `f64` analytics, not `Money` — see
-  [INVARIANTS.md](../../../../../INVARIANTS.md) §1.
+  [INVARIANTS.md](../../../../INVARIANTS.md) §1.
 - `SabrParameters` derives serde and JSON schema traits with unknown-field
-  rejection, per [docs/SERDE_STABILITY.md](../../../../../docs/SERDE_STABILITY.md).
+  rejection, per [docs/SERDE_STABILITY.md](../../../../docs/SERDE_STABILITY.md).
   Smile arbitrage validation returns the shared volatility `ArbitrageReport`.
   `SabrCalibrator` and `SabrSmile` are runtime types with no serde.
 - Fallible constructors return `finstack_quant_core::Result<Self>` with
@@ -279,8 +294,8 @@ and `with_atm_pinning(bool)`.
 **WASM** — `models.volatility` namespace: `SabrParameters`, `SabrSmile`,
 `SabrCalibrator`.
 
-The `d1`/`d2` helpers and `bachelier_price_with_annuity` (now in `closed_form`) are not bound directly; they surface through the
-instrument pricers and through `valuations.bs_price` / `bsPrice`.
+Use `finstack_quant.models.bachelier_price` in Python and
+`models.bachelierPrice` in WASM for the unit premium.
 
 ## Verification
 
@@ -305,11 +320,8 @@ SABR ATM vol recovery, smile monotonicity, calibration round-trips, shifted
 SABR on negative rates, arbitrage detection and repair, χ(z) series/exact
 blending continuity, extreme ρ, the β ∈ {0, 0.5, 1} branches.
 
-The `d1`/`d2` helpers and `bachelier_price_with_annuity` carry **no direct tests** — no `d₁`/`d₂`
-textbook check, no `t = 0` / `σ = 0` / ATM limit, no Bachelier reference value.
-They are exercised only indirectly, through the closed-form and instrument
-pricers that call them. Filling that gap is the first thing to do when
-touching either file.
+The [option contract tests](../../tests/option_contract.rs) check a normal
+tail premium, explicit implied volatility bounds and ATM quote conversion.
 
 ## Adding a model
 
@@ -348,4 +360,4 @@ touching either file.
   Financial Studies*, 6(2), 327-343.
 - Dupire, B. (1994). "Pricing with a Smile." *Risk Magazine*, 7(1), 18-20.
 
-Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../../docs/REFERENCES.md).
+Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../docs/REFERENCES.md).

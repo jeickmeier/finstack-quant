@@ -24,7 +24,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::integration::gauss_legendre_integrate_adaptive;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{black_call, black_put};
+use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
@@ -106,14 +106,15 @@ pub(crate) fn replicated_cms_optionlet(
         )
     };
     let scale = weight(f).0;
-    let otm = |k: f64| {
+    let otm = |k: f64| -> finstack_quant_core::Result<f64> {
         let vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(inputs.vol_surface, t, k);
-        if k < f {
-            black_put(f, k, vol, t)
+            finstack_quant_models::volatility::get_surface_vol_clamped(inputs.vol_surface, t, k)?;
+        let side = if k < f {
+            OptionType::Put
         } else {
-            black_call(f, k, vol, t)
-        }
+            OptionType::Call
+        };
+        black76_price(f, k, vol, t, side)
     };
     // Include the tails of both the density and its rate-weighted moments.
     // Larger moment shifts accommodate the polynomial annuity mapping.
@@ -145,7 +146,7 @@ pub(crate) fn replicated_cms_optionlet(
     let mut denominator = 1.0;
     // Derivative jump of h(s) payoff(s) at a positive strike.
     if strike > 0.0 {
-        numerator += weight(strike).0 / scale * otm(strike);
+        numerator += weight(strike).0 / scale * otm(strike)?;
     }
     let tolerance = 1e-11 / (splits.len() - 1) as f64;
     for interval in splits.windows(2) {
@@ -163,7 +164,7 @@ pub(crate) fn replicated_cms_optionlet(
                     } else {
                         hpp
                     };
-                    Ok(second / scale * otm(k) * k)
+                    Ok(second / scale * otm(k)? * k)
                 },
                 interval[0],
                 interval[1],

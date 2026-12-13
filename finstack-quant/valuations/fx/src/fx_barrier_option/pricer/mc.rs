@@ -10,7 +10,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::PayoutTiming;
 use finstack_quant_models::monte_carlo::payoff::barrier::{
-    BarrierOptionParams, BarrierOptionPayoff,
+    BarrierBridge, BarrierOptionParams, BarrierOptionPayoff,
 };
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
@@ -87,20 +87,17 @@ impl FxBarrierOptionMcPricer {
         let gbm_params = GbmParams::new(r_dom, q, sigma)?;
         let process = GbmProcess::new(gbm_params);
 
-        let mut config =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
 
         // Standard FX barrier: the GBM drift `r_dom - r_for` (set above via
         // `GbmParams`) fully describes the dynamics. Quanto barriers are not
         // supported by this 1D MC payoff — see `BarrierOptionPayoff` docs.
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-        config.seed = seed;
+        let seed = config.seed;
 
         let (time_grid, monitoring) = inst.monitoring.time_grid(
             as_of,
@@ -114,10 +111,10 @@ impl FxBarrierOptionMcPricer {
             barrier: inst.barrier,
             barrier_type: inst.barrier_type,
             option_type: inst.option_type,
-            rebate: inst.rebate_per_unit(),
+            rebate: inst.rebate,
             notional: inst.notional.amount(),
             maturity_step: time_grid.num_steps(),
-            sigma,
+            bridge: BarrierBridge::Gbm { sigma },
             time_grid: &time_grid,
             monitoring,
         });
@@ -128,9 +125,6 @@ impl FxBarrierOptionMcPricer {
         }
 
         let time_grid_values = time_grid.times().to_vec();
-        let antithetic = config.antithetic;
-        let sobol = config.use_sobol;
-        let brownian_bridge = config.use_brownian_bridge;
         let pricer = PathDependentPricer::new(config);
         let result = pricer.price(
             &process,
@@ -155,9 +149,7 @@ impl FxBarrierOptionMcPricer {
                     simulated_paths: result.num_simulated_paths,
                     seed,
                     time_grid: time_grid_values,
-                    antithetic,
-                    sobol,
-                    brownian_bridge,
+                    sampling: result.sampling,
                 },
             ),
         })

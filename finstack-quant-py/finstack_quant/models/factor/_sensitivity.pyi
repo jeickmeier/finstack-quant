@@ -201,7 +201,7 @@ class SensitivityMatrix(_FactoryOnly):
         OverflowError
             If an integer index is negative or too large for a platform index.
         TypeError
-            If a coordinate is neither an integer nor a string.
+            If a coordinate is Boolean or is neither an integer nor a string.
         """
         ...
 
@@ -223,6 +223,10 @@ class SensitivityMatrix(_FactoryOnly):
         ------
         ValueError
             If ``position_idx`` is outside the matrix bounds.
+        TypeError
+            If the index is Boolean or lacks the integer index protocol.
+        OverflowError
+            If the index is negative or exceeds the platform index range.
         """
         ...
 
@@ -233,7 +237,7 @@ class SensitivityMatrix(_FactoryOnly):
         Parameters
         ----------
         factor_idx : int
-            Column index.
+            Zero-based column index into ``factor_ids``.
 
         Returns
         -------
@@ -244,6 +248,10 @@ class SensitivityMatrix(_FactoryOnly):
         ------
         ValueError
             If ``factor_idx`` is outside the matrix bounds.
+        TypeError
+            If the index is Boolean or lacks the integer index protocol.
+        OverflowError
+            If the index is negative or exceeds the platform index range.
         """
         ...
 

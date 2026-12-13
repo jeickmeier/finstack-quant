@@ -139,6 +139,15 @@ impl CirProcess {
 }
 
 impl StochasticProcess for CirProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if initial_state.iter().any(|&x| x < 0.0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial_state CIR factor must be non-negative".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -265,6 +274,15 @@ impl CirPlusPlusProcess {
 }
 
 impl StochasticProcess for CirPlusPlusProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if initial_state.iter().any(|&x| x < 0.0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial_state CIR factor must be non-negative".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn dim(&self) -> usize {
         1
     }

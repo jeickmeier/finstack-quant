@@ -100,10 +100,11 @@ impl PyStructuredCredit {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.enable_stochastic")]
-    #[pyo3(text_signature = "($self)")]
-    fn enable_stochastic(&self) -> PyResult<Self> {
+    #[pyo3(text_signature = "($self, granularity)")]
+    fn enable_stochastic(&self, granularity: &str) -> PyResult<Self> {
         let mut deal = self.inner.clone();
-        deal.enable_stochastic().map_err(core_to_py)?;
+        deal.enable_stochastic(parse_label(granularity, "pool granularity")?)
+            .map_err(core_to_py)?;
         Ok(Self { inner: deal })
     }
 

@@ -90,7 +90,10 @@ impl RecoveryModel {
     ///
     /// The unconditional LGD in decimal form.
     pub fn lgd(&self) -> f64 {
-        1.0 - self.expected_recovery()
+        match self {
+            Self::Constant(model) => model.lgd(),
+            Self::Correlated(model) => model.lgd(),
+        }
     }
 
     /// Conditional LGD given market factor.
@@ -107,7 +110,10 @@ impl RecoveryModel {
     ///
     /// Propagates validation and computation errors from conditional recovery.
     pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
-        Ok(1.0 - self.conditional_recovery(market_factor)?)
+        match self {
+            Self::Constant(model) => model.conditional_lgd(market_factor),
+            Self::Correlated(model) => model.conditional_lgd(market_factor),
+        }
     }
 
     /// Recovery-rate volatility scale used by the model.

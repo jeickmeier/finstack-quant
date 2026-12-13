@@ -11,7 +11,9 @@
 
 use finstack_quant_core::schema::SchemaArtifact;
 
-use crate::closed_form::{BsGreeks, ForwardGreeks, OptionCalculation, OptionCalculationResult};
+use crate::closed_form::{
+    AsianPriceParams, BsGreeks, ForwardGreeks, OptionCalculation, OptionCalculationResult,
+};
 use crate::monte_carlo::pricer::lsmc::LsmcResult;
 use crate::monte_carlo::simulate::{
     FbmSpec, PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec,
@@ -27,6 +29,8 @@ use crate::{
     credit::CreditState,
     credit::DynamicRecoverySpec,
     credit::EndogenousHazardSpec,
+    credit::EquityComparisonParams,
+    credit::EquityDecision,
     credit::MertonModel,
     credit::MertonReport,
     credit::MertonReportRequest,
@@ -68,16 +72,19 @@ use crate::{
     liquidity::ExecutionTrajectory,
     liquidity::ImpactEstimate,
     liquidity::KyleLambdaModel,
+    liquidity::LiquidationHorizon,
+    liquidity::LiquidityProfile,
     liquidity::LiquidityTier,
     liquidity::LvarBangiaScalar,
     liquidity::TradeParams,
     monte_carlo::estimate::Estimate,
+    monte_carlo::greeks::finite_diff::FiniteDiffEstimate,
     monte_carlo::greeks::gbm_european::GbmEuropeanFdSpec,
     monte_carlo::greeks::lrm::LrmGreeks,
     monte_carlo::payoff::asian::AveragingMethod,
-    monte_carlo::pricer::basis::BasisKind,
     monte_carlo::pricer::heston::HestonMcSettings,
-    monte_carlo::pricer::path_dependent::AsianMcSettings,
+    monte_carlo::pricer::lsmc::LsmcSettings,
+    monte_carlo::pricer::path_dependent::{AsianMcSettings, SobolProfile},
     monte_carlo::process::brownian::BrownianParams,
     monte_carlo::process::cheyette_rough::CheyetteRoughVolParams,
     monte_carlo::process::cir::CirParams,
@@ -89,7 +96,7 @@ use crate::{
     monte_carlo::process::rough_bergomi::RoughBergomiParams,
     monte_carlo::process::rough_heston::RoughHestonParams,
     monte_carlo::process::schwartz_smith::SchwartzSmithParams,
-    monte_carlo::results::MonteCarloResult,
+    monte_carlo::results::{MonteCarloResult, Sampling},
     rates::dtsm::DieboldLi,
     rates::dtsm::YieldForecast,
     rates::dtsm::YieldPanel,
@@ -160,6 +167,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Aggregated arbitrage report for a volatility surface."
     ),
     finstack_quant_core::schema_artifact!(
+        AsianPriceParams,
+        "models",
+        "asian_price_params",
+        Input,
+        "Observed levels, projected forwards and payment terms for a discrete Asian option."
+    ),
+    finstack_quant_core::schema_artifact!(
         AsianMcSettings,
         "models",
         "asian_mc_settings",
@@ -174,11 +188,11 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Asian averaging method."
     ),
     finstack_quant_core::schema_artifact!(
-        BasisKind,
+        LsmcSettings,
         "models",
-        "basis_kind",
-        Component,
-        "Supported regression basis families for LSMC pricers."
+        "lsmc_settings",
+        Input,
+        "Explicit GBM exercise, fitting, sampling and reporting controls."
     ),
     finstack_quant_core::schema_artifact!(
         BrownianParams,
@@ -293,6 +307,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Specification for endogenous (leverage-dependent) hazard rate."
     ),
     finstack_quant_core::schema_artifact!(
+        EquityComparisonParams,
+        "models",
+        "equity_comparison_params",
+        Input,
+        "Explicit path, monitoring, work and replay controls for one PIK election."
+    ),
+    finstack_quant_core::schema_artifact!(
+        EquityDecision,
+        "models",
+        "equity_decision",
+        Output,
+        "Paired cash and PIK action comparison at one eligible coupon."
+    ),
+    finstack_quant_core::schema_artifact!(
         Estimate,
         "models",
         "estimate",
@@ -317,8 +345,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         ExecutionTrajectory,
         "models",
         "execution_trajectory",
-        Component,
-        "Optimal execution schedule for a trade."
+        Output,
+        "Bucketed inventory, execution costs and variance."
     ),
     finstack_quant_core::schema_artifact!(
         ExerciseStyle,
@@ -340,6 +368,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "forward_greeks",
         Component,
         "Undiscounted forward Greeks of a European option on a forward."
+    ),
+    finstack_quant_core::schema_artifact!(
+        FiniteDiffEstimate,
+        "models",
+        "finite_diff_estimate",
+        Output,
+        "Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts."
     ),
     finstack_quant_core::schema_artifact!(
         GbmEuropeanFdSpec,
@@ -412,6 +447,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Factor model specification for configuration and serialization."
     ),
     finstack_quant_core::schema_artifact!(
+        LiquidationHorizon,
+        "models",
+        "liquidation_horizon",
+        Output,
+        "Finite liquidation time in trading days or no capacity."
+    ),
+    finstack_quant_core::schema_artifact!(
+        LiquidityProfile,
+        "models",
+        "liquidity_profile",
+        Input,
+        "Bid, ask and observed volume and spread statistics."
+    ),
+    finstack_quant_core::schema_artifact!(
         LiquidityTier,
         "models",
         "liquidity_tier",
@@ -464,8 +513,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         LvarBangiaScalar,
         "models",
         "lvar_bangia_scalar",
-        Component,
-        "Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known."
+        Output,
+        "Single-position VaR adjusted for a supplied stressed full spread."
     ),
     finstack_quant_core::schema_artifact!(
         MasterScale,
@@ -753,6 +802,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "toggle_exercise_model",
         Input,
         "Toggle exercise model for PIK/cash decision."
+    ),
+    finstack_quant_core::schema_artifact!(
+        Sampling,
+        "models",
+        "sampling",
+        Output,
+        "Estimator units and optional Sobol block diagnostics."
+    ),
+    finstack_quant_core::schema_artifact!(
+        SobolProfile,
+        "models",
+        "sobol_profile",
+        Input,
+        "Serial equal-block Sobol pricing controls."
     ),
     finstack_quant_core::schema_artifact!(
         TimeGridSpec,

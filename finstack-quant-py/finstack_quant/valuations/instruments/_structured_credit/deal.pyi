@@ -368,10 +368,16 @@ class StructuredCredit(_FactoryOnly):
         """
         ...
 
-    def enable_stochastic(self) -> StructuredCredit:
+    def enable_stochastic(self, granularity: Literal["per_name", "conditional_fraction"]) -> StructuredCredit:
         """
         Return a copy with the deal-type stochastic prepayment, default and
         correlation specifications enabled for :meth:`price_stochastic`.
+
+        Parameters
+        ----------
+        granularity : str
+            ``"per_name"`` realizes individual indicators. ``"conditional_fraction"``
+            applies each conditional default probability as a fraction.
 
         Returns
         -------
@@ -381,8 +387,15 @@ class StructuredCredit(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the deal-type defaults cannot be built (for example an empty
+            If the granularity is unsupported or the defaults cannot be built (for example an empty
             pool for the RMBS coupon-driven incentive).
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import StructuredCredit
+        >>> deal = StructuredCredit.example().enable_stochastic("conditional_fraction")
+        >>> deal.stochastic_default_spec is not None
+        True
         """
         ...
 

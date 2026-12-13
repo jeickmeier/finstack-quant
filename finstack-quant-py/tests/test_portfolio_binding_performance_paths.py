@@ -152,8 +152,8 @@ def test_numpy_position_pnls_match_nested_lists() -> None:
     )
     nested = position_pnls.tolist()
 
-    stress_numpy = build_stress_attribution(position_ids, position_pnls)
-    stress_list = build_stress_attribution(position_ids, nested)
+    stress_numpy = build_stress_attribution(position_ids, position_pnls, 0.95)
+    stress_list = build_stress_attribution(position_ids, nested, 0.95)
 
     assert stress_numpy.to_json() == stress_list.to_json()
 
@@ -163,4 +163,5 @@ def test_numpy_inputs_reject_wrong_shapes() -> None:
         build_stress_attribution(
             ["A", "B"],
             np.ones((3, 10), dtype=np.float64),
+            0.95,
         )

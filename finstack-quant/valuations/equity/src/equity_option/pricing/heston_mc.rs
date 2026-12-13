@@ -82,7 +82,7 @@ impl EquityOptionHestonMcPricer {
                 time_grid,
                 drift_schedule: None,
             },
-            |grid, _heston| {
+            |grid| {
                 Ok(European::new(
                     inst.option_type,
                     inst.strike,

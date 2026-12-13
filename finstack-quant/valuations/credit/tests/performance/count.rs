@@ -10,7 +10,8 @@ use time::macros::date;
 
 fn count_pmf(probabilities: &[f64]) -> Vec<f64> {
     let mut pmf = vec![f64::NAN; probabilities.len() + 1];
-    default_count_pmf(&mut pmf, probabilities.iter().copied());
+    default_count_pmf(&mut pmf, probabilities.iter().copied().map(Ok))
+        .expect("valid probabilities");
     pmf
 }
 
@@ -81,7 +82,8 @@ fn default_count_mass_moments_and_reused_endpoint_buffers() {
         let probabilities: Vec<_> = (0..18)
             .map(|i| if i < defaults { 1.0 } else { 0.0 })
             .collect();
-        default_count_pmf(&mut scratch, probabilities.iter().copied());
+        default_count_pmf(&mut scratch, probabilities.iter().copied().map(Ok))
+            .expect("valid probabilities");
         for (k, mass) in scratch.iter().enumerate() {
             assert_eq!(*mass, if k == defaults { 1.0 } else { 0.0 });
         }
@@ -111,14 +113,13 @@ fn default_count_matches_subsets_at_transition_sizes_and_correlation_wings() {
                     _ => 0.01 + 0.4 * i as f64 / n as f64,
                 };
                 let threshold = pricer
-                    .default_threshold_for_copula(marginal)
+                    .copula_spec
+                    .prepare_marginal(marginal)
                     .expect("valid marginal probability");
-                pricer.conditional_default_prob_copula(
-                    pricer.copula(),
-                    threshold,
-                    &[z],
-                    correlation,
-                )
+                pricer
+                    .copula()
+                    .conditional_default_prob_prepared(threshold, &[z], correlation)
+                    .expect("valid copula inputs")
             })
             .collect();
         assert_subset(&probabilities);

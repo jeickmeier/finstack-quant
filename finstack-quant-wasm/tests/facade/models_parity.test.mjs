@@ -179,29 +179,34 @@ const gbmMarket = (optionType) => {
     option_type: optionType,
   };
 };
-/** `GBM` as the `GbmEuropeanFdSpec` of the finite-difference Greeks. */
-const gbmFdSpec = (optionType, numPaths, seed) => {
-  const [spot, strike, rate, divYield, vol, expiry] = GBM;
+// Match the Python parity fixture's explicit flat-carry forwards and settlement.
+const asianRequest = (optionType, averaging, count) => {
+  const [spot, strike, rate, dividendYield, volatility, expiry] = GBM;
   return {
-    spot,
     strike,
-    rate,
-    dividend_yield: divYield,
-    volatility: vol,
-    time_to_expiry: expiry,
     option_type: optionType,
-    num_paths: numPaths,
-    seed,
+    averaging,
+    volatility,
+    payment_time: expiry,
+    payment_df: Math.exp(-rate * expiry),
+    observed_fixings: [],
+    projected_fixings: Array.from({ length: count }, (_, i) => {
+      const time = ((i + 1) * expiry) / count;
+      return { time, forward: spot * Math.exp((rate - dividendYield) * time) };
+    }),
   };
 };
-const STATE = {
-  hazard_rate: 0.05,
-  distance_to_default: null,
-  leverage: 0.8,
-  accreted_notional: 100.0,
-  coupon_due: 2.0,
-  asset_value: null,
-};
+/** `GBM` as the `GbmEuropeanFdSpec` of the finite-difference Greeks. */
+const gbmFdSpec = (optionType) => ({
+  ...gbmMarket(optionType),
+  num_paths: 2000,
+  use_parallel: false,
+  antithetic: true,
+  bump_fraction: 0.01,
+  currency: 'USD',
+  seed: '42',
+});
+const STATE = { type: 'feature', variable: 'leverage', basis: 'debt / assets', value: 0.8 };
 const GRADES = [
   { label: 'A', upper_pd: 0.01, central_pd: 0.005 },
   { label: 'B', upper_pd: 0.1, central_pd: 0.04 },
@@ -294,19 +299,17 @@ const PNLS = [
 ];
 const PROFILE = {
   instrument_id: 'ACME',
-  mid: 100.0,
+  observation_days: 20,
   bid: 99.95,
   ask: 100.05,
   avg_daily_volume: 1_000_000.0,
-  spread_volatility: 0.0002,
-  spread_volatility_kind: 'relative',
+  spread_volatility: { kind: 'relative', value: 0.0002 },
 };
 const TRADE = {
   quantity: 50_000.0,
   horizon_days: 5.0,
   daily_volatility: 0.02,
-  profile: PROFILE,
-  reference_price: null,
+  reference_price: 100,
 };
 const TENORS = [1.0, 2.0, 5.0, 10.0];
 const YIELDS = [
@@ -455,14 +458,42 @@ const CASES = {
     credit.ToggleExerciseModel.threshold('leverage', 0.7, 'above').shouldPik(STATE, 0.5),
     credit.ToggleExerciseModel.stochastic('leverage', -2.0, 4.0).shouldPik(STATE, 0.5),
     credit.ToggleExerciseModel.stochastic('leverage', -2.0, 4.0).shouldPik(STATE, 0.9),
-    credit.ToggleExerciseModel.optimal(100, 0.2, 0.03, 1.0).shouldPik(STATE, 0.5),
+    credit.ToggleExerciseModel.equityComparison({
+      paths: 8,
+      steps: 2,
+      horizon: 1,
+      asset_vol: 0,
+      risk_free_rate: 0.03,
+      seed: '42',
+      stream: '7',
+      work_budget: 16,
+    }).shouldPik({
+      type: 'equity_comparison',
+      asset_value: 125,
+      debt: 100,
+      cash_outflow: 2,
+      pik_addition: 2,
+    }),
   ],
   rating_factors: () => [
     credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B2'),
     credit.RatingFactorTable.defaultCalibration().getFactor('Baa3'),
     credit.RatingFactorTable.defaultCalibration().defaultFactor,
   ],
-  'liability_management.hurdle': () => credit.liabilityManagement.tenderRecommendationHurdle(),
+  'liability_management.exchange_offer': () => {
+    const usd = (amount) => ({ amount, currency: 'USD' });
+    return credit.liabilityManagement.analyzeExchangeOffer({
+      position_id: 'loan-42',
+      valuation_date: '2026-03-31',
+      exchange_type: 'discount',
+      holdout_pv: usd('60'),
+      replacement_claims_pv: usd('75'),
+      tender_cash_pv: usd('2'),
+      equity_pv: usd('3'),
+      minimum_gain: usd('20'),
+      old_par: usd('50'),
+    });
+  },
 
   'lgd.beta_recovery': () => {
     const beta = new credit.lgd.BetaRecovery(0.4, 0.2);
@@ -667,13 +698,11 @@ const CASES = {
     json(correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4)),
   ],
 
-  'factor.vol_horizon': () => [
-    factorCredit.VolHorizon.years(0.25).kind,
-    factorCredit.VolHorizon.years(0.25).yearsValue,
-    factorCredit.VolHorizon.nSteps(5).n,
-    factorCredit.VolHorizon.parse('{"n_steps": 3}').kind,
-    factorCredit.VolHorizon.oneStep().kind,
-  ],
+  'factor.forecast_years': () => {
+    const model = factorCredit.CreditFactorModel.fromJson(CANONICAL_MODEL);
+    const forecast = new factorCredit.FactorCovarianceForecast(model);
+    return [forecast.covarianceAt(0.25).data[0], forecast.idiosyncraticVol('ISSUER-A', 0.25)];
+  },
   'factor.covariance_matrix': () => {
     const matrix = { factor_ids: ['rates', 'credit'], n: 2, data: [0.04, 0.01, 0.01, 0.09] };
     return [
@@ -706,6 +735,7 @@ const CASES = {
     factorRisk.positionComponentVar(
       factorRisk.positionRiskReport({
         position_ids: ['A', 'B'],
+        confidence: 0.95,
         source: {
           kind: 'parametric',
           weights: [1.0, 2.0],
@@ -717,16 +747,38 @@ const CASES = {
       }).decomposition,
       'A'
     ),
-    factorRisk.defaultUtilizationThreshold(),
   ],
 
+  'liquidity.inputs_and_risk': () => [
+    liquidity.liquidityProfile(PROFILE),
+    liquidity.tradeParams(TRADE),
+    liquidity.liquidityProfileSpread(PROFILE),
+    liquidity.liquidityProfileRelativeSpread(PROFILE),
+    liquidity.liquidityProfileHalfSpread(PROFILE),
+    liquidity.daysToLiquidate(-1, 0, 0.1),
+    liquidity.daysToLiquidate(1, 100, 0.5),
+    liquidity.liquidityTier(2, [2, 5, 20, 60]),
+    liquidity.lvarBangia(-1000, -100000, 0.02),
+    liquidity.lvarBangia(0, 100, 0.02),
+    new liquidity.KyleLambdaModel(1e-7).estimateCost({
+      quantity: 0,
+      horizon_days: 1,
+      daily_volatility: 0,
+      reference_price: 1,
+    }),
+    liquidity.rollEffectiveSpread([0.01, -0.01]),
+    liquidity.kyleVolumeProxy([0.01, -0.02], [100, 200], 50),
+    liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]),
+  ],
   'liquidity.almgren_chriss': () => {
     const almgren = new liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0);
-    const calibrated = liquidity.AlmgrenChrissModel.fromProfile(PROFILE, 0.02);
     return [
       almgren.estimateCost(TRADE),
       almgren.optimalTrajectory(TRADE, 5, 1e-6),
-      [calibrated.gamma, calibrated.eta, calibrated.delta],
+      [
+        liquidity.liquidityProfileMid(PROFILE),
+        liquidity.liquidityProfileRelativeSpreadVolatility(PROFILE),
+      ],
     ];
   },
   'liquidity.kyle': () => {
@@ -756,26 +808,38 @@ const CASES = {
     ];
   },
   'monte_carlo.lsmc': () => {
-    const lsmc = new monteCarlo.LsmcPricer(2000, 42, false, 20);
-    const diagnostics = lsmc.priceAmericanUnbiased(gbmMarket('put'), 99).exercise_boundary;
+    const lsmc = new monteCarlo.LsmcPricer({
+      time_grid: { type: 'uniform', expiry: 1.0, num_steps: 20 },
+      exercise_at_start: true,
+      training_paths: 2000,
+      num_paths: 2000,
+      seed: '42',
+      antithetic: true,
+      use_parallel: false,
+      basis_degree: 2,
+      rank_tolerance: 1e-10,
+      max_iterations: 100,
+      currency: 'USD',
+    });
+    const diagnostics = lsmc.priceAmericanUnbiased(gbmMarket('put'), 4000).exercise_boundary;
     assert.ok(diagnostics.length > 0);
     assert.ok(diagnostics.every((point) => point.exercised_paths <= point.itm_paths));
     assert.deepEqual(
-      lsmc.priceAmericanUnbiased(gbmMarket('put'), 100).exercise_boundary,
+      lsmc.priceAmericanUnbiased(gbmMarket('put'), 6000).exercise_boundary,
       diagnostics
     );
     return [
       money(lsmc.priceAmerican(gbmMarket('put')).estimate),
-      money(lsmc.priceAmerican(gbmMarket('call'), 10, undefined, 'polynomial', 2).estimate),
-      money(lsmc.priceAmericanUnbiased(gbmMarket('put'), 99).estimate),
-      money(lsmc.priceAmericanUnbiased(gbmMarket('call'), 99).estimate),
-      lsmc.basis,
+      money(lsmc.priceAmerican(gbmMarket('call')).estimate),
+      money(lsmc.priceAmericanUnbiased(gbmMarket('put'), 4000).estimate),
+      money(lsmc.priceAmericanUnbiased(gbmMarket('call'), 4000).estimate),
+      lsmc.trainingPaths,
       lsmc.basisDegree,
     ];
   },
   'monte_carlo.finite_diff': () => [
-    monteCarlo.finiteDiffDelta(gbmFdSpec('call', 2000, '42')).mean,
-    monteCarlo.finiteDiffGamma(gbmFdSpec('put', 2000, '42')).mean,
+    monteCarlo.finiteDiffDelta(gbmFdSpec('call')),
+    monteCarlo.finiteDiffGamma(gbmFdSpec('put')),
   ],
   ...Object.fromEntries(
     Object.entries(PATH_SPECS).map(([name, spec]) => [
@@ -864,7 +928,8 @@ const CASES = {
   'volatility.local_vol': () => {
     const localVol = volatility.localVolFromImpliedVol(
       core.VolSurface.fromJson(LV_IMPLIED),
-      LV_FORWARDS
+      LV_FORWARDS,
+      'flat'
     );
     return [
       localVol,
@@ -873,7 +938,8 @@ const CASES = {
       volatility.localVolFromImpliedVolSmoothed(
         core.VolSurface.fromJson(LV_IMPLIED),
         LV_FORWARDS,
-        10.0
+        10.0,
+        'flat'
       ),
     ];
   },
@@ -889,7 +955,12 @@ const CASES = {
         quoteType: 'black_lognormal',
         interpolationMode: 'vol',
       }),
-      { forward_prices: [100, 100] }
+      {
+        forward_prices: [100, 100],
+        total_variance_abs_tol: 1e-10,
+        check_butterfly: true,
+        check_local_vol_density: true,
+      }
     ),
   'volatility.cube_slices': () => {
     const strikes = [0.02, 0.03, 0.04];
@@ -977,7 +1048,7 @@ const CASES = {
     models.black76Greeks(0.03, 0.035, 0.25, 2.0, false),
     models.bachelierGreeks(0.03, 0.035, 0.0075, 2.0, true),
     models.bachelierGreeks(-0.002, 0.001, 0.0075, 2.0, false),
-    models.blackShiftedVega(-0.002, 0.001, 0.3, 2.0, 0.03),
+    models.blackShiftedGreeks(-0.002, 0.001, 0.3, 2.0, 0.03, true).vega,
   ],
   'closed_form.barrier_option_price': () =>
     [
@@ -1002,9 +1073,9 @@ const CASES = {
       )
     ),
   'closed_form.asian': () => [
-    models.asianOptionPrice(gbmMarket('call'), 12),
-    models.asianOptionPrice(gbmMarket('put'), 12, 'geometric'),
-    models.asianOptionPrice(gbmMarket('call'), 1, 'arithmetic'),
+    models.asianOptionPrice(asianRequest('call', 'arithmetic', 12)),
+    models.asianOptionPrice(asianRequest('put', 'geometric', 12)),
+    models.asianOptionPrice(asianRequest('call', 'arithmetic', 1)),
   ],
   'closed_form.quanto': () => [
     models.quantoOptionPrice(
@@ -1121,14 +1192,16 @@ const CASES = {
     ),
   ],
   'volatility.convert_atm': () => [
-    volatility.convertAtmVolatility(0.2, 'lognormal', 'normal', 0.03, 2.0),
-    volatility.convertAtmVolatility(0.006, 'normal', 'lognormal', 0.03, 2.0),
+    volatility.convertAtmVolatility(0.2, 'lognormal', 'normal', 0.03, 2.0, 1e-12, 1e-9),
+    volatility.convertAtmVolatility(0.006, 'normal', 'lognormal', 0.03, 2.0, 1e-12, 1e-9),
     volatility.convertAtmVolatility(
       0.2,
       { shifted_lognormal: { shift: 0.02 } },
       'normal',
       0.03,
-      2.0
+      2.0,
+      1e-12,
+      1e-9
     ),
   ],
   'volatility.calibrate_svi': () =>
@@ -1226,4 +1299,38 @@ test('direct SVI fit rejects a negative annual volatility error budget', () => {
       ),
     /maximum annual volatility error/
   );
+});
+
+test('credit input factories reject nonfinite data without turning optional amounts into null', () => {
+  const config = { num_paths: 100, seed: '42', confidence: 0.99, copula: { type: 'gaussian' } };
+  const factories = [
+    [correlation.creditExposure, EXPOSURES[0], 'notional'],
+    [correlation.portfolioLossConfig, config, 'confidence'],
+    [credit.pd.masterScaleGrade, GRADES[0], 'upper_pd'],
+    [credit.recoveryWaterfall.recoveryClaim, CLAIMS[0], 'collateral_value'],
+    [credit.scoring.altmanZScoreInput, ALTMAN_Z, 'ebit_to_total_assets'],
+    [credit.scoring.altmanZPrimeInput, ALTMAN_Z_PRIME, 'sales_to_total_assets'],
+    [
+      credit.scoring.altmanZDoublePrimeInput,
+      ALTMAN_Z_DOUBLE_PRIME,
+      'book_equity_to_total_liabilities',
+    ],
+    [credit.scoring.ohlsonOScoreInput, OHLSON, 'log_total_assets_adjusted'],
+    [credit.scoring.zmijewskiInput, ZMIJEWSKI, 'net_income_to_total_assets'],
+  ];
+  for (const [make, fields, key] of factories) {
+    assert.deepEqual(make(fields), fields);
+    assert.deepEqual(make(JSON.stringify(fields)), fields);
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      assert.throws(
+        () => make({ ...fields, [key]: bad }),
+        (e) => e.kind === 'invalid_type'
+      );
+    }
+  }
+  assert.throws(
+    () => correlation.creditExposure({ ...EXPOSURES[0], factor_loadings: [0.1, NaN] }),
+    (e) => e.kind === 'invalid_type'
+  );
+  assert.equal(credit.recoveryWaterfall.recoveryClaim(CLAIMS[1]).collateral_value, null);
 });

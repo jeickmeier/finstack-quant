@@ -141,15 +141,17 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         crate::swaption::metric_reuse::TREE_PRICES.with(|n| n.set(n.get() + 1));
         let n = self.tree().num_steps();
         self.tree()
-            .backward_induction(&self.terminal_values(n), |step, values| {
+            .backward_induction(&self.terminal_values(n)?, |step, values| {
                 if self.exercise_steps.contains(&step) {
-                    smoothed_max(values, &self.exercise_values(step, values.len()));
+                    let exercise = self.exercise_values(step, values.len())?;
+                    smoothed_max(values, &exercise);
                 }
+                Ok(())
             })
     }
 
     /// Exercise values across one tree level, ordered by state.
-    fn exercise_values(&self, step: usize, num_nodes: usize) -> Vec<f64> {
+    fn exercise_values(&self, step: usize, num_nodes: usize) -> Result<Vec<f64>> {
         (0..num_nodes)
             .map(|node_idx| self.exercise_value(step, node_idx))
             .collect()
@@ -157,35 +159,38 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
 
     /// Option values at the final step: the kink-smoothed positive part of
     /// the exercise value when that step is an exercise date, zero otherwise.
-    fn terminal_values(&self, final_step: usize) -> Vec<f64> {
+    fn terminal_values(&self, final_step: usize) -> Result<Vec<f64>> {
         let num_nodes = self.tree().num_nodes(final_step);
         let mut terminal = vec![0.0; num_nodes];
         if self.exercise_steps.contains(&final_step) {
-            smoothed_max(&mut terminal, &self.exercise_values(final_step, num_nodes));
+            smoothed_max(&mut terminal, &self.exercise_values(final_step, num_nodes)?);
         }
-        terminal
+        Ok(terminal)
     }
 
     /// Compute exercise value at a node.
     ///
     /// For a payer swaption: (S - K) × A × N, for a receiver (K - S) × A × N.
     /// The value is signed; the level-wide exercise decision floors it.
-    fn exercise_value(&self, step: usize, node_idx: usize) -> f64 {
-        self.exercise_cashflows.get(&step).map_or(0.0, |flows| {
-            flows.value(
-                HwExerciseNode {
-                    tree: self.tree(),
-                    step,
-                    index: node_idx,
-                    discount: &self.discount_curve,
-                },
-                HwExerciseTerms {
-                    strike: self.strike,
-                    notional: self.swaption.notional.amount(),
-                    option_type: self.swaption.option_type,
-                },
-            )
-        })
+    fn exercise_value(&self, step: usize, node_idx: usize) -> Result<f64> {
+        let flows = self.exercise_cashflows.get(&step).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "missing swaption cashflows at exercise step {step}"
+            ))
+        })?;
+        flows.value(
+            HwExerciseNode {
+                tree: self.tree(),
+                step,
+                index: node_idx,
+                discount: &self.discount_curve,
+            },
+            HwExerciseTerms {
+                strike: self.strike,
+                notional: self.swaption.notional.amount(),
+                option_type: self.swaption.option_type,
+            },
+        )
     }
 
     /// Compute exercise probabilities at each exercise date.
@@ -207,11 +212,13 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         let mut exercise_cont_values: finstack_quant_core::FxHashMap<usize, Vec<f64>> =
             finstack_quant_core::FxHashMap::default();
         self.tree()
-            .backward_induction(&self.terminal_values(n), |step, values| {
+            .backward_induction(&self.terminal_values(n)?, |step, values| {
                 if self.exercise_steps.contains(&step) {
                     exercise_cont_values.insert(step, values.to_vec());
-                    smoothed_max(values, &self.exercise_values(step, values.len()));
+                    let exercise = self.exercise_values(step, values.len())?;
+                    smoothed_max(values, &exercise);
                 }
+                Ok(())
             })?;
 
         // 2. Forward pass: track survival probabilities
@@ -236,7 +243,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                     if *surv < 1e-15 {
                         continue;
                     }
-                    let exercise_val = self.exercise_value(step, j);
+                    let exercise_val = self.exercise_value(step, j)?;
                     let cont_val = cont_vals.and_then(|v| v.get(j)).copied().unwrap_or(0.0);
                     if exercise_val >= cont_val && exercise_val > 0.0 {
                         step_prob += *surv;

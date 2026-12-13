@@ -8,6 +8,8 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::PayoutTiming;
+use finstack_quant_models::closed_form::bs_price;
+use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_valuations_core::instruments::Monitoring;
 use finstack_quant_valuations_core::pricer::{ModelKey, PricingErrorContext};
 
@@ -79,23 +81,25 @@ pub(super) fn expired_barrier_value_per_unit(
     ))
 }
 
-fn seasoned_breached_value_per_unit(inst: &FxBarrierOption, inputs: &FxOptionInputs) -> f64 {
+fn seasoned_breached_value_per_unit(
+    inst: &FxBarrierOption,
+    inputs: &FxOptionInputs,
+) -> finstack_quant_core::Result<f64> {
     if inst.barrier_type.is_knock_in() {
-        finstack_quant_models::closed_form::bs_price_unchecked(
-            inputs.spot,
-            inst.strike,
-            inputs.r_domestic,
-            inputs.r_foreign,
-            inputs.sigma,
-            inputs.t,
-            inst.option_type,
-        )
-    } else {
-        match inst.rebate_terms_per_unit() {
-            Some((rebate, PayoutTiming::AtExpiry)) => rebate * inputs.df_domestic,
-            Some((_, PayoutTiming::AtHit)) | None => 0.0,
-        }
+        return bs_price(&OptionMarketParams {
+            spot: inputs.spot,
+            strike: inst.strike,
+            rate: inputs.r_domestic,
+            dividend_yield: inputs.r_foreign,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t,
+            option_type: inst.option_type,
+        });
     }
+    Ok(match inst.rebate_terms_per_unit() {
+        Some((rebate, PayoutTiming::AtExpiry)) => rebate * inputs.df_domestic,
+        Some((_, PayoutTiming::AtHit)) | None => 0.0,
+    })
 }
 
 /// FX spot from the `fx_spot_id` scalar when set, else the FX matrix.
@@ -176,7 +180,7 @@ pub(super) fn barrier_state(
     if inst.observed_barrier_breached == Some(true) {
         return Ok(BarrierState::Fixed(seasoned_breached_value_per_unit(
             inst, &inputs,
-        )));
+        )?));
     }
     Ok(BarrierState::Live(inputs))
 }

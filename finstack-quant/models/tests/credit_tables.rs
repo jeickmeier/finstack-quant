@@ -257,42 +257,59 @@ fn merton_tables_export_parameters_and_long_format_paths() {
 
 #[test]
 fn liability_management_tables_export_offer_and_exercise_economics() {
+    let usd = |amount: i64| {
+        finstack_quant_core::money::Money::from((
+            amount,
+            finstack_quant_core::currency::Currency::USD,
+        ))
+    };
     let offer = analyze_exchange_offer(&ExchangeOffer {
-        old_pv: 45.0,
-        new_pv: 80.0,
-        consent_fee: 2.0,
-        equity_sweetener_value: 0.0,
+        position_id: "holder-a".into(),
+        valuation_date: time::macros::date!(2026 - 03 - 31),
         exchange_type: ExchangeType::Discount,
+        holdout_pv: usd(45),
+        replacement_claims_pv: usd(80),
+        tender_cash_pv: usd(2),
+        equity_pv: usd(0),
+        minimum_gain: usd(1),
+        old_par: None,
     })
     .expect("offer");
     let table = offer.to_table().expect("offer table");
     assert_eq!(
         names(&table),
         [
+            "position_id",
+            "valuation_date",
             "exchange_type",
-            "old_npv",
-            "new_npv",
-            "consent_fee",
-            "equity_sweetener_value",
-            "tender_total",
-            "delta_npv",
-            "breakeven_recovery",
-            "tender_recommended",
+            "currency",
+            "holdout_pv",
+            "replacement_claims_pv",
+            "tender_cash_pv",
+            "equity_pv",
+            "minimum_gain",
+            "old_par",
+            "tender_pv",
+            "pv_gain",
+            "breakeven_holdout_pv",
+            "tender_pv_per_old_par",
+            "clears_hurdle",
         ]
     );
+    for (name, expected) in [
+        ("currency", "USD"),
+        ("exchange_type", "discount"),
+        ("tender_pv", "82"),
+        ("pv_gain", "37"),
+    ] {
+        assert_eq!(
+            *data(&table, name),
+            TableColumnData::String(vec![expected.into()])
+        );
+    }
     assert_eq!(
-        *data(&table, "exchange_type"),
-        TableColumnData::String(vec!["discount".into()])
-    );
-    assert_eq!(*data(&table, "old_npv"), f64s(&[45.0]));
-    assert_eq!(*data(&table, "new_npv"), f64s(&[80.0]));
-    assert_eq!(*data(&table, "consent_fee"), f64s(&[2.0]));
-    assert_eq!(*data(&table, "delta_npv"), f64s(&[offer.delta_npv]));
-    assert!((offer.tender_total - 82.0).abs() < 1e-12);
-    assert!((offer.delta_npv - 37.0).abs() < 1e-12);
-    assert_eq!(
-        *data(&table, "tender_recommended"),
-        TableColumnData::Boolean(vec![offer.tender_recommended])
+        *data(&table, "clears_hurdle"),
+        TableColumnData::Boolean(vec![true])
     );
 
     let lme = analyze_lme(&LmeTerms::TenderOffer {

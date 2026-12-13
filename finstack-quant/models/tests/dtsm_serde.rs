@@ -148,6 +148,54 @@ fn diebold_li_deserialization_rejects_incomplete_or_misaligned_fitted_state() {
 }
 
 #[test]
+fn pca_restore_derives_diagnostics_and_checks_the_decomposition() {
+    let fit = YieldPca::fit(&panel()).unwrap();
+    let state = serde_json::to_value(&fit).unwrap();
+    for field in ["eigenvalues", "variance_explained", "cumulative_variance"] {
+        assert!(state.get(field).is_none());
+        let mut forged = state.clone();
+        forged[field] = serde_json::json!([0.0, 0.0, 0.0, 0.0]);
+        assert!(serde_json::from_value::<YieldPca>(forged).is_err());
+    }
+    for field in ["loadings", "scores"] {
+        let mut forged = state.clone();
+        forged[field][0][0] = serde_json::json!(2.0);
+        assert!(serde_json::from_value::<YieldPca>(forged).is_err());
+    }
+    let mut zero = state;
+    zero["scores"] = serde_json::to_value(DMatrix::<f64>::zeros(29, 4)).unwrap();
+    assert!(serde_json::from_value::<YieldPca>(zero).is_err());
+    let view = fit.truncated(1).unwrap();
+    assert!(view.cumulative_variance[0] < 1.0);
+    let mut forged = serde_json::to_value(&view).unwrap();
+    forged["cumulative_variance"][0] = serde_json::json!(1.0);
+    assert!(serde_json::from_value::<YieldPcaView>(forged).is_err());
+}
+
+#[test]
+fn undefined_fit_scores_round_trip_as_explicit_nulls() {
+    let row = vec![0.01, 0.02, 0.02, 0.01];
+    let mut changed = row.clone();
+    changed[1] += 1e-16;
+    let yields = YieldPanel::from_rows(vec![1.0, 2.0, 4.0, 8.0], vec![row, changed], None).unwrap();
+    let model = DieboldLi::new(Some(std::f64::consts::LN_2))
+        .unwrap()
+        .extract_factors(&yields)
+        .unwrap();
+    let factors = model.factors().unwrap();
+    let mut state = serde_json::to_value(factors).unwrap();
+    assert!(state["r_squared"][0].is_null());
+    assert!(state["r_squared"][1].as_f64().unwrap() < 0.0);
+    assert_eq!(state.get("r_squared_avg"), Some(&serde_json::Value::Null));
+    let restored: FactorTimeSeries = serde_json::from_value(state.clone()).unwrap();
+    assert_eq!(restored.r_squared, factors.r_squared);
+    state["r_squared_avg"] = serde_json::json!(1.0);
+    assert!(serde_json::from_value::<FactorTimeSeries>(state.clone()).is_err());
+    state.as_object_mut().unwrap().remove("r_squared_avg");
+    assert!(serde_json::from_value::<FactorTimeSeries>(state).is_err());
+}
+
+#[test]
 fn dtsm_results_reject_shapes_that_would_break_host_accessors() {
     let panel = panel();
     let model = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
@@ -166,4 +214,119 @@ fn dtsm_results_reject_shapes_that_would_break_host_accessors() {
     let mut view = serde_json::to_value(pca.truncated(2).unwrap()).unwrap();
     view["loadings"][0] = serde_json::json!([]);
     assert!(serde_json::from_value::<YieldPcaView>(view).is_err());
+}
+
+#[test]
+fn pca_orients_joint_scores_and_loadings_by_the_largest_tenor() {
+    let changes = vec![vec![0.001, -0.002], vec![-0.001, 0.002], vec![0.0, 0.0]];
+    let fit = YieldPca::fit_yield_changes(changes.clone()).unwrap();
+    let scenario = fit.scenario(&[1.0]).unwrap();
+    for (observed, expected) in scenario.iter().zip(&changes[1]) {
+        assert!((observed - expected).abs() < 1e-16);
+    }
+    let reconstructed = fit.reconstruct(1).unwrap();
+    for (i, row) in changes.iter().enumerate() {
+        for (j, original) in row.iter().enumerate() {
+            assert!((reconstructed[(i, j)] - original).abs() < 1e-16);
+        }
+    }
+    // The opposite orientation reconstructs the same data but reverses a shock.
+    let mut saved = serde_json::to_value(&fit).unwrap();
+    for (field, count) in [("loadings", 2), ("scores", 3)] {
+        for index in 0..count {
+            let entry = &mut saved[field][0][index];
+            *entry = serde_json::json!(-entry.as_f64().unwrap());
+        }
+    }
+    assert!(serde_json::from_value::<YieldPca>(saved).is_err());
+}
+
+#[test]
+fn pca_centered_rank_bounds_omitted_mass_and_score_directions() {
+    let fit = YieldPca::fit_yield_changes(vec![vec![0.001, 0.0005, 0.0], vec![-0.01, -0.001, 0.0]])
+        .unwrap();
+    assert_eq!(fit.components_for_threshold(1.0).unwrap(), 1);
+    let mut view = fit.truncated(1).unwrap();
+    view.total_variance *= 2.0;
+    view.explained_variance_ratio[0] = 0.5;
+    view.cumulative_variance[0] = 0.5;
+    assert!(serde_json::from_value::<YieldPcaView>(serde_json::to_value(view).unwrap()).is_err());
+
+    let changes = vec![
+        vec![0.001, 0.0],
+        vec![-0.001, 0.0],
+        vec![0.001, 0.0],
+        vec![-0.001, 0.0],
+    ];
+    let fit = YieldPca::fit_yield_changes(changes).unwrap();
+    for invalid in [[1e-17, -1e-17, 1e-17, -1e-17], [1e-17; 4]] {
+        let mut saved = serde_json::to_value(&fit).unwrap();
+        for (i, x) in invalid.into_iter().enumerate() {
+            saved["scores"][0][4 + i] = serde_json::json!(x);
+        }
+        assert!(serde_json::from_value::<YieldPca>(saved).is_err());
+    }
+}
+
+#[test]
+fn pca_unresolved_axes_keep_variance_but_cannot_drive_scenarios() {
+    let state = serde_json::json!({
+        "tenors": [1.0, 2.0],
+        "loadings": [[1.0, 0.0, 0.0, 1.0], 2, 2],
+        "scores": [[1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1e-17, -1e-17], 4, 2],
+        "mean_change": [[0.0, 0.0], 2, null]
+    });
+    let fit = serde_json::from_value::<YieldPca>(state).unwrap();
+    assert!(fit.variance_explained()[1] > 0.0);
+    assert_eq!(fit.components_for_threshold(0.99).unwrap(), 1);
+    assert!(fit.components_for_threshold(1.0).is_err());
+    assert!(fit.scenario(&[0.0, 1.0]).is_err());
+    assert_eq!(
+        fit.scenario(&[1.0, 0.0]).unwrap(),
+        fit.scenario(&[1.0]).unwrap()
+    );
+}
+
+#[test]
+fn pca_rejects_dependent_small_scores_and_unrepresentable_scenarios() {
+    let mut state = serde_json::json!({
+        "tenors":[1.0,2.0,3.0],
+        "loadings":[[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0],3,3],
+        "scores":[[1.0,-1.0,0.0,0.0,0.0,0.0,1e-8,-1e-8,0.0,0.0,5e-9,-5e-9],4,3],
+        "mean_change":[[0.0,0.0,0.0],3,null]
+    });
+    // Axes 2 and 3 are perfectly correlated despite low absolute covariance.
+    assert!(serde_json::from_value::<YieldPca>(state.clone()).is_err());
+    state["scores"][0] = serde_json::json!([
+        1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1e-8, -1e-8, 0.0, 0.0, 0.0, 0.0
+    ]);
+    assert!(serde_json::from_value::<YieldPca>(state.clone()).is_ok());
+    state["scores"][0][6] = serde_json::json!(1e-200);
+    state["scores"][0][7] = serde_json::json!(-1e-200);
+    assert!(serde_json::from_value::<YieldPca>(state).is_err());
+
+    let fit = YieldPca::fit_yield_changes(vec![vec![-2.0, 0.0], vec![2.0, 0.0]]).unwrap();
+    assert!(fit.scenario(&[f64::MAX]).is_err());
+    assert!(
+        fit.apply_scenario(&[f64::MAX, 0.0], &[f64::MAX / 4.0])
+            .is_err()
+    );
+}
+
+#[test]
+fn repeated_fit_cannot_be_restored_with_fabricated_perfect_scores() {
+    let panel = YieldPanel::from_rows(
+        vec![1.0, 2.0, 4.0, 8.0],
+        vec![vec![0.01, 0.02, 0.02, 0.01]; 2],
+        None,
+    )
+    .unwrap();
+    let fit = DieboldLi::new(Some(std::f64::consts::LN_2))
+        .unwrap()
+        .extract_factors(&panel)
+        .unwrap();
+    let mut saved = serde_json::to_value(fit).unwrap();
+    saved["factors"]["r_squared"] = serde_json::json!([1.0, 1.0, 1.0, 1.0]);
+    saved["factors"]["r_squared_avg"] = serde_json::json!(1.0);
+    assert!(serde_json::from_value::<DieboldLi>(saved).is_err());
 }

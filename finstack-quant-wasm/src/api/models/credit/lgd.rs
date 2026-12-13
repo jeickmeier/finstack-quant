@@ -396,6 +396,18 @@ impl JsWorkoutLgdBuilder {
     }
 }
 
+/// Validate one collateral piece for workout recovery.
+/// @param piece - Object or JSON text with a collateral type such as `real_estate`, finite nonnegative `book_value` in the claim currency and a fractional `haircut` in [0, 1].
+/// @returns The checked piece in canonical wire form.
+/// @throws FinstackError for unknown types, missing or extra fields or invalid amounts or haircuts.
+#[wasm_bindgen(js_name = collateralPiece, unchecked_return_type = "generated.models.CollateralPiece")]
+pub fn collateral_piece(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.CollateralPiece | string")]
+    piece: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<CollateralPiece>(&piece, "piece")?)
+}
+
 /// Net liquidation value of a collateral piece after its haircut.
 ///
 /// Twin of the Rust `CollateralPiece::liquidation_value` and the Python
@@ -560,11 +572,13 @@ json_round_trip!(JsEadCalculator, EadCalculator);
 
 wasm_getters!(JsEadCalculator, EadCalculator |s| {
     /// Exposure at default: `drawn + ccf * undrawn`, in monetary units.
-    ead -> f64 = s.inner.ead();
-    /// Drawn balance as a fraction of the total commitment.
-    utilization -> f64 = s.inner.utilization();
+    /// @throws FinstackError when the projected exposure is unrepresentable.
+    ead -> Result<f64, JsValue> = s.inner.ead().map_err(to_js_err);
+    /// Drawn share as a decimal fraction, or `undefined` for a zero commitment.
+    utilization -> Option<f64> = s.inner.utilization();
     /// Drawn plus undrawn commitment, in monetary units.
-    total_commitment as totalCommitment -> f64 = s.inner.total_commitment();
+    /// @throws FinstackError when the total overflows.
+    total_commitment as totalCommitment -> Result<f64, JsValue> = s.inner.total_commitment().map_err(to_js_err);
 });
 
 #[wasm_bindgen(js_class = EadCalculator)]
@@ -611,15 +625,15 @@ impl JsEadCalculator {
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `observedEad` is not a number.
+    /// Throws a `TypeError` for nonnumeric input or a validation error for a negative or nonfinite observation or unrepresentable ratio.
     #[wasm_bindgen(js_name = leqFromObservedEad)]
     pub fn leq_from_observed_ead(
         &self,
         #[wasm_bindgen(js_name = "observedEad", unchecked_param_type = "number")]
         observed_ead: JsValue,
     ) -> Result<Option<f64>, JsValue> {
-        Ok(self
-            .inner
-            .leq_from_observed_ead(js_f64(&observed_ead, "observedEad")?))
+        self.inner
+            .leq_from_observed_ead(js_f64(&observed_ead, "observedEad")?)
+            .map_err(to_js_err)
     }
 }

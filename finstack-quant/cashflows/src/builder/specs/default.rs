@@ -184,7 +184,7 @@ impl DefaultModelSpec {
                     (f64::from(seasoning_months) / f64::from(PEAK_MONTH)) * PEAK_CDR
                 } else if seasoning_months <= PLATEAU_END_MONTH {
                     PEAK_CDR
-                } else if seasoning_months <= TERMINAL_MONTH {
+                } else if seasoning_months < TERMINAL_MONTH {
                     let past_plateau = f64::from(seasoning_months - PLATEAU_END_MONTH);
                     let decline_months = f64::from(TERMINAL_MONTH - PLATEAU_END_MONTH);
                     PEAK_CDR - (past_plateau / decline_months) * (PEAK_CDR - TERMINAL_CDR)

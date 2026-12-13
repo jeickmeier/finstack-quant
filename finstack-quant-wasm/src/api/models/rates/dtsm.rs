@@ -172,7 +172,8 @@ wasm_getters!(JsDieboldLi, DieboldLi |s| {
         Some(phi) => to_js_value(&rows_of(phi)),
         None => Ok(JsValue::UNDEFINED),
     };
-    /// Extracted level, slope and curvature factors as a `FactorTimeSeries` object, or `undefined` before extraction.
+    /// Extracted level, slope and curvature factors, or `undefined` before extraction.
+    /// A constant tenor has a null R-squared and makes the overall mean null.
     factors returns "generated.models.FactorTimeSeries | undefined" -> Result<JsValue, JsValue> = match s.inner.factors() {
         Some(factors) => to_js_value(factors),
         None => Ok(JsValue::UNDEFINED),
@@ -292,6 +293,11 @@ impl JsDieboldLi {
 }
 
 /// Principal-component analysis of yield-curve changes.
+/// Each loading's largest absolute entry is positive, with the first tenor
+/// breaking exact ties. A positive shock on one axis raises that yield.
+/// A shockable direction has a score norm strictly above machine epsilon times
+/// the larger matrix dimension times the leading score norm. All score norms
+/// contribute to the variance denominator.
 ///
 /// @example
 /// ```typescript
@@ -313,7 +319,7 @@ pub struct JsYieldPca {
 json_round_trip!(JsYieldPca, YieldPca);
 
 wasm_getters!(JsYieldPca, YieldPca |s| {
-    /// Number of principal components (equal to the number of tenors).
+    /// One loading axis per tenor, including the null space. At most `m - 1` axes carry variance for `m` yield-change rows.
     num_components as numComponents -> usize = s.inner.num_components();
     /// Eigenvalues of the covariance of yield changes, largest first.
     eigenvalues -> Box<[f64]> = s.inner.eigenvalues().into();
@@ -346,7 +352,7 @@ impl JsYieldPca {
     /// # Errors
     ///
     /// Throws a `validation` error if the panel has too few dates or tenors,
-    /// and a `computation` error if the eigendecomposition fails.
+    /// and a `computation` error if the SVD fails.
     pub fn fit(panel: &JsYieldPanel) -> Result<JsYieldPca, JsValue> {
         YieldPca::fit(&panel.inner)
             .map(|inner| Self { inner })
@@ -360,7 +366,7 @@ impl JsYieldPca {
     /// # Errors
     ///
     /// Throws a `validation` error if the rows are ragged or too few, and a
-    /// `computation` error if the eigendecomposition fails.
+    /// `computation` error if the SVD fails.
     #[wasm_bindgen(js_name = fitYieldChanges)]
     pub fn fit_yield_changes(
         #[wasm_bindgen(js_name = "yieldChanges", unchecked_param_type = "NumericArray[]")]
@@ -390,19 +396,19 @@ impl JsYieldPca {
 
     /// Smallest number of leading components whose cumulative variance reaches a threshold.
     /// @param threshold - Target cumulative explained-variance fraction, from 0 through 1.
-    /// @returns The number of components needed.
+    /// @returns The number of components needed before rounding displayed shares. Zero selects none.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `threshold` is not a number.
+    /// Throws a `TypeError` for nonnumeric inputs and a `validation` error for nonfinite, out-of-range or unreachable fractions.
     #[wasm_bindgen(js_name = componentsForThreshold)]
     pub fn components_for_threshold(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
     ) -> Result<usize, JsValue> {
-        Ok(self
-            .inner
-            .components_for_threshold(js_f64(&threshold, "threshold")?))
+        self.inner
+            .components_for_threshold(js_f64(&threshold, "threshold")?)
+            .map_err(to_js_err)
     }
 
     /// Yield-change scenario from component shocks in standard deviations.
@@ -411,7 +417,7 @@ impl JsYieldPca {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if more shocks than components are given.
+    /// Throws a `validation` error for excess, nonfinite or unresolved-axis shocks and a `computation` error for unrepresentable changes.
     pub fn scenario(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] shocks: JsValue,
@@ -429,7 +435,7 @@ impl JsYieldPca {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the lengths do not match the model.
+    /// Throws a `validation` error for invalid lengths, nonfinite inputs or nonzero shocks on unresolved axes, and a `computation` error for unrepresentable yields.
     #[wasm_bindgen(js_name = applyScenario)]
     pub fn apply_scenario(
         &self,
@@ -466,7 +472,7 @@ impl JsYieldPca {
 
     /// Reporting view restricted to the leading components.
     /// @param nComponents - Number of leading components to keep.
-    /// @returns The `YieldPcaView` object (`loadings`, `scores`, `eigenvalues`, `explained_variance_ratio`, `cumulative_variance`, `mean_change`, `tenors`).
+    /// @returns A `YieldPcaView` with leading loadings and scores. Shares use `total_variance` of the full fit in squared decimal yield units.
     ///
     /// # Errors
     ///

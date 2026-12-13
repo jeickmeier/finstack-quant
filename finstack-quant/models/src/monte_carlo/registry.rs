@@ -35,8 +35,6 @@ pub(crate) struct MonteCarloDefaults {
 pub(crate) struct RustDefaults {
     /// Generic engine defaults.
     pub engine: EngineDefaults,
-    /// LSMC configuration defaults.
-    pub lsmc: LsmcRuntimeDefaults,
 }
 
 /// Defaults shared by the host bindings and the Rust convenience pricers.
@@ -49,10 +47,6 @@ pub(crate) struct ConvenienceDefaults {
     pub european_pricer: ConveniencePricerDefaults,
     /// Path-dependent pricer defaults.
     pub path_dependent_pricer: ConveniencePricerDefaults,
-    /// LSMC pricer defaults.
-    pub lsmc: ConvenienceLsmcDefaults,
-    /// Greek estimator defaults.
-    pub greeks: ConvenienceGreekDefaults,
 }
 
 /// Common path-count, seed, and parallel-execution defaults (generated constants).
@@ -91,23 +85,6 @@ pub(crate) struct PathDependentPricerDefaults {
     pub steps_per_year: f64,
     /// Minimum number of time-grid steps.
     pub min_steps: usize,
-    /// Whether Sobol QMC is enabled by default.
-    pub use_sobol: bool,
-    /// Whether antithetic variance reduction is enabled by default.
-    pub antithetic: bool,
-    /// Whether Brownian-bridge ordering is enabled by default.
-    pub use_brownian_bridge: bool,
-}
-
-/// LSMC runtime defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct LsmcRuntimeDefaults {
-    /// Root RNG seed.
-    #[serde(with = "finstack_quant_core::wire::seed")]
-    pub seed: u64,
-    /// Whether parallel execution is requested by default.
-    pub use_parallel: bool,
     /// Whether antithetic variance reduction is enabled by default.
     pub antithetic: bool,
 }
@@ -139,50 +116,6 @@ pub(crate) struct ConveniencePricerDefaults {
     pub seed: u64,
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
-}
-
-/// LSMC pricer defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ConvenienceLsmcDefaults {
-    /// Number of Monte Carlo paths.
-    pub num_paths: usize,
-    /// Root RNG seed.
-    #[serde(with = "finstack_quant_core::wire::seed")]
-    pub seed: u64,
-    /// Whether parallel execution is requested by default.
-    pub use_parallel: bool,
-    /// Default regression basis name.
-    pub basis: String,
-    /// Default regression basis degree.
-    pub basis_degree: usize,
-    /// Default number of time steps for American option methods.
-    pub num_steps: usize,
-    /// Whether antithetic variance reduction is enabled by default.
-    pub antithetic: bool,
-}
-
-/// Finite-difference Greek estimator defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ConvenienceGreekDefaults {
-    /// Number of Monte Carlo paths.
-    pub num_paths: usize,
-    /// Root RNG seed.
-    #[serde(with = "finstack_quant_core::wire::seed")]
-    pub seed: u64,
-    /// Default number of time steps.
-    pub num_steps: usize,
-    /// Relative spot bump used as an MC finite-difference shock (e.g. `0.01`
-    /// for a 1% of spot bump). This is a Monte Carlo differentiation step, not
-    /// a closed-form local Greek step and not a desk reporting shock.
-    pub bump_size: f64,
-    /// Whether parallel execution is requested by default.
-    pub use_parallel: bool,
-    /// Parallel chunk size.
-    pub chunk_size: usize,
-    /// Whether antithetic variance reduction is enabled by default.
-    pub antithetic: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -236,8 +169,6 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "convenience.path_dependent_pricer",
         &file.convenience.path_dependent_pricer,
     )?;
-    validate_convenience_lsmc("convenience.lsmc", &file.convenience.lsmc)?;
-    validate_convenience_greeks("convenience.greeks", &file.convenience.greeks)?;
     Ok(())
 }
 
@@ -247,36 +178,6 @@ fn validate_convenience_pricer(label: &str, defaults: &ConveniencePricerDefaults
             "{label}.num_paths must specify 2 through {} independent estimators",
             super::engine::MAX_NUM_PATHS
         )));
-    }
-    Ok(())
-}
-
-fn validate_convenience_lsmc(label: &str, defaults: &ConvenienceLsmcDefaults) -> Result<()> {
-    validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
-    validate_positive_usize(&format!("{label}.basis_degree"), defaults.basis_degree)?;
-    validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
-    if defaults.basis.trim().is_empty() {
-        return Err(Error::Validation(format!(
-            "{label}.basis must not be blank"
-        )));
-    }
-    Ok(())
-}
-
-fn validate_convenience_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> Result<()> {
-    validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
-    validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
-    finstack_quant_core::validation::validate_f64_positive(
-        defaults.bump_size,
-        &format!("{label}.bump_size"),
-    )?;
-    validate_positive_usize(&format!("{label}.chunk_size"), defaults.chunk_size)?;
-    Ok(())
-}
-
-fn validate_positive_usize(label: &str, value: usize) -> Result<()> {
-    if value == 0 {
-        return Err(Error::Validation(format!("{label} must be positive")));
     }
     Ok(())
 }

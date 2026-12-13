@@ -2,15 +2,15 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/lvar_bangia_scalar.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known.",
+  "description": "Single-position VaR adjusted for a supplied stressed full spread.",
   "properties": {
     "lvar": {
-      "description": "Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).",
+      "description": "Adjusted VaR in currency.",
       "format": "double",
       "type": "number"
     },
     "lvar_ratio": {
-      "description": "Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.",
+      "description": "Unrounded adjusted-to-base ratio, null at zero VaR.",
       "format": "double",
       "type": [
         "number",
@@ -18,12 +18,12 @@
       ]
     },
     "spread_cost": {
-      "description": "Non-negative magnitude of the Bangia spread-cost add-on.",
+      "description": "One-way spread cost in currency.",
       "format": "double",
       "type": "number"
     },
     "var": {
-      "description": "Input VaR (non-positive loss number), echoed back for convenience.",
+      "description": "Base VaR in currency, with losses negative.",
       "format": "double",
       "type": "number"
     }

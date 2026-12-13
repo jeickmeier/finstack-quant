@@ -2,7 +2,7 @@
 //!
 //! Covers:
 //! - Black-Scholes, Black-76, and Bachelier batch pricing, Greeks, and implied volatility
-//! - Closed-form exotics (geometric/Turnbull-Wakeman Asian, continuous barrier, lookback, quanto)
+//! - Closed-form exotics (discrete geometric and arithmetic Asian, continuous barrier, lookback, quanto)
 //! - Analytic Hull-White 1F ZCB options and 20Y quarterly cap/floor
 //! - Hull-White 1F Monte Carlo TARN and LSMC callable-note engines (`Hw1fMcPricer`, `Hw1fLsmcPricer`)
 //! - Dynamic term-structure models (`DieboldLi`, `YieldPca`)
@@ -20,11 +20,12 @@ use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::closed_form::{
-    BarrierParams, DEFAULT_THETA_DAYS_PER_YEAR, arithmetic_asian_tw_price, bachelier_price,
-    barrier_price, black76_price, bs_greeks_many, bs_implied_vol, bs_price, bs_price_many,
-    fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
-    floating_strike_lookback_put, geometric_asian_price, quanto_price,
+    AsianPriceParams, AsianProjection, BarrierParams, DEFAULT_THETA_DAYS_PER_YEAR, IvControls,
+    OptionModel, asian_option_price, bachelier_price, barrier_price, black76_price, bs_greeks_many,
+    bs_price, bs_price_many, fixed_strike_lookback_call, fixed_strike_lookback_put,
+    floating_strike_lookback_call, floating_strike_lookback_put, implied_vol, quanto_option_price,
 };
+use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPanel, YieldPca};
@@ -352,16 +353,16 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             let cr = c_rep.expect("call greeks repeat");
             let pr = p_rep.expect("put greeks repeat");
             assert!(cg.is_valid() && pg.is_valid());
-            assert!(((cg.delta - pg.delta) - eq_div).abs() < 1e-12);
-            assert!((cg.gamma - pg.gamma).abs() < 1e-12);
-            assert!((cg.vega - pg.vega).abs() < 1e-12);
+            assert!(((cg.get_delta() - pg.get_delta()) - eq_div).abs() < 1e-12);
+            assert!((cg.get_gamma() - pg.get_gamma()).abs() < 1e-12);
+            assert!((cg.get_vega() - pg.get_vega()).abs() < 1e-12);
             for (got, rep) in [(cg, cr), (pg, pr)] {
-                assert_eq!(got.delta.to_bits(), rep.delta.to_bits());
-                assert_eq!(got.gamma.to_bits(), rep.gamma.to_bits());
-                assert_eq!(got.vega.to_bits(), rep.vega.to_bits());
-                assert_eq!(got.theta.to_bits(), rep.theta.to_bits());
-                assert_eq!(got.rho_r.to_bits(), rep.rho_r.to_bits());
-                assert_eq!(got.rho_q.to_bits(), rep.rho_q.to_bits());
+                assert_eq!(got.get_delta().to_bits(), rep.get_delta().to_bits());
+                assert_eq!(got.get_gamma().to_bits(), rep.get_gamma().to_bits());
+                assert_eq!(got.get_vega().to_bits(), rep.get_vega().to_bits());
+                assert_eq!(got.get_theta().to_bits(), rep.get_theta().to_bits());
+                assert_eq!(got.get_rho_r().to_bits(), rep.get_rho_r().to_bits());
+                assert_eq!(got.get_rho_q().to_bits(), rep.get_rho_q().to_bits());
             }
         }
         // Central finite-difference sanity check at ATM.
@@ -380,7 +381,7 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             ..call_mkt.clone()
         })
         .expect("dn spot");
-        assert!((atm_g.delta - (up_s - dn_s) / (2.0 * eps_s)).abs() < 1e-5);
+        assert!((atm_g.get_delta() - (up_s - dn_s) / (2.0 * eps_s)).abs() < 1e-5);
         let up_v = bs_price(&OptionMarketParams {
             volatility: vol + eps_v,
             ..call_mkt.clone()
@@ -391,7 +392,7 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             ..call_mkt.clone()
         })
         .expect("dn vol");
-        assert!((atm_g.vega - ((up_v - dn_v) / (2.0 * eps_v)) * 0.01).abs() < 1e-5);
+        assert!((atm_g.get_vega() - ((up_v - dn_v) / (2.0 * eps_v)) * 0.01).abs() < 1e-5);
 
         b.iter(|| {
             let c_out = bs_greeks_many(
@@ -444,10 +445,24 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             })
             .collect();
 
+        let controls = IvControls::new(5.0, 1e-15, 150, 0.0, 1e-9).expect("controls");
         let solve = |xs: &[(f64, f64, OptionType, f64)]| -> Vec<f64> {
             xs.iter()
                 .map(|&(k, px, opt, _)| {
-                    bs_implied_vol(spot, k, rate, div, t, px, opt).expect("BS IV")
+                    implied_vol(
+                        &OptionModel::BlackScholes {
+                            spot,
+                            strike: k,
+                            rate,
+                            div_yield: div,
+                            expiry: t,
+                            is_call: opt == OptionType::Call,
+                            theta_days_per_year: None,
+                        },
+                        px,
+                        &controls,
+                    )
+                    .expect("BS IV")
                 })
                 .collect()
         };
@@ -466,7 +481,6 @@ fn bench_closed_form_batch(c: &mut Criterion) {
     group.throughput(Throughput::Elements(64));
     group.bench_function("black76_64", |b| {
         let forward = 100.0_f64;
-        let df = (-0.04_f64).exp();
         let vol = 0.22_f64;
         let t = 1.0_f64;
         let strikes = linspace(75.0, 125.0, 32);
@@ -475,11 +489,9 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             let mut out = Vec::with_capacity(ks.len() * 2);
             for &k in ks {
                 out.push(
-                    black76_price(forward, k, df, vol, t, OptionType::Call).expect("Black76 call"),
+                    black76_price(forward, k, vol, t, OptionType::Call).expect("Black76 call"),
                 );
-                out.push(
-                    black76_price(forward, k, df, vol, t, OptionType::Put).expect("Black76 put"),
-                );
+                out.push(black76_price(forward, k, vol, t, OptionType::Put).expect("Black76 put"));
             }
             out
         };
@@ -490,15 +502,14 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             let c_px = out1[2 * i];
             let p_px = out1[2 * i + 1];
             assert!(c_px.is_finite() && p_px.is_finite());
-            assert!(((c_px - p_px) - df * (forward - k)).abs() < 1e-12);
+            assert!(((c_px - p_px) - (forward - k)).abs() < 1e-12);
         }
         // Non-tautological ATM Black-76 closed-form check with strictly positive time value.
-        let atm_b76_ref =
-            df * forward * (2.0 * norm_cdf(0.5 * vol * t.sqrt()).expect("cdf ATM") - 1.0);
+        let atm_b76_ref = forward * (2.0 * norm_cdf(0.5 * vol * t.sqrt()).expect("cdf ATM") - 1.0);
         let atm_b76_c =
-            black76_price(forward, forward, df, vol, t, OptionType::Call).expect("Black76 ATM c");
+            black76_price(forward, forward, vol, t, OptionType::Call).expect("Black76 ATM c");
         let atm_b76_p =
-            black76_price(forward, forward, df, vol, t, OptionType::Put).expect("Black76 ATM p");
+            black76_price(forward, forward, vol, t, OptionType::Put).expect("Black76 ATM p");
         assert!(atm_b76_ref > 5.0);
         assert!(
             (atm_b76_c - atm_b76_ref).abs() < 1e-10 && (atm_b76_p - atm_b76_ref).abs() < 1e-10,
@@ -561,80 +572,96 @@ fn bench_closed_form_batch(c: &mut Criterion) {
 fn bench_closed_form_exotics(c: &mut Criterion) {
     let mut group = c.benchmark_group("closed_form_exotics");
 
-    // 1. asian_geom_252 (O(1) Kemna-Vorst closed-form formula)
-    group.throughput(Throughput::Elements(1));
-    group.bench_function("asian_geom_252", |b| {
-        let market = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            dividend_yield: 0.02,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            option_type: OptionType::Call,
-        };
-        let geom1 = geometric_asian_price(&market, 252);
-        let geom2 = geometric_asian_price(&market, 252);
-        let tw = arithmetic_asian_tw_price(&market, 252);
-        let bs_call = bs_price(&market).expect("BS call");
-        assert!(geom1.is_finite() && geom1 > 0.0 && geom1 <= tw + 1e-12 && geom1 < bs_call);
-        let single_fixing = geometric_asian_price(&market, 1);
-        assert!(
-            (single_fixing - bs_call).abs() < 1e-12,
-            "1-fixing geometric Asian must equal BS: {single_fixing} vs {bs_call}"
-        );
-        // Independent discrete Kemna-Vorst closed-form check for 252 fixings.
-        let n = 252.0_f64;
-        let vol_g = market.volatility * ((n + 1.0) * (2.0 * n + 1.0) / (6.0 * n * n)).sqrt();
-        let q_g = market.rate
-            - (market.rate - market.dividend_yield - 0.5 * market.volatility * market.volatility)
-                * (n + 1.0)
-                / (2.0 * n)
-            - 0.5 * vol_g * vol_g;
-        let expected_geom = independent_bs(
-            market.spot,
-            market.strike,
-            market.rate,
-            q_g,
-            vol_g,
-            market.time_to_expiry,
-            true,
-        );
-        assert!(
-            (geom1 - expected_geom).abs() < 1e-10,
-            "Kemna-Vorst 252-fixing mismatch: {geom1} vs {expected_geom}"
-        );
-        assert_eq!(geom1.to_bits(), geom2.to_bits());
-
-        b.iter(|| black_box(geometric_asian_price(black_box(&market), black_box(252))));
-    });
-
-    // 2. asian_tw_252
     group.throughput(Throughput::Elements(252));
-    group.bench_function("asian_tw_252", |b| {
-        let market = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            dividend_yield: 0.02,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            option_type: OptionType::Call,
-        };
-        let geom = geometric_asian_price(&market, 252);
-        let tw1 = arithmetic_asian_tw_price(&market, 252);
-        let tw2 = arithmetic_asian_tw_price(&market, 252);
-        let bs_call = bs_price(&market).expect("BS call");
-        assert!(tw1.is_finite() && geom < tw1 && tw1 < bs_call);
-        assert_eq!(tw1.to_bits(), tw2.to_bits());
+    for (name, averaging) in [
+        ("asian_geom_252", AveragingMethod::Geometric),
+        ("asian_tw_252", AveragingMethod::Arithmetic),
+    ] {
+        group.bench_function(name, |b| {
+            let market = OptionMarketParams {
+                spot: 100.0,
+                strike: 100.0,
+                rate: 0.05,
+                dividend_yield: 0.02,
+                volatility: 0.20,
+                time_to_expiry: 1.0,
+                option_type: OptionType::Call,
+            };
+            let fixture = |count: usize| AsianPriceParams {
+                strike: market.strike,
+                option_type: market.option_type,
+                averaging,
+                volatility: market.volatility,
+                payment_time: market.time_to_expiry,
+                payment_df: (-market.rate * market.time_to_expiry).exp(),
+                observed_fixings: vec![],
+                projected_fixings: (1..=count)
+                    .map(|i| {
+                        let time = market.time_to_expiry * i as f64 / count as f64;
+                        let forward =
+                            market.spot * ((market.rate - market.dividend_yield) * time).exp();
+                        AsianProjection { time, forward }
+                    })
+                    .collect(),
+            };
+            let single = asian_option_price(&fixture(1)).expect("single Asian fixing");
+            let vanilla = bs_price(&market).expect("BS call");
+            assert!((single - vanilla).abs() < 1e-12);
 
-        b.iter(|| {
-            black_box(arithmetic_asian_tw_price(
-                black_box(&market),
-                black_box(252),
-            ))
+            let params = fixture(252);
+            let price = asian_option_price(&params).expect("Asian benchmark");
+            assert_eq!(
+                price.to_bits(),
+                asian_option_price(&params)
+                    .expect("Asian benchmark replay")
+                    .to_bits()
+            );
+            assert!(price > 0.0 && price < vanilla);
+
+            // Independent references for equally spaced fixings and flat carry.
+            let rows = &params.projected_fixings;
+            let n = rows.len() as f64;
+            let variance = market.volatility.powi(2);
+            let (mean, log_variance) = match averaging {
+                AveragingMethod::Geometric => {
+                    let log_mean = market.spot.ln()
+                        + (market.rate - market.dividend_yield - 0.5 * variance)
+                            * market.time_to_expiry
+                            * (n + 1.0)
+                            / (2.0 * n);
+                    let v = variance * market.time_to_expiry * (n + 1.0) * (2.0 * n + 1.0)
+                        / (6.0 * n * n);
+                    ((log_mean + 0.5 * v).exp(), v)
+                }
+                AveragingMethod::Arithmetic => {
+                    let mean = rows.iter().map(|row| row.forward).sum::<f64>() / n;
+                    let mut covariance_sum = 0.0;
+                    for x in rows {
+                        for y in rows {
+                            covariance_sum +=
+                                x.forward * y.forward * (variance * x.time.min(y.time)).exp_m1();
+                        }
+                    }
+                    (mean, (covariance_sum / (n * mean).powi(2)).ln_1p())
+                }
+            };
+            let expected = params.payment_df
+                * independent_bs(
+                    mean,
+                    market.strike,
+                    0.0,
+                    0.0,
+                    log_variance.sqrt(),
+                    1.0,
+                    true,
+                );
+            assert!(
+                (price - expected).abs() < 1e-10,
+                "{name}: {price} vs {expected}"
+            );
+            b.iter(|| black_box(asian_option_price(black_box(&params)).expect("Asian benchmark")));
         });
-    });
+    }
 
     // 3. barrier_64
     group.throughput(Throughput::Elements(64));
@@ -846,8 +873,8 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
                     option_type: OptionType::Put,
                     ..call_mkt.clone()
                 };
-                out.push(quanto_price(&call_mkt, r_for, vol_fx, rho));
-                out.push(quanto_price(&put_mkt, r_for, vol_fx, rho));
+                out.push(quanto_option_price(&call_mkt, r_for, vol_fx, rho).unwrap());
+                out.push(quanto_option_price(&put_mkt, r_for, vol_fx, rho).unwrap());
             }
             out
         };
@@ -874,7 +901,7 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
             option_type: OptionType::Call,
         };
         let bs_atm = bs_price(&atm_mkt).expect("BS ATM");
-        let q_limit = quanto_price(&atm_mkt, r_dom, vol_fx, 0.0);
+        let q_limit = quanto_option_price(&atm_mkt, r_dom, vol_fx, 0.0).unwrap();
         assert!((q_limit - bs_atm).abs() < 1e-11);
         check_vec_bitwise_eq(&out1, &out2);
 
@@ -909,9 +936,9 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
         let eval = |xs: &[(f64, f64, f64, f64, f64)]| -> Vec<f64> {
             let mut out = Vec::with_capacity(xs.len() * 2);
             for &(expiry, maturity, p0_exp, p0_mat, strike) in xs {
-                let vol = hw_bond_vol(kappa, sigma, 0.0, expiry, maturity);
-                out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, true));
-                out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, false));
+                let vol = hw_bond_vol(kappa, sigma, 0.0, expiry, maturity).expect("bond volatility");
+                out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, true).expect("bond call"));
+                out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, false).expect("bond put"));
             }
             out
         };
@@ -930,14 +957,14 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
         let atm_p0_exp = (-rate * atm_exp).exp();
         let atm_p0_mat = (-rate * atm_mat).exp();
         let atm_strike = atm_p0_mat / atm_p0_exp;
-        let atm_vol = hw_bond_vol(kappa, sigma, 0.0, atm_exp, atm_mat);
+        let atm_vol = hw_bond_vol(kappa, sigma, 0.0, atm_exp, atm_mat).expect("bond volatility");
         let b_ind = (1.0 - (-kappa * (atm_mat - atm_exp)).exp()) / kappa;
         let vol_ind = b_ind * sigma * ((1.0 - (-2.0 * kappa * atm_exp).exp()) / (2.0 * kappa)).sqrt();
         assert!((atm_vol - vol_ind).abs() < 1e-13);
         let expected_atm_bond_opt =
             atm_p0_mat * (2.0 * norm_cdf(0.5 * vol_ind).expect("cdf bond ATM") - 1.0);
-        let atm_bond_c = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, true);
-        let atm_bond_p = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, false);
+        let atm_bond_c = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, true).expect("ATM bond call");
+        let atm_bond_p = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, false).expect("ATM bond put");
         assert!(expected_atm_bond_opt > 1e-4);
         assert!(
             (atm_bond_c - expected_atm_bond_opt).abs() < 1e-12
@@ -1064,6 +1091,8 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
 
         let pricer = Hw1fMcPricer {
             model,
+            terminal_time: 5.0,
+            sampling_times: Vec::new(),
             event_times: event_times.clone(),
             config: Hw1fMcConfig {
                 num_paths: 1_024,
@@ -1085,19 +1114,40 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         assert_eq!(est1.num_paths, 1_024);
         assert_eq!(est1.num_simulated_paths, 2_048);
         assert_eq!(est1.mean.currency(), Currency::USD);
-        assert!(est1.mean.amount().is_finite() && est1.stderr > 0.0);
-        assert!(est1.ci_95.0.amount() <= est1.mean.amount());
-        assert!(est1.mean.amount() <= est1.ci_95.1.amount());
+        assert!(
+            est1.mean.amount().is_finite() && est1.stderr.expect("sampled HW1F estimate") > 0.0
+        );
+        assert!(est1.ci_95.expect("sampled HW1F estimate").0.amount() <= est1.mean.amount());
+        assert!(est1.mean.amount() <= est1.ci_95.expect("sampled HW1F estimate").1.amount());
         assert!(est1.mean.amount() > 100.0 * (-rate * 5.0).exp() && est1.mean.amount() < 115.0);
         assert_eq!(est1.mean.amount().to_bits(), est2.mean.amount().to_bits());
-        assert_eq!(est1.stderr.to_bits(), est2.stderr.to_bits());
         assert_eq!(
-            est1.ci_95.0.amount().to_bits(),
-            est2.ci_95.0.amount().to_bits()
+            est1.stderr.expect("sampled HW1F estimate").to_bits(),
+            est2.stderr.expect("sampled HW1F estimate").to_bits()
         );
         assert_eq!(
-            est1.ci_95.1.amount().to_bits(),
-            est2.ci_95.1.amount().to_bits()
+            est1.ci_95
+                .expect("sampled HW1F estimate")
+                .0
+                .amount()
+                .to_bits(),
+            est2.ci_95
+                .expect("sampled HW1F estimate")
+                .0
+                .amount()
+                .to_bits()
+        );
+        assert_eq!(
+            est1.ci_95
+                .expect("sampled HW1F estimate")
+                .1
+                .amount()
+                .to_bits(),
+            est2.ci_95
+                .expect("sampled HW1F estimate")
+                .1
+                .amount()
+                .to_bits()
         );
 
         // Deterministic-limit independent check (sigma = 1e-12).
@@ -1120,11 +1170,15 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             .into();
         let det_pricer = Hw1fMcPricer {
             model: det_model,
+            terminal_time: 5.0,
+            sampling_times: Vec::new(),
             event_times: event_times.clone(),
             config: Hw1fMcConfig {
                 num_paths: 8,
                 seed: 42,
-                antithetic: true,
+                // Pair averaging cancels first-order noise at this tiny sigma.
+                // The remaining sample interval would be narrower than one ULP.
+                antithetic: false,
                 min_steps_between_events: 4,
                 basis_degree: 2,
                 oos_lsmc: false,
@@ -1134,7 +1188,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         let det_est = det_pricer
             .price(|| TarnPayoff::new(Arc::clone(&det_coeffs)))
             .expect("det HW1F TARN");
-        let simple_fwd = ((rate * 0.25).exp() - 1.0) / 0.25;
+        let simple_fwd = (rate * 0.25).exp_m1() / 0.25;
         let cpn = 100.0 * (0.08 - 1.5 * simple_fwd).max(0.0) * 0.25;
         let mut expected_det = 0.0_f64;
         let mut acc = 0.0_f64;
@@ -1194,6 +1248,8 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             training_groups: 1_024,
             rank_tolerance: 1e-12,
             svd_iterations: 1_000,
+            terminal_time: 3.25,
+            sampling_times: Vec::new(),
             event_times,
             exercise_times,
             config: Hw1fMcConfig {
@@ -1212,27 +1268,50 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             .price(CallableNotePayoff::new)
             .expect("HW1F LSMC repeat");
         assert_eq!(est1.num_paths, 1_024);
-        assert_eq!(est1.num_simulated_paths, 4_096);
+        assert_eq!(est1.num_simulated_paths, 2_048);
         assert_eq!(est1.mean.currency(), Currency::USD);
-        assert!(est1.mean.amount().is_finite() && est1.stderr > 0.0);
-        assert!(est1.ci_95.0.amount() <= est1.mean.amount());
-        assert!(est1.mean.amount() <= est1.ci_95.1.amount());
+        assert!(
+            est1.mean.amount().is_finite() && est1.stderr.expect("sampled HW1F estimate") > 0.0
+        );
+        assert!(est1.ci_95.expect("sampled HW1F estimate").0.amount() <= est1.mean.amount());
+        assert!(est1.mean.amount() <= est1.ci_95.expect("sampled HW1F estimate").1.amount());
         let v_straight: f64 = (1..=13)
             .map(|i| 1.25 * (-rate * 0.25 * i as f64).exp())
             .sum::<f64>()
             + 100.0 * (-rate * 3.25).exp();
         let v_first_call = (1.25 + 100.0) * (-rate * 0.25).exp();
         assert!(est1.mean.amount() > 90.0 && est1.mean.amount() < v_straight);
-        assert!(est1.mean.amount() <= v_first_call + 6.0 * est1.stderr);
+        assert!(
+            est1.mean.amount() <= v_first_call + 6.0 * est1.stderr.expect("sampled HW1F estimate")
+        );
         assert_eq!(est1.mean.amount().to_bits(), est2.mean.amount().to_bits());
-        assert_eq!(est1.stderr.to_bits(), est2.stderr.to_bits());
         assert_eq!(
-            est1.ci_95.0.amount().to_bits(),
-            est2.ci_95.0.amount().to_bits()
+            est1.stderr.expect("sampled HW1F estimate").to_bits(),
+            est2.stderr.expect("sampled HW1F estimate").to_bits()
         );
         assert_eq!(
-            est1.ci_95.1.amount().to_bits(),
-            est2.ci_95.1.amount().to_bits()
+            est1.ci_95
+                .expect("sampled HW1F estimate")
+                .0
+                .amount()
+                .to_bits(),
+            est2.ci_95
+                .expect("sampled HW1F estimate")
+                .0
+                .amount()
+                .to_bits()
+        );
+        assert_eq!(
+            est1.ci_95
+                .expect("sampled HW1F estimate")
+                .1
+                .amount()
+                .to_bits(),
+            est2.ci_95
+                .expect("sampled HW1F estimate")
+                .1
+                .amount()
+                .to_bits()
         );
 
         b.iter(|| {
@@ -1262,7 +1341,12 @@ fn bench_rates_dtsm(c: &mut Criterion) {
             .expect("valid lambda")
             .fit(&panel)
             .expect("Diebold-Li fit repeat");
-        assert!(fit1.factors().expect("factors").r_squared_avg > 0.95);
+        assert!(
+            fit1.factors()
+                .expect("factors")
+                .r_squared_avg
+                .is_some_and(|score| score > 0.95)
+        );
         let phi1 = fit1.phi().expect("phi");
         let phi2 = fit2.phi().expect("phi repeat");
         let mu1 = fit1.long_run_mean().expect("mean solve").expect("fitted");

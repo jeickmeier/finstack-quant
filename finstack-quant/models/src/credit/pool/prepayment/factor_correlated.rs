@@ -61,11 +61,6 @@ impl FactorCorrelatedPrepay {
             cpr_volatility: cpr_volatility.clamp(0.0, 1.0),
         })
     }
-
-    /// Get the base CPR at a given seasoning.
-    fn base_cpr_at_seasoning(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
-        monthly_to_annual(self.base_spec.smm(seasoning)?)
-    }
 }
 
 impl StochasticPrepayment for FactorCorrelatedPrepay {
@@ -76,25 +71,23 @@ impl StochasticPrepayment for FactorCorrelatedPrepay {
         _market_rate: f64,
         burnout: f64,
     ) -> finstack_quant_core::Result<f64> {
-        let base_cpr = self.base_cpr_at_seasoning(seasoning)?;
-
-        // No prepayment model
-        if base_cpr < 1e-10 {
-            return Ok(0.0);
-        }
-
-        // Apply factor shock: CPR(Z) = base × exp(β × Z × σ)
+        let monthly = self.base_spec.smm(seasoning)?;
         let z = factors.first().copied().unwrap_or(0.0);
-        let shock = (self.factor_loading * z * self.cpr_volatility).exp();
-        capped_annual_to_monthly(base_cpr * shock * burnout)
+        let log_shock = self.factor_loading * z * self.cpr_volatility;
+        // Only literal unit burnout preserves the original monthly schedule.
+        if monthly == 0.0 || (log_shock == 0.0 && burnout.to_bits() == 1.0_f64.to_bits()) {
+            return Ok(monthly);
+        }
+        capped_annual_to_monthly(monthly_to_annual(monthly)? * log_shock.exp() * burnout)
     }
 
     fn expected_smm(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
-        let base_cpr = self.base_cpr_at_seasoning(seasoning)?;
-        if base_cpr < 1e-10 {
-            return Ok(0.0);
+        let monthly = self.base_spec.smm(seasoning)?;
+        let volatility = self.factor_loading * self.cpr_volatility;
+        if monthly == 0.0 || volatility == 0.0 {
+            return Ok(monthly);
         }
-        expected_shocked_smm(base_cpr, self.factor_loading * self.cpr_volatility)
+        expected_shocked_smm(monthly_to_annual(monthly)?, volatility)
     }
 
     fn factor_loading(&self) -> f64 {
@@ -105,6 +98,19 @@ impl StochasticPrepayment for FactorCorrelatedPrepay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_loading_preserves_small_positive_prepayments() {
+        let base = PrepaymentModelSpec::constant_cpr(5e-11);
+        let monthly = base.smm(1).unwrap();
+        assert!(monthly > 0.0);
+        let model = FactorCorrelatedPrepay::new(base, 0.0, 0.4).unwrap();
+        assert_eq!(
+            model.conditional_smm(1, &[-3.0], 0.05, 1.0).unwrap(),
+            monthly
+        );
+        assert_eq!(model.expected_smm(1).unwrap(), monthly);
+    }
 
     #[test]
     fn expected_smm_matches_conditional_rate_with_clipping_and_nonlinear_conversion() {

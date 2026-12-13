@@ -335,6 +335,7 @@ impl RiskBudgetResult {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        super::kernel::validate_position_ids(self.positions.iter().map(|row| &row.position_id))?;
         PositionBudgetEntry::table_from_rows(&self.positions)
     }
 }

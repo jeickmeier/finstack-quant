@@ -326,7 +326,7 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     )
     .expect("valid Black–Scholes parameters")
     .expect("positive maturity and volatility")
-    .rho_r
+    .get_rho_r()
         * opt.quantity
         / 100.0; // `BsGreeks::rho_r` is per 1%; compare per 1bp.
     assert!(
@@ -391,7 +391,7 @@ fn short_dated_tree_gamma_is_well_conditioned() {
     )
     .expect("valid Black–Scholes parameters")
     .expect("positive maturity and volatility")
-    .gamma
+    .get_gamma()
         * american.quantity;
 
     assert!(
@@ -541,7 +541,7 @@ fn canonical_theta_uses_calendar_365_basis() {
     )
     .expect("valid Black–Scholes parameters")
     .expect("positive maturity and volatility")
-    .theta
+    .get_theta()
         * option.quantity;
 
     assert!((theta - expected).abs() < 1e-12);

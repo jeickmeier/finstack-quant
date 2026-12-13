@@ -1798,6 +1798,12 @@ def test_credit_rate_conversion_boundaries_and_errors() -> None:
 
     from finstack_quant.cashflows.builder import annual_to_monthly, monthly_to_annual
 
+    for annual in (5e-11, 1e-15, 1e-20):
+        monthly = annual_to_monthly(annual)
+        assert monthly > 0.0
+        assert monthly_to_annual(monthly) / annual == pytest.approx(1.0, abs=1e-15)
+    with pytest.raises(RuntimeError):
+        annual_to_monthly(math.ulp(0.0))
     for convert, name in [(annual_to_monthly, "annual"), (monthly_to_annual, "monthly")]:
         assert math.copysign(1.0, convert(-0.0)) == 1.0
         for invalid in [-0.01, 1.01, float("nan"), float("inf"), -float("inf")]:

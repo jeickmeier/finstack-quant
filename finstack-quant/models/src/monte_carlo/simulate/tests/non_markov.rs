@@ -464,15 +464,14 @@ fn lmm_streams_match_the_pricer_loop() {
     assert_eq!(out.values, expected);
 }
 
-/// The rough Heston arm is `McEngine` with the hybrid scheme built on the
-/// pricer's `expiry · i / n` kernel times.
+/// Both routes prepare the hybrid kernel from the exact simulation knots.
 #[test]
 fn rough_heston_streams_match_the_engine() {
     let mut s = spec(ProcessSpec::RoughHeston(rough_heston_params()), &[100.0], 6);
     s.num_paths = 8;
     let process = RoughHestonProcess::new(rough_heston_params());
-    let times: Vec<f64> = (0..=6).map(|i| 1.0 * i as f64 / 6.0).collect();
-    let scheme = RoughHestonHybrid::new(&times, 0.1).unwrap();
+    let grid = s.time_grid.build().unwrap();
+    let scheme = RoughHestonHybrid::new(grid.times(), process.params().hurst.get_value()).unwrap();
     assert_eq!(
         simulate_paths(&s).unwrap().values,
         engine_states(&process, &scheme, &[100.0, 0.04], 8)

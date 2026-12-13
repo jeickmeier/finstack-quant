@@ -42,13 +42,13 @@ pub(crate) fn black76_option_greeks(
     let total_scale = discount_or_annuity * scale;
 
     Ok(OptionGreeks {
-        delta: Some(total_scale * g.delta),
-        gamma: Some(total_scale * g.gamma),
-        vega: Some(total_scale * g.vega * 0.01),
+        delta: Some(total_scale * g.get_delta()),
+        gamma: Some(total_scale * g.get_gamma()),
+        vega: Some(total_scale * g.get_vega() * 0.01),
         theta: None,
         rho_bp: None,
         foreign_rho_bp: None,
         vanna: Some(-total_scale * pdf_d1 * (d2 / sigma) * 0.01),
-        volga: Some(total_scale * g.vega * (d1 * d2 / sigma) * 1e-4),
+        volga: Some(total_scale * g.get_vega() * (d1 * d2 / sigma) * 1e-4),
     })
 }

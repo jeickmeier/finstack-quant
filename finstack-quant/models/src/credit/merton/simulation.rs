@@ -1,7 +1,8 @@
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::random::{Pcg64Rng, poisson_inverse_cdf};
 use finstack_quant_core::{Error, Result};
 
-use super::{AssetDynamics, MertonModel};
+use super::MertonModel;
 
 /// Results from Monte Carlo path simulation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -26,6 +27,18 @@ struct RawSimulatedPaths {
     num_steps: usize,
 }
 
+fn validate_grid(times: &[f64]) -> Result<()> {
+    if times.len() < 2
+        || times.first() != Some(&0.0)
+        || times.windows(2).any(|p| !p[1].is_finite() || p[1] <= p[0])
+    {
+        return Err(Error::Validation(
+            "Merton time grid requires distinct increasing finite knots from zero".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl TryFrom<RawSimulatedPaths> for SimulatedPaths {
     type Error = Error;
 
@@ -48,6 +61,12 @@ impl TryFrom<RawSimulatedPaths> for SimulatedPaths {
                 "SimulatedPaths asset_values length ({}) must equal num_paths * (num_steps + 1) ({expected_values})",
                 raw.asset_values.len()
             )));
+        }
+        validate_grid(&raw.times)?;
+        if raw.asset_values.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+            return Err(Error::Validation(
+                "Merton path assets must be positive and finite".into(),
+            ));
         }
         Ok(Self {
             times: raw.times,
@@ -121,7 +140,7 @@ impl MertonModel {
     /// variates to reduce variance. The draws come from a PCG64 generator
     /// ([`Pcg64Rng`]) seeded by `seed`, so the same model, arguments and seed
     /// return bit-identical paths on every platform and in both language
-    /// bindings.
+    /// bindings. Zero intensity or identically zero log marks consume no jump draws.
     ///
     /// `CreditGrades` dynamics simulate the *asset value* as plain GBM: the
     /// CreditGrades stochastic barrier only enters the analytic
@@ -165,7 +184,8 @@ impl MertonModel {
     /// Returns [`Error::Validation`] if `num_steps == 0` (the time grid would
     /// be degenerate with `dt = inf`), `horizon` is not finite and positive,
     /// `num_paths * (num_steps + 1)` overflows `usize`, or the path buffer
-    /// cannot be allocated (on wasm32 the whole address space is 4 GiB).
+    /// cannot be allocated within the 512,000,000-byte workspace limit.
+    /// An unrepresentable log drift, time step or positive asset value also fails.
     pub fn simulate_paths(
         &self,
         num_paths: usize,
@@ -194,40 +214,42 @@ impl MertonModel {
                 "simulate_paths: {num_paths} paths of {values_per_path} values overflow the address space"
             ))
         })?;
+        let jump_params = self.active_jumps();
+        let jump_steps = if jump_params.is_some() { num_steps } else { 0 };
+        // Price storage, grid, shared diffusion draws and jump headers coexist.
+        // Debit the random-size marks from the remaining budget as counts arrive.
+        let storage_error = || {
+            Error::Validation(format!(
+                "Merton simulation exceeds the {MAX_WORKSPACE_BYTES}-byte storage limit"
+            ))
+        };
+        let mark_budget = total_values
+            .checked_add(values_per_path)
+            .and_then(|n| n.checked_add(num_steps))
+            .and_then(|n| n.checked_mul(size_of::<f64>()))
+            .and_then(|n| n.checked_add(jump_steps.checked_mul(size_of::<StepJumpData>())?))
+            .and_then(|n| MAX_WORKSPACE_BYTES.checked_sub(n))
+            .ok_or_else(storage_error)?
+            / size_of::<f64>();
+        let dt = horizon / num_steps as f64;
+        let drift_per_step = self.log_drift(self.risk_free_rate)? * dt;
+        let diffusion = self.asset_vol * dt.sqrt();
+        if dt == 0.0 || !drift_per_step.is_finite() || !diffusion.is_finite() {
+            return Err(Error::Validation(
+                "Merton simulation step is not representable".into(),
+            ));
+        }
         let mut all_paths: Vec<f64> = reserve_values(total_values)?;
         let mut times: Vec<f64> = reserve_values(values_per_path)?;
         let mut normals: Vec<f64> = reserve_values(num_steps)?;
         normals.resize(num_steps, 0.0);
         let mut rng = Pcg64Rng::new(seed, 0);
 
-        let dt = horizon / num_steps as f64;
-        let sqrt_dt = dt.sqrt();
-        times.extend((0..=num_steps).map(|i| i as f64 * dt));
+        times.extend((0..num_steps).map(|i| i as f64 * dt));
+        times.push(horizon);
+        validate_grid(&times)?;
 
         let v0 = self.asset_value;
-        let sigma = self.asset_vol;
-        let r = self.risk_free_rate;
-        let q = self.payout_rate;
-
-        let (drift_per_step, jump_params) = match &self.dynamics {
-            AssetDynamics::GeometricBrownian | AssetDynamics::CreditGrades { .. } => {
-                let drift = (r - q - 0.5 * sigma * sigma) * dt;
-                (drift, None)
-            }
-            AssetDynamics::JumpDiffusion {
-                jump_intensity,
-                jump_mean,
-                jump_vol,
-            } => {
-                // kappa = E[e^J] - 1 where J ~ N(mu_J, sigma_J^2)
-                let kappa = (jump_mean + 0.5 * jump_vol * jump_vol).exp() - 1.0;
-                // Compensated drift to keep E[V(T)] = V0 * e^{(r-q)T}
-                let drift = (r - q - jump_intensity * kappa - 0.5 * sigma * sigma) * dt;
-                (drift, Some((*jump_intensity, *jump_mean, *jump_vol)))
-            }
-        };
-
-        let diffusion = sigma * sqrt_dt;
 
         let (n_base, gen_antithetic) = if antithetic {
             // For num_paths requested: generate ceil(num_paths/2) base paths
@@ -257,14 +279,14 @@ impl MertonModel {
                             v_base *= (drift_per_step + arg).exp();
                             *anti_slot = (drift_per_step - arg).exp();
                         }
-                        all_paths.push(v_base);
+                        all_paths.push(checked_asset(v_base)?);
                     }
                     if all_paths.len() / values_per_path < num_paths {
                         let mut v_anti = v0;
                         all_paths.push(v0);
                         for &anti_mult in &normals {
                             v_anti *= anti_mult;
-                            all_paths.push(v_anti);
+                            all_paths.push(checked_asset(v_anti)?);
                         }
                     }
                 }
@@ -282,7 +304,7 @@ impl MertonModel {
                             None,
                             (drift_per_step, diffusion),
                             false,
-                        );
+                        )?;
                         if all_paths.len() / values_per_path < num_paths {
                             push_path(
                                 &mut all_paths,
@@ -292,7 +314,7 @@ impl MertonModel {
                                 None,
                                 (drift_per_step, diffusion),
                                 true,
-                            );
+                            )?;
                         }
                     } else {
                         let mut v = v0;
@@ -300,70 +322,69 @@ impl MertonModel {
                         for _ in 0..num_steps {
                             let z = rng.normal(0.0, 1.0)?;
                             v *= (drift_per_step + diffusion * z).exp();
-                            all_paths.push(v);
+                            all_paths.push(checked_asset(v)?);
                         }
                     }
                 }
             }
-        } else {
+        } else if let Some((lambda, _, _)) = jump_params {
+            let lambda_dt = lambda * dt;
             for _ in 0..n_base {
                 for z in &mut normals {
                     *z = rng.normal(0.0, 1.0)?;
                 }
 
-                let jump_data: Option<Vec<StepJumpData>> = if let Some((lambda, _, _)) = jump_params
-                {
-                    let lambda_dt = lambda * dt;
-                    Some(
-                        (0..num_steps)
-                            .map(|_| {
-                                let u = rng.uniform();
-                                let base_count = poisson_inverse_cdf(lambda_dt, u)?;
-                                let anti_count = poisson_inverse_cdf(
-                                    lambda_dt,
-                                    (1.0 - u).min(1.0 - f64::EPSILON),
-                                )?;
-                                let max_count = base_count.max(anti_count);
-                                let jump_normals: Vec<f64> = (0..max_count)
-                                    .map(|_| rng.normal(0.0, 1.0))
-                                    .collect::<Result<_>>()?;
-                                Ok(StepJumpData {
-                                    base_count,
-                                    anti_count,
-                                    jump_normals,
-                                })
-                            })
-                            .collect::<Result<Vec<_>>>()?,
-                    )
-                } else {
-                    None
-                };
+                let mut jump_data = Vec::new();
+                jump_data
+                    .try_reserve_exact(num_steps)
+                    .map_err(|_| storage_error())?;
+                let mut remaining_marks = mark_budget;
+                for _ in 0..num_steps {
+                    let u = rng.uniform();
+                    let base_count = poisson_inverse_cdf(lambda_dt, u)?;
+                    let anti_count =
+                        poisson_inverse_cdf(lambda_dt, (1.0 - u).min(1.0 - f64::EPSILON))?;
+                    let max_count = base_count.max(anti_count);
+                    remaining_marks = remaining_marks
+                        .checked_sub(max_count)
+                        .ok_or_else(storage_error)?;
+                    let mut jump_normals = reserve_values(max_count)?;
+                    for _ in 0..max_count {
+                        jump_normals.push(rng.normal(0.0, 1.0)?);
+                    }
+                    jump_data.push(StepJumpData {
+                        base_count,
+                        anti_count,
+                        jump_normals,
+                    });
+                }
 
                 push_path(
                     &mut all_paths,
                     v0,
                     &normals,
-                    jump_data.as_deref(),
+                    Some(&jump_data),
                     jump_params,
                     (drift_per_step, diffusion),
                     false,
-                );
+                )?;
                 if gen_antithetic && all_paths.len() / values_per_path < num_paths {
                     push_path(
                         &mut all_paths,
                         v0,
                         &normals,
-                        jump_data.as_deref(),
+                        Some(&jump_data),
                         jump_params,
                         (drift_per_step, diffusion),
                         true,
-                    );
+                    )?;
                 }
             }
         }
 
-        // Trim to exact num_paths in case antithetic generated one extra
-        all_paths.truncate(num_paths * values_per_path);
+        if all_paths.len() != total_values {
+            return Err(Error::Internal("incomplete Merton path batch".into()));
+        }
 
         Ok(SimulatedPaths {
             times,
@@ -388,7 +409,7 @@ fn push_path(
     jump_params: Option<(f64, f64, f64)>,
     (drift_per_step, diffusion): (f64, f64),
     anti: bool,
-) {
+) -> Result<()> {
     let sign = |x: f64| if anti { -x } else { x };
     all_paths.push(v0);
     let mut v = v0;
@@ -411,7 +432,19 @@ fn push_path(
             }
         }
 
-        all_paths.push(v);
+        all_paths.push(checked_asset(v)?);
+    }
+    Ok(())
+}
+
+#[inline]
+fn checked_asset(value: f64) -> Result<f64> {
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(Error::Validation(
+            "Merton asset path value is not representable".into(),
+        ))
     }
 }
 
@@ -462,6 +495,110 @@ mod tests {
                         (hash ^ (value * 1e8).round() as u64).wrapping_mul(0x0000_0100_0000_01b3)
                     });
             assert_eq!(digest, expected);
+        }
+    }
+
+    #[test]
+    fn simulation_checks_output_size_and_grid_resolution() {
+        let model = MertonModel::new(100.0, 0.2, 80.0, 0.04, None, None, None).unwrap();
+        assert!(
+            model
+                .simulate_paths(1, 4, f64::from_bits(3), 1, false)
+                .is_err()
+        );
+        assert!(model.simulate_paths(32_000_000, 1, 1.0, 1, true).is_err());
+        let mut wire =
+            serde_json::to_value(model.simulate_paths(2, 2, 1.0, 1, false).unwrap()).unwrap();
+        wire["times"][1] = serde_json::json!(1.0);
+        assert!(serde_json::from_value::<super::SimulatedPaths>(wire.clone()).is_err());
+        wire["times"][1] = serde_json::json!(0.5);
+        wire["asset_values"][2] = serde_json::json!(0.0);
+        assert!(serde_json::from_value::<super::SimulatedPaths>(wire).is_err());
+    }
+
+    #[test]
+    fn inactive_jumps_are_exactly_gbm_without_consuming_jump_draws() {
+        let gbm = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
+        for (jump_intensity, jump_mean, jump_vol) in [(0.0, 1000.0, 1e200), (1e100, 0.0, 0.0)] {
+            let jump = MertonModel::new(
+                100.0,
+                0.25,
+                80.0,
+                0.04,
+                None,
+                None,
+                Some(AssetDynamics::JumpDiffusion {
+                    jump_intensity,
+                    jump_mean,
+                    jump_vol,
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                jump.default_probability(1.0).unwrap(),
+                gbm.default_probability(1.0).unwrap()
+            );
+            assert_eq!(
+                jump.default_probability_with_drift(0.1, 1.0).unwrap(),
+                gbm.default_probability_with_drift(0.1, 1.0).unwrap()
+            );
+            for paired in [false, true] {
+                let sample = jump.simulate_paths(8, 12, 1.0, 42, paired).unwrap();
+                assert!(sample.asset_values.iter().all(|v| v.is_finite()));
+                assert_eq!(
+                    sample.asset_values,
+                    gbm.simulate_paths(8, 12, 1.0, 42, paired)
+                        .unwrap()
+                        .asset_values
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn active_jumps_check_term_and_mark_storage_before_allocation() {
+        let model = MertonModel::new(
+            100.0,
+            0.2,
+            80.0,
+            0.0,
+            None,
+            None,
+            Some(AssetDynamics::JumpDiffusion {
+                jump_intensity: 1e8,
+                jump_mean: 1e-9,
+                jump_vol: 0.0,
+            }),
+        )
+        .unwrap();
+        assert!(model.default_probability(1.0).is_err());
+        assert!(model.simulate_paths(2, 1, 1.0, 7, true).is_err());
+    }
+
+    #[test]
+    fn nonrepresentable_jump_drift_and_path_values_are_errors() {
+        let jump = MertonModel::new(
+            100.0,
+            0.25,
+            80.0,
+            0.04,
+            None,
+            None,
+            Some(AssetDynamics::JumpDiffusion {
+                jump_intensity: 1.0,
+                jump_mean: 1000.0,
+                jump_vol: 0.0,
+            }),
+        )
+        .unwrap();
+        assert!(jump.default_probability(1.0).is_err());
+        assert!(jump.distance_to_default(1.0).is_err());
+        assert!(jump.simulate_paths(2, 1, 1.0, 42, true).is_err());
+        for rate in [-1000.0, 1000.0] {
+            let gbm = MertonModel::new(100.0, 0.25, 80.0, rate, None, None, None).unwrap();
+            for paired in [false, true] {
+                assert!(gbm.simulate_paths(2, 1, 1.0, 42, paired).is_err());
+            }
         }
     }
 

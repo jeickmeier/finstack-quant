@@ -8,7 +8,7 @@ use finstack_quant_models::correlation::CopulaSpec;
 use std::cell::RefCell;
 
 pub(super) struct PreparedHeterogeneousPool {
-    thresholds: Vec<f64>,
+    marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
     probabilities: Vec<f64>,
     weights: Vec<f64>,
     loss_exposures: Vec<f64>,
@@ -16,13 +16,13 @@ pub(super) struct PreparedHeterogeneousPool {
 }
 impl PreparedHeterogeneousPool {
     pub(super) fn new(
-        thresholds: Vec<f64>,
+        marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
         probabilities: Vec<f64>,
         weights: Vec<f64>,
         recoveries: Vec<f64>,
     ) -> Self {
         Self {
-            thresholds,
+            marginals,
             probabilities,
             weights,
             loss_exposures: recoveries.iter().map(|recovery| 1.0 - recovery).collect(),
@@ -92,31 +92,26 @@ impl PreparedHeterogeneousPool {
             expected.add(previous_pd * payoff.value(amount.get_total()?))?;
             return expected.get_total();
         }
-        let conditional_p = |i: usize, factors: &[f64]| {
-            pricer.conditional_default_prob_copula(
-                pricer.copula(),
-                self.thresholds[i],
-                factors,
-                correlation,
-            )
-        };
-        self.integrate_payoff(payoff, exposures, conditional_p, |integrand| {
-            pricer.integrate_factors(
-                &self.thresholds,
-                &self.probabilities,
-                correlation,
-                integrand,
-            )
-        })
+        let law = pricer.copula_spec.prepare(correlation)?;
+        self.integrate_payoff(
+            payoff,
+            exposures,
+            |i, node| pricer.conditional_pd(node, self.marginals[i]),
+            |integrand| {
+                pricer.integrate_factors(&self.marginals, correlation, &|factors| {
+                    integrand(&law.condition(factors)?)
+                })
+            },
+        )
     }
 
     /// Apply the conditional loss distribution under the requested factor integral.
-    fn integrate_payoff(
+    fn integrate_payoff<Node>(
         &self,
         payoff: PoolPayoff,
         exposures: &[f64],
-        conditional_p: impl Fn(usize, &[f64]) -> f64,
-        integrate: impl FnOnce(&dyn Fn(&[f64]) -> Result<f64>) -> Result<f64>,
+        conditional_p: impl Fn(usize, &Node) -> Result<f64>,
+        integrate: impl FnOnce(&dyn Fn(&Node) -> Result<f64>) -> Result<f64>,
     ) -> Result<f64> {
         let weights = &self.weights;
         let count = weights.len();
@@ -146,7 +141,7 @@ impl PreparedHeterogeneousPool {
             let pmf = RefCell::new(vec![0.0; points]);
             return integrate(&|factors| {
                 let mut pmf = pmf.borrow_mut();
-                default_count_pmf(&mut pmf, (0..count).map(|i| conditional_p(i, factors)));
+                default_count_pmf(&mut pmf, (0..count).map(|i| conditional_p(i, factors)))?;
                 count_expectation(&pmf, weights[0], exposures[0], payoff)
             });
         }
@@ -171,7 +166,7 @@ impl PreparedHeterogeneousPool {
                 probabilities[0] = 1.0;
                 for i in 0..count {
                     let offset = 1_usize << i;
-                    let p = conditional_p(i, factors);
+                    let p = conditional_p(i, factors)?;
                     for state in 0..offset {
                         let mass = probabilities[state];
                         probabilities[state + offset] = mass * p;
@@ -207,7 +202,7 @@ impl PreparedHeterogeneousPool {
             let mut len = 1;
             let mut in_first = true;
             for i in 0..count {
-                let p = conditional_p(i, factors);
+                let p = conditional_p(i, factors)?;
                 len = if in_first {
                     accumulate_issuer_pmf(
                         first,
@@ -251,8 +246,8 @@ impl PreparedHeterogeneousPool {
         self.integrate_payoff(
             PoolPayoff::Cap(cap),
             amounts,
-            |i, _| self.probabilities[i],
-            |payoff| payoff(&[]),
+            |i, _| Ok(self.probabilities[i]),
+            |payoff| payoff(&()),
         )
     }
 }
@@ -298,9 +293,13 @@ fn checked_count_points(count: usize) -> Result<usize> {
 /// The caller supplies N valid conditional probabilities in issuer order.
 /// Descending updates retain the previous issuer's coefficients in place;
 /// each new endpoint is assigned before use, so scratch reuse needs no clear.
-fn default_count_pmf(pmf: &mut [f64], probabilities: impl Iterator<Item = f64>) {
+fn default_count_pmf(
+    pmf: &mut [f64],
+    probabilities: impl Iterator<Item = Result<f64>>,
+) -> Result<()> {
     pmf[0] = 1.0;
     for (i, p) in probabilities.enumerate() {
+        let p = p?;
         let survival = 1.0 - p;
         pmf[i + 1] = pmf[i] * p;
         for k in (1..=i).rev() {
@@ -308,6 +307,7 @@ fn default_count_pmf(pmf: &mut [f64], probabilities: impl Iterator<Item = f64>) 
         }
         pmf[0] *= survival;
     }
+    Ok(())
 }
 
 /// Apply the payoff to the actual common contractual weight, without normalizing.
@@ -426,12 +426,11 @@ mod work_limit_tests {
     fn student_t_heterogeneous_caps_preserve_marginals_and_nested_defaults() {
         let spec = CopulaSpec::student_t(4.0).expect("valid Student-t");
         let pds = vec![0.001, 0.0001];
-        let thresholds = pds
+        let marginals = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("valid PD"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("valid PD"))
             .collect();
-        let pool =
-            PreparedHeterogeneousPool::new(thresholds, pds, vec![0.4, 0.6], vec![0.50, 0.25]);
+        let pool = PreparedHeterogeneousPool::new(marginals, pds, vec![0.4, 0.6], vec![0.50, 0.25]);
         let pricer = CdsTranchePricer::with_copula(spec).expect("Student-t pricer");
         let full = pool
             .expectation(&pricer, PoolPayoff::Cap(1.0), 0.3, PoolExposure::Loss)

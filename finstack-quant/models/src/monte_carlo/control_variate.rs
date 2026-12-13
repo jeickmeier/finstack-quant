@@ -1,13 +1,10 @@
-//! Control variate variance reduction using Black-Scholes.
-//!
-//! Uses the analytical Black-Scholes formula as a control variate
-//! to reduce variance for European options under GBM.
+//! Monte Carlo variance reduction using a control with known expectation.
 //!
 //! The control variate estimator is:
 //! ```text
 //! X̂ = X̄ - β(Ȳ - E[Y])
 //! ```
-//! where `Y` is the control (BS price), `E[Y]` is known analytically,
+//! where `Y` is the simulated control payoff, `E[Y]` is known analytically,
 //! and β is the optimal coefficient.
 //!
 //! # Online Covariance
@@ -23,7 +20,7 @@
 //! // Update incrementally during simulation
 //! for _ in 0..10000 {
 //!     let mc_value = 10.0; // simulated payoff
-//!     let control_value = 9.8; // BS control value
+//!     let control_value = 9.8; // simulated control payoff
 //!     cov.update(mc_value, control_value)?;
 //! }
 //!
@@ -69,9 +66,13 @@ use crate::monte_carlo::estimate::Estimate;
 /// # Returns
 ///
 /// An [`Estimate`] carrying the adjusted mean, plug-in standard error, and
-/// a 95 % confidence interval. When `num_samples < 2`, returns the raw
-/// `mc_mean` with `NaN` stderr and confidence bounds, and no sample standard
-/// deviation, because sampling uncertainty cannot be estimated.
+/// a normal-approximation 95% confidence interval. A constant control
+/// contributes no adjustment and must have zero covariance.
+///
+/// # Errors
+///
+/// Rejects fewer than two observations, nonfinite or inconsistent sample
+/// moments, and unresolved coefficients, prices or confidence bounds.
 pub fn apply_control_variate(
     mc_mean: f64,
     mc_var: f64,
@@ -80,37 +81,67 @@ pub fn apply_control_variate(
     covariance: f64,
     control_analytical: f64,
     num_samples: usize,
-) -> Estimate {
-    if num_samples < 2 {
-        return Estimate::new(mc_mean, f64::NAN, (f64::NAN, f64::NAN), num_samples);
+) -> finstack_quant_core::Result<Estimate> {
+    use finstack_quant_core::Error;
+
+    if num_samples < 2
+        || ![
+            mc_mean,
+            mc_var,
+            control_mean,
+            control_var,
+            covariance,
+            control_analytical,
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+        || mc_var < 0.0
+        || control_var < 0.0
+        || (covariance != 0.0 && (control_var == 0.0 || mc_var == 0.0))
+    {
+        return Err(Error::Validation(
+            "control variates require at least two observations and consistent finite moments"
+                .into(),
+        ));
     }
 
-    // Optimal beta coefficient
-    let beta = if control_var > 1e-10 {
-        covariance / control_var
+    let (adjusted_mean, adjusted_var) = if covariance == 0.0 {
+        (mc_mean, mc_var)
     } else {
-        0.0
+        let beta = covariance / control_var;
+        // At the fitted beta the variance reduction equals beta * covariance.
+        // This avoids squaring beta and the cancellation in the full quadratic.
+        let explained = beta * covariance;
+        if !beta.is_finite() || beta == 0.0 || !explained.is_finite() {
+            return Err(Error::Validation(
+                "unrepresentable control coefficient or variance reduction".into(),
+            ));
+        }
+        let residual = mc_var - explained;
+        // Allow only roundoff at the positive-semidefinite boundary.
+        if residual < -32.0 * f64::EPSILON * mc_var {
+            return Err(Error::Validation(
+                "control covariance exceeds the bound from the sample variances".into(),
+            ));
+        }
+        (
+            beta.mul_add(control_analytical - control_mean, mc_mean),
+            residual.max(0.0),
+        )
     };
 
-    // Adjusted mean
-    let adjusted_mean = mc_mean - beta * (control_mean - control_analytical);
-
-    // Adjusted variance
-    let adjusted_var = mc_var - 2.0 * beta * covariance + beta * beta * control_var;
-    let adjusted_var = if adjusted_var < 0.0 && adjusted_var.abs() < 1e-12 {
-        0.0
-    } else {
-        adjusted_var.max(0.0)
-    };
-    let adjusted_stderr = (adjusted_var / num_samples as f64).sqrt();
-
-    // 95% confidence interval
-    let z_95 = 1.96;
-    let margin = z_95 * adjusted_stderr;
-    let ci_95 = (adjusted_mean - margin, adjusted_mean + margin);
-
-    Estimate::new(adjusted_mean, adjusted_stderr, ci_95, num_samples)
-        .with_std_dev(adjusted_var.sqrt())
+    let std_dev = adjusted_var.sqrt();
+    let stderr = std_dev / (num_samples as f64).sqrt();
+    let margin = 1.96 * stderr;
+    let estimate = Estimate::new(
+        adjusted_mean,
+        stderr,
+        (adjusted_mean - margin, adjusted_mean + margin),
+        num_samples,
+    )
+    .with_std_dev(std_dev);
+    estimate.validate()?;
+    Ok(estimate)
 }
 
 #[cfg(test)]
@@ -151,7 +182,8 @@ mod tests {
             cov,
             control_analytical,
             mc_samples.len(),
-        );
+        )
+        .expect("valid sample moments");
 
         // Adjusted mean should be different from raw MC mean
         assert!((result.mean - mc_mean).abs() > 0.0);
@@ -188,15 +220,32 @@ mod tests {
     }
 
     #[test]
-    fn control_variate_reports_unknown_uncertainty_for_insufficient_samples() {
-        for num_samples in [0, 1] {
-            let estimate = apply_control_variate(10.0, 1.0, 9.5, 0.5, 0.2, 9.0, num_samples);
-            assert_eq!(estimate.mean, 10.0);
-            assert!(estimate.stderr.is_nan());
-            assert!(estimate.ci_95.0.is_nan());
-            assert!(estimate.ci_95.1.is_nan());
-            assert_eq!(estimate.std_dev, None);
-            assert_eq!(estimate.num_paths, num_samples);
+    fn control_variate_rejects_missing_or_impossible_moments() {
+        for n in [0, 1] {
+            assert!(apply_control_variate(10.0, 1.0, 9.5, 0.5, 0.2, 9.0, n).is_err());
         }
+        for (var_x, var_y, cov) in [
+            (f64::NAN, 1.0, 0.0),
+            (1.0, -1.0, 0.0),
+            (1.0, 0.0, 0.1),
+            (1e-20, 1e-20, 2e-20),
+            (1.0, 1.0, f64::INFINITY),
+        ] {
+            assert!(apply_control_variate(1.0, var_x, 1.0, var_y, cov, 1.0, 100).is_err());
+        }
+    }
+
+    #[test]
+    fn control_variate_preserves_small_units_and_constant_controls() {
+        for scale in [1e-100, 1.0, 1e100] {
+            let v = scale * scale;
+            let adjusted =
+                apply_control_variate(3.0 * scale, 2.0 * v, scale, v, v, 0.0, 100).unwrap();
+            assert!((adjusted.mean / scale - 2.0).abs() < 1e-14);
+            assert!((adjusted.stderr / scale - 0.1).abs() < 1e-14);
+        }
+        let fixed = apply_control_variate(1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 100).unwrap();
+        assert_eq!(fixed.mean, 1.0);
+        assert_eq!(fixed.ci_95, (1.0, 1.0));
     }
 }

@@ -88,8 +88,9 @@ class YieldPanel:
     ) -> YieldPanel:
         """Build a panel from a DataFrame or Arrow table with tenor columns.
 
-        Numeric column labels are years. Tenor labels such as 6M or 2Y use
-        the native approximate year convention. Values are decimal zero rates.
+        Numeric column labels are years. All string labels use the same Rust
+        parser for decimal years or tenors such as 6M or 2Y. Numeric separators
+        such as ``1_0`` are invalid. Values are decimal zero rates.
         A pandas RangeIndex (or undated Polars/Arrow table without ``date_col``
         and without a unique date column) represents an undated panel. Any other
         index or selected date column must contain valid observation dates.
@@ -507,14 +508,14 @@ class FactorTimeSeries(_FactoryOnly):
         ...
 
     @property
-    def r_squared(self) -> list[float]:
-        """
-        Goodness of fit of the three-factor model at each tenor.
+    def r_squared(self) -> list[float | None]:
+        """Measure time-series fit at each tenor.
 
         Returns
         -------
-        list[float]
-            One R-squared per tenor, normally in ``[0, 1]``; low values flag tenors the level/slope/curvature loadings explain poorly.
+        list[float | None]
+            One score per tenor. Constant observations give ``None``. A negative
+            score means the fitted yields have more squared error than the tenor mean.
 
         Notes
         -----
@@ -523,14 +524,13 @@ class FactorTimeSeries(_FactoryOnly):
         ...
 
     @property
-    def r_squared_avg(self) -> float:
-        """
-        Summary goodness of fit across the whole curve.
+    def r_squared_avg(self) -> float | None:
+        """Summarize the time-series fit across all tenors.
 
         Returns
         -------
-        float
-            Unweighted mean of :attr:`r_squared` over the tenor grid, normally in ``[0, 1]``.
+        float | None
+            Unweighted mean of the tenor scores, or ``None`` if any tenor is constant.
 
         Notes
         -----
@@ -1365,6 +1365,11 @@ class YieldPca(_FactoryOnly):
 
     Construct with :meth:`fit` (from a :class:`YieldPanel`) or
     :meth:`fit_yield_changes` (from already-differenced rows).
+    The largest absolute loading of each component is positive, with the
+    first tenor breaking exact ties. A positive shock on one axis raises
+    that tenor. A shockable direction has a score norm strictly above
+    machine epsilon times the larger matrix dimension times the leading
+    score norm. All score norms contribute to the variance denominator.
 
     Examples
     --------
@@ -1439,12 +1444,13 @@ class YieldPca(_FactoryOnly):
     @property
     def num_components(self) -> int:
         """
-        How many principal components the fit retained.
+        Number of loading axes, including the null space.
 
         Returns
         -------
         int
-            Component count, capped at ``min(T - 1, N)`` for ``T`` observations and ``N`` tenors.
+            One axis per tenor. With ``m`` yield-change rows, at most
+            ``m - 1`` axes can have positive variance after centering.
 
         Notes
         -----
@@ -1601,11 +1607,14 @@ class YieldPca(_FactoryOnly):
         Returns
         -------
         int
-            Smallest component count reaching the threshold (all if never reached).
+            Smallest count reaching the fraction before rounding displayed shares.
+            Zero selects no components. One includes every positive eigenvalue.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the threshold is nonfinite, outside [0, 1] or unreachable
+            using the numerically resolved directions.
 
         Examples
         --------
@@ -1633,7 +1642,10 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            If more shocks than components are given.
+            For nonfinite shocks, more shocks than components or a nonzero
+            shock on a numerically unresolved direction.
+        RuntimeError
+            If a yield change is outside the representable range.
 
         Examples
         --------
@@ -1661,8 +1673,10 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``base_yields`` does not match the tenor count or too many
-            shocks are given.
+            For a base curve of the wrong length, excess shocks, nonfinite
+            inputs or a nonzero shock on a numerically unresolved direction.
+        RuntimeError
+            If a shifted yield is outside the representable range.
 
         Examples
         --------
@@ -1806,7 +1820,8 @@ class YieldPca(_FactoryOnly):
         Returns
         -------
         str
-            JSON document with eigenvalues, loadings, scores and tenors.
+            JSON document with loadings, scores, means and tenors. Eigenvalues
+            and shares are derived from the complete score matrix on restoration.
 
         Raises
         ------
@@ -1839,8 +1854,8 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or its loadings, scores, eigenvalues,
-            means, or variance vectors are invalid or misaligned.
+            If the payload is malformed, loadings are not orthonormal, scores
+            are not centered and uncorrelated, or total variance is nonpositive.
 
         Examples
         --------
@@ -1930,6 +1945,22 @@ class YieldPcaView(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def total_variance(self) -> float:
+        """Return the variance used to normalize this prefix.
+
+        Returns
+        -------
+        float
+            Sum of all component variances in squared decimal yield units,
+            including components omitted from the view.
+
+        Notes
+        -----
+        Reading the stored variance does not raise.
         """
         ...
 

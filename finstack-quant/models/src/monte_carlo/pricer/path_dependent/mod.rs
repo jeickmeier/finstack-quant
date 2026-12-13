@@ -12,5 +12,5 @@ mod sobol_bridge;
 mod tests;
 
 pub use asian::{AsianFixing, AsianMcSettings};
-pub use config::PathDependentPricerConfig;
+pub use config::{PathDependentPricerConfig, SobolConstruction, SobolProfile};
 pub use pricer::PathDependentPricer;

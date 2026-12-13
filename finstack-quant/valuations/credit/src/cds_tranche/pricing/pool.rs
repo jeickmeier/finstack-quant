@@ -177,14 +177,14 @@ impl PreparedPool {
                 separate_pair: true,
             });
         }
-        let thresholds: Vec<_> = probabilities
+        let marginals: Vec<_> = probabilities
             .iter()
-            .map(|p| pricer.default_threshold_for_copula(*p))
+            .map(|p| pricer.copula_spec.prepare_marginal(*p))
             .collect::<Result<Vec<_>>>()?;
 
         Ok(Self {
             kind: PoolKind::Heterogeneous(PreparedHeterogeneousPool::new(
-                thresholds,
+                marginals,
                 probabilities,
                 weights,
                 recoveries,
@@ -239,9 +239,8 @@ impl PreparedPool {
 
 pub(super) struct HomogeneousPool {
     count: usize,
-    default_prob: f64,
     recovery: f64,
-    threshold: f64,
+    marginal: finstack_quant_models::correlation::PreparedMarginal,
 }
 impl HomogeneousPool {
     pub(super) fn new(
@@ -252,24 +251,17 @@ impl HomogeneousPool {
     ) -> Result<Self> {
         Ok(Self {
             count,
-            default_prob,
             recovery,
-            threshold: pricer.default_threshold_for_copula(default_prob)?,
+            marginal: pricer.copula_spec.prepare_marginal(default_prob)?,
         })
     }
     fn conditional_pd<'a>(
         &'a self,
         pricer: &'a CdsTranchePricer,
         correlation: f64,
-    ) -> impl Fn(&[f64]) -> f64 + 'a {
-        move |factors| {
-            pricer.conditional_default_prob_copula(
-                pricer.copula(),
-                self.threshold,
-                factors,
-                correlation,
-            )
-        }
+    ) -> Result<impl Fn(&[f64]) -> Result<f64> + 'a> {
+        let law = pricer.copula_spec.prepare(correlation)?;
+        Ok(move |factors: &[f64]| pricer.conditional_pd(&law.condition(factors)?, self.marginal))
     }
     pub(super) fn expectation(
         &self,
@@ -287,7 +279,7 @@ impl HomogeneousPool {
                 if let Some(expected) = pricer.marginal_cap_identity(
                     cap,
                     self.count,
-                    self.default_prob,
+                    self.marginal.get_probability(),
                     exposure,
                     correlation,
                 ) {
@@ -295,28 +287,27 @@ impl HomogeneousPool {
                 }
             }
             PoolPayoff::Band { .. } | PoolPayoff::RecoveryBand { .. } => {
-                if payoff.value(exposure) == 0.0 || self.default_prob == 0.0 {
+                if payoff.value(exposure) == 0.0 || self.marginal.get_probability() == 0.0 {
                     return Ok(0.0);
                 }
                 if self.count == 1
-                    || self.default_prob.to_bits() == 1.0_f64.to_bits()
+                    || self.marginal.get_probability().to_bits() == 1.0_f64.to_bits()
                     || (correlation.to_bits() == 1.0_f64.to_bits()
                         && pricer.copula_spec.is_student_t())
                 {
-                    return Ok(payoff.value(exposure) * self.default_prob);
+                    return Ok(payoff.value(exposure) * self.marginal.get_probability());
                 }
             }
         }
-        let conditional_p = self.conditional_pd(pricer, correlation);
+        let conditional_p = self.conditional_pd(pricer, correlation)?;
         pricer.integrate_factors(
-            std::slice::from_ref(&self.threshold),
-            std::slice::from_ref(&self.default_prob),
+            std::slice::from_ref(&self.marginal),
             correlation,
             &|factors| {
                 pricer.conditional_pool_expectation(
                     self.count,
                     payoff,
-                    conditional_p(factors),
+                    conditional_p(factors)?,
                     exposure,
                 )
             },
@@ -332,32 +323,31 @@ impl HomogeneousPool {
         let loss = pricer.marginal_cap_identity(
             loss_cap,
             self.count,
-            self.default_prob,
+            self.marginal.get_probability(),
             1.0 - self.recovery,
             correlation,
         );
         let recovery = pricer.marginal_cap_identity(
             recovery_cap,
             self.count,
-            self.default_prob,
+            self.marginal.get_probability(),
             self.recovery,
             correlation,
         );
-        let conditional_p = self.conditional_pd(pricer, correlation);
+        let conditional_p = self.conditional_pd(pricer, correlation)?;
         match (loss, recovery) {
             (Some(loss), Some(recovery)) => return Ok((loss, recovery)),
             (Some(loss), None) => {
                 return Ok((
                     loss,
                     pricer.integrate_factors(
-                        std::slice::from_ref(&self.threshold),
-                        std::slice::from_ref(&self.default_prob),
+                        std::slice::from_ref(&self.marginal),
                         correlation,
                         &|factors| {
                             pricer.conditional_pool_expectation(
                                 self.count,
                                 PoolPayoff::Cap(recovery_cap),
-                                conditional_p(factors),
+                                conditional_p(factors)?,
                                 self.recovery,
                             )
                         },
@@ -367,14 +357,13 @@ impl HomogeneousPool {
             (None, Some(recovery)) => {
                 return Ok((
                     pricer.integrate_factors(
-                        std::slice::from_ref(&self.threshold),
-                        std::slice::from_ref(&self.default_prob),
+                        std::slice::from_ref(&self.marginal),
                         correlation,
                         &|factors| {
                             pricer.conditional_pool_expectation(
                                 self.count,
                                 PoolPayoff::Cap(loss_cap),
-                                conditional_p(factors),
+                                conditional_p(factors)?,
                                 1.0 - self.recovery,
                             )
                         },
@@ -386,15 +375,14 @@ impl HomogeneousPool {
         }
 
         pricer.integrate_factors_pair(
-            std::slice::from_ref(&self.threshold),
-            std::slice::from_ref(&self.default_prob),
+            std::slice::from_ref(&self.marginal),
             correlation,
             &|factors| {
                 pricer.conditional_equity_tranche_pair(
                     self.count,
                     loss_cap,
                     recovery_cap,
-                    conditional_p(factors),
+                    conditional_p(factors)?,
                     1.0 - self.recovery,
                     self.recovery,
                 )

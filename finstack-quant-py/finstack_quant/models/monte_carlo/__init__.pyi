@@ -43,6 +43,7 @@ from finstack_quant.models.monte_carlo._pricers import (
     PathDependentPricer as PathDependentPricer,
 )
 from finstack_quant.models.monte_carlo._greeks import (
+    FiniteDiffEstimate as FiniteDiffEstimate,
     finite_diff_delta as finite_diff_delta,
     finite_diff_gamma as finite_diff_gamma,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "Estimate",
     "EuropeanPricer",
     "ExerciseBoundaryPoint",
+    "FiniteDiffEstimate",
     "LrmGreeks",
     "LsmcPricer",
     "LsmcResult",

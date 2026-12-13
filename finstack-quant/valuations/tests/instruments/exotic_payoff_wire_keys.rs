@@ -271,15 +271,18 @@ fn discrete_lookback_observes_only_contractual_dates() {
     let t = DayCount::Act365F
         .year_fraction(as_of, expiry, DayCountContext::default())
         .expect("year fraction");
-    let black_scholes = finstack_quant_models::closed_form::bs_price_unchecked(
-        100.0,
-        100.0,
-        0.05,
-        0.0,
-        0.20,
-        t,
-        OptionType::Call,
-    );
+    let black_scholes = finstack_quant_models::closed_form::bs_price(
+        &finstack_quant_models::types::OptionMarketParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.05,
+            dividend_yield: 0.0,
+            volatility: 0.20,
+            time_to_expiry: t,
+            option_type: OptionType::Call,
+        },
+    )
+    .expect("valid option fixture");
     let fixed = lookback(LookbackType::FixedStrike, expiry, expiry_only);
     let pv = fixed.value(&market, as_of).expect("pv").amount();
     assert!(

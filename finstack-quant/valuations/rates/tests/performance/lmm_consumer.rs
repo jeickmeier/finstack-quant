@@ -412,12 +412,21 @@ fn check_case(two_exercises: bool, seed: u64) -> Value {
     let engine = price_bermudan_lmm(&f.params, &f.exercises, &f.swap, &f.config)
         .expect("private engine price");
     assert_eq!(engine.mean.currency(), Currency::USD);
-    assert_eq!(engine.ci_95.0.currency(), Currency::USD);
-    assert_eq!(engine.ci_95.1.currency(), Currency::USD);
+    assert_eq!(
+        engine.ci_95.expect("sampled estimate").0.currency(),
+        Currency::USD
+    );
+    assert_eq!(
+        engine.ci_95.expect("sampled estimate").1.currency(),
+        Currency::USD
+    );
     assert_eq!(engine.num_paths, 2_048);
     assert_eq!(engine.num_simulated_paths, 4_096);
     assert!((engine.mean.amount() - cur_mean).abs() / NOTIONAL <= MEAN_PV_PER_NOTIONAL);
-    assert!((engine.stderr - cur_stderr).abs() / NOTIONAL <= STDERR_PV_PER_NOTIONAL);
+    assert!(
+        (engine.stderr.expect("sampled estimate") - cur_stderr).abs() / NOTIONAL
+            <= STDERR_PV_PER_NOTIONAL
+    );
     let public = BermudanSwaptionLmmPricer::with_config(f.config)
         .price_dyn(&f.option, &f.market, f.as_of)
         .expect("complete public consumer");

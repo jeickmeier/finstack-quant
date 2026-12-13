@@ -6,7 +6,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::payoff::barrier::BarrierOptionParams;
+use finstack_quant_models::monte_carlo::payoff::barrier::{BarrierBridge, BarrierOptionParams};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
@@ -118,28 +118,26 @@ pub(crate) fn knocked_in_vanilla_value(
     if inst.observed_barrier_breached != Some(true) {
         return Ok(None);
     }
-    let unit = finstack_quant_models::closed_form::bs_price_unchecked(
-        inputs.spot,
-        inst.strike,
-        inputs.r_eff()?,
-        inputs.q,
-        inputs.sigma,
-        inputs.t,
-        inst.option_type,
-    );
-    let unit = finstack_quant_models::closed_form::checked_closed_form_value(
-        unit,
-        "barrier knocked-in vanilla price",
+    let unit = finstack_quant_models::closed_form::bs_price(
+        &finstack_quant_models::types::OptionMarketParams {
+            spot: inputs.spot,
+            strike: inst.strike,
+            rate: inputs.r_eff()?,
+            dividend_yield: inputs.q,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t,
+            option_type: inst.option_type,
+        },
     )?;
     Money::from_model_value(unit * inst.quantity, inst.currency).map(Some)
 }
 
-/// Monte Carlo barrier payoff on `time_grid`: per-unit rebate, bridge
-/// volatility `sigma`, and at-hit rebate compounding at the flat rate `r`
-/// when the contract pays its rebate at the hit time.
+/// Preserve the total cash rebate and use the specified bridge variance law.
+/// For at-hit payments, compound from the sampled passage to expiry using
+/// the same continuous rate as the engine's settlement discount.
 pub(crate) fn barrier_payoff(
     inst: &BarrierOption,
-    sigma: f64,
+    bridge: BarrierBridge,
     time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     monitoring: finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring,
     r: f64,
@@ -149,10 +147,10 @@ pub(crate) fn barrier_payoff(
         barrier: inst.barrier,
         barrier_type: inst.barrier_type,
         option_type: inst.option_type,
-        rebate: inst.rebate.map(|m| m.amount() / inst.quantity),
+        rebate: inst.rebate,
         notional: inst.quantity,
         maturity_step: time_grid.num_steps(),
-        sigma,
+        bridge,
         time_grid,
         monitoring,
     });
@@ -205,25 +203,23 @@ impl BarrierOptionMcPricer {
         let process = GbmProcess::new(gbm_params)
             .with_drift_schedule(std::sync::Arc::new(barrier_drift(inst, curves, as_of, q)?));
 
-        let mut config =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
         let (time_grid, monitoring) =
             inst.monitoring
                 .time_grid(as_of, inst.day_count, None, t_vol, &config)?;
         // Payoff on the vol surface time basis used for the barrier adjustment.
-        let payoff = barrier_payoff(inst, sigma, &time_grid, monitoring, r);
-
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        config.seed = seed;
+        let payoff = barrier_payoff(
+            inst,
+            BarrierBridge::Gbm { sigma },
+            &time_grid,
+            monitoring,
+            r,
+        );
 
         // Price using path-dependent pricer (using vol surface time basis for simulation)
         let pricer = PathDependentPricer::new(config);

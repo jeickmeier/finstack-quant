@@ -731,6 +731,10 @@
           "$ref": "#/$defs/CreditHierarchySpec",
           "description": "Hierarchy specification (level ordering and dimension keys)."
         },
+        "horizon_years": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Finite nonnegative year fraction already applied to the systematic\ncovariance. Portfolio risk applies it once to annual issuer variance."
+        },
         "issuer_betas": {
           "default": [],
           "description": "Issuer beta rows, sorted by `issuer_id`.",
@@ -745,6 +749,7 @@
         }
       },
       "required": [
+        "horizon_years",
         "hierarchy"
       ],
       "type": "object"
@@ -2895,10 +2900,10 @@
     },
     "FactorCovarianceMatrix": {
       "additionalProperties": false,
-      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **annualized (co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
+      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **(co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.\nCredit calibration produces annual covariance. A forecast matrix already\ncovers the requested year fraction. The credit matching config carries\nthat fraction in `horizon_years` for the residual risk calculation.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
       "properties": {
         "data": {
-          "description": "Annualized (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
+          "description": "Horizon (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -4895,6 +4900,12 @@
           "type": "object"
         }
       ]
+    },
+    "NonNegativeF64Wire": {
+      "description": "Finite JSON number greater than or equal to zero.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
     },
     "OvernightProjection": {
       "additionalProperties": false,

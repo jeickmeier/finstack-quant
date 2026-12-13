@@ -10,18 +10,15 @@ use crate::structured_credit::types::{StructuredCredit, TrancheCashflows};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{FxHashMap, Result};
 use finstack_quant_models::correlation::CopulaSpec;
-use finstack_quant_models::credit::pool::{PerNameCopulaDefault, StochasticDefaultSpec};
+use finstack_quant_models::credit::pool::{
+    PerNameCopulaDefault, PoolGranularity, StochasticDefaultSpec,
+};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use std::sync::Arc;
 
-/// Seed salt for the per-name idiosyncratic-draw RNG.
-///
-/// Per-name copula simulation draws each name's idiosyncratic shock `εᵢ` from
-/// a Philox stream seeded with `config.seed ^ PER_NAME_SEED_SALT`. XOR-salting
-/// the seed places the idiosyncratic streams in a stream space fully disjoint
-/// from the systematic-factor streams (which use the unsalted seed), so the
-/// two never collide regardless of path count or pricing mode. The salt value
-/// itself is arbitrary; only its disjointness from `0` matters.
+/// Domain separator for pool streams. Both antithetic members use the same
+/// path key. The period offsets that key and the stream ID identifies the
+/// asset and draw role, or the period's common mixing coordinate.
 const PER_NAME_SEED_SALT: u64 = 0x5350_4552_4E41_4D45; // "SPERNAME"
 
 /// Seed salt for the instrument-collateral process draws.
@@ -69,67 +66,50 @@ impl StochasticPricer {
     /// # Errors
     ///
     /// Propagates copula construction failures (no silent Gaussian fallback).
-    pub(super) fn per_name_simulator(&self) -> Result<Option<Arc<PerNameCopulaDefault>>> {
-        self.copula_default()
-            .map(|(spec, correlation)| Ok(Arc::new(PerNameCopulaDefault::new(&spec, correlation)?)))
-            .transpose()
+    pub(super) fn per_name_simulator(
+        &self,
+    ) -> Result<Option<(Arc<PerNameCopulaDefault>, PoolGranularity)>> {
+        let Some((spec, correlation)) = self.copula_default() else {
+            return Ok(None);
+        };
+        let granularity = self.config.pool_granularity.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "copula defaults require structured_credit_pool_granularity (per_name or conditional_fraction)"
+                    .into(),
+            )
+        })?;
+        Ok(Some((
+            Arc::new(PerNameCopulaDefault::new(&spec, correlation)?),
+            granularity,
+        )))
     }
 
-    /// Construct the per-path per-name default engine.
-    ///
-    /// Each path draws its idiosyncratic `εᵢ` shocks from a Philox substream
-    /// seeded with the salted seed, so the idiosyncratic stream space is
-    /// disjoint from the systematic-factor streams.
-    ///
-    /// # Antithetic pairing (item 5)
-    ///
-    /// When `antithetic` is `true` the paths were generated as antithetic
-    /// pairs `(2k, 2k+1)` with `monte_carlo_path_factors` negating the
-    /// systematic factors of `2k+1`. For the variance reduction to actually
-    /// work, the per-name idiosyncratic channel must be paired too: both
-    /// members of pair `k` draw from the SAME substream `substream(k)`, and
-    /// the second member (`2k+1`) negates every `εᵢ`. The previous engine
-    /// gave each path its own independent substream `substream(path_index)`,
-    /// so paired paths had *uncorrelated* idiosyncratic shocks — the
-    /// antithetic cancellation was lost on the per-name channel and the
-    /// reported MC confidence interval was too narrow.
+    /// Both members of an antithetic pair share all raw draws.
     pub(super) fn per_name_engine(
         &self,
-        simulator: &Arc<PerNameCopulaDefault>,
+        (simulator, granularity): &(Arc<PerNameCopulaDefault>, PoolGranularity),
         path_index: usize,
         antithetic: bool,
         prepared: &PreparedRun,
     ) -> PerNameDefaultEngine {
-        let base = PhiloxRng::new(self.config.tree_config.seed ^ PER_NAME_SEED_SALT);
-        if antithetic {
-            // Both members of pair k share substream(k); the odd member is
-            // the antithetic partner (negates idiosyncratic draws).
-            let pair_index = (path_index / 2) as u64;
-            let rng = base.substream(pair_index);
-            if path_index % 2 == 1 {
-                PerNameDefaultEngine::new_antithetic(
-                    Arc::clone(simulator),
-                    self.config.pool_granularity,
-                    rng,
-                    prepared.recovery_model,
-                )
-            } else {
-                PerNameDefaultEngine::new(
-                    Arc::clone(simulator),
-                    self.config.pool_granularity,
-                    rng,
-                    prepared.recovery_model,
-                )
-            }
+        let pair = if antithetic {
+            path_index / 2
         } else {
-            let rng = base.substream(path_index as u64);
-            PerNameDefaultEngine::new(
-                Arc::clone(simulator),
-                self.config.pool_granularity,
-                rng,
-                prepared.recovery_model,
-            )
-        }
+            path_index
+        };
+        let key = self.config.tree_config.seed
+            ^ PER_NAME_SEED_SALT
+            ^ finstack_quant_models::monte_carlo::seed::derive_stream_id(
+                &pair.to_string(),
+                "pool_path",
+            );
+        PerNameDefaultEngine::new(
+            Arc::clone(simulator),
+            *granularity,
+            key,
+            antithetic && path_index % 2 == 1,
+            prepared.recovery_model,
+        )
     }
 
     /// Path-local stream for the instrument-collateral process draws.

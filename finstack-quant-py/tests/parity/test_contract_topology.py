@@ -126,7 +126,7 @@ def _check_ledger_rows() -> None:
         _check_text_map(f"parity.{key}", parity[key])
     assert set(parity["python_rule_excluded_members"].values()) <= set(parity["exclusion_reasons"])
     for group, keys in (
-        ("modules", "js constants_on constructors types renames excluded"),
+        ("modules", "js constants_on constructors literal_constructors types renames excluded"),
         ("members", "renames excluded wasm_only"),
         ("js", "wasm_only"),
     ):

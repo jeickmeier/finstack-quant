@@ -53,6 +53,11 @@ impl LrmGreeks {
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let (Some(stderr), Some((lo, hi))) = (self.price.stderr, self.price.ci_95) else {
+            return Err(finstack_quant_core::Error::Validation(
+                "LRM requires sampling error and a price interval".into(),
+            ));
+        };
         TableEnvelope::new(
             vec![
                 TableColumn::new(
@@ -73,16 +78,12 @@ impl LrmGreeks {
                 ),
                 TableColumn::new(
                     "stderr",
-                    TableColumnData::Float64(vec![
-                        self.price.stderr,
-                        self.delta.stderr,
-                        self.vega.stderr,
-                    ]),
+                    TableColumnData::Float64(vec![stderr, self.delta.stderr, self.vega.stderr]),
                 ),
                 TableColumn::new(
                     "ci_lower",
                     TableColumnData::Float64(vec![
-                        self.price.ci_95.0.amount(),
+                        lo.amount(),
                         self.delta.ci_95.0,
                         self.vega.ci_95.0,
                     ]),
@@ -90,7 +91,7 @@ impl LrmGreeks {
                 TableColumn::new(
                     "ci_upper",
                     TableColumnData::Float64(vec![
-                        self.price.ci_95.1.amount(),
+                        hi.amount(),
                         self.delta.ci_95.1,
                         self.vega.ci_95.1,
                     ]),

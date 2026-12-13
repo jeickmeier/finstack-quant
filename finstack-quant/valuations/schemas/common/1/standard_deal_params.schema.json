@@ -1247,7 +1247,7 @@
       "oneOf": [
         {
           "const": "discrete",
-          "description": "Discrete monitoring: default if `V(t_i) < B(t_i)` at time steps.",
+          "description": "Discrete monitoring: default if `V(t_i) <= B(t_i)` at origin or any monitored node.",
           "type": "string"
         },
         {
@@ -2665,21 +2665,21 @@
       ]
     },
     "CreditStateVariable": {
-      "description": "Which credit metric drives the toggle decision.",
+      "description": "Observable feature selected by a threshold or logistic rule.",
       "oneOf": [
         {
           "const": "hazard_rate",
-          "description": "Use the hazard rate.",
+          "description": "Annual decimal default intensity, measured on the identified basis.",
           "type": "string"
         },
         {
           "const": "distance_to_default",
-          "description": "Use the distance-to-default.",
+          "description": "Signed distance on the caller's measure and horizon.",
           "type": "string"
         },
         {
           "const": "leverage",
-          "description": "Use the leverage ratio.",
+          "description": "Debt divided by assets, with debt scope identified by the caller.",
           "type": "string"
         }
       ]
@@ -3067,6 +3067,66 @@
         "base_hazard_rate",
         "base_leverage",
         "leverage_hazard_map"
+      ],
+      "type": "object"
+    },
+    "EquityComparison": {
+      "additionalProperties": false,
+      "description": "Validated comparison of two actions under a common discretely monitored GBM.",
+      "properties": {
+        "asset_vol": {
+          "description": "Nonnegative annual decimal volatility of assets.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive horizon in model years.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Positive number of paired paths.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "risk_free_rate": {
+          "description": "Finite continuously compounded annual decimal risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG seed, serialized as a decimal string."
+        },
+        "steps": {
+          "description": "Positive number of discrete observation intervals including maturity.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG stream, serialized as a decimal string."
+        },
+        "work_budget": {
+          "description": "Maximum admitted path-step pairs per decision, a positive safe integer.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "steps",
+        "horizon",
+        "risk_free_rate",
+        "asset_vol",
+        "seed",
+        "stream",
+        "work_budget"
       ],
       "type": "object"
     },
@@ -4156,7 +4216,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional endogenous (leverage-dependent) hazard rate model."
+          "description": "Explicit annual leverage-intensity map required by a hazard toggle.\nThis map does not drive structural default."
         },
         "merton": {
           "$ref": "#/$defs/MertonModel",
@@ -4186,7 +4246,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional toggle exercise model for PIK/cash coupon decisions.\nActive only for coupon dates where [`PikSchedule`] resolves to\n[`PikMode::Toggle`]."
+          "description": "Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].\nEach equity comparison advances the configured PCG stream by\n`(path * leg_count + leg) * coupon_count + coupon`, all zero-based.\nNonzero volatility requires streams disjoint from the outer simulation\nwhen seeds match. A distance trigger requires positive remaining maturity."
         }
       },
       "required": [
@@ -4335,42 +4395,6 @@
         }
       ]
     },
-    "OptimalToggle": {
-      "additionalProperties": false,
-      "description": "Optimal toggle configuration using nested Monte Carlo simulation.\n\nAt each coupon date the toggle runs a small nested MC to estimate the\nequity value (call-option payoff on the firm's assets) under two\nscenarios:\n\n1. **Cash** – the firm pays out the coupon, reducing asset value by\n   the coupon amount while notional stays unchanged.\n2. **PIK** – the coupon accretes to notional (no cash outflow), so\n   asset value is preserved but the default barrier rises.\n\nPIK is elected when the estimated equity value under PIK exceeds\nthat under cash.  The nested simulation uses a simple GBM forward\nevolution of asset value with a first-passage barrier check.",
-      "properties": {
-        "asset_vol": {
-          "description": "Annualised asset volatility for the nested GBM simulation.",
-          "format": "double",
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "horizon": {
-          "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
-          "exclusiveMinimum": 0.0,
-          "format": "double",
-          "type": "number"
-        },
-        "nested_paths": {
-          "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
-          "format": "uint",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "risk_free_rate": {
-          "description": "Risk-free rate (continuous) used as drift in the nested simulation.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "nested_paths",
-        "asset_vol",
-        "risk_free_rate",
-        "horizon"
-      ],
-      "type": "object"
-    },
     "OveradvancePolicy": {
       "description": "Policy applied when a commitment step-down, borrowing-base contraction, or\nletter-of-credit issuance causes `drawn + lc_outstanding` to exceed the\nfacility's effective limit `min(commitment, borrowing_base)`.",
       "oneOf": [
@@ -4473,11 +4497,15 @@
                 "cash_fraction": {
                   "description": "Fraction paid in cash (e.g. 0.5 for 50%).",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 },
                 "pik_fraction": {
                   "description": "Fraction accreted to notional.",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 }
               },
@@ -4494,14 +4522,41 @@
           "type": "object"
         },
         {
-          "const": "toggle",
-          "description": "Deferred to the [`ToggleExerciseModel`] on the config.\nFalls back to `Cash` if no toggle model is set.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Two eligible alternatives. The selected annual decimal rate replaces\nthe scheduled coupon rate for this payment only.",
+          "properties": {
+            "toggle": {
+              "additionalProperties": false,
+              "properties": {
+                "cash_rate": {
+                  "description": "Nonnegative annual decimal rate if paid in cash.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "pik_rate": {
+                  "description": "Nonnegative annual decimal rate if capitalized.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cash_rate",
+                "pik_rate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "toggle"
+          ],
+          "type": "object"
         }
       ]
     },
     "PikSchedule": {
-      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);\n```",
+      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)])?;\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::stepped(vec![(0.0, PikMode::toggle(0.08, 0.10)?), (3.0, PikMode::Cash)])?;\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -6112,21 +6167,19 @@
       "type": "object"
     },
     "StochasticToggle": {
-      "description": "Stochastic (sigmoid) toggle configuration.",
+      "additionalProperties": false,
+      "description": "Logistic toggle configuration.",
       "properties": {
         "intercept": {
-          "description": "Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.",
           "format": "double",
           "type": "number"
         },
         "sensitivity": {
-          "description": "Sensitivity (slope) of the logistic function with respect to the state variable.",
           "format": "double",
           "type": "number"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         }
       },
       "required": [
@@ -6436,33 +6489,31 @@
       "type": "object"
     },
     "ThresholdDirection": {
-      "description": "Direction for threshold comparison.",
+      "description": "Strict threshold direction. Equality elects cash.",
       "oneOf": [
         {
           "const": "above",
-          "description": "PIK when state > threshold (e.g., hazard rate above limit).",
+          "description": "Pay in kind above the threshold.",
           "type": "string"
         },
         {
           "const": "below",
-          "description": "PIK when state < threshold (e.g., distance-to-default below limit).",
+          "description": "Pay in kind below the threshold.",
           "type": "string"
         }
       ]
     },
     "ThresholdToggle": {
+      "additionalProperties": false,
       "description": "Hard threshold toggle configuration.",
       "properties": {
         "direction": {
-          "$ref": "#/$defs/ThresholdDirection",
-          "description": "Direction for comparison."
+          "$ref": "#/$defs/ThresholdDirection"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         },
         "threshold": {
-          "description": "Threshold value.",
           "format": "double",
           "type": "number"
         }
@@ -6475,11 +6526,11 @@
       "type": "object"
     },
     "ToggleExerciseModel": {
-      "description": "Toggle exercise model for PIK/cash decision.",
+      "description": "Election rule for one eligible coupon.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hard threshold: PIK when credit metric crosses boundary.",
+          "description": "Strict feature trigger.",
           "properties": {
             "threshold": {
               "$ref": "#/$defs/ThresholdToggle"
@@ -6492,7 +6543,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Stochastic: PIK probability is smooth sigmoid of credit state.",
+          "description": "Conditional logistic probability.",
           "properties": {
             "stochastic": {
               "$ref": "#/$defs/StochasticToggle"
@@ -6505,14 +6556,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Optimal exercise via nested Monte Carlo simulation.",
+          "description": "Single-coupon paired simulation of cash and PIK equity.",
           "properties": {
-            "optimal_exercise": {
-              "$ref": "#/$defs/OptimalToggle"
+            "equity_comparison": {
+              "$ref": "#/$defs/EquityComparison"
             }
           },
           "required": [
-            "optimal_exercise"
+            "equity_comparison"
           ],
           "type": "object"
         }

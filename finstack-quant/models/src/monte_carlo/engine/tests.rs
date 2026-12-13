@@ -117,7 +117,7 @@ impl RandomStream for PathIndexedRng {
     }
 
     fn fill_u01(&mut self, out: &mut [f64]) {
-        let value = (self.path_id + 1) as f64 / 8.0;
+        let value = (self.path_id % 7 + 1) as f64 / 8.0;
         for x in out {
             *x = value;
         }
@@ -170,6 +170,58 @@ impl Payoff for DummyPayoff {
         Ok(Money::from((100_i64, currency)))
     }
     fn reset(&mut self) {}
+}
+
+#[test]
+fn antithetic_legs_request_their_own_conditional_uniforms() {
+    #[derive(Clone, Default)]
+    struct ConditionalPayoff {
+        eligible: bool,
+        paid: bool,
+    }
+
+    impl Payoff for ConditionalPayoff {
+        fn needs_uniform_at(&self, step: usize) -> bool {
+            step == 0 || self.eligible
+        }
+
+        fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+            if state.step == 0 {
+                self.eligible = state.uniform_random() > 0.5;
+            } else {
+                self.paid = self.eligible && state.uniform_random() > 0.5;
+            }
+            Ok(())
+        }
+
+        fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
+            Money::new(if self.paid { 1.0 } else { 0.0 }, currency)
+        }
+
+        fn reset(&mut self) {
+            *self = Self::default();
+        }
+    }
+
+    // The first two primary streams repeatedly draw 1/8 and 2/8.
+    // Only the reflected legs qualify for a second draw, both paying 1.
+    let estimate = McEngine::new(
+        McEngineConfig::uniform(2, 1.0, 1)
+            .unwrap()
+            .antithetic(true)
+            .parallel(false),
+    )
+    .price(crate::monte_carlo::engine::McPricingInputs {
+        rng: &PathIndexedRng::root(),
+        process: &DummyProcess,
+        disc: &DummyDisc,
+        initial_state: &[100.0],
+        payoff: &ConditionalPayoff::default(),
+        currency: Currency::USD,
+        discount_factor: 1.0,
+    })
+    .unwrap();
+    assert_eq!(estimate.mean.amount(), 0.5);
 }
 
 #[derive(Clone, Default)]
@@ -332,9 +384,8 @@ fn test_serial_vs_parallel_consistency() {
 
 #[test]
 fn test_serial_vs_parallel_bit_identical_for_varying_payoff() {
-    // Workspace determinism invariant: with a splittable RNG and auto-stop
-    // disabled, serial and parallel must be bit-identical. `PathIndexedRng`
-    // yields a distinct, varying value per path id, and both engines use the
+    // Workspace determinism invariant: with a splittable RNG, serial and parallel must be bit-identical. `PathIndexedRng`
+    // cycles through values by path id, and both engines use the
     // SAME chunk size, so the per-path values and the chunk -> merge
     // reduction tree match exactly.
     let build = |parallel: bool| {
@@ -470,6 +521,36 @@ fn test_engine_rejects_generic_scheme_for_dedicated_process() {
 }
 
 #[test]
+fn scheduled_carry_and_credit_line_dynamics_require_their_own_steppers() {
+    use crate::monte_carlo::discretization::{
+        credit_line::CreditLineDiscretization, euler::EulerMaruyama, exact::ExactGbm,
+    };
+    use crate::monte_carlo::process::{
+        credit_line::{
+            CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
+            UtilizationParams,
+        },
+        gbm::{DriftSchedule, GbmParams, GbmProcess},
+    };
+    let generic = EulerMaruyama::new();
+    let flat = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.0).unwrap());
+    assert!(McEngine::validate_scheme_pairing(&flat, &generic).is_ok());
+    let carry = DriftSchedule::new(vec![0.0, 0.5, 1.0], vec![0.0, 0.0, 0.05]).unwrap();
+    let gbm = flat.with_drift_schedule(carry.into());
+    assert!(McEngine::validate_scheme_pairing(&gbm, &generic).is_err());
+    assert!(McEngine::validate_scheme_pairing(&gbm, &ExactGbm::new()).is_ok());
+
+    let credit = CreditLineProcess::new(CreditLineProcessParams::new(
+        UtilizationParams::new(0.5, 0.6, 0.1).unwrap(),
+        InterestRateSpec::Fixed { rate: 0.05 },
+        CreditSpreadParams::new(0.3, 0.02, 0.05, 0.015).unwrap(),
+    ));
+    let dedicated = CreditLineDiscretization::from_process(&credit).unwrap();
+    assert!(McEngine::validate_scheme_pairing(&credit, &generic).is_err());
+    assert!(McEngine::validate_scheme_pairing(&credit, &dedicated).is_ok());
+}
+
+#[test]
 fn test_engine_rejects_generic_scheme_for_lmm_process() {
     // LMM diffusion is an n×K matrix. Euler-Maruyama type-checks against
     // `LmmProcess` but sizes its work buffer as 2n and then slices an
@@ -547,9 +628,9 @@ fn test_antithetic_mirrors_initial_uniform() {
         result.mean.amount()
     );
     assert!(
-        result.stderr < 1e-12,
+        result.stderr.unwrap() < 1e-12,
         "mirrored initial uniforms must collapse the stderr, got {}",
-        result.stderr
+        result.stderr.unwrap()
     );
 }
 
@@ -773,7 +854,6 @@ fn test_price_rejects_zero_paths() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 0,
         time_grid,
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(1),
         path_capture: PathCaptureConfig::new(),
@@ -850,12 +930,50 @@ fn test_price_rejects_one_independent_estimator_including_an_antithetic_pair() {
 }
 
 #[test]
+fn engine_uniform_grid_preflights_knots_and_intervals() {
+    assert!(McEngineConfig::check_grid_storage(31_999_999, 0).is_ok());
+    assert!(McEngineConfig::uniform(2, 1.0, 32_000_000).is_err());
+    assert!(McEngineConfig::check_grid_storage(usize::MAX, usize::MAX).is_err());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn oversized_parallel_chunk_tables_are_rejected_before_simulation() {
+    let config = McEngineConfig::uniform(MAX_NUM_PATHS, 1.0, 1)
+        .unwrap()
+        .parallel(true)
+        .chunk_size(1);
+    let inputs = McPricingInputs {
+        rng: &DummyRng,
+        process: &DummyProcess,
+        disc: &DummyDisc,
+        initial_state: &[100.0],
+        payoff: &DummyPayoff,
+        currency: Currency::USD,
+        discount_factor: 1.0,
+    };
+    let engine = McEngine::new(config);
+    let error = engine.price(inputs).unwrap_err();
+    assert!(error.to_string().contains("chunk storage"));
+    let error = engine
+        .paired_moments(inputs, |_, currency| Money::new(0.0, currency))
+        .unwrap_err();
+    assert!(error.to_string().contains("chunk storage"));
+    // A serial run retains only ranges. Default chunking also fits at the path cap.
+    assert!(McEngine::pricing_storage_bytes(MAX_NUM_PATHS, 1, false, 0).is_ok());
+    assert!(
+        McEngine::pricing_storage_bytes(MAX_NUM_PATHS, adaptive_chunk_size(MAX_NUM_PATHS), true, 0)
+            .is_ok()
+    );
+    assert!(McEngine::pricing_storage_bytes(2, 1, true, usize::MAX).is_err());
+}
+
+#[test]
 fn test_price_rejects_zero_chunk_size() {
     let time_grid = TimeGrid::uniform(1.0, 1).expect("grid should build");
     let engine = McEngine::new(McEngineConfig {
         num_paths: 10,
         time_grid,
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(0),
         path_capture: PathCaptureConfig::new(),
@@ -901,6 +1019,12 @@ fn captured_rough_heston_paths_reset_history_and_match_streaming_prices() {
         },
     });
     let time_grid = TimeGrid::uniform(1.0, 3).unwrap();
+    for mismatched in [
+        RoughHestonHybrid::new(&[0.0, 0.25, 0.75, 1.0], 0.1).unwrap(),
+        RoughHestonHybrid::new(time_grid.times(), 0.3).unwrap(),
+    ] {
+        assert!(mismatched.validate_grid(&process, &time_grid).is_err());
+    }
     let disc = RoughHestonHybrid::new(time_grid.times(), 0.1).unwrap();
     let payoff = European::new(OptionType::Call, 100.0, 1.0, 3);
     let rng = PhiloxRng::new(42);
@@ -937,7 +1061,7 @@ fn captured_rough_heston_paths_reset_history_and_match_streaming_prices() {
             )
             .unwrap();
         assert!((streaming.mean.amount() - captured.estimate.mean.amount()).abs() < 1e-12);
-        assert!((streaming.stderr - captured.estimate.stderr).abs() < 1e-12);
+        assert!((streaming.stderr.unwrap() - captured.estimate.stderr.unwrap()).abs() < 1e-12);
         let paths = captured.paths.unwrap().paths;
         assert_eq!(paths.len(), 4);
         assert!(paths.iter().all(|path| path.points.len() == 4));
@@ -973,7 +1097,6 @@ fn test_price_with_capture_rejects_invalid_sample_count() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 10,
         time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(1),
         path_capture: PathCaptureConfig::sample(0, 99),
@@ -1003,7 +1126,6 @@ fn test_price_with_capture_rejects_full_capture_above_budget() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 100_001,
         time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(1),
         path_capture: PathCaptureConfig::all(),
@@ -1033,7 +1155,6 @@ fn test_price_with_capture_rejects_antithetic_capture_combination() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 10,
         time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(1),
         path_capture: PathCaptureConfig::all(),
@@ -1059,31 +1180,178 @@ fn test_price_with_capture_rejects_antithetic_capture_combination() {
 }
 
 #[test]
-fn test_price_rejects_parallel_auto_stop_configuration() {
-    let time_grid = TimeGrid::uniform(1.0, 1).expect("grid should build");
-    let engine = McEngine::new(McEngineConfig {
-        num_paths: 10,
-        time_grid,
-        target_ci_half_width: Some(0.01),
-        use_parallel: true,
-        chunk_size: Some(2),
-        path_capture: PathCaptureConfig::new(),
-        antithetic: false,
-    });
+fn dated_events_require_each_exact_knot_even_with_sufficient_horizon() {
+    use crate::monte_carlo::payoff::range_accrual::RangeAccrualPayoff;
+    let payoff = RangeAccrualPayoff::new(vec![0.5, 0.5, 1.0], 95.0, 105.0, 0.06, 100.0).unwrap();
+    for (time, steps, valid) in [
+        (0.5, 1, false),
+        (1.0, 1, false),
+        (1.0_f64.next_up(), 2, false),
+        (1.0, 2, true),
+    ] {
+        let config = McEngineConfig::uniform(2, time, steps)
+            .unwrap()
+            .parallel(false)
+            .antithetic(false);
+        let inputs = McPricingInputs {
+            rng: &DummyRng,
+            process: &DummyProcess,
+            disc: &DummyDisc,
+            initial_state: &[100.0],
+            payoff: &payoff,
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        };
+        let price = McEngine::new(config.clone()).price(inputs);
+        let captured = McEngine::new(config.path_capture(PathCaptureConfig::all()))
+            .price_with_capture(inputs, ProcessParams::new("test"));
+        assert_eq!(price.is_ok(), valid);
+        assert_eq!(captured.is_ok(), valid);
+        if valid {
+            assert_eq!(price.unwrap().mean.amount(), 6.0);
+        }
+    }
+}
 
-    let result = engine.price(crate::monte_carlo::engine::McPricingInputs {
-        rng: &DummyRng,
-        process: &DummyProcess,
-        disc: &DummyDisc,
-        initial_state: &[100.0],
-        payoff: &DummyPayoff,
-        currency: Currency::USD,
-        discount_factor: 1.0,
-    });
+#[test]
+fn capture_reports_only_defined_payoffs_and_keeps_the_same_price() {
+    use crate::monte_carlo::payoff::{
+        range_accrual::RangeAccrualPayoff,
+        vanilla::{Digital, European},
+    };
+    use crate::types::OptionType;
+    fn check(payoff: &impl Payoff, expected: [Option<f64>; 3]) {
+        let cfg = McEngineConfig::uniform(2, 1.0, 2)
+            .unwrap()
+            .parallel(false)
+            .antithetic(false);
+        let inputs = McPricingInputs {
+            rng: &DummyRng,
+            process: &DummyProcess,
+            disc: &DummyDisc,
+            initial_state: &[110.0],
+            payoff,
+            currency: Currency::USD,
+            discount_factor: 0.75,
+        };
+        let plain = McEngine::new(cfg.clone()).price(inputs).unwrap();
+        let captured = McEngine::new(cfg.path_capture(PathCaptureConfig::all().with_payoffs()))
+            .price_with_capture(inputs, ProcessParams::new("test"))
+            .unwrap();
+        assert_eq!(captured.estimate.mean, plain.mean);
+        for path in captured.paths.unwrap().paths {
+            assert_eq!(
+                path.points
+                    .iter()
+                    .map(|p| p.payoff_value)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(path.final_value, plain.mean.amount());
+        }
+    }
+    check(
+        &European::new(OptionType::Put, 100.0, 1.0, 2),
+        [None, None, Some(0.0)],
+    );
+    check(&Digital::put(100.0, 25.0, 2), [None, None, Some(0.0)]);
+    check(
+        &RangeAccrualPayoff::new(vec![0.5, 1.0], 100.0, 120.0, 0.1, 100.0).unwrap(),
+        [None, Some(5.0), Some(10.0)],
+    );
+}
 
-    {
-        let err = result.expect_err("parallel auto-stop should be rejected");
-        assert!(err.to_string().contains("target_ci_half_width"));
+#[test]
+fn captured_settlement_reads_exactly_once_per_complete_path() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    #[derive(Clone, Default)]
+    struct CountSettlements {
+        seen: usize,
+        settlements: Arc<AtomicUsize>,
+    }
+    impl Payoff for CountSettlements {
+        fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+            assert_eq!(self.seen, state.step);
+            self.seen += 1;
+            Ok(())
+        }
+        fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
+            assert_eq!(self.seen, 3);
+            self.settlements.fetch_add(1, Ordering::Relaxed);
+            Money::new(4.0, currency)
+        }
+        fn reset(&mut self) {
+            self.seen = 0;
+        }
+    }
+    let payoff = CountSettlements::default();
+    let engine = McEngine::new(
+        McEngineConfig::uniform(5, 1.0, 2)
+            .unwrap()
+            .antithetic(false)
+            .parallel(false)
+            .path_capture(PathCaptureConfig::sample(2, 17).with_payoffs()),
+    );
+    let result = engine
+        .price_with_capture(
+            McPricingInputs {
+                rng: &DummyRng,
+                process: &DummyProcess,
+                disc: &DummyDisc,
+                initial_state: &[100.0],
+                payoff: &payoff,
+                currency: Currency::USD,
+                discount_factor: 0.75,
+            },
+            ProcessParams::new("test"),
+        )
+        .unwrap();
+    assert_eq!(payoff.settlements.load(Ordering::Relaxed), 5);
+    for path in result.paths.unwrap().paths {
+        assert_eq!(path.points[0].payoff_value, None);
+        assert_eq!(path.points[1].payoff_value, None);
+        assert_eq!(path.points[2].payoff_value, Some(4.0));
+        assert_eq!(path.final_value, 3.0);
+    }
+}
+
+#[test]
+fn check_unobserved_coordinates_and_gbm_domain_before_pricing() {
+    use crate::monte_carlo::discretization::exact::ExactMultiGbm;
+    use crate::monte_carlo::process::gbm::{GbmParams, MultiGbmProcess};
+    use crate::monte_carlo::traits::ProcessMetadata;
+    let engine = McEngine::new(
+        McEngineConfig::uniform(2, 1.0, 1)
+            .unwrap()
+            .parallel(false)
+            .antithetic(false)
+            .path_capture(PathCaptureConfig::all()),
+    );
+    for (rate, second) in [(0.0, f64::NAN), (0.0, -50.0), (800.0, 100.0)] {
+        let process = MultiGbmProcess::new(
+            vec![
+                GbmParams::new(0.0, 0.0, 0.0).unwrap(),
+                GbmParams::new(rate, 0.0, 0.0).unwrap(),
+            ],
+            None,
+        )
+        .unwrap();
+        let result = engine.price_with_capture(
+            McPricingInputs {
+                rng: &DummyRng,
+                process: &process,
+                disc: &ExactMultiGbm::new(),
+                initial_state: &[100.0, second],
+                payoff: &DummyPayoff,
+                currency: Currency::USD,
+                discount_factor: 1.0,
+            },
+            process.metadata(),
+        );
+        assert!(result.is_err());
     }
 }
 
@@ -1093,6 +1361,10 @@ struct ConstantPayoff {
 }
 
 impl Payoff for ConstantPayoff {
+    fn snapshot(&self, _currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        Ok(Some(self.value))
+    }
+
     fn on_event(&mut self, _state: &mut PathState) -> finstack_quant_core::Result<()> {
         Ok(())
     }
@@ -1109,7 +1381,6 @@ fn test_price_with_capture_captures_initial_payoff_snapshot() {
     let engine = McEngine::new(McEngineConfig {
         num_paths: 2,
         time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: Some(1),
         path_capture: PathCaptureConfig::all().with_payoffs(),
@@ -1141,42 +1412,41 @@ fn test_price_with_capture_captures_initial_payoff_snapshot() {
 }
 
 #[test]
-fn test_price_with_capture_uses_actual_path_count_after_auto_stop() {
-    // Configure num_paths slightly above the auto-stop warmup so that
-    // auto-stop fires on the first eligible iteration (count ==
-    // AUTO_STOP_MIN_SAMPLES). Any change to the warmup constant must be
-    // reflected here.
-    let num_paths = super::pricing::AUTO_STOP_MIN_SAMPLES + 4_000;
-    let engine = McEngine::new(McEngineConfig {
-        num_paths,
-        time_grid: TimeGrid::uniform(1.0, 1).expect("grid should build"),
-        target_ci_half_width: Some(0.01),
-        use_parallel: false,
-        chunk_size: Some(100),
-        path_capture: PathCaptureConfig::all(),
-        antithetic: false,
-    });
-
-    let result = engine
-        .price_with_capture(
-            crate::monte_carlo::engine::McPricingInputs {
-                rng: &DummyRng,
-                process: &DummyProcess,
-                disc: &DummyDisc,
-                initial_state: &[100.0],
-                payoff: &DummyPayoff,
-                currency: Currency::USD,
-                discount_factor: 1.0,
-            },
-            ProcessParams::new("test"),
-        )
-        .expect("pricing should succeed");
-
-    let captured = result.paths.as_ref().expect("captured paths should exist");
-    let expected = super::pricing::AUTO_STOP_MIN_SAMPLES;
-    assert_eq!(result.estimate.num_paths, expected);
-    assert_eq!(captured.num_paths_total, expected);
-    assert_eq!(captured.paths.len(), expected);
+fn fixed_budget_capture_records_exact_ranked_ids_and_execution() {
+    for parallel in [false, true] {
+        let engine = McEngine::new(
+            McEngineConfig::uniform(10, 1.0, 1)
+                .unwrap()
+                .parallel(parallel)
+                .chunk_size(4)
+                .antithetic(false)
+                .path_capture(PathCaptureConfig::sample(3, 17)),
+        );
+        let result = engine
+            .price_with_capture(
+                McPricingInputs {
+                    rng: &DummyRng,
+                    process: &DummyProcess,
+                    disc: &DummyDisc,
+                    initial_state: &[100.0],
+                    payoff: &DummyPayoff,
+                    currency: Currency::USD,
+                    discount_factor: 1.0,
+                },
+                ProcessParams::new("test"),
+            )
+            .unwrap();
+        assert_eq!(result.estimate.num_paths, 10);
+        let captured = result.paths.unwrap();
+        assert_eq!(captured.num_paths_total, 10);
+        assert_eq!(
+            captured.paths.iter().map(|p| p.path_id).collect::<Vec<_>>(),
+            [2, 3, 5]
+        );
+        let run = result.run.unwrap();
+        assert_eq!(run.chunk_size, 4);
+        assert_eq!(run.use_parallel, parallel);
+    }
 }
 
 fn assert_captured_path_statistics(result: &MonteCarloResult) {
@@ -1490,7 +1760,7 @@ mod correlation_regression {
             })
             .expect("qe price");
 
-        let tol = 4.0 * euler.stderr.max(qe.stderr);
+        let tol = 4.0 * euler.stderr.unwrap().max(qe.stderr.unwrap());
         assert!(
             (euler.mean.amount() - qe.mean.amount()).abs() < tol,
             "Euler ({}) vs QE ({}) differ by more than 4 SE ({}) at rho=0",
@@ -1540,7 +1810,6 @@ mod correlation_regression {
         let config = McEngineConfig {
             num_paths: 30_000,
             time_grid: grid,
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -1612,7 +1881,7 @@ mod correlation_regression {
                 discount_factor: discount,
             })
             .expect("exact low corr price");
-        let tol = 5.0 * v_low.stderr.max(v_exact_low.stderr);
+        let tol = 5.0 * v_low.stderr.unwrap().max(v_exact_low.stderr.unwrap());
         assert!(
             (v_low.mean.amount() - v_exact_low.mean.amount()).abs() < tol,
             "Euler ({}) vs ExactMultiGbm ({}) differ by > 5 SE ({})",
@@ -1672,9 +1941,7 @@ fn hull_white_capture_uses_metadata_for_rate_slot_zero() {
 mod paired_tests {
     use super::*;
     use crate::monte_carlo::discretization::exact::ExactGbm;
-    use crate::monte_carlo::payoff::asian::{
-        Asian, AsianFixingHistory, AsianPair, AveragingMethod,
-    };
+    use crate::monte_carlo::payoff::asian::{Asian, AsianPair, AveragingMethod};
     use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
     use crate::monte_carlo::rng::philox::PhiloxRng;
     use crate::monte_carlo::traits::ProcessMetadata;
@@ -1770,23 +2037,21 @@ mod paired_tests {
         ] {
             // Include history, time-zero and repeated fixings, and distinct
             // multipliers at one model time in the same exact-path comparison.
-            let arithmetic = Asian::with_history(
-                option_type,
-                100.0,
-                quantity,
-                AveragingMethod::Arithmetic,
-                vec![0, 3, 3, 8, 12],
-                AsianFixingHistory {
-                    sum: 195.0,
-                    log_sum: 97.0_f64.ln() + 98.0_f64.ln(),
-                    count: 2,
-                },
-            )
-            .expect("payoff")
-            .with_fixing_multipliers(&[1.0, 0.99, 1.01, 1.02, 1.03])
-            .expect("fixing multipliers");
-            let mut geometric = arithmetic.clone();
-            geometric.averaging = AveragingMethod::Geometric;
+            let payoff = |averaging| {
+                Asian::with_history(
+                    option_type,
+                    100.0,
+                    quantity,
+                    averaging,
+                    vec![0, 3, 3, 8, 12],
+                    &[97.0, 98.0],
+                )
+                .expect("payoff")
+                .with_fixing_multipliers(&[1.0, 0.99, 1.01, 1.02, 1.03])
+                .expect("fixing multipliers")
+            };
+            let arithmetic = payoff(AveragingMethod::Arithmetic);
+            let geometric = payoff(AveragingMethod::Geometric);
             let config = McEngineConfig::uniform(num_paths, 1.0, 12)
                 .expect("grid")
                 .parallel(false)
@@ -2036,6 +2301,14 @@ mod paired_tests {
             assert_eq!(components(&zero), [90.0, 0.0, 0.0, 0.0, 0.0]);
 
             let err = engine
+                .paired_moments(inputs, |_, _| Money::new(10.0, Currency::EUR))
+                .expect_err("control settlement currency must match the target");
+            assert!(matches!(
+                err,
+                finstack_quant_core::Error::CurrencyMismatch { .. }
+            ));
+
+            let err = engine
                 .paired_moments(inputs, |_, _| {
                     Err(finstack_quant_core::Error::Validation(
                         "control failure".to_owned(),
@@ -2082,8 +2355,6 @@ mod paired_tests {
         let base = McEngineConfig::uniform(10, 1.0, 2)
             .expect("grid")
             .parallel(false);
-        let mut auto_stop = base.clone();
-        auto_stop.target_ci_half_width = Some(1.0);
         let inputs = McPricingInputs {
             rng: &DummyRng,
             process: &DummyProcess,
@@ -2099,7 +2370,6 @@ mod paired_tests {
                 base.clone().path_capture(PathCaptureConfig::all()),
                 "path capture",
             ),
-            (auto_stop, "auto-stopping"),
             (base.clone().chunk_size(0), "chunk_size"),
         ] {
             let err = McEngine::new(config)
@@ -2127,7 +2397,7 @@ mod paired_tests {
                 |_, currency| Money::new(0.0, currency),
             )
             .expect_err("state shape must be validated");
-        assert!(err.to_string().contains("initial_state length"));
+        assert!(err.to_string().contains("initial_state"));
         let err = McEngine::new(base.clone().parallel(true))
             .paired_moments(
                 McPricingInputs {

@@ -194,7 +194,7 @@
 
 ## Evidence
 
-Owners: [endogenous_hazard.rs](../../../../finstack-quant/models/src/credit/endogenous_hazard.rs), [market_anchored.rs](../../../../finstack-quant/models/src/credit/market_anchored.rs), [toggle_exercise.rs](../../../../finstack-quant/models/src/credit/toggle_exercise.rs), [bond toggle caller](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [revolver anchor](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs). Inline tests cover selected branches, monotonicity and determinism. The current cash-breach example exercises a both-breached origin and therefore does not establish a surviving PIK alternative.
+Owners: [endogenous_hazard.rs](../../../../finstack-quant/models/src/credit/endogenous_hazard.rs), [market_anchored.rs](../../../../finstack-quant/models/src/credit/market_anchored.rs), [toggle rules](../../../../finstack-quant/models/src/credit/toggle_exercise/rules.rs), [paired equity comparison](../../../../finstack-quant/models/src/credit/toggle_exercise/equity.rs), [bond toggle caller](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [revolver anchor](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs). Inline tests cover selected branches, monotonicity and determinism. The current cash-breach example exercises a both-breached origin and therefore does not establish a surviving PIK alternative.
 
 ### Independent review evidence
 

@@ -4,17 +4,19 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 
 pub fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usize) {
+    let ci = estimate.ci_95.expect("95% confidence interval");
+    let stderr = estimate.stderr.expect("standard error");
     assert_eq!(estimate.num_paths, estimators);
     assert_eq!(estimate.num_simulated_paths, physical);
     assert_eq!(estimate.mean.currency(), Currency::USD);
-    assert_eq!(estimate.ci_95.0.currency(), Currency::USD);
-    assert_eq!(estimate.ci_95.1.currency(), Currency::USD);
+    assert_eq!(ci.0.currency(), Currency::USD);
+    assert_eq!(ci.1.currency(), Currency::USD);
     assert!(estimate.mean.amount().is_finite() && estimate.mean.amount() >= 0.0);
-    assert!(estimate.stderr.is_finite() && estimate.stderr >= 0.0);
-    assert!(estimate.ci_95.0.amount().is_finite());
-    assert!(estimate.ci_95.1.amount().is_finite());
-    assert!(estimate.ci_95.0.amount() <= estimate.mean.amount());
-    assert!(estimate.mean.amount() <= estimate.ci_95.1.amount());
+    assert!(stderr.is_finite() && stderr >= 0.0);
+    assert!(ci.0.amount().is_finite());
+    assert!(ci.1.amount().is_finite());
+    assert!(ci.0.amount() <= estimate.mean.amount());
+    assert!(estimate.mean.amount() <= ci.1.amount());
     let std_dev = estimate.std_dev.expect("sample standard deviation");
     assert!(std_dev.is_finite() && std_dev >= 0.0);
     assert!(estimate.median.is_none());
@@ -29,7 +31,7 @@ pub fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute
     assert!(absolute_bias.is_finite() && absolute_bias >= 0.0);
     // This fixed-seed smoke envelope allows sampling noise and the explicitly
     // named discretization/fit allowance. It does not replace tighter model tests.
-    let tolerance = 6.0 * estimate.stderr + absolute_bias;
+    let tolerance = 6.0 * estimate.stderr.expect("standard error") + absolute_bias;
     assert!(
         (estimate.mean.amount() - expected).abs() <= tolerance,
         "benchmark mean {} differs from reference {expected} by more than {tolerance}",
@@ -42,14 +44,37 @@ pub fn check_repeat(first: &MoneyEstimate, second: &MoneyEstimate) {
         first.mean.amount().to_bits(),
         second.mean.amount().to_bits()
     );
-    assert_eq!(first.stderr.to_bits(), second.stderr.to_bits());
     assert_eq!(
-        first.ci_95.0.amount().to_bits(),
-        second.ci_95.0.amount().to_bits(),
+        first.stderr.map(f64::to_bits),
+        second.stderr.map(f64::to_bits)
     );
     assert_eq!(
-        first.ci_95.1.amount().to_bits(),
-        second.ci_95.1.amount().to_bits(),
+        first
+            .ci_95
+            .expect("confidence interval")
+            .0
+            .amount()
+            .to_bits(),
+        second
+            .ci_95
+            .expect("confidence interval")
+            .0
+            .amount()
+            .to_bits(),
+    );
+    assert_eq!(
+        first
+            .ci_95
+            .expect("confidence interval")
+            .1
+            .amount()
+            .to_bits(),
+        second
+            .ci_95
+            .expect("confidence interval")
+            .1
+            .amount()
+            .to_bits(),
     );
     assert_eq!(
         first.std_dev.map(f64::to_bits),

@@ -41,12 +41,21 @@ test('volatility argument errors are structured', () => {
   });
   assert.throws(() => volatility.sviImpliedVol({}, 0, 1), structured('validation'));
   assert.throws(
-    () => volatility.convertAtmVolatility(0.2, 'bogus', 'normal', 0.03, 1),
+    () => volatility.convertAtmVolatility(0.2, 'bogus', 'normal', 0.03, 1, 1e-12, 1e-9),
     (error) =>
       structured('validation')(error) && /fromConvention: unknown variant/.test(error.message)
   );
   assert.throws(
-    () => volatility.convertAtmVolatility(0.2, 'lognormal', { shifted_normal: {} }, 0.03, 1),
+    () =>
+      volatility.convertAtmVolatility(
+        0.2,
+        'lognormal',
+        { shifted_normal: {} },
+        0.03,
+        1,
+        1e-12,
+        1e-9
+      ),
     (error) => structured('validation')(error) && /toConvention/.test(error.message)
   );
 });

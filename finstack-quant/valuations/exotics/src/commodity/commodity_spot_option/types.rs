@@ -565,7 +565,7 @@ impl CommoditySpotOption {
                 finstack_quant_valuations_core::results::MonteCarloValuationDetails {
                     model_key:
                         finstack_quant_valuations_core::pricer::ModelKey::MonteCarloSchwartzSmith,
-                    standard_error: estimate.stderr * scale.abs(),
+                    standard_error: estimate.stderr.map(|se| se * scale.abs()),
                     training_paths: 0,
                     training_simulated_paths: 0,
                     make_whole_training_paths: 0,
@@ -574,9 +574,7 @@ impl CommoditySpotOption {
                     simulated_paths: estimate.num_simulated_paths,
                     seed,
                     time_grid: time_grid_values,
-                    antithetic: false,
-                    sobol: false,
-                    brownian_bridge: false,
+                    sampling: estimate.sampling,
                 },
             ),
         ))

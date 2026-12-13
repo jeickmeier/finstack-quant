@@ -10,7 +10,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
-use finstack_quant_models::closed_form::bs_price_unchecked;
+use finstack_quant_models::closed_form::bs_price;
+use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
 use std::sync::Arc;
@@ -869,16 +870,29 @@ fn fx_variance_swap_forward_recovery_is_date_based() {
     let vol_fn = |t_exp: f64, k: f64| {
         finstack_quant_models::volatility::get_surface_vol_clamped(&surface_ref, t_exp, k)
     };
+    let replicate = |forward, rate, dividend_yield| {
+        carr_madan_forward_variance(
+            strikes,
+            forward,
+            rate,
+            t,
+            vol_fn,
+            |strike, volatility, option_type| {
+                bs_price(&OptionMarketParams {
+                    spot,
+                    strike,
+                    rate,
+                    dividend_yield,
+                    volatility,
+                    time_to_expiry: t,
+                    option_type,
+                })
+            },
+        )
+    };
     let expected_variance =
-        carr_madan_forward_variance(strikes, fwd_expected, r_d_date, t, vol_fn, |k, v, opt| {
-            bs_price_unchecked(spot, k, r_d_date, r_f_date, v, t, opt)
-        })
-        .expect("date-based replication");
-    let bug_variance =
-        carr_madan_forward_variance(strikes, fwd_bug, r_d_bug, t, vol_fn, |k, v, opt| {
-            bs_price_unchecked(spot, k, r_d_bug, r_f_bug, v, t, opt)
-        })
-        .expect("axis-bug replication");
+        replicate(fwd_expected, r_d_date, r_f_date).expect("date-based replication");
+    let bug_variance = replicate(fwd_bug, r_d_bug, r_f_bug).expect("axis-bug replication");
 
     let actual = replicated_variance_to(&swap, &market, as_of, maturity)
         .expect("forward variance must succeed");

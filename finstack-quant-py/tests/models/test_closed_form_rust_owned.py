@@ -18,41 +18,131 @@ from finstack_quant.models import (
     HestonParams,
     OptionCalculationResult,
     OptionContractParams,
+    asian_option_price,
     bachelier_greeks,
     bachelier_price,
     black76_greeks,
     black76_price,
+    black_shifted_greeks,
     black_shifted_price,
-    black_shifted_vega,
     bs_greeks,
     bs_price,
     heston_price,
+    implied_vol,
     option_calculation,
 )
 from finstack_quant.models.monte_carlo import price_heston
 from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
+IV_CONTROLS = {"max_vol": 5.0, "vol_tol": 1e-14, "max_iterations": 150, "price_abs_tol": 0.0, "price_rel_tol": 1e-9}
 
-@pytest.mark.parametrize("df", [0.0, -0.95])
-def test_black76_price_rejects_non_positive_df_like_its_inverse(df: float) -> None:
-    with pytest.raises(ValueError, match="Invalid Black-76 df: must be finite and positive"):
-        black76_price(100.0, 100.0, df, 0.2, 1.0, True)
-    with pytest.raises(ValueError, match="implied vol requires positive forward, strike, df"):
-        option_calculation({
-            "model": {"kind": "black76", "forward": 100.0, "strike": 100.0, "df": df, "expiry": 1.0, "is_call": True},
-            "solve": {"kind": "implied_vol", "price": 7.5},
+
+def test_forward_cancellation() -> None:
+    market = {
+        "spot": 100.0,
+        "strike": 110.0,
+        "rate": 0.09531017980432487,
+        "dividend_yield": 0.0,
+        "time_to_expiry": 1.0,
+        "volatility": 1e-18,
+        "option_type": "call",
+    }
+    assert bs_price(market) == pytest.approx(5.427313463753996e-16, rel=1e-12, abs=0.0)
+    assert bs_greeks(market).delta == pytest.approx(0.9999999713956966, abs=1e-14)
+
+
+def test_asian_requires_a_complete_checked_schedule() -> None:
+    params = {
+        "strike": 100.0,
+        "option_type": "call",
+        "averaging": "arithmetic",
+        "volatility": 0.0,
+        "payment_time": 1.5,
+        "payment_df": 0.9,
+        "observed_fixings": [],
+        "projected_fixings": [{"time": 1.0, "forward": 120.0}],
+    }
+    assert asian_option_price(params) == pytest.approx(18.0)
+    wire = json.dumps(params)
+    assert asian_option_price(wire) == asian_option_price(params)
+    for malformed in (
+        wire.replace('"strike":', '"strike": 50, "strike":'),
+        wire.replace('"forward":', '"forward": 50, "forward":'),
+        list(params.values()),
+        json.dumps(list(params.values())),
+    ):
+        with pytest.raises(ValueError, match="invalid AsianPriceParams"):
+            asian_option_price(malformed)
+    for field in params:
+        with pytest.raises(ValueError, match=field):
+            asian_option_price({k: v for k, v in params.items() if k != field})
+    for invalid in (
+        {"num_fixings": 1},
+        {"option_type": "Call"},
+        {"averaging": "Arithmetic"},
+        {"volatility": True},
+        {"payment_time": 0.5},
+        {"payment_df": 0},
+        {"observed_fixings": [False]},
+        {"observed_fixings": [math.nan]},
+        {"projected_fixings": []},
+        {"projected_fixings": [[1.0, 120.0]]},
+        {"projected_fixings": [{"time": 0.0, "forward": 100}]},
+        {"projected_fixings": [{"time": 1, "forward": 100}, {"time": 0.5, "forward": 100}]},
+        {"projected_fixings": [{"time": 1, "forward": math.inf}]},
+        {"projected_fixings": [{"time": True, "forward": 100}]},
+        {"projected_fixings": [{"time": 1, "forward": 100, "extra": 0}]},
+        {"projected_fixings": [{"time": 1}]},
+    ):
+        request = {**params, **invalid}
+        for value in (request, json.dumps(request)):
+            with pytest.raises(ValueError, match=r"invalid AsianPriceParams|Validation error"):
+                asian_option_price(value)
+    with pytest.raises(RuntimeError, match=r"(?i)Asian|price|represent"):
+        asian_option_price({
+            **params,
+            "payment_df": 2.0,
+            "observed_fixings": [1e308],
+            "projected_fixings": [],
         })
+
+
+def test_inversion_includes_the_repriced_upper_endpoint() -> None:
+    model = {"kind": "black76", "forward": 100.0, "strike": 108.0, "expiry": 1.0, "is_call": True}
+    price = black76_price(100.0, 108.0, 0.2, 1.0, True)
+    assert implied_vol(model, price, {**IV_CONTROLS, "max_vol": 0.2}) == pytest.approx(0.2, abs=1e-12)
+
+
+def test_inversion_requires_controls_and_rejects_discounted_black_wire() -> None:
+    model = {"kind": "black76", "forward": 100.0, "strike": 100.0, "expiry": 1.0, "is_call": True}
+    with pytest.raises(ValueError, match="unknown field"):
+        option_calculation({"model": {**model, "df": 0.95}, "solve": {"kind": "price", "vol": 0.2}})
+    with pytest.raises(ValueError, match="controls"):
+        option_calculation({"model": model, "solve": {"kind": "implied_vol", "price": 7.5}})
+    with pytest.raises(ValueError, match="max_iterations"):
+        implied_vol(model, 7.5, {**IV_CONTROLS, "max_iterations": 0})
+
+
+def test_inverse_preserves_small_premiums_and_checks_the_exclusive_bound() -> None:
+    model = {"kind": "bachelier", "forward": 100.0, "strike": 108.0, "expiry": 1.0, "is_call": True}
+    price = 7.550262411946499e-17
+    assert implied_vol(model, price, IV_CONTROLS) == pytest.approx(1.0, abs=1e-8)
+    for level in (0.0, 1e16):
+        atm = {**model, "forward": level, "strike": level}
+        assert implied_vol(atm, 1.0, IV_CONTROLS) == pytest.approx(math.sqrt(2 * math.pi), abs=1e-9)
+    with pytest.raises(ValueError, match="upper bound"):
+        implied_vol({**model, "kind": "black76", "forward": 1.0, "strike": 1e-20}, 1.0, IV_CONTROLS)
 
 
 def test_forward_kernels_reject_out_of_domain_inputs() -> None:
     with pytest.raises(ValueError, match="Invalid Black-76 vol: must be finite and non-negative"):
-        black76_price(100.0, 100.0, 0.95, -0.2, 1.0, True)
+        black76_price(100.0, 100.0, -0.2, 1.0, True)
     with pytest.raises(ValueError, match="Invalid Bachelier normal_vol: must be finite and non-negative"):
         bachelier_price(0.03, 0.03, -0.0075, 1.0, True)
     with pytest.raises(ValueError, match=r"Invalid shifted Black strike \+ shift: must be finite and positive"):
         black_shifted_price(-0.005, -0.02, 0.25, 1.0, 0.01, False)
     with pytest.raises(ValueError, match=r"Invalid shifted Black forward \+ shift: must be finite and positive"):
-        black_shifted_vega(-0.02, 0.01, 0.25, 1.0, 0.01)
+        black_shifted_greeks(-0.02, 0.01, 0.25, 1.0, 0.01, True)
 
 
 def test_forward_greeks_is_typed_with_pandas_exits() -> None:
@@ -166,7 +256,7 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
         "time_to_expiry": 0.75,
         "option_type": "put",
     })
-    assert result.implied_vol == 0.25
+    assert result.vol == 0.25
     assert isinstance(result.greeks, BsGreeks)
     assert result.greeks == bs_greeks({
         "spot": 100.0,
@@ -183,15 +273,30 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
     ("model", "vol"),
     [
         (BLACK_SCHOLES, 0.25),
-        ({"kind": "black76", "forward": 0.04, "strike": 0.035, "df": 0.97, "expiry": 2.0, "is_call": True}, 0.3),
+        (
+            {
+                "kind": "shifted_black",
+                "forward": -0.005,
+                "strike": 0.001,
+                "shift": 0.03,
+                "expiry": 2.0,
+                "is_call": True,
+            },
+            0.3,
+        ),
+        ({"kind": "black76", "forward": 0.04, "strike": 0.035, "expiry": 2.0, "is_call": True}, 0.3),
         ({"kind": "bachelier", "forward": -0.002, "strike": 0.001, "expiry": 1.5, "is_call": True}, 0.006),
     ],
 )
 def test_option_calculation_implied_vol_inverts_each_model(model: dict[str, object], vol: float) -> None:
     priced = option_calculation({"model": model, "solve": {"kind": "price", "vol": vol}})
-    solved = option_calculation({"model": model, "solve": {"kind": "implied_vol", "price": priced.price}})
-    assert solved.implied_vol == pytest.approx(vol, abs=1e-7)
-    assert solved.price == priced.price
+    solved = option_calculation({
+        "model": model,
+        "solve": {"kind": "implied_vol", "price": priced.price, "controls": IV_CONTROLS},
+    })
+    assert solved.vol == pytest.approx(vol, abs=1e-7)
+    assert solved.price == pytest.approx(priced.price, rel=1e-9)
+    assert solved.vol == implied_vol(model, priced.price, IV_CONTROLS)
     if model["kind"] != "black_scholes":
         assert isinstance(solved.greeks, ForwardGreeks)
 
@@ -205,16 +310,20 @@ def test_option_calculation_result_round_trips_and_rejects_bad_requests() -> Non
     with pytest.raises(ValueError, match="intrinsic"):
         option_calculation({
             "model": {**BLACK_SCHOLES, "spot": 120.0, "is_call": True},
-            "solve": {"kind": "implied_vol", "price": 1.0},
+            "solve": {"kind": "implied_vol", "price": 1.0, "controls": IV_CONTROLS},
         })
 
 
 def test_zero_volatility_composite_retains_intrinsic_with_explicit_null_greeks() -> None:
     request = {
-        "model": {"kind": "black76", "forward": 105.0, "strike": 100.0, "expiry": 1.0, "df": 0.95, "is_call": True},
+        "model": {"kind": "black76", "forward": 105.0, "strike": 100.0, "expiry": 1.0, "is_call": True},
         "solve": {"kind": "price", "vol": 0.0},
     }
     result = option_calculation(request)
-    assert result.price == pytest.approx(4.75)
+    assert result.price == pytest.approx(5.0)
     assert result.greeks is None
-    assert json.loads(result.to_json())["greeks"] is None
+    wire = json.loads(result.to_json())
+    assert wire == {"price": 5.0, "vol": 0.0, "greeks": None}
+    for corrupt in [{"price": -1.0}, {"vol": -1.0}, {"implied_vol": 0.0}]:
+        with pytest.raises(ValueError, match=r"price|volatility|unknown field"):
+            OptionCalculationResult.from_json(json.dumps({**wire, **corrupt}))

@@ -1,65 +1,57 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/models/credit/toggle.rs``."""
+"""Model one eligible coupon election.
+
+>>> from finstack_quant.models.credit import CreditState, ToggleExerciseModel
+>>> state = CreditState({"type": "feature", "variable": "leverage", "value": 0.8, "basis": "issuer debt / assets"})
+>>> ToggleExerciseModel.threshold("leverage", 0.7, "above").should_pik(state)
+True
+"""
 
 from __future__ import annotations
 
-from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.types import CreditRating
-import datetime
-import numpy as np
-from numpy.typing import NDArray
-import pandas
-import polars as pl
-from finstack_quant.core.dates import DayCount
-from finstack_quant.core.market_data import HazardCurve
-from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any, Literal
 
+import pandas
+import polars as pl
+
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.models import CreditState as _CreditStateParams, EquityComparisonParams, EquityDecision
+from finstack_quant.core.table import ArrowTable
+
 class CreditState:
-    """
-    Point-in-time credit state for toggle and path-dependent credit logic.
+    """One checked feature observation or both contractual alternatives on one monetary basis.
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.models.credit import CreditState
-    >>> state = CreditState(hazard_rate=0.02, leverage=4.0)
-    >>> (json.loads(state.to_json())["hazard_rate"], json.loads(state.to_json())["leverage"])
-    (0.02, 4.0)
-
+    >>> s = CreditState({
+    ...     "type": "equity_comparison",
+    ...     "asset_value": 104.0,
+    ...     "debt": 100.0,
+    ...     "cash_outflow": 5.0,
+    ...     "pik_addition": 3.0,
+    ... })
+    >>> CreditState.from_json(s.to_json()).to_json() == s.to_json()
+    True
     """
 
-    def __init__(
-        self,
-        hazard_rate: float | None = None,
-        distance_to_default: float | None = None,
-        leverage: float | None = None,
-        accreted_notional: float | None = None,
-        coupon_due: float | None = None,
-        asset_value: float | None = None,
-    ) -> None:
-        """
-        Create a credit-state snapshot.
+    def __init__(self, params: _CreditStateParams) -> None:
+        """Check and store one coupon observation.
 
         Parameters
         ----------
-        hazard_rate : float, optional
-            Instantaneous hazard rate as a decimal. Defaults to Rust ``CreditState::default()`` (``0.0``).
-        distance_to_default : float, optional
-            Structural distance-to-default if available.
-        leverage : float, optional
-            Leverage ratio for endogenous hazard models. Defaults to Rust ``CreditState::default()`` (``0.0``).
-        accreted_notional : float, optional
-            PIK-accreted notional. Defaults to Rust ``CreditState::default()`` (``0.0``).
-        coupon_due : float, optional
-            Coupon amount due at the decision date. Defaults to Rust ``CreditState::default()`` (``0.0``).
-        asset_value : float, optional
-            Firm asset value for structural/toggle models.
+        params : CreditState
+            A tagged ``feature`` record with a nonempty definition in ``basis``,
+            observed ``value`` and ``variable`` of ``hazard_rate`` (annual decimal),
+            ``leverage`` (debt divided by assets) or ``distance_to_default``
+            (signed, with measure and horizon identified by the caller).
+            An ``equity_comparison`` record supplies positive ``asset_value``
+            and ``debt`` and nonnegative ``cash_outflow`` and ``pik_addition``.
 
         Raises
         ------
         ValueError
-            If any supplied value is non-finite (JSON cannot carry ``NaN`` or
-            infinities).
+            If fields are missing or unexpected, the feature lacks a basis,
+            an amount is invalid, or a hazard or leverage level is negative.
         """
         ...
 
@@ -100,111 +92,19 @@ class CreditState:
         Examples
         --------
         >>> from finstack_quant.models.credit import CreditState
-        >>> state = CreditState(hazard_rate=0.02, leverage=4.0)
-        >>> restored = CreditState.from_json(state.to_json())
-        >>> (restored.hazard_rate, restored.leverage)
-        (0.02, 4.0)
+        >>> state = CreditState({
+        ...     "type": "feature",
+        ...     "variable": "leverage",
+        ...     "value": 0.8,
+        ...     "basis": "issuer debt / assets",
+        ... })
+        >>> CreditState.from_json(state.to_json()).to_json() == state.to_json()
+        True
 
         Raises
         ------
         ValueError
             If ``json`` is malformed or does not match the serialized schema.
-        """
-        ...
-
-    @property
-    def hazard_rate(self) -> float:
-        """
-        Instantaneous default intensity at this observation.
-
-        Returns
-        -------
-        float
-            Annualized hazard rate as a decimal.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def distance_to_default(self) -> float | None:
-        """
-        Structural distance-to-default.
-
-        Returns
-        -------
-        float or None
-            Distance in standard deviations, or ``None`` when unavailable.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def leverage(self) -> float:
-        """
-        Leverage ratio (debt / assets).
-
-        Returns
-        -------
-        float
-            Leverage ratio.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def accreted_notional(self) -> float:
-        """
-        Accreted (PIK-augmented) notional outstanding.
-
-        Returns
-        -------
-        float
-            Outstanding notional.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def coupon_due(self) -> float:
-        """
-        Cash coupon amount due at this decision date.
-
-        Returns
-        -------
-        float
-            Coupon amount.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def asset_value(self) -> float | None:
-        """
-        Fair value of the firm's assets.
-
-        Returns
-        -------
-        float or None
-            Asset value, or ``None`` when unavailable.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -349,44 +249,67 @@ class ToggleExerciseModel(_FactoryOnly):
         ...
 
     @staticmethod
-    def optimal(
-        nested_paths: int,
-        asset_vol: float,
-        risk_free_rate: float,
-        horizon: float,
-    ) -> ToggleExerciseModel:
-        """
-        Create an optimal exercise model comparing common-path undiscounted payoff sums.
+    def equity_comparison(params: EquityComparisonParams) -> ToggleExerciseModel:
+        """Build a paired equity comparison for one eligible coupon.
 
         Parameters
         ----------
-        nested_paths : int
-            Number of nested Monte Carlo paths for the inner optimization.
-        asset_vol : float
-            Asset volatility as a decimal.
-        risk_free_rate : float
-            Risk-free rate as a decimal.
-        horizon : float
-            Exercise horizon in years.
+        params : EquityComparisonParams
+            Supply positive integer ``paths``, ``steps``, and ``work_budget``,
+            positive ``horizon`` in years, annual decimal ``asset_vol`` and
+            continuously compounded ``risk_free_rate``. Supply ``seed`` and
+            ``stream`` as unsigned 64-bit decimal strings.
 
         Returns
         -------
         ToggleExerciseModel
-            Optimal exercise specification.
+            A discretely monitored GBM rule using common draws in path-major order.
 
         Raises
         ------
         ValueError
-            If ``nested_paths`` is zero, a rate is non-finite, ``asset_vol`` is
-            negative or non-finite, or ``horizon`` is not finite and positive.
+            If controls are missing, invalid or non-finite, volatility is
+            negative, paths times steps exceeds the work budget, or the
+            time grid exceeds 512,000,000 bytes.
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.models.credit import ToggleExerciseModel
-        >>> model = ToggleExerciseModel.optimal(100, 0.3, 0.05, 1.0)
-        >>> json.loads(model.to_json())["optimal_exercise"]["nested_paths"]
-        100
+        >>> rule = ToggleExerciseModel.equity_comparison({
+        ...     "paths": 32,
+        ...     "steps": 4,
+        ...     "work_budget": 128,
+        ...     "horizon": 1.0,
+        ...     "asset_vol": 0.2,
+        ...     "risk_free_rate": 0.03,
+        ...     "seed": "42",
+        ...     "stream": "7",
+        ... })
+        >>> rule.kind
+        'equity_comparison'
+        """
+        ...
+
+    def compare_equity(self, state: CreditState) -> EquityDecision:
+        """Measure the difference in terminal equity between the two actions.
+
+        Parameters
+        ----------
+        state : CreditState
+            Both eligible coupon actions and positive firm assets and modeled debt.
+
+        Returns
+        -------
+        EquityDecision
+            Election, undiscounted mean PIK minus cash equity in the supplied
+            currency, origin breach flags and exact replay controls.
+
+        Raises
+        ------
+        ValueError
+            If the rule or state is incompatible or a required amount is unresolved.
+        RuntimeError
+            If grid construction, accumulation or normal generation fails.
         """
         ...
 
@@ -424,30 +347,30 @@ class ToggleExerciseModel(_FactoryOnly):
         """
         ...
 
-    def should_pik(self, state: CreditState, u: float) -> bool:
-        """
-        Whether the rule elects PIK for ``state`` given one uniform draw.
+    def should_pik(self, state: CreditState, u: float | None = None) -> bool:
+        """Determine the single-coupon election, with cash on exact ties.
 
         Parameters
         ----------
         state : CreditState
-            Observed credit state at the decision date.
-        u : float
-            Uniform draw in ``[0, 1)``; ignored by threshold rules, used as the
-            Bernoulli draw by stochastic rules (PIK when ``u`` is below the
-            logistic probability). Optimal-exercise rules run their nested
-            simulation with a seed derived from ``u``, so equal draws give equal
-            decisions.
+            Observed feature on its named basis or the two eligible actions.
+        u : float, optional
+            Required uniform in ``[0, 1)`` for the stochastic rule. Threshold
+            rules ignore it. Omit it for an equity comparison.
 
         Returns
         -------
         bool
-            ``True`` when the coupon is paid in kind.
+            True when the issuer elects PIK under this model.
 
         Raises
         ------
+        TypeError
+            If a supplied draw is a Boolean or lacks a real numeric value.
+        ValueError
+            If the observation, draw or required arithmetic is invalid.
         RuntimeError
-            If the nested Monte Carlo model cannot produce a finite normal draw.
+            If grid construction, accumulation or normal generation fails.
         """
         ...
 
@@ -469,7 +392,7 @@ class ToggleExerciseModel(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or the optimal exercise settings have
+            If the payload is malformed or the equity comparison settings have
             fewer than one path, negative volatility, a nonpositive horizon,
             or a non-finite rate, volatility or horizon.
 
@@ -509,7 +432,7 @@ class ToggleExerciseModel(_FactoryOnly):
         Returns
         -------
         str
-            One of ``"threshold"``, ``"stochastic"`` or ``"optimal_exercise"`` —
+            One of ``"threshold"``, ``"stochastic"`` or ``"equity_comparison"`` —
             the canonical serde tag, so it also names the single key in the
             ``to_json`` payload.
 
@@ -530,8 +453,7 @@ class ToggleExerciseModel(_FactoryOnly):
             Mapping whose keys depend on ``kind``: ``state_variable`` /
             ``threshold`` / ``direction`` for a threshold rule,
             ``state_variable`` / ``intercept`` / ``sensitivity`` for a
-            stochastic one, and the nested-Monte-Carlo settings for optimal
-            exercise.
+            stochastic one, and the paired simulation controls for equity comparison.
 
         Notes
         -----

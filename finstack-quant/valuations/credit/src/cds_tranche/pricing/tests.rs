@@ -541,15 +541,16 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
 fn test_conditional_default_probability() {
     let model = CdsTranchePricer::new();
     let correlation = 0.30;
-    let default_threshold = standard_normal_inv_cdf(0.05).expect("valid probability"); // 5% default probability
+    let default_threshold = model
+        .copula_spec
+        .prepare_marginal(0.05)
+        .expect("valid probability"); // 5% default probability
 
     let conditional = |factor: f64| {
-        model.conditional_default_prob_copula(
-            model.copula(),
-            default_threshold,
-            &[factor],
-            correlation,
-        )
+        model
+            .copula()
+            .conditional_default_prob_prepared(default_threshold, &[factor], correlation)
+            .expect("valid copula inputs")
     };
 
     // Test with market factor = 0 (should be reasonable value close to original default prob)
@@ -1427,7 +1428,10 @@ fn test_smooth_correlation_boundary_c1_at_seams() {
 #[test]
 fn test_conditional_default_probability_is_bounded_at_smoothed_correlations() {
     let model = CdsTranchePricer::new();
-    let default_threshold = standard_normal_inv_cdf(0.05).expect("valid probability"); // 5% unconditional default prob
+    let default_threshold = model
+        .copula_spec
+        .prepare_marginal(0.05)
+        .expect("valid probability"); // 5% unconditional default prob
 
     // Pricing passes every base correlation through the smooth boundary
     // before the copula conditional, including degenerate inputs.
@@ -1437,12 +1441,10 @@ fn test_conditional_default_probability_is_bounded_at_smoothed_correlations() {
     for &correlation in &correlations {
         let smoothed = model.smooth_correlation_boundary(correlation);
         for &market_factor in &market_factors {
-            let prob = model.conditional_default_prob_copula(
-                model.copula(),
-                default_threshold,
-                &[market_factor],
-                smoothed,
-            );
+            let prob = model
+                .copula()
+                .conditional_default_prob_prepared(default_threshold, &[market_factor], smoothed)
+                .expect("valid copula inputs");
             assert!(
                 (0.0..=1.0).contains(&prob),
                 "conditional prob should be finite in [0,1]: got {} for ρ={}, Z={}",
@@ -2341,7 +2343,7 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
 fn homogeneous_path_returns_finite_loss_at_zero_default_probability() {
     let pricer = CdsTranchePricer::new();
     for invalid in [-1e-15, f64::NAN, 1.01] {
-        assert!(pricer.default_threshold_for_copula(invalid).is_err());
+        assert!(pricer.copula_spec.prepare_marginal(invalid).is_err());
     }
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("date");
 

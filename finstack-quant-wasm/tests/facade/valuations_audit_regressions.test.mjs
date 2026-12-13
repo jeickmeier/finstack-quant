@@ -432,7 +432,7 @@ test('commodity MC diagnostics survive serialization and position scaling', () =
   assert.equal(details.seed, '42');
   assert.equal(details.time_grid.length, 253);
   assert.equal(details.time_grid[0], 0);
-  assert.equal(details.antithetic || details.sobol || details.brownian_bridge, false);
+  assert.equal(details.sampling.type, 'independent');
   instrument.instrument.spec.quantity *= 10;
   const scaled = run();
   assert.ok(Math.abs(Number(scaled.value.amount) / Number(base.value.amount) - 10) < 1e-10);

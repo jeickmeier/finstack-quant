@@ -8,7 +8,7 @@ use super::{
 };
 use crate::correlation::CopulaSpec;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
-use finstack_quant_core::wire::NonNegativeF64Wire;
+use finstack_quant_core::wire::{ClosedUnitIntervalF64Wire, NonNegativeF64Wire};
 use serde::Deserialize;
 
 /// Stochastic default model specification.
@@ -26,11 +26,15 @@ pub enum StochasticDefaultSpec {
     ///
     /// Uses Li (2000) framework with specified copula.
     Copula {
-        /// Base annual CDR
+        /// Unconditional annual default probability in [0, 1].
+        #[serde(deserialize_with = "deserialize_unit_interval")]
+        #[schemars(with = "ClosedUnitIntervalF64Wire")]
         base_cdr: f64,
         /// Copula specification
         copula_spec: CopulaSpec,
-        /// Asset correlation
+        /// Latent asset correlation in [0, 1].
+        #[serde(deserialize_with = "deserialize_unit_interval")]
+        #[schemars(with = "ClosedUnitIntervalF64Wire")]
         correlation: f64,
     },
 
@@ -66,6 +70,12 @@ pub enum StochasticDefaultSpec {
     },
 }
 
+fn deserialize_unit_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<f64, D::Error> {
+    ClosedUnitIntervalF64Wire::deserialize(deserializer).map(ClosedUnitIntervalF64Wire::into_inner)
+}
+
 fn deserialize_base_hazard<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<f64, D::Error> {
@@ -84,20 +94,29 @@ impl Default for StochasticDefaultSpec {
 
 impl StochasticDefaultSpec {
     /// Create a copula-based default spec with Gaussian copula.
+    ///
+    /// # Arguments
+    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
+    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
     pub fn gaussian_copula(base_cdr: f64, correlation: f64) -> Self {
         StochasticDefaultSpec::Copula {
-            base_cdr: base_cdr.clamp(0.0, 1.0),
+            base_cdr,
             copula_spec: CopulaSpec::Gaussian,
-            correlation: correlation.clamp(0.0, 0.99),
+            correlation,
         }
     }
 
     /// Create a copula-based default spec with Student-t copula.
+    ///
+    /// # Arguments
+    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
+    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
+    /// * `degrees_of_freedom` - Shared Student-t scale degrees of freedom in (2, 1e8].
     pub fn student_t_copula(base_cdr: f64, correlation: f64, degrees_of_freedom: f64) -> Self {
         StochasticDefaultSpec::Copula {
-            base_cdr: base_cdr.clamp(0.0, 1.0),
+            base_cdr,
             copula_spec: CopulaSpec::StudentT { degrees_of_freedom },
-            correlation: correlation.clamp(0.0, 0.99),
+            correlation,
         }
     }
 
@@ -238,6 +257,23 @@ mod tests {
 
         let model = spec.build().expect("valid Gaussian copula spec");
         assert!(model.is_some());
+    }
+
+    #[test]
+    fn restored_copula_rates_match_build_bounds() {
+        let valid = StochasticDefaultSpec::gaussian_copula(0.02, 0.2);
+        for field in ["base_cdr", "correlation"] {
+            for value in [-0.01, 0.0, 1.0, 1.01] {
+                let mut wire = serde_json::to_value(&valid).unwrap();
+                wire[field] = serde_json::json!(value);
+                let restored = serde_json::from_value::<StochasticDefaultSpec>(wire);
+                if (0.0..=1.0).contains(&value) {
+                    assert!(restored.unwrap().build().is_ok());
+                } else {
+                    assert!(restored.is_err(), "{field}={value}");
+                }
+            }
+        }
     }
 
     #[test]

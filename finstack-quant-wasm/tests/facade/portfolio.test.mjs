@@ -1078,6 +1078,7 @@ const PARAMETRIC_VAR_95 = -0.30150665010511113;
 const parametric = (extra = {}, source = {}) =>
   models.factor.risk.positionRiskReport({
     position_ids: VAR_IDS,
+    confidence: 0.95,
     source: { kind: 'parametric', weights: VAR_WEIGHTS, covariance: VAR_COVARIANCE, ...source },
     ...extra,
   });
@@ -1091,7 +1092,6 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
   assert.deepEqual(Object.keys(decomposition).sort(), DECOMPOSITION_KEYS);
   assert.deepEqual(Object.keys(decomposition.var_contributions[0]).sort(), VAR_ROW_KEYS);
   assert.deepEqual(Object.keys(decomposition.es_contributions[0]).sort(), ES_ROW_KEYS);
-  // Omitted confidence resolves to the Rust `parametric_95()` preset.
   assert.equal(decomposition.confidence, 0.95);
   assert.equal(decomposition.method, 'parametric');
   assert.equal(decomposition.n_positions, 2);
@@ -1102,7 +1102,7 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
   assert.ok(Math.abs(shares[0] + shares[1] - 1) < 1e-12);
 
   const explicit = parametric(
-    { confidence: 0.99, budget: { targets: [0.5, 0.5] } },
+    { confidence: 0.99, budget: { targets: [0.5, 0.5], utilization_threshold: 1.2 } },
     { compute_incremental: true }
   );
   assert.equal(explicit.decomposition.confidence, 0.99);
@@ -1111,13 +1111,27 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
 });
 
 test('models.factor.risk.positionRiskReport decodes non-finite budget utilization as Infinity', () => {
-  const report = parametric({ budget: { targets: [1.0, 0.0] } });
+  const report = parametric({ budget: { targets: [1.0, 0.0], utilization_threshold: 1.2 } });
   assert.equal(report.budget.positions[1].utilization, Number.POSITIVE_INFINITY);
 });
 
+test('historical risk preserves offsetting positions and equally weighted ties', () => {
+  const a = [1e16, -1e16 + 2, ...Array(38).fill(0)];
+  const { decomposition } = models.factor.risk.positionRiskReport({
+    position_ids: ['a', 'fee', 'b'],
+    confidence: 0.95,
+    source: { kind: 'historical', pnls: [a, Array(40).fill(-1), a.map((v) => -v)] },
+  });
+  assert.equal(decomposition.portfolio_var, -1);
+  assert.equal(decomposition.portfolio_es, -1);
+  assert.deepEqual(
+    decomposition.es_contributions.map((row) => row.component_es),
+    [0.05, -1, -0.05]
+  );
+});
+
 test('models.factor.risk.positionRiskReport returns historical ES rows and stress and takes position-major P&L only', () => {
-  // (1 - confidence) * n_scenarios must be at least 1 to resolve the tail, so
-  // 0.9 confidence needs >= 10 scenarios per position.
+  // Two observations of mass at 90% confidence require at least 20 rows.
   const scenarios = 20;
   const pnls = [
     Array.from({ length: scenarios }, (_, i) => i - scenarios / 2),
@@ -1136,13 +1150,13 @@ test('models.factor.risk.positionRiskReport returns historical ES rows and stres
   assert.equal(decomposition.es_contributions.length, 2);
   assert.equal(decomposition.euler_residual, null);
   assert.deepEqual(report.stress, models.factor.risk.buildStressAttribution(VAR_IDS, pnls, 0.9));
-  // Omitted confidence resolves to the Rust `historical_95()` preset (two
-  // tail scenarios need at least 40 at 95%).
+  // Two observations of tail mass require at least 40 scenarios at 95%.
   const longer = [
     Array.from({ length: 40 }, (_, i) => i - 20),
     Array.from({ length: 40 }, (_, i) => (i - 20) / 2),
   ];
-  assert.equal(historical(longer).decomposition.confidence, 0.95);
+  assert.throws(() => historical(longer));
+  assert.equal(historical(longer, 0.95).decomposition.confidence, 0.95);
   // A scenario-major (20 x 2) matrix is rejected in both hosts.
   const scenarioMajor = pnls[0].map((value, i) => [value, pnls[1][i]]);
   assert.throws(

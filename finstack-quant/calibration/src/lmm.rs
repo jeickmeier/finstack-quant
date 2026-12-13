@@ -60,8 +60,8 @@
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_models::closed_form::black_call;
-use finstack_quant_models::volatility::implied_vol_black;
+use finstack_quant_models::closed_form::black76_price;
+use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
 use finstack_quant_valuations_rates::swaption::BermudanSwaption;
 use finstack_quant_valuations_rates::swaption::BermudanSwaptionLmmPricer;
 
@@ -91,6 +91,8 @@ struct RebonatoFactors {
     /// Unshifted forward swap rate `S = Σ w_i F_i`.
     swap_rate: f64,
     /// Shifted basket level `S + d = Σ w_i (F_i + d_i)`.
+    shift: f64,
+    #[cfg(test)]
     shifted_level: f64,
 }
 
@@ -129,11 +131,13 @@ fn rebonato_factors(slice: &CoTerminalSlice<'_>) -> Option<RebonatoFactors> {
     // Black → displaced vol conversion.
     let mut weights = vec![0.0_f64; n];
     let mut basket = 0.0_f64;
+    let mut shift = 0.0_f64;
     let mut swap_rate = 0.0_f64;
     for k in 0..n {
         let w = slice.accrual_factors[k] * df[k + 1] / annuity;
         weights[k] = w;
         swap_rate += w * slice.initial_forwards[k];
+        shift += w * slice.displacements[k];
         basket += w * (slice.initial_forwards[k] + slice.displacements[k]);
     }
     if !(basket.is_finite()) || basket <= 1e-12 {
@@ -159,6 +163,8 @@ fn rebonato_factors(slice: &CoTerminalSlice<'_>) -> Option<RebonatoFactors> {
     Some(RebonatoFactors {
         shape_factor: r_sq.sqrt(),
         swap_rate,
+        shift,
+        #[cfg(test)]
         shifted_level: basket,
     })
 }
@@ -180,44 +186,54 @@ fn rebonato_factors(slice: &CoTerminalSlice<'_>) -> Option<RebonatoFactors> {
 ///
 /// # Returns
 ///
-/// Returns `None` for invalid expiry or volatility, a degenerate swap, or an
+/// Returns an error for invalid expiry or volatility, a degenerate swap, or an
 /// ATM premium that cannot be converted to a positive finite loading scale.
 fn calibrate_base_vol(
     factors: &RebonatoFactors,
     market_swaption_vol: f64,
     expiry: f64,
-) -> Option<f64> {
+) -> Result<f64> {
     if !market_swaption_vol.is_finite()
         || market_swaption_vol <= 0.0
         || !expiry.is_finite()
         || expiry <= 0.0
     {
-        return None;
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM requires a positive finite expiry, swap rate, shape and market volatility".into(),
+        ));
     }
     let shape_factor = factors.shape_factor;
     if shape_factor <= 1e-12 || factors.swap_rate <= 1e-12 {
-        return None;
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM requires a positive finite expiry, swap rate, shape and market volatility".into(),
+        ));
     }
-    let displaced_vol = if factors.swap_rate == factors.shifted_level {
+    let displaced_vol = if factors.shift == 0.0 {
         market_swaption_vol
     } else {
-        let premium = black_call(
+        let premium = black76_price(
             factors.swap_rate,
             factors.swap_rate,
             market_swaption_vol,
             expiry,
-        );
-        implied_vol_black(
-            premium,
-            factors.shifted_level,
-            factors.shifted_level,
+            finstack_quant_models::types::OptionType::Call,
+        )?;
+        let model = OptionModel::ShiftedBlack {
+            forward: factors.swap_rate,
+            strike: factors.swap_rate,
+            shift: factors.shift,
             expiry,
-            true,
-        )
-        .ok()?
+            is_call: true,
+        };
+        implied_vol(
+            &model,
+            premium,
+            &IvControls::new(20.0, 1e-14, 150, 0.0, 1e-9)?,
+        )?
     };
     let base_vol = displaced_vol / shape_factor;
-    (base_vol.is_finite() && base_vol > 0.0).then_some(base_vol)
+    finstack_quant_core::validation::validate_f64_positive(base_vol, "LMM base volatility")?;
+    Ok(base_vol)
 }
 
 /// Calibrate the explicit flat LMM loading scale for a Bermudan swaption.
@@ -319,12 +335,7 @@ pub fn calibrate_bermudan_lmm_base_vol(
     // Black premiums depend on total variance. Preserve the market premium
     // when the surface volatility is annualized on a different clock.
     let market_vol = quote * (source_time / expiry).sqrt();
-    calibrate_base_vol(&factors, market_vol, expiry).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "LMM calibration for '{}' is degenerate at expiry {expiry} and swap rate {}",
-            swaption.id, factors.swap_rate
-        ))
-    })
+    calibrate_base_vol(&factors, market_vol, expiry)
 }
 
 #[cfg(test)]
@@ -436,14 +447,25 @@ mod tests {
 
     fn implied_swaption_vol(slice: &CoTerminalSlice<'_>, base_vol: f64, expiry: f64) -> f64 {
         let factors = rebonato_factors(slice).expect("factors");
-        let premium = black_call(
+        let premium = black76_price(
             factors.shifted_level,
             factors.shifted_level,
             base_vol * factors.shape_factor,
             expiry,
-        );
-        implied_vol_black(premium, factors.swap_rate, factors.swap_rate, expiry, true)
-            .expect("Black equivalent of displaced premium")
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
+        implied_vol(
+            &OptionModel::Black76 {
+                forward: factors.swap_rate,
+                strike: factors.swap_rate,
+                expiry,
+                is_call: true,
+            },
+            premium,
+            &IvControls::new(20.0, 1e-14, 150, 0.0, 1e-9).expect("controls"),
+        )
+        .expect("Black equivalent of displaced premium")
     }
 
     #[test]
@@ -608,18 +630,22 @@ mod tests {
         assert_eq!(params.tenors[0], 10.0);
         assert!((params.initial_forwards[0] - 0.005).abs() < 1e-14);
         assert!((params.displacements[0] - 0.005).abs() < 1e-14);
-        let model_premium = black_call(
+        let model_premium = black76_price(
             params.initial_forwards[0] + params.displacements[0],
             params.initial_forwards[0] + params.displacements[0],
             base_vol,
             params.tenors[0],
-        );
-        let market_premium = black_call(
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
+        let market_premium = black76_price(
             params.initial_forwards[0],
             params.initial_forwards[0],
             0.50,
             params.tenors[0],
-        );
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
         assert!(
             (model_premium - market_premium).abs() < 1e-14,
             "conversion must preserve the canonical Black premium: model={model_premium}, market={market_premium}"
@@ -673,14 +699,22 @@ mod tests {
                 loading_shapes: &params.vol_values[0],
             })
             .expect("actual calibrated loadings");
-            let model_premium = black_call(
+            let model_premium = black76_price(
                 factors.shifted_level,
                 factors.shifted_level,
                 factors.shape_factor,
                 expiry,
-            );
-            let market_premium =
-                black_call(factors.swap_rate, factors.swap_rate, SURFACE_VOL, expiry);
+                finstack_quant_models::types::OptionType::Call,
+            )
+            .expect("valid option inputs");
+            let market_premium = black76_price(
+                factors.swap_rate,
+                factors.swap_rate,
+                SURFACE_VOL,
+                expiry,
+                finstack_quant_models::types::OptionType::Call,
+            )
+            .expect("valid option inputs");
             assert!((model_premium - market_premium).abs() < 1e-14);
         }
     }
@@ -931,7 +965,7 @@ mod tests {
                 0.0,
                 1.0
             )
-            .is_none()
+            .is_err()
         );
         assert!(
             super::calibrate_base_vol(
@@ -939,7 +973,7 @@ mod tests {
                 -0.1,
                 1.0
             )
-            .is_none()
+            .is_err()
         );
         for expiry in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(
@@ -948,7 +982,7 @@ mod tests {
                     0.2,
                     expiry
                 )
-                .is_none()
+                .is_err()
             );
         }
     }
@@ -985,13 +1019,22 @@ mod tests {
             (base_vol - instantaneous_base).abs() > 1e-4,
             "finite-expiry premium matching must differ from the instantaneous approximation"
         );
-        let market_premium = black_call(factors.swap_rate, factors.swap_rate, market_vol, expiry);
-        let model_premium = black_call(
+        let market_premium = black76_price(
+            factors.swap_rate,
+            factors.swap_rate,
+            market_vol,
+            expiry,
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
+        let model_premium = black76_price(
             factors.shifted_level,
             factors.shifted_level,
             base_vol * factors.shape_factor,
             expiry,
-        );
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
         assert!(
             (model_premium - market_premium).abs() < 1e-14,
             "model premium {model_premium} must match market premium {market_premium}"

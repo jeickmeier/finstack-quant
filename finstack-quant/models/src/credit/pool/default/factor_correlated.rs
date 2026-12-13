@@ -34,7 +34,7 @@ impl FactorCorrelatedDefault {
 impl StochasticDefault for FactorCorrelatedDefault {
     fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> finstack_quant_core::Result<f64> {
         let base_mdr = self.base_spec.mdr(seasoning)?;
-        if base_mdr <= f64::EPSILON {
+        if base_mdr == 0.0 {
             return Ok(0.0);
         }
 
@@ -55,7 +55,7 @@ impl StochasticDefault for FactorCorrelatedDefault {
 
     fn expected_mdr(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
         let base_mdr = self.base_spec.mdr(seasoning)?;
-        if base_mdr <= f64::EPSILON {
+        if base_mdr == 0.0 {
             return Ok(0.0);
         }
         let sigma = (self.factor_loading * self.cdr_volatility).abs();
@@ -75,6 +75,16 @@ impl StochasticDefault for FactorCorrelatedDefault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_loading_preserves_small_positive_defaults() {
+        let base = DefaultModelSpec::constant_cdr(1e-15);
+        let monthly = base.mdr(1).unwrap();
+        assert!((monthly * 12.0 / 1e-15 - 1.0).abs() < 2e-15);
+        let model = FactorCorrelatedDefault::new(base, 0.0, 0.4).unwrap();
+        assert_eq!(model.conditional_mdr(1, &[-3.0]).unwrap(), monthly);
+        assert_eq!(model.expected_mdr(1).unwrap(), monthly);
+    }
 
     #[test]
     fn expected_mdr_matches_conditional_log_normal_mean_including_cap() {

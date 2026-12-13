@@ -2906,6 +2906,7 @@ export interface CashflowsNamespace {
    * @param annual - Finite annual mortality as a decimal in `[0, 1]` (CPR or CDR); no calendar day-count adjustment applies.
    * @returns Monthly mortality as a decimal; zero and one map to themselves.
    * @throws If `annual` is not a number (kind `invalid_type`), is non-finite, or lies outside `[0, 1]` (kind `validation`).
+   * A `computation` error means the positive monthly rate is too small to represent.
    */
   readonly annualToMonthly: typeof wasm.annualToMonthly;
   /**
@@ -3880,6 +3881,20 @@ export interface FeaturesNamespace {
  * ```
  */
 export interface ModelsCorrelationNamespace {
+  /**
+   * Check the numeric fields for one credit exposure.
+   * @param input - One obligor as an object or JSON text. Use a common-currency notional, decimal default probability and LGD, and an array of systematic factor loadings.
+   * @returns The finite exposure. The simulator checks identity, ranges and factor dimensions.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly creditExposure: typeof wasm.creditExposure;
+  /**
+   * Check the numeric controls for a portfolio loss simulation.
+   * @param input - Settings as an object or JSON text with a path count, decimal-string seed, fractional confidence, copula and optional zero-based recovery factor index.
+   * @returns The parsed settings. The simulator checks the budget, confidence range and recovery compatibility.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly portfolioLossConfig: typeof wasm.portfolioLossConfig;
   readonly CopulaSpec: typeof wasm.CopulaSpec;
   readonly Copula: typeof wasm.Copula;
   readonly RecoverySpec: typeof wasm.RecoverySpec;
@@ -3964,9 +3979,11 @@ export interface ModelsCorrelationNamespace {
   /**
    * Simulate the portfolio credit-loss distribution under a factor copula.
    *
-   * Paths use the deterministic path-indexed Philox scheme, so equal inputs
-   * give equal losses in every host.
-   * @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text; all in one currency.
+   * Philox streams depend on role and literal identity. Reordering exposures,
+   * adding a zero exposure or changing recovery preserves default draws.
+   * IDs must be unique nonempty strings with no surrounding whitespace.
+   * Use a Gaussian or Student-t copula. Losses accumulate in UTF-8 ID order.
+   * @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text, all in one currency. The exact sum of squared binary64 loadings per name must be at most one.
    * @param config - `PortfolioLossConfig` object or JSON: `num_paths` (1 to `maxPortfolioLossPaths()`), `seed`, `confidence` in `(0, 1)` and `copula` (a `CopulaSpec` in JSON form, for example `CopulaSpec.gaussian().toJson()` parsed).
    * @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, each defaulted name uses its sampled recovery. Stochastic recovery with nonzero systematic loading requires `config.recovery_factor_index` to select the zero-based raw Gaussian coordinate, including for Student-t. Omit this index for constant or independent severity.
    * @returns The simulated `PortfolioLossResult` handle.
@@ -4021,6 +4038,13 @@ export interface ModelsCreditLgdNamespace {
    */
   readonly seniorityRecoveryStats: typeof wasm.seniorityRecoveryStats;
   /**
+   * Validate one collateral piece for workout recovery.
+   * @param piece - Object or JSON text with a collateral type such as `real_estate`, finite nonnegative `book_value` in the claim currency and a fractional `haircut` in [0, 1].
+   * @returns The checked piece in canonical wire form.
+   * @throws FinstackError for unknown types, missing or extra fields or invalid amounts or haircuts.
+   */
+  readonly collateralPiece: typeof wasm.collateralPiece;
+  /**
    * Net liquidation value of a collateral piece after its haircut.
    *
    * Twin of the Rust `CollateralPiece::liquidation_value` and the Python
@@ -4053,26 +4077,21 @@ export interface ModelsCreditLgdNamespace {
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const hurdle = models.credit.liabilityManagement.tenderRecommendationHurdle();
- * console.log(hurdle); // 1.02
+ * const usd = (amount: string) => ({ amount, currency: "USD" as const });
+ * const comparison = models.credit.liabilityManagement.analyzeExchangeOffer({
+ *   position_id: "loan-42", valuation_date: "2026-03-31", exchange_type: "discount",
+ *   holdout_pv: usd("45"), replacement_claims_pv: usd("80"), tender_cash_pv: usd("2"),
+ *   equity_pv: usd("0"), minimum_gain: usd("1"), old_par: usd("100")
+ * });
+ * console.log(comparison.pv_gain.amount); // "37"
  * ```
  */
 export interface ModelsCreditLiabilityManagementNamespace {
   /**
-   * Compare hold-versus-tender economics for a distressed exchange offer.
-   *
-   * Returns an object with `exchange_type`, `old_npv`, `new_npv`,
-   * `consent_fee`, `equity_sweetener_value`, `tender_total`, `delta_npv`,
-   * `breakeven_recovery` and `tender_recommended`. Tendering is recommended
-   * only when the total consideration exceeds the hold-out value by more than
-   * 2%.
-   * @param offer - `ExchangeOffer` object or JSON text: `old_pv`, `new_pv`, `consent_fee` and `equity_sweetener_value` (non-negative, one monetary unit) and `exchange_type` (`par_for_par`, `discount`, `uptier` or `downtier`).
-   * @returns Tender total, NPV pickup, breakeven recovery, and recommendation.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the offer is malformed, has an unknown
-   * field or structure, or any monetary input is negative or non-finite.
+   * Compare the present values of tendering and holding out for the same claim quantity.
+   * @param offer - Resolved holder position as accepted by `exchangeOffer`. Include each entitlement once and use zero for absent consideration.
+   * @returns The offer, exact tender PV, signed gain, break-even holdout PV and a strict gain-above-hurdle test. The uncapped ratio of tender PV to old face is null without old par.
+   * @throws FinstackError for malformed fields, invalid amounts, mixed currencies or unrepresentable results.
    */
   readonly analyzeExchangeOffer: typeof wasm.analyzeExchangeOffer;
   /**
@@ -4090,12 +4109,12 @@ export interface ModelsCreditLiabilityManagementNamespace {
    */
   readonly lmeTerms: typeof wasm.lmeTerms;
   /**
-   * Minimum NPV ratio at which a tender is recommended. Twin of the Rust and
-   * Python constant `TENDER_RECOMMENDATION_HURDLE`: a holder is advised to
-   * tender when the tender NPV exceeds `old_npv` times this hurdle.
-   * @returns The dimensionless hurdle multiple.
+   * Check the resolved values for one holder position before comparing alternatives.
+   * @param offer - An object or JSON text with a nonblank `position_id`, ISO `valuation_date`, `exchange_type` and same-currency Money fields. Supply exact decimal strings for the nonnegative holdout, replacement, separate cash, equity and minimum gain amounts. Optional `old_par` must be positive.
+   * @returns The checked offer with canonical Money amounts including the caller's hurdle.
+   * @throws FinstackError for malformed fields, invalid amounts, mixed currencies or unrepresentable totals.
    */
-  readonly tenderRecommendationHurdle: typeof wasm.tenderRecommendationHurdle;
+  readonly exchangeOffer: typeof wasm.exchangeOffer;
 }
 
 /**
@@ -4146,6 +4165,13 @@ export interface ModelsCreditMigrationNamespace {
  * ```
  */
 export interface ModelsCreditPdNamespace {
+  /**
+   * Check one rating grade before assigning it to a scale.
+   * @param input - Grade object or JSON text with a label and finite decimal upper and central probabilities of default.
+   * @returns The parsed grade. The scale checks ranges and ordering when grades are assembled.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly masterScaleGrade: typeof wasm.masterScaleGrade;
   readonly MasterScale: typeof wasm.MasterScale;
   /**
    * Convert a point-in-time PD to through-the-cycle under the Vasicek single-factor model.
@@ -4210,6 +4236,13 @@ export interface ModelsCreditPdNamespace {
  * ```
  */
 export interface ModelsCreditRecoveryWaterfallNamespace {
+  /**
+   * Check one claim before allocating a recovery estate.
+   * @param input - Claim object or JSON text with ID, seniority, priority, cash amounts in one currency and a fractional collateral haircut. Omit collateral value or use null for unsecured claims.
+   * @returns The claim with finite amounts. The allocator checks ranges and priority constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly recoveryClaim: typeof wasm.recoveryClaim;
   /**
    * Allocate a bankruptcy estate across claims under the absolute priority rule.
    *
@@ -4279,6 +4312,41 @@ export interface ModelsCreditRecoveryWaterfallNamespace {
  * ```
  */
 export interface ModelsCreditScoringNamespace {
+  /**
+   * Check public manufacturing Altman Z inputs before scoring.
+   * @param input - Five decimal ratios as an object or JSON text, using market equity relative to total liabilities.
+   * @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly altmanZScoreInput: typeof wasm.altmanZScoreInput;
+  /**
+   * Check private manufacturing Altman Z prime inputs before scoring.
+   * @param input - Five decimal ratios as an object or JSON text, using book equity relative to total liabilities.
+   * @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly altmanZPrimeInput: typeof wasm.altmanZPrimeInput;
+  /**
+   * Check Altman Z double prime and emerging market inputs before scoring.
+   * @param input - Four decimal ratios as an object or JSON text, using book equity and excluding sales turnover.
+   * @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly altmanZDoublePrimeInput: typeof wasm.altmanZDoublePrimeInput;
+  /**
+   * Check Ohlson O inputs before scoring.
+   * @param input - Nine predictors as an object or JSON text, including log adjusted assets, decimal ratios and the two binary indicators.
+   * @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly ohlsonOScoreInput: typeof wasm.ohlsonOScoreInput;
+  /**
+   * Check Zmijewski probit inputs before scoring.
+   * @param input - Profitability, leverage and liquidity ratios as an object or JSON text, using decimals.
+   * @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+   */
+  readonly zmijewskiInput: typeof wasm.zmijewskiInput;
   /**
    * Original Altman (1968) Z-Score for publicly traded manufacturers.
    * @param input - `AltmanZScoreInput` object or JSON text: `working_capital_to_total_assets` (X1), `retained_earnings_to_total_assets` (X2), `ebit_to_total_assets` (X3), `market_equity_to_total_liabilities` (X4, market equity over book liabilities) and `sales_to_total_assets` (X5), all decimal ratios.
@@ -4382,6 +4450,20 @@ export interface ModelsCreditNamespace {
   readonly SimulatedPaths: typeof wasm.SimulatedPaths;
   readonly DynamicRecoverySpec: typeof wasm.DynamicRecoverySpec;
   readonly EndogenousHazardSpec: typeof wasm.EndogenousHazardSpec;
+  /**
+   * Validate one observed credit feature or two eligible coupon actions.
+   * @param params - A tagged feature with its nonempty basis and observed value, or positive assets and debt with separate nonnegative cash and PIK amounts in one currency.
+   * @returns The validated credit state in canonical wire form.
+   * @throws Error - Throws with kind `validation` for missing, unexpected or invalid inputs, and `TypeError` for malformed host data.
+   * @example
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const state = models.credit.creditState({ type: "feature", variable: "leverage", value: 0.8, basis: "debt / assets" });
+   * console.log(state.type);
+   * ```
+   */
+  readonly creditState: typeof wasm.creditState;
   readonly ToggleExerciseModel: typeof wasm.ToggleExerciseModel;
   readonly RatingFactorTable: typeof wasm.RatingFactorTable;
   /**
@@ -4435,7 +4517,6 @@ export interface ModelsFactorCreditNamespace {
   readonly LevelsAtDate: typeof wasm.LevelsAtDate;
   readonly PeriodDecomposition: typeof wasm.PeriodDecomposition;
   readonly FactorCovarianceForecast: typeof wasm.FactorCovarianceForecast;
-  readonly VolHorizon: typeof wasm.VolHorizon;
   /**
    * Decompose observed issuer spreads at a point in time into per-level factor
    * values and per-issuer residual adders.
@@ -4494,7 +4575,7 @@ export interface ModelsFactorCreditNamespace {
  * import init, { models } from "finstack-quant-wasm";
  * await init();
  * const report = models.factor.risk.positionRiskReport({
- *   position_ids: ["A", "B"],
+ *   position_ids: ["A", "B"], confidence: 0.95,
  *   source: { kind: "parametric", weights: [0.6, 0.4], covariance: [[0.04, 0.01], [0.01, 0.09]] },
  * });
  * console.log(report.decomposition.portfolio_var, report.stress); // ..., null
@@ -4512,8 +4593,8 @@ export interface ModelsFactorRiskNamespace {
    *
    * # Arguments
    *
-   * * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, an
-   *   optional `confidence` (decimal in `(0.5, 1)`, default 0.95), a `source`
+   * * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, a
+   *   required `confidence` (decimal in `(0.5, 1)`), a `source`
    *   tagged by `kind` (`{kind: "parametric", weights, covariance,
    *   compute_incremental}` with exposures in portfolio currency, an `n x n`
    *   covariance in position order and incremental VaR off by default, or
@@ -4525,10 +4606,10 @@ export interface ModelsFactorRiskNamespace {
    * # Errors
    *
    * Throws a `validation` error for a malformed request, an unknown field or
-   * kind, dimensions that disagree with the position ids, an invalid
+   * kind, blank or duplicate position identifiers, inconsistent dimensions, an invalid
    * covariance, too few scenarios for the tail, a confidence outside
    * `(0.5, 1)` or a malformed budget; `invalid_type` for a non-finite number.
-   * @param request - `PositionRiskRequest` object or JSON text: `position_ids`, an optional `confidence` (decimal in `(0.5, 1)`, default 0.95), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, target VaR shares in position order summing to ~1).
+   * @param request - `PositionRiskRequest` object or JSON text: `position_ids`, a required `confidence` (decimal in `(0.5, 1)`), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, target VaR shares in position order summing to ~1).
    * @returns `decomposition` (portfolio and per-position VaR/ES, losses negative), `budget` (`null` without a budget) and `stress` (`null` for a parametric source).
    */
   readonly positionRiskReport: typeof wasm.positionRiskReport;
@@ -4538,21 +4619,18 @@ export interface ModelsFactorRiskNamespace {
    * Returns the canonical `RiskBudgetResult` (the object Python's
    * `evaluate_risk_budget` returns): per-position `positions` rows,
    * `total_overbudget` and `has_breach`. Validation (array-length agreement,
-   * duplicate position-id rejection) and the default `utilizationThreshold`
-   * live in the canonical Rust `evaluate_risk_budget` /
-   * `DEFAULT_UTILIZATION_THRESHOLD` path shared with the Python binding.
+   * unique nonblank position identifiers and finite controls) is shared with Python.
    * @param positionIds - Position identifiers, one per budget row.
    * @param actualVar - Actual component VaR per position, in portfolio currency (loss-signed as the engine reports it).
    * @param targetVarShare - Target share of portfolio VaR per position; non-empty targets must sum to one.
    * @param portfolioVar - Total portfolio VaR used to convert risk-budget shares into absolute amounts.
-   * @param utilizationThreshold - Optional actual-to-target risk ratio that
-   *   flags a budget breach; omit for the Rust default of 1.2.
+   * @param utilizationThreshold - Positive actual-to-target risk ratio above which to flag a budget breach.
    *
    * # Errors
    *
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
    * `validation` error if actual or target arrays do not match the identifier
-   * count, a position id is duplicated, target shares are non-finite or outside
+   * count, a position ID is blank or duplicated, target shares are non-finite or outside
    * [0, 1], non-empty target shares do not sum to one within 0.05, risk inputs
    * are non-finite, the utilization threshold is non-finite or non-positive, or
    * nonzero component risk is paired with zero `portfolioVar`.
@@ -4567,7 +4645,7 @@ export interface ModelsFactorRiskNamespace {
    * VaR and the portfolio VaR from `decomp`. Rows keep the decomposition's order.
    * @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
    * @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
-   * @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
+   * @param utilizationThreshold - Positive actual-to-target ratio above which to flag a budget breach.
    * @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
    *
    * # Errors
@@ -4585,16 +4663,16 @@ export interface ModelsFactorRiskNamespace {
    * Returns the canonical `StressAttribution` (the object Python's
    * `build_stress_attribution` returns): the VaR threshold, the tail scenarios
    * and each position's average tail P&L and share of the tail loss.
-   * @param positionIds - Position identifiers, one per row of `positionPnls`.
+   * @param positionIds - Unique nonblank position identifiers, one per row of `positionPnls`.
    * @param positionPnls - Position-major P&L matrix as nested rows: one row per position, one column per scenario, in reporting-currency amounts.
-   * @param confidence - Optional tail confidence in `(0.5, 1)`; omitted or `null` defaults to 0.95.
-   * @returns The `StressAttribution` object.
+   * @param confidence - Required decimal tail confidence in `(0.5, 1)`.
+   * @returns Stress attribution with tail_mass in observations and each scenario weight, sharing fractional mass equally across boundary ties.
    *
    * # Errors
    *
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-   * `validation` error if the dimensions disagree, a P&L is non-finite,
-   * `confidence` is outside `(0.5, 1)`, or the tail holds no scenario.
+   * `validation` error if position IDs repeat, dimensions disagree, a P&L is non-finite,
+   * `confidence` is outside `(0.5, 1)`, or a nonempty book has less than two observations of tail mass.
    */
   readonly buildStressAttribution: typeof wasm.buildStressAttribution;
   /**
@@ -4606,7 +4684,7 @@ export interface ModelsFactorRiskNamespace {
    * # Errors
    *
    * Throws a `validation` error if `decomp` is malformed, and a `not_found`
-   * error if the position is not in the decomposition.
+   * error if the position is absent, or a validation error for blank, duplicate or mismatched identifiers.
    */
   readonly positionComponentVar: typeof wasm.positionComponentVar;
   /**
@@ -4656,11 +4734,39 @@ export interface ModelsFactorRiskNamespace {
    */
   readonly riskMeasureVar: typeof wasm.riskMeasureVar;
   /**
-   * Default utilization threshold of `evaluateRiskBudget`. Twin of the Rust and
-   * Python constant `DEFAULT_UTILIZATION_THRESHOLD`.
-   * @returns The threshold as a fraction of the risk budget.
+   * Set target shares and the breach ratio for a risk report.
+   * @param targets - Fractions of portfolio VaR in position order, summing to one for a nonempty book.
+   * @param utilizationThreshold - Positive actual-to-target ratio above which to flag a breach.
+   * @returns A finite risk budget. The report checks the economic constraints.
+   * @throws TypeError for malformed inputs and FinstackError for invalid numeric values.
    */
-  readonly defaultUtilizationThreshold: typeof wasm.defaultUtilizationThreshold;
+  readonly positionRiskBudget: typeof wasm.positionRiskBudget;
+  /**
+   * Prepare an explicit position allocation request for positionRiskReport.
+   * @param positionIds - Unique nonblank position identifiers in source row order.
+   * @param source - Parametric covariance or historical scenario P&Ls in the same order.
+   * @param confidence - One-sided loss confidence as a decimal strictly between 0.5 and 1.
+   * @param budget - Optional target shares with an explicit breach threshold. Omission skips the budget.
+   * @returns A finite report request. The report checks dimensions, confidence and budget constraints.
+   * @throws TypeError for malformed arguments and FinstackError for blank or duplicate identifiers, an invalid source, budget or numeric input.
+   */
+  readonly positionRiskRequest: typeof wasm.positionRiskRequest;
+  /**
+   * Prepare a historical source. The report checks matrix dimensions and tail coverage.
+   * @param pnls - Signed reporting-currency scenario P&Ls, one row per position.
+   * @returns The historical position risk source with finite observations.
+   * @throws TypeError for malformed inputs and FinstackError for invalid numeric observations.
+   */
+  readonly positionRiskSourceHistorical: typeof wasm.positionRiskSourceHistorical;
+  /**
+   * Prepare parametric position risk inputs. The report validates dimensions and covariance.
+   * @param weights - Signed weights or reporting-currency exposures in position order.
+   * @param covariance - Square matrix of return covariances, one row per position.
+   * @param computeIncremental - Whether to calculate leave-one-out VaR. Omission means false.
+   * @returns A finite parametric source for a position risk request.
+   * @throws TypeError for malformed arrays or a non-Boolean switch and FinstackError for invalid numeric inputs.
+   */
+  readonly positionRiskSourceParametric: typeof wasm.positionRiskSourceParametric;
 }
 
 /**
@@ -4731,7 +4837,7 @@ export interface ModelsFactorSchemaNamespace {
 export interface ModelsFactorNamespace {
   /**
    * Variance of one factor in a factor covariance matrix.
-   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @param factorId - Factor whose diagonal variance is requested; an unknown identifier returns 0.
    * @returns The factor's variance.
    *
@@ -4742,8 +4848,16 @@ export interface ModelsFactorNamespace {
    */
   readonly factorVariance: typeof wasm.factorVariance;
   /**
+   * Build a checked covariance matrix and infer its dimension from the factor IDs.
+   * @param factorIds - Unique factor identifiers in row and column order.
+   * @param data - Covariance over a common horizon in canonical bump units as nested square rows or flat row-major entries in factor order. Credit calibration uses one year and a forecast covers the requested year fraction.
+   * @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data.
+   * @throws TypeError for malformed arrays and FinstackError for invalid dimensions, duplicate IDs, nonfinite entries, asymmetry or failure of positive semidefiniteness.
+   */
+  readonly factorCovarianceMatrix: typeof wasm.factorCovarianceMatrix;
+  /**
    * Covariance between two factors in a factor covariance matrix.
-   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @param lhs - First factor identifier; an unknown identifier returns 0.
    * @param rhs - Second factor identifier; an unknown identifier returns 0.
    * @returns The covariance of the two factors.
@@ -4756,7 +4870,7 @@ export interface ModelsFactorNamespace {
   readonly factorCovariance: typeof wasm.factorCovariance;
   /**
    * Correlation between two factors in a factor covariance matrix.
-   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @param lhs - First factor identifier; an unknown identifier or a non-positive variance returns 0.
    * @param rhs - Second factor identifier; an unknown identifier or a non-positive variance returns 0.
    * @returns The correlation of the two factors, from -1 through 1.
@@ -4769,7 +4883,7 @@ export interface ModelsFactorNamespace {
   readonly factorCorrelation: typeof wasm.factorCorrelation;
   /**
    * Factor covariance matrix as one row per factor (the twin of Python `to_numpy`).
-   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+   * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @returns An array of `number[]` rows, `nFactors` by `nFactors`, in `factor_ids` order.
    *
    * # Errors
@@ -4877,13 +4991,12 @@ export interface ModelsLiquidityNamespace {
   readonly KyleLambdaModel: typeof wasm.KyleLambdaModel;
   /**
    * Estimate the effective bid-ask spread using Roll's serial-covariance model.
-   * @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-   * @returns Effective spread in return units, or `undefined` when it cannot be estimated.
+   * @param returns - Contiguous chronological simple decimal returns above −1 on positive transaction prices.
+   * @returns Effective spread in return units, or `undefined` for fewer than two returns or nonnegative lag covariance.
    *
    * # Errors
    *
-   * Throws a `TypeError` if `returns` is not an array of numbers. Invalid
-   * estimator samples return `undefined`.
+   * Throws for invalid returns, malformed arrays or unrepresentable results.
    */
   readonly rollEffectiveSpread: typeof wasm.rollEffectiveSpread;
   /**
@@ -4899,35 +5012,27 @@ export interface ModelsLiquidityNamespace {
    * @param positionQuantity - Shares or contracts to liquidate; the absolute value is used.
    * @param adv - Average daily volume in the same quantity units.
    * @param participationRate - Fraction of ADV available for execution each trading day.
-   * @returns Liquidation horizon in trading days, or infinity for non-positive capacity.
+   * @returns A tagged finite trading-day horizon or `no_capacity` for nonzero quantity at zero capacity.
+   * @throws For nonfinite inputs, negative ADV, participation outside [0,1] or an unrepresentable time.
    */
   readonly daysToLiquidate: typeof wasm.daysToLiquidate;
   /**
-   * Classify a liquidation horizon into a liquidity tier.
-   * @param daysToLiquidate - Estimated unwind horizon in trading days.
-   * @param thresholds - Optional upper bounds of Tiers 1-4 in trading days, `[tier1Max, tier2Max, tier3Max, tier4Max]`; omitted or `null` uses the Rust `LiquidityConfig` default `[1, 5, 20, 60]`.
-   * @returns One of `tier1` through `tier5`, with Tier 1 the most liquid.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `thresholds` is not an array of four numbers, and
-   * a `validation` error if a threshold is non-finite or not positive, or the
-   * thresholds are not strictly ascending.
+   * Classify finite trading days using the supplied cutoffs.
+   * @param daysToLiquidate - Nonnegative finite estimated trading days.
+   * @param thresholds - Four strictly increasing positive trading-day cutoffs.
+   * @returns A tier label from `tier1` through `tier5`. Equality enters the next tier.
+   * @throws For a malformed cutoff array, invalid day count or invalid threshold.
    */
   readonly liquidityTier: typeof wasm.liquidityTier;
   /**
-   * Compute Bangia liquidity-adjusted VaR under the loss-sign convention.
-   * @param varValue - Finite non-positive base VaR; a negative value denotes a loss.
-   * @param spreadMean - Finite non-negative mean relative bid-ask spread as a decimal.
-   * @param spreadVol - Finite non-negative volatility of the relative spread.
-   * @param confidence - Confidence level strictly between 0.5 and 1.
-   * @param positionValue - Finite current market value; only its magnitude is used.
-   * @returns The base `var`, `spread_cost`, adjusted `lvar`, and `lvar_ratio`
-   * computed before rounding the amounts. The ratio is null only at zero base VaR.
-   * @throws A validation error for invalid inputs or a computation error if a
-   * requested amount or ratio overflows or a nonzero amount underflows to zero.
+   * Apply a one-way stressed spread to a loss-negative VaR.
+   * @param varValue - Finite nonpositive base VaR in currency.
+   * @param positionValue - Signed market value in the same currency.
+   * @param stressedSpread - Nonnegative stressed full relative spread as a decimal fraction.
+   * @returns Base VaR, spread cost, adjusted VaR and a ratio that is null at zero VaR.
+   * @throws TypeError for an incorrect argument count or type, FinstackError for invalid or unrepresentable values.
    */
-  readonly lvarBangia: typeof wasm.lvarBangia;
+  readonly lvarBangia: (varValue: number, positionValue: number, stressedSpread: number) => generated.models.LvarBangiaScalar;
   /**
    * Estimate an unsigned-volume proxy for Kyle's permanent price impact.
    * @param returns - Daily simple decimal returns of at least −1 in chronological order.
@@ -4938,168 +5043,54 @@ export interface ModelsLiquidityNamespace {
    */
   readonly kyleVolumeProxy: typeof wasm.kyleVolumeProxy;
   /**
-   * Absolute bid-ask spread of a liquidity profile.
-   *
-   * Twin of the Rust `LiquidityProfile::spread` and the Python property
-   * `LiquidityProfile.spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-   * @returns `ask - bid`, in price units.
-   *
-   * @example
-   * ```typescript
-   * import init, { models } from "finstack-quant-wasm";
-   * await init();
-   * const profile = {
-   *   instrument_id: "XYZ",
-   *   mid: 100,
-   *   bid: 99.5,
-   *   ask: 100.5,
-   *   avg_daily_volume: 1_000_000,
-   *   spread_volatility: 0.05,
-   *   spread_volatility_kind: "absolute" as const,
-   * };
-   * console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
-   * ```
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `profile` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed or fails the profile's
-   * quote and volume checks.
+   * Measure the full absolute bid-ask spread.
+   * @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+   * @returns Ask minus bid in currency per traded unit.
+   * @throws If the profile is malformed or invalid, or the result is unrepresentable.
    */
   readonly liquidityProfileSpread: typeof wasm.liquidityProfileSpread;
   /**
-   * Relative bid-ask spread of a liquidity profile, as a fraction of mid.
-   *
-   * Twin of the Rust `LiquidityProfile::relative_spread` and the Python
-   * property `LiquidityProfile.relative_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-   * @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
-   *
-   * @example
-   * ```typescript
-   * import init, { models } from "finstack-quant-wasm";
-   * await init();
-   * const profile = {
-   *   instrument_id: "XYZ",
-   *   mid: 100,
-   *   bid: 99.5,
-   *   ask: 100.5,
-   *   avg_daily_volume: 1_000_000,
-   *   spread_volatility: 0.05,
-   *   spread_volatility_kind: "absolute" as const,
-   * };
-   * console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
-   * ```
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `profile` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed or fails the profile's
-   * quote and volume checks.
+   * Measure the full relative spread.
+   * @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+   * @returns Spread divided by the unrounded quote midpoint.
+   * @throws If the profile is malformed or invalid, or the result is unrepresentable.
    */
   readonly liquidityProfileRelativeSpread: typeof wasm.liquidityProfileRelativeSpread;
   /**
-   * Half the absolute bid-ask spread of a liquidity profile: the one-way
-   * transaction cost at mid.
-   *
-   * Twin of the Rust `LiquidityProfile::half_spread` and the Python property
-   * `LiquidityProfile.half_spread`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-   * @returns `0.5 * (ask - bid)`, in price units.
-   *
-   * @example
-   * ```typescript
-   * import init, { models } from "finstack-quant-wasm";
-   * await init();
-   * const profile = {
-   *   instrument_id: "XYZ",
-   *   mid: 100,
-   *   bid: 99.5,
-   *   ask: 100.5,
-   *   avg_daily_volume: 1_000_000,
-   *   spread_volatility: 0.05,
-   *   spread_volatility_kind: "absolute" as const,
-   * };
-   * console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
-   * ```
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `profile` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed or fails the profile's
-   * quote and volume checks.
+   * Measure the one-way spread cost per traded unit.
+   * @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+   * @returns Half the full spread in currency per unit.
+   * @throws If the profile is malformed or invalid, or the result is unrepresentable.
    */
   readonly liquidityProfileHalfSpread: typeof wasm.liquidityProfileHalfSpread;
   /**
-   * Spread volatility of a liquidity profile normalised to relative
-   * (fraction-of-mid) units.
-   *
-   * A `"relative"` `spread_volatility_kind` returns the stored value; an
-   * `"absolute"` one divides it by `mid`. Twin of the Rust
-   * `LiquidityProfile::relative_spread_volatility` and the Python property
-   * `LiquidityProfile.relative_spread_volatility`.
-   * @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-   * @returns The spread standard deviation as a decimal fraction of the mid price.
-   *
-   * @example
-   * ```typescript
-   * import init, { models } from "finstack-quant-wasm";
-   * await init();
-   * const profile = {
-   *   instrument_id: "XYZ",
-   *   mid: 100,
-   *   bid: 99.5,
-   *   ask: 100.5,
-   *   avg_daily_volume: 1_000_000,
-   *   spread_volatility: 0.05,
-   *   spread_volatility_kind: "absolute" as const,
-   * };
-   * console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
-   * ```
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `profile` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed or fails the profile's
-   * quote and volume checks.
+   * Express observed full-spread volatility relative to a fixed quote midpoint.
+   * @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+   * @returns Standard deviation in relative units or null if unobserved.
+   * @throws If the profile is malformed or invalid, or the result is unrepresentable.
    */
   readonly liquidityProfileRelativeSpreadVolatility: typeof wasm.liquidityProfileRelativeSpreadVolatility;
   /**
-   * Reference price a trade actually uses: its explicit `reference_price`, or
-   * the profile's `mid` when that is `null`.
-   *
-   * Twin of the Rust `TradeParams::effective_reference_price` and the Python
-   * property `TradeParams.effective_reference_price`.
-   * @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `reference_price`, `profile`).
-   * @returns The reference price in price units.
-   *
-   * @example
-   * ```typescript
-   * import init, { models } from "finstack-quant-wasm";
-   * await init();
-   * const profile = {
-   *   instrument_id: "XYZ",
-   *   mid: 100,
-   *   bid: 99.5,
-   *   ask: 100.5,
-   *   avg_daily_volume: 1_000_000,
-   *   spread_volatility: 0.05,
-   *   spread_volatility_kind: "absolute" as const,
-   * };
-   * const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
-   * console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
-   * console.log(
-   *   models.liquidity.tradeParamsEffectiveReferencePrice({ ...params, reference_price: 101 })
-   * ); // 101
-   * ```
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `params` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed.
+   * Validate the quote and historical statistics with Rust.
+   * @param profile - Object or JSON with trimmed ID, positive bid and ask, nonnegative ADV, positive observation days and full-spread SD as null or {kind, value}.
+   * @returns The validated source fields, excluding computed mid and spreads.
+   * @throws For invalid quotes, historical statistics, labels or extra fields.
    */
-  readonly tradeParamsEffectiveReferencePrice: typeof wasm.tradeParamsEffectiveReferencePrice;
+  readonly liquidityProfile: typeof wasm.liquidityProfile;
+  /**
+   * Derive the arithmetic quote midpoint.
+   * @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+   * @returns Midpoint in currency per traded unit.
+   * @throws If the profile is malformed or invalid, or the result is unrepresentable.
+   */
+  readonly liquidityProfileMid: typeof wasm.liquidityProfileMid;
+  /**
+   * Validate signed trade size, trading clock and arrival price.
+   * @param params - Trade object or JSON with finite quantity, positive horizon in trading days, nonnegative daily decimal volatility and positive price per unit.
+   * @returns The validated trade source fields.
+   * @throws If the input is malformed, invalid or includes a retired profile.
+   */
+  readonly tradeParams: typeof wasm.tradeParams;
 }
 
 /**
@@ -5179,45 +5170,49 @@ export interface ModelsMonteCarloNamespace {
    */
   readonly simulatePaths: typeof wasm.simulatePaths;
   /**
-   * Monte Carlo finite-difference delta of a GBM European option under common random numbers.
+   * Estimate the endpoint secant of a unit European payoff on one exact GBM step.
    *
-   * The up and down valuations share each path's random draws; the estimate
-   * is the mean of the per-path central differences and `stderr` is their
-   * paired (common-random-number) standard error.
-   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
-   * @returns The `Estimate` object for delta (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
+   * Every represented spot reuses the same draws. The 95% Student-t interval
+   * covers conditional sampling uncertainty. It excludes model and bump errors.
+   * Constant groups give a point interval even when a rare crossing was missed.
+   * @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
+   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+   * @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
    *
    * @example
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
    * await init();
-   * const delta = models.monteCarlo.finiteDiffDelta({
-   *   spot: 100, strike: 100, rate: 0.05,
-   *   dividend_yield: 0.0, volatility: 0.2, time_to_expiry: 1.0,
-   *   option_type: "call", num_paths: 2000, seed: "42", num_steps: 16,
+   * const estimate = models.monteCarlo.finiteDiffDelta({
+   *   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, volatility: 0.2,
+   *   time_to_expiry: 1, option_type: "call", currency: "USD", bump_fraction: 0.01,
+   *   num_paths: 2000, seed: "42", antithetic: true, use_parallel: false,
    * });
-   * console.log(delta.mean, delta.stderr);
+   * console.log(estimate.mean, estimate.ci_95[0], estimate.ci_95[1]);
    * ```
-   *
-   * # Errors
-   *
-   * Throws a `validation` error if `spec` does not match `GbmEuropeanFdSpec`,
-   * an input is non-finite or out of range or the currency code is unknown.
    */
   readonly finiteDiffDelta: typeof wasm.finiteDiffDelta;
   /**
-   * Monte Carlo finite-difference gamma of a GBM European option under common random numbers.
+   * Estimate the three-point quadratic curvature of a unit European payoff on one exact GBM step.
    *
-   * The three stencil valuations share each path's random draws; the estimate
-   * is the mean of the per-path second differences and `stderr` is their
-   * paired (common-random-number) standard error.
-   * @param spec - `GbmEuropeanFdSpec` object or JSON text: `spot` (spot level at time 0), `strike` (same units as `spot`), `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield, decimal), `volatility` (annualized GBM volatility, decimal; positive), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`) are required; `num_paths` (paths per evaluation), `seed` (RNG seed as a decimal string such as `"7"`), `num_steps` (time-grid steps), `bump_size` (relative spot shock, 0.01 is 1% of spot) and `currency` (ISO-4217 code of the simulated payoffs) may be omitted or `null`, which uses the registry default.
-   * @returns The `Estimate` object for gamma (`mean`, paired `stderr`, `ci_lower`, `ci_upper`, `num_paths`).
+   * Every represented spot reuses the same draws. The 95% Student-t interval
+   * covers conditional sampling uncertainty. It excludes model and bump errors.
+   * Constant groups give a point interval even when a rare crossing was missed.
+   * @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
+   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+   * @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
    *
-   * # Errors
-   *
-   * Throws a `validation` error if `spec` does not match `GbmEuropeanFdSpec`,
-   * an input is non-finite or out of range or the currency code is unknown.
+   * @example
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const estimate = models.monteCarlo.finiteDiffGamma({
+   *   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, volatility: 0.2,
+   *   time_to_expiry: 1, option_type: "call", currency: "USD", bump_fraction: 0.01,
+   *   num_paths: 2000, seed: "42", antithetic: true, use_parallel: false,
+   * });
+   * console.log(estimate.mean, estimate.ci_95[0], estimate.ci_95[1]);
+   * ```
    */
   readonly finiteDiffGamma: typeof wasm.finiteDiffGamma;
   /**
@@ -5225,7 +5220,7 @@ export interface ModelsMonteCarloNamespace {
    *
    * Twin of the Rust and Python `MoneyEstimate.relative_stderr`.
    * @param estimate - `MoneyEstimate` object or JSON, as returned by the pricing functions of this namespace.
-   * @returns The relative standard error; `Infinity` when the mean is numerically zero.
+   * @returns Standard error divided by absolute mean, or null for zero mean, unavailable inference or an unrepresentable ratio.
    *
    * # Errors
    *
@@ -5321,34 +5316,37 @@ export interface ModelsRatesHullWhiteNamespace {
    *
    * # Errors
    *
-   * Throws a `TypeError` if an argument is not a number.
+   * @throws `TypeError` for non-numbers, a validation error for negative or nonfinite
+   * parameters or unordered times, and a computation error for unrepresentable results.
    */
   readonly hwBondVol: typeof wasm.hwBondVol;
   /**
    * Price of a European option on a zero-coupon bond (Jamshidian 1989).
-   * @param p0Expiry - Discount factor to the option expiry.
-   * @param p0Maturity - Discount factor to the bond maturity.
-   * @param strike - Strike price of the bond, per unit of face value.
-   * @param bondVol - Integrated bond-price volatility, as returned by `hwBondVol`.
+   * @param p0Expiry - Positive finite discount factor to the option expiry.
+   * @param p0Maturity - Positive finite discount factor to the bond maturity.
+   * @param strike - Positive finite strike price of the bond per unit of face value.
+   * @param bondVol - Finite nonnegative total bond-price volatility, as returned by `hwBondVol`.
    * @param isCall - `true` for a call on the bond, `false` for a put.
    * @returns The option price per unit of face value.
    *
    * # Errors
    *
-   * Throws a `TypeError` if an argument has the wrong JavaScript type.
+   * Throws a `TypeError` for incompatible JavaScript arguments, a `validation`
+   * error for invalid inputs or a `computation` error for out-of-range results.
    */
   readonly hw1fZcbOptionPrice: typeof wasm.hw1fZcbOptionPrice;
   /**
-   * Normal volatility of a caplet's forward rate implied by Hull-White one-factor.
-   * @param kappa - Mean-reversion speed per year.
-   * @param sigma - Short-rate volatility per square-root year, as a decimal.
-   * @param tFix - Fixing time of the forward rate in years.
-   * @param accrual - Accrual year fraction of the forward-rate period.
-   * @returns The annualized normal (Bachelier) volatility of the forward rate, as a decimal.
+   * Approximate caplet normal volatility from the annualized log bond-ratio deviation.
+   * @param kappa - Finite nonnegative mean-reversion speed per year.
+   * @param sigma - Finite nonnegative decimal short-rate volatility per square-root year.
+   * @param tFix - Finite nonnegative fixing time in years.
+   * @param accrual - Finite positive accrual year fraction of the forward-rate period.
+   * @returns An annualized decimal normal-volatility proxy, zero for a zero fixing time or zero volatility.
    *
    * # Errors
    *
-   * Throws a `TypeError` if an argument is not a number.
+   * @throws `TypeError` for non-numbers, a validation error for invalid model inputs
+   * or a computation error for an unrepresentable positive result.
    */
   readonly hw1fCapletForwardRateNormalVol: typeof wasm.hw1fCapletForwardRateNormalVol;
   /**
@@ -5366,6 +5364,8 @@ export interface ModelsRatesHullWhiteNamespace {
    *
    * Throws an error if either required curve handle is missing or has the wrong type.
    * Throws a `validation` error if a period, strike, or curve value is invalid.
+   * Throws a computation error for a nonfinite premium or lost positive intrinsic value.
+   * Pure time value below the binary64 rounding threshold returns zero.
    */
   readonly hw1fCapFloorPrice: typeof wasm.hw1fCapFloorPrice;
 }
@@ -5456,11 +5456,13 @@ export interface ModelsVolatilityNamespace {
    *
    * Throws a JavaScript exception if a convention cannot be decoded, an input
    * is outside its domain, or the price-matching solver fails to converge.
-   * @param vol - Input volatility in the source convention: decimal Black vol for `"lognormal"` / shifted-lognormal, absolute vol in the forward's rate units for `"normal"`. Must be positive.
+   * @param vol - Input volatility in the source convention: decimal Black vol for `"lognormal"` / shifted-lognormal, absolute vol in the forward's rate units for `"normal"`. Must be nonnegative.
    * @param fromConvention - `"normal"`, `"lognormal"`, or `{"shifted_lognormal": {"shift": s}}` (serde form of `VolatilityConvention`).
    * @param toConvention - Target convention in the same encoding.
    * @param forwardRate - ATM forward rate or price; must satisfy the target convention's domain.
-   * @param timeToExpiry - Time to expiry in years (non-negative).
+   * @param timeToExpiry - Positive finite time to expiry in years.
+   * @param priceAbsTol - Nonnegative absolute tolerance in premium units for the ATM repricing check.
+   * @param priceRelTol - Relative error limit strictly between zero and one. ATM repricing must satisfy both limits.
    * @returns Volatility in the target convention (decimal Black vol, or absolute normal vol).
    */
   readonly convertAtmVolatility: typeof wasm.convertAtmVolatility;
@@ -5518,10 +5520,8 @@ export interface ModelsVolatilityNamespace {
    * @param strike - Strike in forward-rate units, within the slice's strike axis.
    * @returns The bilinearly interpolated volatility in the slice's quote convention.
    *
-   * # Errors
-   *
-   * Throws a `validation` error if a coordinate is non-finite or outside the
-   * grid.
+   * @throws A validation error for non-finite or unsupported coordinates
+   * or tenors with different quote displacements.
    */
   readonly getCubeExpirySliceVol: typeof wasm.getCubeExpirySliceVol;
   /**
@@ -5529,12 +5529,10 @@ export interface ModelsVolatilityNamespace {
    * @param slice - `core.VolCubeExpirySlice` handle.
    * @param tenor - Underlying tenor in years; clamped to the slice's tenor axis.
    * @param strike - Strike in forward-rate units; clamped to the slice's strike axis.
-   * @returns The interpolated volatility in the slice's quote convention; `NaN` for non-finite coordinates.
+   * @returns The interpolated volatility in the slice's quote convention.
    *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `tenor` or `strike`
-   * is not a number.
+   * @throws A type error for nonnumeric coordinates or a validation error
+   * for invalid coordinates or different active quote displacements.
    */
   readonly getCubeExpirySliceVolClamped: typeof wasm.getCubeExpirySliceVolClamped;
   /**
@@ -5565,49 +5563,6 @@ export interface ModelsVolatilityNamespace {
    */
   readonly getFxDeltaVol: typeof wasm.getFxDeltaVol;
   /**
-   * Bachelier (normal) implied volatility from an undiscounted option price.
-   *
-   * Inverts the Bachelier price per unit annuity (`df = 1`); forward and
-   * strike may be zero or negative.
-   *
-   * @returns Normal volatility in absolute forward units per square-root year;
-   * `0` when `price` equals intrinsic value.
-   *
-   * # Errors
-   *
-   * Throws a `FinstackError` (kind `validation`) if `forward` or `strike` is
-   * non-finite, `t` is not positive, `price` is negative, non-finite or below
-   * intrinsic value, or the solver does not converge.
-   * @param price - Non-negative undiscounted option price (forward premium per unit annuity) in the forward's units.
-   * @param forward - Finite forward rate or price; negative values are allowed.
-   * @param strike - Finite strike in the forward's units; negative values are allowed.
-   * @param t - Strictly positive time to expiry in years.
-   * @param isCall - `true` for a call, `false` for a put.
-   */
-  readonly impliedVolBachelier: typeof wasm.impliedVolBachelier;
-  /**
-   * Black-76 (lognormal) implied volatility from an undiscounted option price.
-   *
-   * Inverts the Black-76 price per unit annuity (`df = 1`). Divide a
-   * discounted per-unit premium by its positive discount factor before calling.
-   *
-   * @returns Black volatility as an annualized decimal; `0` when `price`
-   * equals intrinsic value.
-   *
-   * # Errors
-   *
-   * Throws a `FinstackError` (kind `validation`) if `forward`, `strike` or `t`
-   * is not positive and finite, `price` is negative or non-finite, `price` is
-   * below intrinsic value or at/above the upper bound (forward for a call,
-   * strike for a put), or the solver does not converge.
-   * @param price - Non-negative undiscounted option price (forward premium per unit annuity) in the forward's units.
-   * @param forward - Strictly positive forward rate or price.
-   * @param strike - Strictly positive strike in the forward's units.
-   * @param t - Strictly positive time to expiry in years.
-   * @param isCall - `true` for a call, `false` for a put.
-   */
-  readonly impliedVolBlack: typeof wasm.impliedVolBlack;
-  /**
    * Extract pointwise Dupire diagnostic values from an implied volatility surface.
    *
    * Twin of the Rust and Python `LocalVolSurface.from_implied_vol`. The local
@@ -5616,6 +5571,7 @@ export interface ModelsVolatilityNamespace {
    * 2006, eq. 1.10), with the time derivative taken at fixed `k`.
    * @param surface - `core.VolSurface` handle of unshifted Black implied volatilities (decimals) on expiries in years and positive cash strikes, at least two expiries and three strikes.
    * @param forwards - Forward price of the underlying for each surface expiry, in strike units and in the order of `surface.expiries`; finite and positive. For a flat carry, `F(T) = S * exp((r - q) * T)`.
+   * @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
    * @returns The `LocalVolSurface` object: `expiries` in years, `strikes`, and `local_vols` as annualized decimals in row-major order (`local_vols[i * strikes.length + j]` for expiry `i`, strike `j`).
    *
    * @example
@@ -5629,7 +5585,7 @@ export interface ModelsVolatilityNamespace {
    *   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
    *   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
    * );
-   * const local = models.volatility.localVolFromImpliedVol(implied, [100, 100]);
+   * const local = models.volatility.localVolFromImpliedVol(implied, [100, 100], 'flat');
    * console.log(local.expiries, local.strikes); // [0.5, 1] [90, 100, 110]
    * console.log(local.local_vols.every((v) => Math.abs(v - 0.2) < 1e-12)); // true
    * ```
@@ -5639,8 +5595,8 @@ export interface ModelsVolatilityNamespace {
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
    * `validation` error if `surface` has fewer than two expiries or three
    * strikes, is not an unshifted Black strike surface, `forwards` has
-   * the wrong length or a non-positive entry, or the surface has butterfly or
-   * calendar arbitrage at a node (the message names the node).
+   * the wrong length or a non-positive entry, the policy is unknown, strict
+   * remapping leaves observed support, or a node fails the Dupire checks.
    */
   readonly localVolFromImpliedVol: typeof wasm.localVolFromImpliedVol;
   /**
@@ -5653,6 +5609,7 @@ export interface ModelsVolatilityNamespace {
    * @param surface - `core.VolSurface` handle, as for `localVolFromImpliedVol`.
    * @param forwards - One forward per surface expiry, as for `localVolFromImpliedVol`.
    * @param sigmaStrikes - Standard deviation of the Gaussian kernel in strike (price) units, non-negative; zero disables smoothing.
+   * @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
    * @returns The `LocalVolSurface` object on the grid of `surface`.
    *
    * @example
@@ -5666,7 +5623,7 @@ export interface ModelsVolatilityNamespace {
    *   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
    *   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
    * );
-   * const local = models.volatility.localVolFromImpliedVolSmoothed(implied, [100, 100], 5.0);
+   * const local = models.volatility.localVolFromImpliedVolSmoothed(implied, [100, 100], 5.0, 'flat');
    * console.log(local.local_vols.length); // 6
    * ```
    *
@@ -5678,10 +5635,30 @@ export interface ModelsVolatilityNamespace {
    */
   readonly localVolFromImpliedVolSmoothed: typeof wasm.localVolFromImpliedVolSmoothed;
   /**
+   * Construct a validated explicit local volatility grid.
+   * @param expiries - Nonempty, strictly increasing nonnegative times in model years.
+   * @param strikes - Nonempty, strictly increasing positive levels in underlying units.
+   * @param localVols - Nonnegative annual relative volatilities in expiry-major order, strikes varying fastest.
+   * @returns The validated local volatility surface with kind "explicit".
+   * @throws A type error for nonnumeric inputs or a validation error for invalid coordinates, quotes or dimensions.
+   */
+  readonly localVolSurfaceNew: typeof wasm.localVolSurfaceNew;
+  /**
+   * Construct a checked raw SVI slice for one expiry.
+   * @param a - Total variance intercept, subject to a nonnegative global minimum.
+   * @param b - Nonnegative variance slope with left wing at most two and right wing strictly below two.
+   * @param rho - Dimensionless skew parameter strictly between minus and plus one.
+   * @param m - Horizontal translation in log-forward moneyness.
+   * @param sigma - Strictly positive smoothing width in log-forward moneyness.
+   * @returns Validated raw SVI parameters. Density requires a separate check.
+   * @throws A type error for nonnumeric inputs or a validation error for nonfinite inputs or inadmissible slice geometry.
+   */
+  readonly sviParamsNew: typeof wasm.sviParamsNew;
+  /**
    * Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and flat strike extrapolation.
    *
    * Twin of the Rust and Python `LocalVolSurface.value`.
-   * @param localVol - `LocalVolSurface` object or JSON (`expiries`, `strikes`, `local_vols`), validated on decode.
+   * @param localVol - `LocalVolSurface` object or JSON (`kind`, `expiries`, `strikes`, `local_vols`), validated on decode.
    * @param expiry - Time in years from the valuation date.
    * @param strike - Level of the underlying in price units.
    * @returns The local volatility as an annualized decimal.
@@ -5746,8 +5723,8 @@ export interface ModelsVolatilityNamespace {
    */
   readonly sviTotalVariance: typeof wasm.sviTotalVariance;
   /**
-   * Durrleman's function `g(k)` of an SVI slice; the slice is free of butterfly
-   * arbitrage where `g(k) >= 0`.
+   * Sample Durrleman's function `g(k)` on an SVI slice.
+   * A negative value at positive variance indicates negative implied density.
    *
    * Twin of the Rust and Python `SviParams.durrleman_g`.
    * @param params - `SviParams` object or JSON (`a`, `b`, `rho`, `m`, `sigma`).
@@ -5762,14 +5739,12 @@ export interface ModelsVolatilityNamespace {
   /**
    * Report the requested arbitrage and volatility-bound checks on a volatility surface.
    * @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
-   * @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
-   * The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
-   * enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
-   * or all knots from both rows inside their shared support. Missing shared support appears in
-   * `calendar_coverage_gaps` and marks the calendar check incomplete when no probe breaches.
-   * Supply exactly one finite positive forward per expiry in `forward_prices` for all forward-dependent checks.
-   * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
-   * non-negative `tolerance` sets the comparison threshold. Every breach determines the native verdict.
+   * @param config - Select at least one check. Supply a finite nonnegative total_variance_abs_tol
+   * to compare fixed-moneyness calendar variances at both rows’ knots in common support, or
+   * price_abs_tol for call bounds, vertical spreads and convexity in unit premium.
+   * Spreads include the zero-strike call at the forward. Set check_butterfly or check_local_vol_density
+   * for density or Dupire signs. Supply one positive forward_prices entry per expiry for these checks.
+   * A positive max_volatility cap in native annual quote units works without forwards.
    * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
    *
    * # Errors
@@ -5793,23 +5768,19 @@ export interface ModelsVolatilityNamespace {
    * @param strike - Strike (or tenor) in the surface's own units, within the surface grid; any finite value on a flat surface.
    * @returns The interpolated volatility, as a decimal, or the level of a flat surface.
    *
-   * # Errors
-   *
-   * Throws a `validation` error if a coordinate is non-finite, is outside the
-   * nodes of a grid, or is a non-positive expiry on a flat surface.
+   * @throws A validation error for non-finite coordinates, unsupported grid
+   * coordinates, non-positive expiry or different active quote displacements.
    */
   readonly getSurfaceVol: typeof wasm.getSurfaceVol;
   /**
    * Interpolate a volatility surface with flat clamping to the grid edges.
    * @param surface - `core.VolSurface` handle.
-   * @param expiry - Option expiry in years; clamped to the surface grid.
+   * @param expiry - Positive finite option expiry in years, clamped to the surface grid.
    * @param strike - Strike in the surface's own units; clamped to the surface grid.
-   * @returns The interpolated volatility, as a decimal; `NaN` for non-finite coordinates.
+   * @returns The interpolated volatility, as a decimal.
    *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `expiry` or `strike`
-   * is not a number.
+   * @throws A type error for nonnumeric coordinates or a validation error
+   * for invalid coordinates or different active quote displacements.
    */
   readonly getSurfaceVolClamped: typeof wasm.getSurfaceVolClamped;
   /**
@@ -5868,6 +5839,11 @@ export interface ModelsVolatilityNamespace {
  * import init, { models } from "finstack-quant-wasm";
  * await init();
  * console.log(models.bsPrice({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, volatility: 0.2, time_to_expiry: 1, option_type: 'call' }));
+ * console.log(models.asianOptionPrice({
+ *   strike: 100, option_type: 'call', averaging: 'geometric', volatility: 0.2,
+ *   payment_time: 1.5, payment_df: 0.96, observed_fixings: [98],
+ *   projected_fixings: [{ time: 0.5, forward: 101 }, { time: 1, forward: 103 }],
+ * }));
  * ```
  */
 export interface ModelsNamespace {
@@ -5890,7 +5866,7 @@ export interface ModelsNamespace {
    * Throws a `validation` error for a malformed request, an unknown field or
    * kind, an input outside the model's domain, or a price whose implied
    * volatility cannot be solved; `invalid_type` for a non-finite number.
-   * @param request - `OptionCalculation` object or JSON text: `model` tagged by `kind` (`"black_scholes"` with `spot`, `strike`, continuously compounded decimal `rate` and `div_yield`, `expiry` in years, `is_call` and an optional `theta_days_per_year` defaulting to 365; `"black76"` with `forward`, `strike`, discount factor `df`, `expiry`, `is_call`; `"bachelier"` with `forward`, `strike`, `expiry`, `is_call`) and `solve` (`{kind: "price", vol}` with a decimal Black vol or an absolute normal vol for Bachelier, or `{kind: "implied_vol", price}` discounted for Black-Scholes and Black-76, undiscounted for Bachelier).
+   * @param request - `OptionCalculation` object or JSON. Use `black_scholes` with a spot and continuous carry rates, or `black76`, `shifted_black` (also supply `shift`) or `bachelier` with a forward. Specify strike, expiry in years and `is_call`. Solve with `{kind: "price", vol}` or `{kind: "implied_vol", price, controls}`. Spot premiums are discounted. Forward premiums are undiscounted.
    * @returns The price, the volatility both are at (the supplied vol, or the solved implied vol) and the model's Greeks tagged by `kind` (`"black_scholes"` or `"forward"`).
    *
    * @example
@@ -5898,7 +5874,7 @@ export interface ModelsNamespace {
    * import init, { models } from "finstack-quant-wasm";
    * await init();
    * const result = models.optionCalculation({
-   *   model: { kind: "black76", forward: 100, strike: 100, df: 0.98, expiry: 1, is_call: true },
+   *   model: { kind: "black76", forward: 100, strike: 100, expiry: 1, is_call: true },
    *   solve: { kind: "price", vol: 0.2 },
    * });
    * console.log(result.price, result.greeks?.kind); // ..., "forward"
@@ -6055,11 +6031,9 @@ export interface ModelsNamespace {
    */
   readonly bsGreeksMany: typeof wasm.bsGreeksMany;
   /**
-   * Whether a set of Black-Scholes Greeks is internally consistent: gamma and
-   * vega non-negative and every value finite.
-   *
-   * Twin of the Rust and Python `BsGreeks.is_valid`. Delta is not bounded here
-   * because its true bound `exp(-q T)` depends on the carry.
+   * Validate a finite Black-Scholes Greek bundle with positive gamma and vega.
+   * Delta and the rate rho share the option direction. Dividend rho has the
+   * opposite sign. The delta bound depends on the carry.
    * @param greeks - `BsGreeks` object or JSON, as returned by `bsGreeks`.
    * @returns `true` when the Greeks pass the consistency checks.
    *
@@ -6070,51 +6044,35 @@ export interface ModelsNamespace {
    */
   readonly bsGreeksIsValid: typeof wasm.bsGreeksIsValid;
   /**
-   * Solve for Black-Scholes / Garman-Kohlhagen implied volatility.
+   * Solve for annualized volatility and verify that the model reprices the premium.
    *
-   * Black-Scholes (1973): see docs/REFERENCES.md#black-scholes-1973.
-   * Merton (1973): see docs/REFERENCES.md#merton-1973.
-   * Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
-   *
-   * @param spot - Spot price of the underlying.
-   * @param strike - Strike of the option.
-   * @param rate - Risk-free rate, **decimal** continuously compounded.
-   * @param divYield - Dividend yield, **decimal** continuously compounded.
-   * @param expiry - Time to expiry in **years**; must be positive.
-   * @param price - Observed option price (per unit).
-   * @param isCall - `true` for a call, `false` for a put.
-   * @returns Annualized implied volatility, **decimal** (e.g. `0.20`).
-   * @throws If `expiry` is not positive, `price` is below intrinsic value,
-   * above the no-arbitrage upper bound, or the solver fails to converge.
-   *
+   * @param model - Option terms as an `OptionModel` object or JSON text. Use `black_scholes` with spot and continuous rates, or a forward with `black76`, `shifted_black` or `bachelier`. Expiry is in years.
+   * @param price - Nonnegative premium in underlying units, discounted only for Black-Scholes.
+   * @param controls - `IvControls` object or JSON text. Supply a positive `max_vol`, `vol_tol` and integer `max_iterations`. Nonnegative `price_abs_tol` (premium units) and `price_rel_tol` (fraction) cannot both be zero.
+   * @returns Annual volatility in absolute forward units for Bachelier or a decimal for the Black models.
+   * @throws A validation error for an invalid quote, model or solver controls. A computation error indicates the solver cannot resolve or reprice the premium.
    * @example
-   * ```javascript
-   * const iv = models.bsImpliedVol(100, 100, 0.05, 0.0, 1.0, 10.45, true);
-   * // iv ≈ 0.20
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const vol = models.impliedVol(
+   *   {kind: "black76", forward: 100, strike: 100, expiry: 1, is_call: true},
+   *   7.9655674554058,
+   *   {max_vol: 5, vol_tol: 1e-13, max_iterations: 100, price_abs_tol: 0, price_rel_tol: 1e-9}
+   * );
+   * console.log(vol);
    * ```
    */
-  readonly bsImpliedVol: typeof wasm.bsImpliedVol;
+  readonly impliedVol: typeof wasm.impliedVol;
   /**
-   * Black-76 per-unit price of a European option on a forward: `df * Black(F, K, vol, expiry)`.
-   *
-   * Calls the Rust `closed_form::black76_price`, which owns the call/put
-   * dispatch, the discounting and the input validation.
-   *
-   * Black (1976): see docs/REFERENCES.md#black-1976.
-   * @param forward - Forward price or rate at expiry.
-   * @param strike - Strike in the same units as `forward`.
-   * @param df - Discount factor from valuation to expiry; a finite decimal
-   * strictly greater than zero.
-   * @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
-   * @param expiry - Time to expiry in years; non-negative.
-   * @param isCall - Whether to value a call (`true`) or put (`false`).
-   *
-   * # Errors
-   *
-   * Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
-   * `forward`, `strike` or `df` is not positive, `vol` or `expiry` is negative,
-   * or the price is non-finite.
-   * @returns Discounted per-unit option price in the units of `forward`.
+   * Black-76 undiscounted price per unit of a European option on a forward.
+   * @param forward - Positive finite forward price or rate at expiry.
+   * @param strike - Positive strike in the same units as `forward`.
+   * @param vol - Nonnegative annualized lognormal volatility in decimals.
+   * @param expiry - Nonnegative time to expiry in years.
+   * @param isCall - True for a call, false for a put.
+   * @returns Undiscounted forward premium in the same units as the forward.
+   * @throws A validation error for invalid inputs or a computation error for an unrepresentable price.
    */
   readonly black76Price: typeof wasm.black76Price;
   /**
@@ -6194,22 +6152,17 @@ export interface ModelsNamespace {
    */
   readonly blackShiftedPrice: typeof wasm.blackShiftedPrice;
   /**
-   * Shifted (displaced) Black vega per unit (1.0) change in `vol`, undiscounted.
-   * @param forward - Forward rate at expiry (decimal; may be negative).
-   * @param strike - Strike (decimal, same units as `forward`).
-   * @param vol - Annualized shifted-lognormal volatility, decimal.
-   * @param expiry - Time to expiry in years.
-   * @param shift - Displacement added to forward and strike, in rate units;
-   * both shifted values must be positive.
-   *
-   * # Errors
-   *
-   * Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
-   * `forward + shift` or `strike + shift` is not positive, `vol` or `expiry` is
-   * negative, or the vega is non-finite.
-   * @returns Undiscounted vega in the units of `forward` per unit vol.
+   * Undiscounted shifted Black forward delta, gamma and vega per unit volatility.
+   * @param forward - Forward price or rate at expiry. Its sum with `shift` must be positive.
+   * @param strike - Strike in forward units. Its sum with `shift` must be positive.
+   * @param vol - Nonnegative annualized shifted-lognormal volatility in decimals.
+   * @param expiry - Nonnegative time to expiry in years.
+   * @param shift - Finite displacement added to both forward and strike in their original units.
+   * @param isCall - True for a call, false for a put.
+   * @returns The forward Greek bundle or null at zero volatility or expiry.
+   * @throws A validation error for invalid model inputs or a computation error for unresolved Greeks.
    */
-  readonly blackShiftedVega: typeof wasm.blackShiftedVega;
+  readonly blackShiftedGreeks: typeof wasm.blackShiftedGreeks;
   /**
    * Reiner-Rubinstein continuous-monitoring barrier option price.
    *
@@ -6229,23 +6182,14 @@ export interface ModelsNamespace {
    */
   readonly barrierOptionPrice: typeof wasm.barrierOptionPrice;
   /**
-   * Arithmetic (Turnbull-Wakeman) or geometric (Kemna-Vorst) Asian option.
-   *
-   * Kemna-Vorst (1990): see docs/REFERENCES.md#kemna-vorst-1990.
-   * Turnbull-Wakeman (1991): see docs/REFERENCES.md#turnbull-wakeman-1991.
-   * @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-   * @param numFixings - Positive integer number of equally spaced averaging observations, at most 4294967295.
-   * @param averaging - Asian averaging convention: `"arithmetic"` (default) or `"geometric"`.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `market` does not match
-   * `OptionMarketParams`, `numFixings` is not a positive whole number,
-   * `averaging` is not `"arithmetic"` or `"geometric"`, or the supplied model
-   * inputs produce a non-finite option price.
-   * @returns Discounted Asian option price in the same units as `spot`.
+   * Price a discrete Asian option from observed levels and projected forwards.
+   * Geometric prices are exact. Arithmetic prices match two moments of the
+   * projected contribution and are generally approximate for distinct future times.
+   * @param params - Object or JSON text with positive strike, call or put direction, arithmetic or geometric averaging, nonnegative annual decimal volatility, payment time in years, positive payment discount factor and both fixing arrays. Include at least one observation. Signed history is allowed only for arithmetic. Projected forwards must be positive at positive nondecreasing times through payment. Ties count separately.
+   * @returns Per-unit premium in strike units discounted once at payment.
+   * @throws TypeError for wrong arity or non-JSON inputs, FinstackError for invalid requests or unresolved pricing.
    */
-  readonly asianOptionPrice: typeof wasm.asianOptionPrice;
+  readonly asianOptionPrice: (params: generated.models.AsianPriceParams | string) => number;
   /**
    * Conze-Viswanathan lookback option.
    *
@@ -6265,17 +6209,17 @@ export interface ModelsNamespace {
    */
   readonly lookbackOptionPrice: typeof wasm.lookbackOptionPrice;
   /**
-   * Quanto option (FX-adjusted cross-currency) price in domestic currency.
+   * Price a quanto option per unit of the underlying at unit fixed conversion.
    *
    * Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
    * Brigo-Mercurio (2006): see docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models.
    *
-   * @throws If `market` does not match `OptionMarketParams` or the inputs produce a non-finite price.
+   * @throws If `market` does not match `OptionMarketParams` or the market or FX inputs are invalid, or the drift, strike comparison or premium cannot be resolved.
    * @param market - `OptionMarketParams` object or JSON text for the foreign asset, every key required: `spot` and `strike` in foreign currency, `rate` (the **domestic** continuously compounded risk-free rate, decimal), `dividend_yield` (the asset's continuous dividend yield, decimal), `volatility` (annualized asset-price volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
    * @param rateForeign - Foreign continuously compounded risk-free rate, expressed as a decimal.
    * @param volFx - Annualized FX-rate volatility expressed as a decimal.
-   * @param correlation - Instantaneous correlation between the asset and FX-rate shocks, from -1 to 1.
-   * @returns Discounted quanto option price in domestic currency units.
+   * @param correlation - Correlation of asset returns with returns on the FX quote in domestic currency per foreign unit, from -1 to 1.
+   * @returns Foreign payoff per underlying unit discounted at the domestic rate. Apply contractual fixed FX conversion and quantity once for the domestic position value.
    */
   readonly quantoOptionPrice: typeof wasm.quantoOptionPrice;
   /**
@@ -8105,11 +8049,34 @@ export interface ValuationsInstrumentsNamespace {
   readonly TrancheBuilder: typeof wasm.TrancheBuilder;
   readonly MertonMcConfig: typeof wasm.MertonMcConfig;
   /**
+   * Split a coupon between immediate payment and capitalization.
+   * @param cashFraction - Decimal fraction paid in cash, in [0, 1].
+   * @param pikFraction - Decimal fraction capitalized into principal, in [0, 1].
+   * @returns A checked split coupon mode.
+   * @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for invalid fractions or a sum differing from one by more than 1e-10.
+   */
+  readonly pikModeSplit: typeof wasm.pikModeSplit;
+  /**
+   * Specify the two coupon rates available for a PIK election.
+   * @param cashRate - Finite nonnegative annual decimal rate if paid in cash.
+   * @param pikRate - Finite nonnegative annual decimal rate if added to principal.
+   * @returns A checked toggle coupon mode. An exercise rule selects the applicable rate.
+   * @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for negative or non-finite rates.
+   */
+  readonly pikModeToggle: typeof wasm.pikModeToggle;
+  /**
+   * Build a PIK schedule with cash payments before the first step.
+   * @param steps - Pairs of strictly ascending finite year fractions from valuation and their coupon modes, as an array or JSON string.
+   * @returns The checked schedule, with each mode in force from its step time inclusive.
+   * @throws Error - Throws with kind `validation` for malformed pairs, invalid modes or non-increasing step times.
+   */
+  readonly pikScheduleStepped: typeof wasm.pikScheduleStepped;
+  /**
    * The PIK mode in force at a time (mirrors Rust `PikSchedule::mode_at`).
    * @param schedule - `PikSchedule` plain object or JSON string.
-   * @param t - Time from issue in years.
+   * @param t - Finite year fraction from valuation.
    * @returns The `PikMode` applying at `t`.
-   * @throws Error - Throws with kind `validation` if `schedule` does not match the `PikSchedule` schema, and kind `invalid_type` if `t` is not a number.
+   * @throws Error - Throws with kind `validation` for an invalid schedule or non-finite time, and kind `invalid_type` if `t` is not a number.
    */
   readonly pikScheduleModeAt: typeof wasm.pikScheduleModeAt;
   /**

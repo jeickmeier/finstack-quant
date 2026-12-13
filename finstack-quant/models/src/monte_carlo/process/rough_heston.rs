@@ -203,6 +203,10 @@ impl RoughHestonProcess {
 }
 
 impl StochasticProcess for RoughHestonProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_heston_state(initial_state, self.params.model.v0)
+    }
+
     fn dim(&self) -> usize {
         2 // Spot + variance
     }

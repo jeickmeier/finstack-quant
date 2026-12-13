@@ -124,6 +124,24 @@ const fxVolFromTyped = new core.FxDeltaVolSurface(
 
 const forwardFactors: Float64Array = forwardFromTyped.factors;
 const expiries: Float64Array = fxVolFromTyped.expiries;
+const asian = {
+  strike: 100,
+  option_type: 'call' as const,
+  averaging: 'geometric' as const,
+  volatility: 0.2,
+  payment_time: 1.5,
+  payment_df: 0.97,
+  observed_fixings: [98],
+  projected_fixings: [{ time: 1, forward: 101 }],
+};
+const asianPrice: number = models.asianOptionPrice(asian);
+// @ts-expect-error The actual fixing schedule replaces a positional count.
+models.asianOptionPrice(asian, 12);
+// @ts-expect-error Averaging methods use strict lowercase labels.
+models.asianOptionPrice({ ...asian, averaging: 'Geometric' });
+// @ts-expect-error A projected time needs its own forward.
+models.asianOptionPrice({ ...asian, projected_fixings: [{ time: 1 }] });
+
 const pillarVols: Float64Array = models.volatility.getFxDeltaPillarVols(fxVolFromArrays, 0);
 const fxStrike: number = models.volatility.deltaToStrike(true, 0.25, 1.1, 0.12, 1);
 const fxDelta: number = models.volatility.strikeToDelta(true, 1.12, 1.1, 0.12, 1);
@@ -151,6 +169,7 @@ owned.forEach((value) => value.free());
 
 void forwardFactors;
 void expiries;
+void asianPrice;
 void pillarVols;
 void fxStrike;
 void fxDelta;

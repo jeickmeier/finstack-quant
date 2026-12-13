@@ -176,41 +176,13 @@ impl DieboldLi {
             .solve(panel.yields.transpose())?
             .transpose();
         let residuals = &panel.yields - &factors * x.transpose();
-        let mut ss_res = vec![0.0_f64; n];
-        let mut ss_tot = vec![0.0_f64; n];
-
-        // Column means for R-squared computation
-        let mut col_means = vec![0.0_f64; n];
-        for (j, mean) in col_means.iter_mut().enumerate() {
-            let mut sum = 0.0;
-            for i in 0..t {
-                sum += panel.yields[(i, j)];
-            }
-            *mean = sum / t as f64;
-        }
-
-        for i in 0..t {
-            for j in 0..n {
-                let res = residuals[(i, j)];
-                ss_res[j] += res * res;
-                let dev = panel.yields[(i, j)] - col_means[j];
-                ss_tot[j] += dev * dev;
-            }
-        }
-
-        let r_squared: Vec<f64> = ss_res
-            .iter()
-            .zip(ss_tot.iter())
-            .map(|(res, tot)| {
-                if *tot < 1e-30 {
-                    1.0 // constant series -> perfect fit
-                } else {
-                    1.0 - res / tot
-                }
-            })
-            .collect();
-
-        let r_squared_avg = r_squared.iter().sum::<f64>() / r_squared.len() as f64;
+        let r_squared = panel
+            .yields
+            .column_iter()
+            .zip(residuals.column_iter())
+            .map(|(obs, residual)| tenor_score(obs.as_slice(), residual.as_slice()))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        let r_squared_avg = FactorTimeSeries::mean_score(&r_squared)?;
 
         let history = FactorTimeSeries {
             dates: panel.dates.clone(),
@@ -384,6 +356,40 @@ impl DieboldLi {
     }
 }
 
+/// Scale each norm separately. Center after subtracting a reference so
+/// adjacent represented observations retain their dispersion.
+fn tenor_score(
+    observations: &[f64],
+    residuals: &[f64],
+) -> finstack_quant_core::Result<Option<f64>> {
+    use finstack_quant_core::math::summation::neumaier_sum;
+    if observations
+        .iter()
+        .all(|&v| (v - observations[0]).abs() == 0.0)
+    {
+        return Ok(None);
+    }
+    let exponent = |v: &[f64]| libm::frexp(v.iter().fold(0.0_f64, |max, x| max.max(x.abs()))).1;
+    let obs_exp = exponent(observations);
+    let res_exp = exponent(residuals);
+    let origin = libm::ldexp(observations[0], -obs_exp);
+    let offsets = || {
+        observations
+            .iter()
+            .map(|&v| libm::ldexp(v, -obs_exp) - origin)
+    };
+    let mean = neumaier_sum(offsets())? / observations.len() as f64;
+    let dispersion = neumaier_sum(offsets().map(|x| (x - mean).powi(2)))?;
+    let error = neumaier_sum(residuals.iter().map(|&v| libm::ldexp(v, -res_exp).powi(2)))?;
+    let score = 1.0 - libm::ldexp(error / dispersion, 2 * (res_exp - obs_exp));
+    if !score.is_finite() {
+        return Err(Error::Internal(
+            "Diebold-Li tenor R-squared is out of range".into(),
+        ));
+    }
+    Ok(Some(score))
+}
+
 /// Build the N x 3 Nelson-Siegel loading matrix for a given lambda and tenor grid.
 ///
 /// Column 0: level = 1
@@ -529,6 +535,32 @@ mod tests {
     }
 
     #[test]
+    fn constant_tenors_have_no_score_even_with_a_cross_sectional_residual() {
+        let first = vec![0.01, 0.02, 0.02, 0.01];
+        for change in [0.0, 1e-16] {
+            let mut second = first.clone();
+            second[1] += change;
+            let panel =
+                YieldPanel::from_rows(vec![1.0, 2.0, 4.0, 8.0], vec![first.clone(), second], None)
+                    .unwrap();
+            let model = DieboldLi::new(Some(std::f64::consts::LN_2))
+                .unwrap()
+                .extract_factors(&panel)
+                .unwrap();
+            let fit = model.factors().unwrap();
+            assert!(fit.residuals.amax() > 8e-5);
+            assert_eq!(fit.r_squared[0], None);
+            assert_eq!(fit.r_squared_avg, None);
+            if change > 0.0 {
+                assert!(fit.r_squared[1].is_some_and(|r| r < 0.0));
+            } else {
+                assert!(fit.r_squared.iter().all(Option::is_none));
+            }
+            assert!(fit.to_table().is_ok());
+        }
+    }
+
+    #[test]
     fn new_default_lambda() {
         let model = DieboldLi::new(None).unwrap();
         // Years-convention default (12 × Diebold-Li's 0.0609 months value).
@@ -616,12 +648,13 @@ mod tests {
         let beta1 = -0.02;
         let beta2 = 0.01;
 
-        // Generate a panel with constant factors (20 dates, same curve)
-        let yields_row = make_ns_yields(beta0, beta1, beta2, lambda, &tenors);
+        // Shift the level one basis point each date so every tenor has defined R².
+        let level = |i: usize| beta0 + i as f64 * 1e-4;
         let n = tenors.len();
         let t = 20;
         let mut data = DMatrix::zeros(t, n);
         for i in 0..t {
+            let yields_row = make_ns_yields(level(i), beta1, beta2, lambda, &tenors);
             for j in 0..n {
                 data[(i, j)] = yields_row[j];
             }
@@ -637,7 +670,7 @@ mod tests {
 
         for i in 0..t {
             assert!(
-                (fts.factors[(i, 0)] - beta0).abs() < 1e-10,
+                (fts.factors[(i, 0)] - level(i)).abs() < 1e-10,
                 "beta0 mismatch at date {i}"
             );
             assert!(
@@ -661,7 +694,7 @@ mod tests {
             }
         }
 
-        assert!(fts.r_squared_avg > 0.999);
+        assert!(fts.r_squared_avg.is_some_and(|value| value > 0.999));
     }
 
     #[test]

@@ -235,7 +235,8 @@ fn stochastic_helper_methods_toggle_flags() {
     let mut sc = build_sc("ABS-STOCHASTIC", 1_000_000.0);
     assert!(!sc.is_stochastic());
 
-    sc.enable_stochastic().expect("valid built-in defaults");
+    sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+        .expect("valid built-in defaults");
     assert!(sc.is_stochastic());
     assert!(sc.credit_model.stochastic_prepay_spec.is_some());
     assert!(sc.credit_model.stochastic_default_spec.is_some());
@@ -251,7 +252,8 @@ fn stochastic_helper_methods_toggle_flags() {
 #[test]
 fn enable_stochastic_populates_specs_for_each_deal_family() {
     let mut abs = build_sc("ABS-DEFAULTS", 1_000_000.0);
-    abs.enable_stochastic().expect("valid built-in defaults");
+    abs.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+        .expect("valid built-in defaults");
     assert!(abs.is_stochastic());
 
     let pool = |deal_type| AssetPool::new("POOL", deal_type, Currency::USD);
@@ -308,7 +310,8 @@ fn enable_stochastic_populates_specs_for_each_deal_family() {
         ),
     ] {
         let mut sc = sc.expect("valid structured-credit dates");
-        sc.enable_stochastic().expect("valid built-in defaults");
+        sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+            .expect("valid built-in defaults");
         assert!(sc.credit_model.stochastic_prepay_spec.is_some());
         assert!(sc.credit_model.stochastic_default_spec.is_some());
         assert!(sc.credit_model.correlation_structure.is_some());
@@ -931,6 +934,10 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
                 0.25,
                 0.15,
             ));
+            sc.instrument_pricing_overrides
+                .model_config
+                .structured_credit_pool_granularity =
+                Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
             sc.credit_model.correlation_structure =
@@ -1110,6 +1117,10 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
         0.25,
         0.15,
     ));
+    sc.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
     sc.credit_model.correlation_structure =

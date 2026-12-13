@@ -281,8 +281,8 @@ impl PyMertonModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.distance_to_default")]
-    fn distance_to_default(&self, horizon: f64) -> f64 {
-        self.inner.distance_to_default(horizon)
+    fn distance_to_default(&self, horizon: f64) -> PyResult<f64> {
+        self.inner.distance_to_default(horizon).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.distance_to_default_with_drift")]

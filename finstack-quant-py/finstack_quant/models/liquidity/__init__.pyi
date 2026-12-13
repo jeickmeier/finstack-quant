@@ -1,26 +1,24 @@
-"""Product-independent liquidity risk and market-impact models.
+"""Position-level market liquidity, execution cost and spread stress.
 
-Series inputs (``returns``, ``volumes``) accept any sequence of floats,
-including numpy arrays and pandas Series. Results are typed wrappers
-(:class:`LvarBangiaScalar`, :class:`ImpactEstimate`,
-:class:`ExecutionTrajectory`) with ``to_series()`` / ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` / ``to_pyarrow()``,
-``to_json()`` / ``from_json()`` and pickle support.
+Trade and quote inputs support strict JSON restoration. Results are
+read-only and export to JSON, Arrow, pandas and Polars.
 
 Examples
 --------
 >>> from finstack_quant.models.liquidity import days_to_liquidate
->>> days_to_liquidate(1_000_000, 250_000, 0.20)
+>>> days_to_liquidate(1_000_000, 250_000, 0.20)["days"]
 20.0
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal, Sequence
+from typing import Any, Sequence
 
 import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.models import LiquidationHorizon, SpreadVolatility
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 
 __all__ = [
@@ -40,69 +38,56 @@ __all__ = [
 ]
 
 class LiquidityProfile:
-    """Market microstructure snapshot for one instrument.
-
-    Prices are in the instrument's native currency, volumes in
-    shares/contracts, and ``spread_volatility`` is interpreted according to
-    ``spread_volatility_kind`` (``"relative"`` = spread / mid, the Bangia
-    convention; ``"absolute"`` = ask - bid in price units).
+    """Observe one instrument's quote and historical liquidity statistics.
 
     Parameters
     ----------
     instrument_id : str
-        Identifier of the instrument.
-    mid : float
-        Positive mid price.
+        Nonempty case-sensitive identifier with no surrounding whitespace.
     bid : float
-        Positive best bid; must not exceed ``ask``.
+        Positive finite price in currency per traded unit.
     ask : float
-        Positive best ask.
+        Finite price in the same units at or above the bid.
     avg_daily_volume : float
-        Non-negative average daily volume in shares/contracts.
-    spread_volatility : float
-        Non-negative spread standard deviation; ``0.0`` when unavailable.
-    spread_volatility_kind : str
-        ``"relative"`` (default, the Rust ``SpreadVolatilityKind`` default)
-        or ``"absolute"``.
-
-    Every field is keyword-only: Rust reads the keywords as the
-    ``LiquidityProfile`` wire struct, supplies the default and rejects
-    an unknown keyword.
+        Nonnegative finite shares or contracts per trading day.
+    observation_days : int
+        Positive number of trading days in the observation window.
+    spread_volatility : SpreadVolatility | None
+        Full-spread standard deviation as ``{"kind": "relative", "value": 0.001}``
+        in decimal units or kind ``"absolute"`` in currency per unit.
+        Pass ``None`` when unavailable. Zero is a measured value.
 
     Raises
     ------
     ValueError
-        If a required field is missing, a keyword is unknown, a price is
-        non-positive, the market is crossed, a statistic is negative or
-        non-finite, or ``spread_volatility_kind`` is unknown.
+        For malformed, missing or unknown fields, invalid quotes, statistics or identifiers.
     TypeError
-        If a positional argument is passed.
+        For positional arguments.
 
     Examples
     --------
     >>> from finstack_quant.models.liquidity import LiquidityProfile
     >>> profile = LiquidityProfile(
     ...     instrument_id="ACME",
-    ...     mid=100.0,
-    ...     bid=99.95,
-    ...     ask=100.05,
-    ...     avg_daily_volume=1_000_000.0,
-    ...     spread_volatility=0.0002,
+    ...     bid=99.0,
+    ...     ask=101.0,
+    ...     avg_daily_volume=1e6,
+    ...     observation_days=20,
+    ...     spread_volatility={"kind": "absolute", "value": 0.05},
     ... )
-    >>> (round(profile.spread, 6), round(profile.relative_spread, 6), profile.spread_volatility_kind)
-    (0.1, 0.001, 'relative')
+    >>> profile.mid, profile.relative_spread, profile.relative_spread_volatility
+    (100.0, 0.02, 0.0005)
     """
 
     def __init__(
         self,
         *,
         instrument_id: str,
-        mid: float,
         bid: float,
         ask: float,
         avg_daily_volume: float,
-        spread_volatility: float,
-        spread_volatility_kind: Literal["relative", "absolute"] = "relative",
+        observation_days: int,
+        spread_volatility: SpreadVolatility | None,
     ) -> None: ...
     @property
     def instrument_id(self) -> str:
@@ -123,12 +108,12 @@ class LiquidityProfile:
     @property
     def mid(self) -> float:
         """
-        Mid price the profile is quoted around.
+        Derive the arithmetic midpoint of the bid and ask.
 
         Returns
         -------
         float
-            Mid price in the instrument's native currency and price units (per share or per contract); impact costs are expressed relative to it.
+            Quote midpoint in currency per share or contract. Execution uses a separately supplied arrival price.
 
         Notes
         -----
@@ -185,98 +170,95 @@ class LiquidityProfile:
         ...
 
     @property
-    def spread_volatility(self) -> float:
-        """
-        Standard deviation of the quoted bid-ask spread.
+    def observation_days(self) -> int:
+        """Read the historical observation window.
 
         Returns
         -------
-        float
-            Spread volatility expressed either as a fraction of mid (when :attr:`spread_volatility_kind` is ``"relative"``) or in absolute price units (``"absolute"``).
+        int
+            Number of trading days covered by the supplied statistics.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
-    def spread_volatility_kind(self) -> str:
-        """
-        Unit convention that :attr:`spread_volatility` is quoted in.
+    def spread_volatility(self) -> SpreadVolatility | None:
+        """Read the full-spread standard deviation and its unit.
 
         Returns
         -------
-        str
-            Either ``"relative"`` (fraction of mid) or ``"absolute"`` (price units); the constructor rejects any other string.
+        SpreadVolatility | None
+            Tagged absolute or relative standard deviation, or ``None`` for missing data.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
     def spread(self) -> float:
-        """
-        Quoted bid-ask spread of the instrument.
+        """Compute the full quoted spread.
 
         Returns
         -------
         float
-            ``ask - bid`` in the instrument's native price units; non-negative for a well-formed quote.
+            Ask minus bid in currency per traded unit.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
     def relative_spread(self) -> float:
-        """
-        Quoted spread normalised by the mid price.
+        """Compute the full quoted spread relative to midpoint.
 
         Returns
         -------
         float
-            ``(ask - bid) / mid`` as a decimal fraction (``0.0005`` is 5 bp), independent of the price level.
+            Decimal fraction of the unrounded midpoint.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If the requested result cannot be represented as a finite float.
         """
         ...
 
     @property
     def half_spread(self) -> float:
-        """
-        Cost of crossing from mid to the touch.
+        """Compute the one-way spread cost per unit.
 
         Returns
         -------
         float
-            ``(ask - bid) / 2`` in native price units: the immediate cost per unit of walking one side of the book.
+            Half the quoted width in currency per unit.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If the requested result cannot be represented as a finite float.
         """
         ...
 
     @property
-    def relative_spread_volatility(self) -> float:
-        """
-        Spread volatility restated in relative units regardless of input convention.
+    def relative_spread_volatility(self) -> float | None:
+        """Express observed spread volatility in relative units.
 
         Returns
         -------
-        float
-            The stored spread volatility as a fraction of mid; an ``"absolute"`` input is divided by :attr:`mid`, a ``"relative"`` one is returned unchanged.
+        float | None
+            Absolute SD divided by the fixed quote midpoint, relative SD unchanged, or ``None`` when absent.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If the requested result cannot be represented as a finite float.
         """
         ...
 
@@ -298,11 +280,11 @@ class LiquidityProfile:
         >>> from finstack_quant.models.liquidity import LiquidityProfile
         >>> p = LiquidityProfile(
         ...     instrument_id="ACME",
-        ...     mid=100.0,
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
+        ...     observation_days=20,
+        ...     spread_volatility=None,
         ... )
         >>> LiquidityProfile.from_json(p.to_json()) == p
         True
@@ -333,11 +315,11 @@ class LiquidityProfile:
         >>> from finstack_quant.models.liquidity import LiquidityProfile
         >>> p = LiquidityProfile(
         ...     instrument_id="ACME",
-        ...     mid=100.0,
         ...     bid=99.95,
         ...     ask=100.05,
         ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
+        ...     observation_days=20,
+        ...     spread_volatility=None,
         ... )
         >>> LiquidityProfile.from_json(p.to_json()).instrument_id
         'ACME'
@@ -363,145 +345,93 @@ class LiquidityProfile:
     def __repr__(self) -> str: ...
 
 class TradeParams:
-    """Inputs to a market-impact calculation.
+    """Execution assumptions for one signed trade.
 
     Parameters
     ----------
     quantity : float
-        Signed quantity to execute (positive = buy, negative = sell) in
-        shares/contracts.
+        Finite units to execute, positive for purchases and negative for sales.
     horizon_days : float
-        Positive execution horizon in trading days.
+        Positive finite duration in trading days.
     daily_volatility : float
-        Positive daily return volatility as a decimal (``0.02`` for 2%).
-    profile : LiquidityProfile
-        Market microstructure snapshot of the instrument.
-    reference_price : float or None, default None
-        Arrival/decision price converting return-space volatility into
-        currency; ``None`` falls back to ``profile.mid``.
+        Nonnegative finite daily decimal return volatility.
+    reference_price : float
+        Positive finite arrival price in currency per unit.
 
-    Notes
-    -----
-    The constructor does not raise; the values are stored as given and
-    validated by the model that consumes them.
+    Raises
+    ------
+    TypeError
+        If a trade input is Boolean or lacks a real numeric value.
+    ValueError
+        If any input is nonfinite or outside its stated domain.
 
     Examples
     --------
-    >>> from finstack_quant.models.liquidity import LiquidityProfile, TradeParams
-    >>> profile = LiquidityProfile(
-    ...     instrument_id="ACME",
-    ...     mid=100.0,
-    ...     bid=99.95,
-    ...     ask=100.05,
-    ...     avg_daily_volume=1e6,
-    ...     spread_volatility=0.0,
-    ... )
-    >>> params = TradeParams(10_000.0, 1.0, 0.02, profile)
-    >>> params.effective_reference_price
-    100.0
+    >>> from finstack_quant.models.liquidity import TradeParams
+    >>> TradeParams(-100, 2.0, 0.0, 50.0).reference_price
+    50.0
     """
 
     def __init__(
-        self,
-        quantity: float,
-        horizon_days: float,
-        daily_volatility: float,
-        profile: LiquidityProfile,
-        reference_price: float | None = None,
+        self, quantity: float, horizon_days: float, daily_volatility: float, reference_price: float
     ) -> None: ...
     @property
     def quantity(self) -> float:
-        """
-        Order size to be executed over the horizon.
+        """Read the signed trade size.
 
         Returns
         -------
         float
-            Quantity in shares or contracts; positive to buy, negative to sell. Impact costs depend on its magnitude.
+            Shares or contracts, positive for buys.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
     def horizon_days(self) -> float:
-        """
-        Length of the execution schedule.
+        """Read the execution horizon.
 
         Returns
         -------
         float
-            Horizon in trading days (fractional values allowed); a shorter horizon raises temporary impact and lowers timing risk.
+            Duration in trading days.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
     def daily_volatility(self) -> float:
-        """
-        Return volatility used for the timing-risk term.
+        """Read the daily return volatility.
 
         Returns
         -------
         float
-            Daily return volatility as a decimal (``0.02`` is 2% per day), not annualised and not in percent.
+            Nonnegative standard deviation of daily decimal returns.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
     @property
-    def profile(self) -> LiquidityProfile:
-        """
-        Market microstructure inputs used to cost the trade.
-
-        Returns
-        -------
-        LiquidityProfile
-            The :class:`LiquidityProfile` supplying mid, spread and volume statistics for this order.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def reference_price(self) -> float | None:
-        """
-        Optional arrival price the cost is measured against.
-
-        Returns
-        -------
-        float | None
-            Reference price in native price units, or ``None`` to fall back to ``profile.mid``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def effective_reference_price(self) -> float:
-        """
-        Reference price actually used to convert costs into basis points.
+    def reference_price(self) -> float:
+        """Read the explicit arrival price.
 
         Returns
         -------
         float
-            ``reference_price`` when it was supplied, otherwise ``profile.mid``, in native price units.
+            Currency per share or contract.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
@@ -511,7 +441,7 @@ class TradeParams:
         Returns
         -------
         str
-            JSON document with the trade parameters and embedded profile.
+            JSON document with the trade parameters including the explicit arrival price.
 
         Raises
         ------
@@ -520,17 +450,10 @@ class TradeParams:
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> TradeParams.from_json(TradeParams(10.0, 1.0, 0.02, profile).to_json()).quantity
-        10.0
+        >>> from finstack_quant.models.liquidity import TradeParams
+        >>> trade = TradeParams(-100.0, 2.0, 0.0, 50.0)
+        >>> TradeParams.from_json(trade.to_json()).quantity
+        -100.0
         """
         ...
 
@@ -555,17 +478,10 @@ class TradeParams:
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> TradeParams.from_json(TradeParams(10.0, 1.0, 0.02, profile).to_json()).horizon_days
-        1.0
+        >>> from finstack_quant.models.liquidity import TradeParams
+        >>> trade = TradeParams(-100.0, 2.0, 0.0, 50.0)
+        >>> TradeParams.from_json(trade.to_json()).quantity
+        -100.0
         """
         ...
 
@@ -590,23 +506,14 @@ class ImpactEstimate(_FactoryOnly):
     """Expected market-impact execution costs of one trade.
 
     ``permanent_impact``, ``temporary_impact`` and ``total_cost`` are costs
-    in currency units (impact integrated over the executed quantity), not
-    per-share price displacements; ``cost_bp`` is the total cost in basis
-    points of notional and ``execution_risk`` the standard deviation of the
-    cost.
+    in currency units integrated over the executed quantity. ``cost_bp`` is the
+    cost in basis points of notional, absent for a zero trade. ``execution_risk``
+    is the standard deviation of timing cost in currency.
 
     Examples
     --------
-    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-    >>> profile = LiquidityProfile(
-    ...     instrument_id="AC",
-    ...     mid=1.0,
-    ...     bid=0.999,
-    ...     ask=1.001,
-    ...     avg_daily_volume=1_000_000.0,
-    ...     spread_volatility=0.0,
-    ... )
-    >>> est = AlmgrenChrissModel(1e-10, 4e-5, 0.5).estimate_cost(TradeParams(100_000, 5.0, 0.20, profile))
+    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
+    >>> est = AlmgrenChrissModel(1e-10, 4e-5, 0.5).estimate_cost(TradeParams(100_000, 5.0, 0.20, 1.0))
     >>> round(est.cost_bp, 2)
     56.62
     """
@@ -660,18 +567,17 @@ class ImpactEstimate(_FactoryOnly):
         ...
 
     @property
-    def cost_bp(self) -> float:
-        """
-        Expected execution cost expressed as a rate.
+    def cost_bp(self) -> float | None:
+        """Express impact cost relative to traded notional.
 
         Returns
         -------
-        float
-            ``total_cost`` divided by ``|quantity| * effective_reference_price``, in basis points (``10.0`` is 0.10%).
+        float | None
+            Basis points of absolute arrival notional, or ``None`` for a zero trade.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This read-only accessor does not raise.
         """
         ...
 
@@ -708,17 +614,9 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="AC",
-        ...     mid=1.0,
-        ...     bid=0.999,
-        ...     ask=1.001,
-        ...     avg_daily_volume=1_000_000.0,
-        ...     spread_volatility=0.0,
-        ... )
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
-        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_series().index
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, 1.0)).to_series().index
         ['permanent_impact', 'temporary_impact', 'total_cost', 'cost_bp', 'execution_risk']
         """
         ...
@@ -738,17 +636,9 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="AC",
-        ...     mid=1.0,
-        ...     bid=0.999,
-        ...     ask=1.001,
-        ...     avg_daily_volume=1_000_000.0,
-        ...     spread_volatility=0.0,
-        ... )
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
-        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_arrow().num_rows
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, 1.0)).to_arrow().num_rows
         1
         """
         ...
@@ -770,17 +660,9 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="AC",
-        ...     mid=1.0,
-        ...     bid=0.999,
-        ...     ask=1.001,
-        ...     avg_daily_volume=1_000_000.0,
-        ...     spread_volatility=0.0,
-        ... )
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
         >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
-        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_pandas().shape
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, 1.0)).to_pandas().shape
         (1, 5)
         """
         ...
@@ -823,90 +705,24 @@ class ImpactEstimate(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
-        """Serialize to the canonical JSON wire format.
+        """Export this read-only calculation result.
 
         Returns
         -------
         str
-            JSON document with the five cost fields.
+            JSON with the calculated fields. Recompute from source inputs to reproduce the result.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized to JSON.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import (
-        ...     AlmgrenChrissModel,
-        ...     ImpactEstimate,
-        ...     LiquidityProfile,
-        ...     TradeParams,
-        ... )
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="AC",
-        ...     mid=1.0,
-        ...     bid=0.999,
-        ...     ask=1.001,
-        ...     avg_daily_volume=1_000_000.0,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
-        >>> est = model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile))
-        >>> ImpactEstimate.from_json(est.to_json()) == est
-        True
+            If JSON serialization fails.
         """
         ...
-
-    @staticmethod
-    def from_json(json: str) -> ImpactEstimate:
-        """Deserialize an estimate produced by :meth:`to_json`.
-
-        Parameters
-        ----------
-        json : str
-            JSON document produced by :meth:`to_json`.
-
-        Returns
-        -------
-        ImpactEstimate
-            The reconstructed estimate.
-
-        Raises
-        ------
-        ValueError
-            If the payload is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import ImpactEstimate
-        >>> ImpactEstimate.from_json(
-        ...     '{"permanent_impact":1.0,"temporary_impact":2.0,"total_cost":3.0,"cost_bp":0.3,"execution_risk":0.5}'
-        ... ).total_cost
-        3.0
-        """
-        ...
-
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """Reconstruct this value for ``pickle`` through its canonical JSON form.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            The bound ``from_json`` reconstruction callable and its JSON payload.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails or the JSON payload cannot reconstruct the
-            stored value, including non-finite floats unsupported by its schema.
-        """
-        ...
     def __repr__(self) -> str: ...
 
 class ExecutionTrajectory(_FactoryOnly):
-    """Optimal execution schedule for a trade.
+    """Bucketed execution schedule and its integrated cost and variance.
 
     ``time_points`` holds the ``num_buckets + 1`` bucket boundaries in
     trading days (starting at ``0.0``), ``remaining`` the inventory at each
@@ -914,16 +730,8 @@ class ExecutionTrajectory(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.liquidity import KyleLambdaModel, LiquidityProfile, TradeParams
-    >>> profile = LiquidityProfile(
-    ...     instrument_id="ACME",
-    ...     mid=100.0,
-    ...     bid=99.95,
-    ...     ask=100.05,
-    ...     avg_daily_volume=1e6,
-    ...     spread_volatility=0.0,
-    ... )
-    >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+    >>> from finstack_quant.models.liquidity import KyleLambdaModel, TradeParams
+    >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, 100.0), 4)
     >>> (len(traj.quantities), len(traj.remaining), traj.remaining[-1])
     (4, 5, 0.0)
     """
@@ -1024,16 +832,8 @@ class ExecutionTrajectory(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import KyleLambdaModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+        >>> from finstack_quant.models.liquidity import KyleLambdaModel, TradeParams
+        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, 100.0), 4)
         >>> traj.to_arrow().column_names()
         ['t', 'holdings', 'trade']
         """
@@ -1057,16 +857,8 @@ class ExecutionTrajectory(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import KyleLambdaModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4)
+        >>> from finstack_quant.models.liquidity import KyleLambdaModel, TradeParams
+        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, 100.0), 4)
         >>> traj.to_pandas().columns.tolist()
         ['t', 'holdings', 'trade']
         """
@@ -1112,82 +904,17 @@ class ExecutionTrajectory(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
-        """Serialize to the canonical JSON wire format.
+        """Export this read-only calculation result.
 
         Returns
         -------
         str
-            JSON document with the schedule arrays and cost statistics.
+            JSON with the calculated fields. Recompute from source inputs to reproduce the result.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized to JSON.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import (
-        ...     ExecutionTrajectory,
-        ...     KyleLambdaModel,
-        ...     LiquidityProfile,
-        ...     TradeParams,
-        ... )
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> traj = KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 2)
-        >>> ExecutionTrajectory.from_json(traj.to_json()).quantities == traj.quantities
-        True
-        """
-        ...
-
-    @staticmethod
-    def from_json(json: str) -> ExecutionTrajectory:
-        """Deserialize a trajectory produced by :meth:`to_json`.
-
-        Parameters
-        ----------
-        json : str
-            JSON document produced by :meth:`to_json`.
-
-        Returns
-        -------
-        ExecutionTrajectory
-            The reconstructed schedule.
-
-        Raises
-        ------
-        ValueError
-            If the payload is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import ExecutionTrajectory
-        >>> ExecutionTrajectory.from_json(
-        ...     '{"quantities":[1.0],"remaining":[1.0,0.0],"expected_cost":0.0,"cost_variance":0.0,"time_points":[0.0,1.0]}'
-        ... ).time_points
-        [0.0, 1.0]
-        """
-        ...
-
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """Reconstruct this value for ``pickle`` through its canonical JSON form.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            The bound ``from_json`` reconstruction callable and its JSON payload.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails or the JSON payload cannot reconstruct the
-            stored value, including non-finite floats unsupported by its schema.
+            If JSON serialization fails.
         """
         ...
     def __repr__(self) -> str: ...
@@ -1203,9 +930,9 @@ class LvarBangiaScalar(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.liquidity import lvar_bangia
-    >>> result = lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000)
+    >>> result = lvar_bangia(-100.0, 1_000_000, 0.02)
     >>> round(result.lvar, 2)
-    -10915.87
+    -10100.0
     """
 
     @property
@@ -1232,7 +959,7 @@ class LvarBangiaScalar(_FactoryOnly):
         Returns
         -------
         float
-            Exogenous spread cost in currency units, non-negative, computed from the half spread and its volatility at the chosen confidence level.
+            Exogenous spread cost in currency units, non-negative, computed from half the stressed spread times absolute position value.
 
         Notes
         -----
@@ -1290,7 +1017,7 @@ class LvarBangiaScalar(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.liquidity import lvar_bangia
-        >>> lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000).to_series().index
+        >>> lvar_bangia(-100.0, 1_000_000, 0.02).to_series().index
         ['var', 'spread_cost', 'lvar', 'lvar_ratio']
         """
         ...
@@ -1311,7 +1038,7 @@ class LvarBangiaScalar(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.liquidity import lvar_bangia
-        >>> lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000).to_arrow().num_rows
+        >>> lvar_bangia(-100.0, 1_000_000, 0.02).to_arrow().num_rows
         1
         """
         ...
@@ -1337,7 +1064,7 @@ class LvarBangiaScalar(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.liquidity import lvar_bangia
-        >>> lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000).to_pandas().shape
+        >>> lvar_bangia(-100.0, 1_000_000, 0.02).to_pandas().shape
         (1, 4)
         """
         ...
@@ -1380,70 +1107,20 @@ class LvarBangiaScalar(_FactoryOnly):
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
-        """Serialize to the canonical JSON wire format.
+        """Export this read-only calculation result.
 
         Returns
         -------
         str
-            JSON document with the four fields.
+            JSON with the calculated fields. Recompute from source inputs to reproduce the result.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized to JSON.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import LvarBangiaScalar, lvar_bangia
-        >>> result = lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000)
-        >>> LvarBangiaScalar.from_json(result.to_json()) == result
-        True
+            If JSON serialization fails.
         """
         ...
-
-    @staticmethod
-    def from_json(json: str) -> LvarBangiaScalar:
-        """Deserialize a result produced by :meth:`to_json`.
-
-        Parameters
-        ----------
-        json : str
-            JSON document produced by :meth:`to_json`.
-
-        Returns
-        -------
-        LvarBangiaScalar
-            The reconstructed result.
-
-        Raises
-        ------
-        ValueError
-            If the payload is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import LvarBangiaScalar
-        >>> LvarBangiaScalar.from_json('{"var":-100.0,"spread_cost":5.0,"lvar":-105.0,"lvar_ratio":1.05}').lvar
-        -105.0
-        """
-        ...
-
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """Reconstruct this value for ``pickle`` through its canonical JSON form.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            The bound ``from_json`` reconstruction callable and its JSON payload.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails or the JSON payload cannot reconstruct the
-            stored value, including non-finite floats unsupported by its schema.
-        """
-        ...
     def __repr__(self) -> str: ...
 
 class AlmgrenChrissModel:
@@ -1457,7 +1134,7 @@ class AlmgrenChrissModel:
     gamma : float
         Non-negative permanent impact coefficient in price units per share.
     eta : float
-        Positive temporary impact coefficient in price units per share.
+        Positive temporary coefficient in price per (units per trading day) raised to delta.
     delta : float
         Power-law exponent in ``(0, 1]``; ``0.5``-``0.6`` is typical for
         equities and ``1.0`` selects the linear model required by
@@ -1465,6 +1142,8 @@ class AlmgrenChrissModel:
 
     Raises
     ------
+    TypeError
+        If a coefficient is Boolean or nonnumeric.
     ValueError
         If a coefficient is outside its documented range or non-finite.
 
@@ -1477,47 +1156,6 @@ class AlmgrenChrissModel:
     """
 
     def __init__(self, gamma: float, eta: float, delta: float) -> None: ...
-    @classmethod
-    def from_profile(cls, profile: LiquidityProfile, daily_volatility: float) -> AlmgrenChrissModel:
-        """Calibrate coefficients from a liquidity profile.
-
-        ``gamma = spread / (2 * ADV)``, ``eta = daily_volatility * mid / sqrt(ADV)``
-        and ``delta = 0.5``.
-
-        Parameters
-        ----------
-        profile : LiquidityProfile
-            Snapshot supplying spread, mid and average daily volume.
-        daily_volatility : float
-            Positive daily return volatility as a decimal.
-
-        Returns
-        -------
-        AlmgrenChrissModel
-            Calibrated model.
-
-        Raises
-        ------
-        ValueError
-            If ``daily_volatility`` is non-positive or the profile has zero
-            average daily volume.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> AlmgrenChrissModel.from_profile(profile, 0.02).delta
-        0.5
-        """
-        ...
-
     @property
     def gamma(self) -> float:
         """
@@ -1542,7 +1180,7 @@ class AlmgrenChrissModel:
         Returns
         -------
         float
-            Scale of the transient price concession, in price units per unit trading rate; it multiplies the temporary-impact term.
+            Price per (units per trading day) raised to the model exponent.
 
         Notes
         -----
@@ -1572,7 +1210,7 @@ class AlmgrenChrissModel:
         Parameters
         ----------
         params : TradeParams
-            Trade size, horizon, volatility and liquidity profile.
+            Trade size, horizon, daily volatility and arrival price.
 
         Returns
         -------
@@ -1581,28 +1219,20 @@ class AlmgrenChrissModel:
 
         Raises
         ------
-        ValueError
-            For non-finite or non-positive trade inputs.
+        RuntimeError
+            If an amount, basis-point cost or timing risk is unrepresentable.
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> model = AlmgrenChrissModel.from_profile(profile, 0.02)
-        >>> model.estimate_cost(TradeParams(10_000.0, 1.0, 0.02, profile)).total_cost > 0.0
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
+        >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
+        >>> model.estimate_cost(TradeParams(10_000.0, 1.0, 0.02, 100.0)).total_cost > 0.0
         True
         """
         ...
 
     def optimal_trajectory(self, params: TradeParams, num_buckets: int, risk_aversion: float) -> ExecutionTrajectory:
-        """Cost-plus-risk optimal schedule over ``num_buckets`` intervals.
+        """Sample the continuous optimum and score the piecewise-linear inventory.
 
         Only defined for ``delta == 1.0`` (linear temporary impact).
 
@@ -1611,7 +1241,7 @@ class AlmgrenChrissModel:
         params : TradeParams
             Signed trade, horizon and market inputs.
         num_buckets : int
-            Positive number of execution intervals.
+            Positive interval count within a 512,000,000 byte workspace.
         risk_aversion : float
             Finite nonnegative weight on inventory variance, in inverse currency.
 
@@ -1623,22 +1253,19 @@ class AlmgrenChrissModel:
         Raises
         ------
         ValueError
-            If ``num_buckets`` is zero, the risk weight or trade inputs are invalid, or the
-            model's ``delta`` is not ``1.0``.
+            If the risk weight is invalid, delta differs from one or the bucket count is zero or too large.
+        RuntimeError
+            If the grid, inventory or scores cannot be represented.
+        TypeError
+            If the bucket count is Boolean or nonintegral, or risk aversion is Boolean or nonnumeric.
+        OverflowError
+            If the count is outside the unsigned host integer range.
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
         >>> model = AlmgrenChrissModel(1e-7, 1e-4, 1.0)
-        >>> len(model.optimal_trajectory(TradeParams(10_000.0, 2.0, 0.02, profile), 4, 1e-6).quantities)
+        >>> len(model.optimal_trajectory(TradeParams(10_000.0, 2.0, 0.02, 100.0), 4, 1e-6).quantities)
         4
         """
         ...
@@ -1723,6 +1350,8 @@ class KyleLambdaModel:
 
     Raises
     ------
+    TypeError
+        If the impact coefficient is Boolean or nonnumeric.
     ValueError
         If ``lambda_`` is negative or non-finite.
 
@@ -1756,7 +1385,7 @@ class KyleLambdaModel:
         Parameters
         ----------
         params : TradeParams
-            Trade size, horizon, volatility and liquidity profile.
+            Trade size, horizon, daily volatility and arrival price.
 
         Returns
         -------
@@ -1765,21 +1394,13 @@ class KyleLambdaModel:
 
         Raises
         ------
-        ValueError
-            For non-finite or non-positive trade inputs.
+        RuntimeError
+            If an amount, basis-point cost or timing risk is unrepresentable.
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import KyleLambdaModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> KyleLambdaModel(0.001).estimate_cost(TradeParams(1_000.0, 1.0, 0.02, profile)).total_cost
+        >>> from finstack_quant.models.liquidity import KyleLambdaModel, TradeParams
+        >>> KyleLambdaModel(0.001).estimate_cost(TradeParams(1_000.0, 1.0, 0.02, 100.0)).total_cost
         500.0
         """
         ...
@@ -1792,30 +1413,28 @@ class KyleLambdaModel:
         params : TradeParams
             Trade inputs.
         num_buckets : int
-            Positive number of execution intervals.
+            Positive interval count within a 512,000,000 byte workspace.
 
         Returns
         -------
         ExecutionTrajectory
-            Equal per-bucket trades with cost statistics.
+            Trades from differences of stored inventories, with costs and variance.
 
         Raises
         ------
         ValueError
-            If ``num_buckets`` is zero or trade inputs are invalid.
+            If the bucket count is zero or exceeds the workspace limit.
+        RuntimeError
+            If the grid, inventory or scores cannot be represented.
+        TypeError
+            If the bucket count is Boolean or nonintegral.
+        OverflowError
+            If the count is outside the unsigned host integer range.
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import KyleLambdaModel, LiquidityProfile, TradeParams
-        >>> profile = LiquidityProfile(
-        ...     instrument_id="ACME",
-        ...     mid=100.0,
-        ...     bid=99.95,
-        ...     ask=100.05,
-        ...     avg_daily_volume=1e6,
-        ...     spread_volatility=0.0,
-        ... )
-        >>> KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, profile), 4).quantities
+        >>> from finstack_quant.models.liquidity import KyleLambdaModel, TradeParams
+        >>> KyleLambdaModel(0.001).uniform_trajectory(TradeParams(1_000.0, 2.0, 0.02, 100.0), 4).quantities
         [250.0, 250.0, 250.0, 250.0]
         """
         ...
@@ -1892,8 +1511,7 @@ def roll_effective_spread(returns: Sequence[float]) -> float | None:
     Parameters
     ----------
     returns : Sequence[float]
-        Log or arithmetic decimal returns in time order; at least two values
-        are required.
+        Contiguous simple decimal returns above −1 on positive transaction prices in time order.
 
     Returns
     -------
@@ -1901,9 +1519,14 @@ def roll_effective_spread(returns: Sequence[float]) -> float | None:
         Effective spread in return units, or ``None`` when the sample is too
         short or its serial covariance is non-negative.
 
-    Notes
-    -----
-    This helper does not raise; unavailable estimates return ``None``.
+    Raises
+    ------
+    TypeError
+        If a return is Boolean or nonnumeric.
+    ValueError
+        For nonfinite returns or observations at or below −1.
+    RuntimeError
+        If the spread cannot be represented.
 
     Examples
     --------
@@ -1930,9 +1553,13 @@ def amihud_illiquidity(returns: Sequence[float], cash_turnover: Sequence[float])
 
     Raises
     ------
+    TypeError
+        If a return or turnover is Boolean or nonnumeric.
     ValueError
         If sample lengths differ, an input is non-finite, a simple return is below −1,
-        turnover is nonpositive, or a positive result falls outside the representable range.
+        turnover is nonpositive.
+    RuntimeError
+        If the positive estimate cannot be represented.
 
     Examples
     --------
@@ -1946,7 +1573,7 @@ def days_to_liquidate(
     position_quantity: float,
     adv: float,
     participation_rate: float,
-) -> float:
+) -> LiquidationHorizon:
     """Estimate a position's liquidation horizon in trading days.
 
     Parameters
@@ -1954,84 +1581,77 @@ def days_to_liquidate(
     position_quantity : float
         Shares or contracts to liquidate; the absolute value is used.
     adv : float
-        Average daily volume in the same share or contract units.
+        Nonnegative average daily volume in the same share or contract units.
     participation_rate : float
-        Fraction of ADV available per trading day.
+        Fraction of ADV available per trading day in [0, 1].
 
     Returns
     -------
-    float
-        ``abs(position_quantity) / (adv * participation_rate)``, or infinity
-        when ADV or participation is non-positive.
+    LiquidationHorizon
+        A tagged dictionary with ``kind="finite"`` and fractional ``days``
+        or ``kind="no_capacity"`` for nonzero quantity at zero capacity.
 
-    Notes
-    -----
-    This helper does not raise; invalid capacity produces infinity.
+    Raises
+    ------
+    TypeError
+        If the quantity, volume or participation rate is Boolean or nonnumeric.
+    ValueError
+        For nonfinite inputs, negative ADV or participation outside [0, 1].
+    RuntimeError
+        If a positive liquidation time is unrepresentable.
 
     Examples
     --------
     >>> from finstack_quant.models.liquidity import days_to_liquidate
-    >>> days_to_liquidate(1_000_000, 250_000, 0.20)
+    >>> days_to_liquidate(1_000_000, 250_000, 0.20)["days"]
     20.0
+    >>> days_to_liquidate(1, 0, 0.20)["kind"]
+    'no_capacity'
     """
     ...
 
-def liquidity_tier(
-    days_to_liquidate: float,
-    thresholds: tuple[float, float, float, float] | None = None,
-) -> str:
-    """Classify a liquidation horizon into a liquidity tier.
+def liquidity_tier(days_to_liquidate: float, thresholds: tuple[float, float, float, float]) -> str:
+    """Classify finite unwind time using four explicit trading-day cutoffs.
 
     Parameters
     ----------
     days_to_liquidate : float
-        Estimated unwind horizon in trading days.
-    thresholds : tuple[float, float, float, float] or None, default None
-        Ascending tier boundaries ``(tier1_max, tier2_max, tier3_max,
-        tier4_max)`` in trading days; ``None`` uses the Rust
-        ``LiquidityConfig`` default ``(1.0, 5.0, 20.0, 60.0)``.
+        Finite nonnegative unwind horizon in trading days.
+    thresholds : tuple[float, float, float, float]
+        Four strictly increasing finite positive trading-day thresholds.
 
     Returns
     -------
     str
-        One of ``"tier1"`` through ``"tier5"``, with Tier 1 the most liquid.
+        Tier from ``"tier1"`` through ``"tier5"``. Equality enters the next tier.
 
     Raises
     ------
+    TypeError
+        If any input is Boolean or nonnumeric, or the threshold count differs from four.
     ValueError
-        If ``thresholds`` is given but a value is non-finite or not positive,
-        or the values are not strictly ascending (the Rust
-        ``LiquidityConfig::try_new`` rule WASM ``liquidityTier`` shares).
+        If the day count or thresholds violate the stated bounds.
 
     Examples
     --------
     >>> from finstack_quant.models.liquidity import liquidity_tier
-    >>> (liquidity_tier(3.0), liquidity_tier(3.0, (0.5, 2.0, 10.0, 30.0)))
-    ('tier2', 'tier3')
+    >>> liquidity_tier(2.0, (0.5, 2.0, 10.0, 30.0))
+    'tier3'
     """
     ...
 
-def lvar_bangia(
-    var: float,
-    spread_mean: float,
-    spread_vol: float,
-    confidence: float,
-    position_value: float,
-) -> LvarBangiaScalar:
-    """Compute Bangia liquidity-adjusted VaR under the loss-sign convention.
+def lvar_bangia(var: float, position_value: float, stressed_spread: float) -> LvarBangiaScalar:
+    """Charge a concurrent one-way spread scenario to an existing VaR.
 
     Parameters
     ----------
     var : float
-        Finite non-positive market VaR; ``-100`` denotes a loss of 100.
-    spread_mean : float
-        Finite non-negative mean relative bid-ask spread as a decimal.
-    spread_vol : float
-        Finite non-negative volatility of the relative spread.
-    confidence : float
-        Confidence level strictly between 0.5 and 1.
+        Finite nonpositive base VaR in currency with losses negative.
     position_value : float
-        Finite position market value; only its magnitude is used.
+        Signed finite position value in the same currency.
+    stressed_spread : float
+        Nonnegative finite stressed full relative spread as a decimal fraction.
+        The caller aligns position, price basis, horizon and coverage.
 
     Returns
     -------
@@ -2042,6 +1662,8 @@ def lvar_bangia(
 
     Raises
     ------
+    TypeError
+        If a VaR, position value or spread is Boolean or nonnumeric.
     ValueError
         If an input violates the stated finiteness, sign, or range contract.
     RuntimeError
@@ -2050,10 +1672,10 @@ def lvar_bangia(
     Examples
     --------
     >>> from finstack_quant.models.liquidity import lvar_bangia
-    >>> result = lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000)
+    >>> result = lvar_bangia(-100.0, 1_000_000, 0.02)
     >>> round(result.lvar, 2)
-    -10915.87
-    >>> lvar_bangia(0.0, 0.02, 0.0, 0.99, 100.0).lvar_ratio is None
+    -10100.0
+    >>> lvar_bangia(0.0, 100.0, 0.02).lvar_ratio is None
     True
     """
     ...
@@ -2081,9 +1703,13 @@ def kyle_volume_proxy(
 
     Raises
     ------
+    TypeError
+        If any observation or the reference price is Boolean or nonnumeric.
     ValueError
         If sample lengths differ, an input is non-finite, a simple return is below −1,
-        a traded quantity or the reference price is nonpositive, or a positive result falls outside the representable range.
+        a traded quantity or the reference price is nonpositive.
+    RuntimeError
+        If the positive estimate cannot be represented.
 
     Examples
     --------

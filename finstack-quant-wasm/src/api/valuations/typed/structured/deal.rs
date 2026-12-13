@@ -477,12 +477,19 @@ impl JsStructuredCredit {
     /// Mirrors Rust `StructuredCredit::enable_stochastic`: fills the
     /// stochastic prepayment, default and correlation specs for the deal
     /// type. The receiver is not modified.
+    /// @param granularity - Use per_name for indicators or conditional_fraction for conditional probabilities.
     /// @returns A new deal ready for `priceStochastic`.
     /// @throws Error - Throws with kind `validation` if the deal type has no stochastic defaults or the deal is invalid.
     #[wasm_bindgen(js_name = enableStochastic)]
-    pub fn enable_stochastic(&self) -> Result<JsStructuredCredit, JsValue> {
+    pub fn enable_stochastic(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "'per_name' | 'conditional_fraction'")]
+        granularity: JsValue,
+    ) -> Result<JsStructuredCredit, JsValue> {
         let mut inner = self.inner.clone();
-        inner.enable_stochastic().map_err(to_js_err)?;
+        inner
+            .enable_stochastic(js_wire(&granularity, "granularity")?)
+            .map_err(to_js_err)?;
         Ok(Self { inner })
     }
 
@@ -544,7 +551,7 @@ impl JsStructuredCredit {
     /// Monte Carlo stochastic price of the deal.
     ///
     /// Mirrors Rust `StructuredCredit::price_stochastic`. Call
-    /// `enableStochastic()` first when the deal carries no stochastic specs.
+    /// `enableStochastic("per_name")` first when the deal carries no stochastic specs.
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.
     /// @param asOf - ISO-8601 valuation date.
     /// @param numPaths - Optional number of independent estimators; omit to use `model_config.mc_paths` (default 5,000).

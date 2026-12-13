@@ -233,7 +233,18 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
 
     let config_toggle = MertonMcConfig::new(reference_merton(), 0.40)
         .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle))
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.08,
+        }))
+        .toggle_model(
+            finstack_quant_models::credit::ToggleExerciseModel::threshold(
+                finstack_quant_models::credit::CreditStateVariable::Leverage,
+                0.8,
+                finstack_quant_models::credit::ThresholdDirection::Above,
+            )
+            .expect("model"),
+        )
         .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
         .expect("deterministic benchmark");
 

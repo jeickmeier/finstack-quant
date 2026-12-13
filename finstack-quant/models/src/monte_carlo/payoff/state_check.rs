@@ -109,6 +109,29 @@ pub(crate) fn strict_money_amount(
     strict_money_amount_fallback(amount, currency)
 }
 
+/// An event may use only the state at its own stored knot. Earlier knots
+/// do nothing, later knots cannot replace a missed observation.
+pub(super) fn event_due(
+    times: &[f64],
+    index: usize,
+    time: f64,
+) -> finstack_quant_core::Result<bool> {
+    if index > 0 && time <= times[index - 1] {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "repeated or out-of-order observation at {time}"
+        )));
+    }
+    let Some(&expected) = times.get(index) else {
+        return Ok(false);
+    };
+    if !time.is_finite() || time > expected {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "missing required observation at {expected}, received {time}"
+        )));
+    }
+    Ok(time.to_bits() == expected.to_bits())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

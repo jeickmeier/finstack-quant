@@ -7,7 +7,7 @@ use crate::validation::{ValidationConfig, ValidationMode};
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::volatility::arbitrage::{
-    ArbitrageCheckConfig, ArbitrageType, CalendarProbeScope, check_surface,
+    ArbitrageCheckConfig, ArbitrageType, check_surface,
 };
 
 /// Check that the `forwards` slice matches the surface's expiry grid.
@@ -43,13 +43,12 @@ pub(crate) fn surface_violations(
         surface,
         &ArbitrageCheckConfig {
             check_butterfly: false,
-            check_calendar_spread: config.check_arbitrage && proportional_carry,
+            total_variance_abs_tol: (config.check_arbitrage && proportional_carry)
+                .then_some(config.tolerance),
             check_local_vol_density: false,
-            check_call_price_spreads: config.check_arbitrage,
-            calendar_probe_scope: CalendarProbeScope::CommonOverlap,
+            price_abs_tol: (config.check_arbitrage).then_some(config.tolerance),
             max_volatility: Some(config.max_volatility),
             forward_prices: Some(forwards.to_vec()),
-            tolerance: config.tolerance,
         },
     )?;
     let mut findings = report

@@ -201,7 +201,7 @@ impl SwaptionHullWhitePricer {
         // Backward induction with exercise at expiry step only
         let pv = tree.backward_induction(&terminal, |step, values| {
             if step != exercise_step {
-                return;
+                return Ok(());
             }
             let exercise_values: Vec<f64> = (0..values.len())
                 .map(|index| {
@@ -219,8 +219,9 @@ impl SwaptionHullWhitePricer {
                         },
                     )
                 })
-                .collect();
+                .collect::<finstack_quant_core::Result<_>>()?;
             smoothed_max(values, &exercise_values);
+            Ok(())
         })?;
 
         Ok(pv)

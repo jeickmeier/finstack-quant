@@ -1,7 +1,9 @@
 //! Sampled call-price and volatility-bound checks.
 
 use super::{ArbitrageType, ArbitrageViolation, ViolationLocation};
-use crate::closed_form::black_call;
+use crate::closed_form::black76_price;
+use crate::types::OptionType;
+use crate::volatility::premium_grid::Grid;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::validation::validate_f64_slice_finite;
@@ -18,63 +20,56 @@ pub(super) fn call_price_violations(
 
     for (i, &expiry) in expiries.iter().enumerate() {
         let fwd = forwards[i];
-        let price_tol = tolerance.max(1e-12) * fwd;
         let observed_calls: Vec<f64> = strikes
             .iter()
             .map(|&k| {
-                Ok(black_call(
+                black76_price(
                     fwd,
                     k,
                     crate::volatility::get_surface_vol(surface, expiry, k)?,
                     expiry,
-                ))
+                    OptionType::Call,
+                )
             })
             .collect::<Result<_>>()?;
 
-        let calls: Vec<_> = std::iter::once(fwd).chain(observed_calls).collect();
-        let strikes: Vec<_> = std::iter::once(0.0)
-            .chain(strikes.iter().copied())
-            .collect();
-        validate_f64_slice_finite(&calls, "Black call prices")?;
-        validate_f64_slice_finite(&[price_tol], "call-price tolerance")?;
-
-        for (strike_pair, call_pair) in strikes.windows(2).zip(calls.windows(2)) {
-            let strike_width = strike_pair[1] - strike_pair[0];
-            let spread = call_pair[0] - call_pair[1];
-            if spread < -price_tol || spread > strike_width + price_tol {
-                let detail = format!(
-                    "Vertical spread at T={expiry:.4}y, K=[{:.4}, {:.4}] costs {spread:.6e}; \
-                     expected a value in [0, strike width {strike_width:.6e}]",
-                    strike_pair[0], strike_pair[1]
-                );
-                violations.push(violation(
-                    ArbitrageType::VerticalSpread,
-                    strike_pair[1],
-                    expiry,
-                    (-spread).max(spread - strike_width),
-                    detail,
-                ));
-            }
-        }
-
-        for j in 1..strikes.len() - 1 {
-            let (k1, k2, k3) = (strikes[j - 1], strikes[j], strikes[j + 1]);
-            let (c1, c2, c3) = (calls[j - 1], calls[j], calls[j + 1]);
-
-            // Butterfly: C(K2) must lie on or below the chord through
-            // (K1, C1) and (K3, C3).
-            let lambda = (k2 - k1) / (k3 - k1);
-            let c_interp = c1 + lambda * (c3 - c1);
-            if c2 > c_interp + price_tol {
-                violations.push(violation(
-                    ArbitrageType::Butterfly, k2, expiry, c2 - c_interp,
-                    format!("Butterfly at T={expiry:.4}y, K={k2:.4} (call={c2:.6e} > chord={c_interp:.6e})"),
-                ));
-            }
+        if !certifies_black_row(fwd, strikes, &observed_calls) {
+            let grid = Grid::new(fwd, strikes, &observed_calls, Some(0.0))?;
+            violations.extend(grid.violations(expiry, tolerance)?);
         }
     }
 
     Ok(violations)
+}
+
+/// Starting at C(0) = F, nonnegative, nonincreasing spread slopes bounded by
+/// one imply both vertical bounds, intrinsic and convexity. Check C >= 0 too.
+/// Round each subtraction and quotient outwards. Overlapping intervals leave
+/// the row to the exact grid, which also owns tolerances and diagnostics.
+fn certifies_black_row(forward: f64, strikes: &[f64], calls: &[f64]) -> bool {
+    if !forward.is_finite() || strikes.is_empty() || strikes.len() != calls.len() {
+        return false;
+    }
+    let (mut left, mut previous) = (0.0, forward);
+    let mut lower = 1.0;
+    for (&strike, &call) in strikes.iter().zip(calls) {
+        if !strike.is_finite() || strike <= left || !(0.0..=previous).contains(&call) {
+            return false;
+        }
+        let width = strike - left;
+        let drop = previous - call;
+        if drop == 0.0 {
+            lower = 0.0;
+        } else {
+            let upper = (drop.next_up() / width.next_down()).next_up();
+            if upper > lower {
+                return false;
+            }
+            lower = (drop.next_down() / width.next_up()).next_down().max(0.0);
+        }
+        (left, previous) = (strike, call);
+    }
+    true
 }
 
 /// Validate volatility bounds.
@@ -144,5 +139,32 @@ fn violation(
         },
         magnitude,
         description,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn black_row_certificate_agrees_with_exact_grid_at_adjacent_slopes() {
+        let strikes = [90.0, 100.0];
+        let certified = |middle| certifies_black_row(100.0, &strikes, &[middle, 10.0]);
+        assert!(certified(18.0));
+        // The slopes at 19 are exactly equal. One ulp above violates convexity.
+        assert!(!certified(19.0));
+        for middle in [18.0, 19_f64.next_down(), 19.0, 19_f64.next_up(), 20.0] {
+            let grid = Grid::new(100.0, &strikes, &[middle, 10.0], Some(0.0)).unwrap();
+            let clean = grid.violations(1.0, 0.0).unwrap().is_empty();
+            assert_eq!(clean, middle <= 19.0);
+            assert!(!certified(middle) || clean);
+        }
+        assert!(certifies_black_row(
+            100.0,
+            &[100.0, 200.0, 300.0],
+            &[5.0, 0.0, 0.0]
+        ));
+        assert!(!certifies_black_row(100.0, &[90.0], &[9.0]));
+        assert!(!certifies_black_row(100.0, &[90.0], &[f64::NAN]));
     }
 }

@@ -11,11 +11,9 @@
 //! of Financial Distress Prediction Models." *Journal of Accounting Research*,
 //! 22, 59-82. `docs/REFERENCES.md#zmijewski-1984`
 
-use serde::{Deserialize, Serialize};
-
 use finstack_quant_core::math::special_functions::norm_cdf_unchecked;
 
-use super::types::{ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone};
 use finstack_quant_core::Result;
 
 /// Input for the Zmijewski (1984) probit bankruptcy prediction model.
@@ -25,8 +23,8 @@ use finstack_quant_core::Result;
 /// Zmijewski, M. E. (1984). "Methodological Issues Related to the Estimation
 /// of Financial Distress Prediction Models." *Journal of Accounting Research*,
 /// 22, 59-82. `docs/REFERENCES.md#zmijewski-1984`
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct ZmijewskiInput {
     /// Net Income / Total Assets (ROA).
     pub net_income_to_total_assets: f64,
@@ -35,6 +33,15 @@ pub struct ZmijewskiInput {
     /// Current Assets / Current Liabilities (current ratio / liquidity).
     pub current_assets_to_current_liabilities: f64,
 }
+
+crate::credit::input::finite_credit_input!(
+    ZmijewskiInput,
+    [
+        net_income_to_total_assets,
+        total_liabilities_to_total_assets,
+        current_assets_to_current_liabilities
+    ]
+);
 
 /// Compute the Zmijewski probit score.
 ///
@@ -68,25 +75,14 @@ pub struct ZmijewskiInput {
 /// * `input` - Finite profitability, leverage, and liquidity ratios for the
 ///   original three-factor Zmijewski distress model.
 pub fn zmijewski_score(input: &ZmijewskiInput) -> Result<ScoringResult> {
-    check_finite(
-        "net_income_to_total_assets",
-        input.net_income_to_total_assets,
-    )?;
-    check_finite(
-        "total_liabilities_to_total_assets",
-        input.total_liabilities_to_total_assets,
-    )?;
-    check_finite(
-        "current_assets_to_current_liabilities",
-        input.current_assets_to_current_liabilities,
-    )?;
+    input.validate_finite()?;
 
     let y = -4.336 - 4.513 * input.net_income_to_total_assets
         + 5.679 * input.total_liabilities_to_total_assets
         + 0.004 * input.current_assets_to_current_liabilities;
 
     // Probit transform: PD = Phi(Y)
-    check_finite("probit score", y)?;
+    crate::credit::input::check_finite("probit score", y)?;
     let implied_pd = norm_cdf_unchecked(y);
 
     let zone = if implied_pd < 0.10 {

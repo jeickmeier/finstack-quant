@@ -43,13 +43,19 @@ impl ResolvedVolatility {
         expiry: f64,
         side: finstack_quant_models::types::OptionType,
     ) -> Result<finstack_quant_models::closed_form::ForwardGreeks> {
-        use finstack_quant_models::closed_form::{bachelier_greeks, black76_greeks};
-        let (forward, strike) = self.model_rates(forward, strike)?;
+        use finstack_quant_models::closed_form::{
+            bachelier_greeks, black_shifted_greeks, black76_greeks,
+        };
         let bundle = match self.convention {
             VolatilityConvention::Normal => {
                 bachelier_greeks(forward, strike, self.sigma, expiry, side)
             }
-            _ => black76_greeks(forward, strike, self.sigma, expiry, side),
+            VolatilityConvention::Lognormal => {
+                black76_greeks(forward, strike, self.sigma, expiry, side)
+            }
+            VolatilityConvention::ShiftedLognormal { shift } => {
+                black_shifted_greeks(forward, strike, self.sigma, expiry, shift, side)
+            }
         }?;
         bundle.ok_or_else(|| {
             Error::Validation(

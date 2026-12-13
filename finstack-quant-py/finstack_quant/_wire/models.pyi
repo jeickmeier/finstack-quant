@@ -72,6 +72,9 @@ from finstack_quant.models.liquidity import KyleLambdaModel as _host_KyleLambdaM
 from finstack_quant.models.liquidity import LiquidityProfile as _host_LiquidityProfile
 from finstack_quant.models.liquidity import LvarBangiaScalar as _host_LvarBangiaScalar
 from finstack_quant.models.liquidity import TradeParams as _host_TradeParams
+from finstack_quant.models.monte_carlo import Estimate as _host_Estimate
+from finstack_quant.models.monte_carlo import ExerciseBoundaryPoint as _host_ExerciseBoundaryPoint
+from finstack_quant.models.monte_carlo import FiniteDiffEstimate as _host_FiniteDiffEstimate
 from finstack_quant.models.monte_carlo import LrmGreeks as _host_LrmGreeks
 from finstack_quant.models.monte_carlo import LsmcResult as _host_LsmcResult
 from finstack_quant.models.monte_carlo import PathSummary as _host_PathSummary
@@ -121,6 +124,7 @@ from finstack_quant._wire._common import (
     DynamicRecoveryModel as DynamicRecoveryModel,
     DynamicRecoverySpec as DynamicRecoverySpec,
     EndogenousHazardSpec as EndogenousHazardSpec,
+    EquityComparison as EquityComparison,
     ExerciseStyle as ExerciseStyle,
     FactorContribution as FactorContribution,
     FactorCorrelationMatrix as FactorCorrelationMatrix,
@@ -166,7 +170,6 @@ from finstack_quant._wire._common import (
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
     NonNegativeF64Wire as NonNegativeF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     PanelFrequency as PanelFrequency,
     PanelSpace as PanelSpace,
@@ -188,9 +191,12 @@ from finstack_quant._wire._common import (
     RoughHestonControls as RoughHestonControls,
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
+    Sampling as Sampling,
     SchemeSpec as SchemeSpec,
     SeedWire as SeedWire,
     SimulatedPath as SimulatedPath,
+    SobolConstruction as SobolConstruction,
+    SobolProfile as SobolProfile,
     StochasticDefaultSpec as StochasticDefaultSpec,
     StochasticPrepaySpec as StochasticPrepaySpec,
     StochasticToggle as StochasticToggle,
@@ -301,6 +307,37 @@ class AltmanZScoreInputDict(TypedDict):
     X1: Working Capital / Total Assets.
     """
 
+class ArbitrageCheckConfig(TypedDict):
+    """
+    Configuration for the arbitrage detection suite.
+    """
+
+    check_butterfly: NotRequired[bool]
+    """
+    Check interior Durrleman density at the observed strike knots.
+    """
+    check_local_vol_density: NotRequired[bool]
+    """
+    Check the signs of Dupire density and time slope on strict matched support.
+    """
+    forward_prices: NotRequired[list[float] | None]
+    """
+    One finite positive forward per expiry in surface order, in the strike's units.
+    May be omitted only when checking volatility bounds alone.
+    """
+    max_volatility: NotRequired[float | None]
+    """
+    When supplied, require each grid volatility to lie in (0, cap] in its native annualized quote units.
+    """
+    price_abs_tol: NotRequired[float | None]
+    """
+    Maximum nonnegative excess of unit call premiums above sampled price constraints.
+    """
+    total_variance_abs_tol: NotRequired[float | None]
+    """
+    Maximum nonnegative fall in total variance at matched forward moneyness.
+    """
+
 ArbitrageStatus: TypeAlias = Literal["failed", "incomplete", "passed"]
 """
 Verdict for a selected check or for a whole surface.
@@ -355,10 +392,19 @@ class AsianMcSettings(TypedDict):
     Model years from zero to the exact market expiry, including all future fixing times.
     """
 
-BasisKind: TypeAlias = Literal["laguerre", "polynomial", "normalized_polynomial"]
-"""
-Supported regression basis families for LSMC pricers.
-"""
+class AsianProjection(TypedDict):
+    """
+    One future observation under the pricing measure of the payment.
+    """
+
+    forward: float
+    """
+    Positive expected fixing level, including carry and contractual scaling.
+    """
+    time: float
+    """
+    Strictly positive time from valuation in model years, no later than payment.
+    """
 
 class BetaRecoveryDict(TypedDict):
     """
@@ -460,11 +506,6 @@ class BucketSizeThresholds(TypedDict):
     default of 5.
     """
 
-CalendarProbeScope: TypeAlias = Literal["earlier_clamped", "common_overlap"]
-"""
-Strike probes used for the fixed-forward-moneyness calendar check.
-"""
-
 class CheckCoverage(TypedDict):
     """
     Coverage and financial verdict for one selected family of probes.
@@ -555,7 +596,7 @@ class CreditExposureDict(TypedDict):
     """
     id: str
     """
-    Stable exposure identifier.
+    Unique, nonempty literal UTF-8 identifier without leading or trailing whitespace.
     """
     lgd: float
     """
@@ -598,35 +639,52 @@ class CreditScoreRequestAltmanEmScore(TypedDict):
     input: AltmanZDoublePrimeInput
     model: Literal["altman_em_score"]
 
-class CreditStateDict(TypedDict):
+class CreditStateFeature(TypedDict):
     """
-    Observable credit state at a point in time.
+    One observed credit feature and its interpretation.
     """
 
-    accreted_notional: float
+    basis: str
     """
-    Accreted (PIK-augmented) notional outstanding.
+    Nonempty source and definition, including measure and horizon when relevant.
     """
-    asset_value: NotRequired[float | None]
+    type: Literal["feature"]
+    value: float
     """
-    Fair value of the firm's assets, if available.
+    Signed distance or nonnegative annual intensity or leverage ratio.
     """
-    coupon_due: NotRequired[float]
+    variable: CreditStateVariable
     """
-    Cash coupon amount due at this decision date.
+    Metric supplied to the exercise rule.
     """
-    distance_to_default: NotRequired[float | None]
+
+class CreditStateEquityComparison(TypedDict):
     """
-    Distance-to-default (number of standard deviations from the default point).
+    Two eligible actions in the same monetary units.
     """
-    hazard_rate: float
+
+    asset_value: float
     """
-    Current hazard rate (annualised instantaneous default intensity).
+    Positive firm asset value immediately before the coupon.
     """
-    leverage: float
+    cash_outflow: float
     """
-    Leverage ratio (debt / assets).
+    Cash outflow under the cash election.
     """
+    debt: float
+    """
+    Positive outstanding modeled debt before either action.
+    """
+    pik_addition: float
+    """
+    Principal capitalized under the PIK election.
+    """
+    type: Literal["equity_comparison"]
+
+CreditState: TypeAlias = _host_CreditState | CreditStateFeature | CreditStateEquityComparison
+"""
+Observable credit state at a point in time.
+"""
 
 DecompositionMethod: TypeAlias = Literal["parametric", "historical"]
 """
@@ -666,7 +724,71 @@ class EadCalculatorDict(TypedDict):
     drawn: NonNegativeF64Wire
     undrawn: NonNegativeF64Wire
 
-class Estimate(TypedDict):
+class EquityComparisonParams(TypedDict):
+    """
+    Explicit path, monitoring, work and replay controls for one PIK election.
+    """
+
+    asset_vol: float
+    """
+    Nonnegative annual decimal volatility of assets.
+    """
+    horizon: float
+    """
+    Positive horizon in model years.
+    """
+    paths: int
+    """
+    Positive number of paired paths.
+    """
+    risk_free_rate: float
+    """
+    Finite continuously compounded annual decimal risk-free rate.
+    """
+    seed: SeedWire
+    """
+    Exact PCG seed, serialized as a decimal string.
+    """
+    steps: int
+    """
+    Positive number of discrete observation intervals including maturity.
+    """
+    stream: SeedWire
+    """
+    Exact PCG stream, serialized as a decimal string.
+    """
+    work_budget: int
+    """
+    Maximum admitted path-step pairs per decision, a positive safe integer.
+    """
+
+class EquityDecision(TypedDict):
+    """
+    Paired cash and PIK action comparison at one eligible coupon.
+    """
+
+    cash_breached: bool
+    """
+    Whether the cash action touched or breached its barrier at origin.
+    """
+    controls: EquityComparisonParams
+    """
+    Supplied model assumptions, work limit and actual PCG replay identity.
+    """
+    mean_difference: float
+    """
+    Mean undiscounted PIK equity minus cash equity.
+    """
+    pik_breached: bool
+    """
+    Whether the PIK action touched or breached its barrier at origin.
+    """
+    should_pik: bool
+    """
+    True only for a strictly positive paired mean.
+    """
+
+class EstimateDict(TypedDict):
     """
     Numeric Monte Carlo estimate for discounted path values.
     """
@@ -721,7 +843,8 @@ class Estimate(TypedDict):
     """
     std_dev: NotRequired[float | None]
     """
-    Optional sample standard deviation of discounted path values.
+    Optional sample standard deviation of independent discounted estimates
+    (pair averages when antithetic sampling is enabled).
     """
     stderr: float
     """
@@ -739,60 +862,78 @@ does not change the arithmetic.
 
 class ExecutionTrajectoryDict(TypedDict):
     """
-    Optimal execution schedule for a trade.
+    Bucketed inventory, execution costs and variance.
     """
 
     cost_variance: float
     """
-    Variance of the cost under the optimal trajectory.
+    Variance of execution cost in currency squared.
     """
     expected_cost: float
     """
-    Expected cost of the optimal trajectory.
+    Expected execution cost in currency.
     """
     quantities: list[float]
     """
-    Quantity to trade in each time bucket.
+    Signed trade quantity in each bucket.
     """
     remaining: list[float]
     """
-    Remaining position after each bucket.
+    Signed inventory at each knot, ending at zero.
     """
     time_points: list[float]
     """
-    Time points (in trading days) for each bucket boundary.
+    Trading-day boundaries, including origin and horizon.
     """
 
-class ExerciseBoundaryPoint(TypedDict):
+class ExerciseBoundaryPointDict(TypedDict):
     """
-    Continuation-regression diagnostics for one interior exercise date.
+    Training diagnostics for one interior exercise date.
     """
 
+    column_scales: list[float]
+    """
+    Training maximum absolute column values in coefficient order.
+    """
     continuation_coeffs: list[float]
     """
-    Fitted weights in basis order, empty when the regression was skipped.
+    Coefficients on scaled strike-centered powers in ascending order, empty for continue-only.
+    """
+    continue_only: bool
+    """
+    True when eligible groups could not support the requested fit.
     """
     critical_spot: NotRequired[float | None]
     """
-    Strike-adjacent exercise boundary within the observed in-the-money spots.
-    Absent if a crossing cannot be established or the fit was skipped.
+    Strike-adjacent crossing within observed in-the-money training spots, when found.
     """
     exercised_paths: int
     """
-    Number of those paths selected for immediate exercise at this step by
-    the backward regression, before any decision at an earlier step.
+    Training legs selected for immediate exercise before earlier decisions.
+    """
+    itm_groups: int
+    """
+    Distinct training groups contributing eligible legs.
     """
     itm_paths: int
     """
-    Number of training paths in the money before this regression.
+    Eligible training legs, including antithetic partners.
+    """
+    rank_ratio: NotRequired[float | None]
+    """
+    Minimum to maximum singular-value ratio for a dense fit.
+    """
+    response_scale: NotRequired[float | None]
+    """
+    Training response scale, one for the unscaled intercept and absent for sparse dates.
     """
     step: int
     """
-    Index on the uniform simulation grid, excluding inception and expiry.
+    Exact grid index, excluding inception and expiry.
     """
     time: float
     """
-    Years from simulation inception.
+    Model years from inception.
     """
 
 FactorModelConfigSchema: TypeAlias = Literal["finstack_quant.factor_model_config/1"]
@@ -819,18 +960,23 @@ class FactorTimeSeriesDict(TypedDict):
     Factor matrix: T rows x 3 columns [beta1, beta2, beta3].
     beta1 = level, beta2 = slope, beta3 = curvature.
     """
-    r_squared: list[float]
+    r_squared: list[float | None]
     """
-    R-squared per tenor (length N).
+    Time-series R-squared per tenor. A constant observed tenor has no score.
     """
-    r_squared_avg: float
+    r_squared_avg: float | None
     """
-    Overall cross-sectional R-squared (average across tenors).
+    Unweighted mean when every tenor has a defined score.
     """
     residuals: tuple[list[float], Residual, Residual] | list[list[float] | Residual]
     """
     Residuals from OLS factor extraction: T x N.
     """
+
+FiniteDiffUnit: TypeAlias = Literal["currency_per_spot", "currency_per_spot_squared"]
+"""
+Denominator of a finite spot sensitivity in the specified PV currency.
+"""
 
 class ForwardGreeksDict(TypedDict):
     """
@@ -855,56 +1001,57 @@ class GbmEuropeanFdSpec(TypedDict):
     Inputs of the GBM European Monte Carlo finite-difference Greeks.
     """
 
-    bump_size: NotRequired[float | None]
+    antithetic: bool
     """
-    Relative spot bump used as an MC finite-difference shock; `None` uses
-    the registry binding default (a 1% of spot MC shock, not a local
-    closed-form step).
+    Average two reflected leg stencils per independent observation.
     """
-    currency: NotRequired[Currency | None]
+    bump_fraction: float
     """
-    Currency stamped on simulated payoffs; `None` uses the registry default.
+    Relative spot fraction strictly between zero and one.
+    """
+    currency: Currency
+    """
+    Present-value currency for all scenarios.
     """
     dividend_yield: float
     """
-    Continuous dividend yield (decimal, annualized).
+    Continuous dividend yield as a signed annual decimal.
     """
-    num_paths: NotRequired[int | None]
+    num_paths: int
     """
-    Independent estimators; `None` uses the registry binding default.
-    Each estimator uses two physical paths when the registry enables antithetics.
-    """
-    num_steps: NotRequired[int | None]
-    """
-    Time steps per path; `None` uses the registry binding default.
+    Count of independent Philox groups, from two through ten million.
     """
     option_type: OptionType
     """
-    Call or put payoff. Required; there is no default option type.
+    Direction of the unit cash-settled payoff.
     """
     rate: float
     """
-    Continuously compounded risk-free rate (decimal, annualized).
+    Continuously compounded risk-free rate as a signed annual decimal.
     """
-    seed: NotRequired[SeedWire | None]
+    seed: SeedWire
     """
-    RNG seed; `None` uses the registry binding default.
+    Exact Philox key, transported as an unsigned decimal string.
     """
     spot: float
     """
-    Spot level at time `0`.
+    Positive initial spot in payoff price units.
     """
     strike: float
     """
-    Exercise price in the same units as `spot`.
+    Positive exercise price in the same units as spot.
     """
     time_to_expiry: float
     """
-    Time to expiry in years; also the uniform-grid horizon.
+    Positive expiry in years.
+    """
+    use_parallel: bool
+    """
+    Request native parallel execution. Must be false on WebAssembly.
     """
     volatility: float
     """
-    Annualized GBM volatility (decimal); must be strictly positive.
+    Annualized GBM volatility as a nonnegative decimal.
     """
 
 Datum: TypeAlias = int
@@ -1015,30 +1162,25 @@ class ImpactEstimateDict(TypedDict):
     Estimated market-impact execution *costs* from a trade.
     """
 
-    cost_bp: float
+    cost_bp: float | None
     """
-    Cost as basis points of notional value.
+    Basis points of traded notional, null for a zero trade.
     """
     execution_risk: float
     """
-    Execution risk (standard deviation of cost).
+    Standard deviation of timing cost in currency.
     """
     permanent_impact: float
     """
-    Permanent-impact component of the expected execution cost, in
-    currency units (information leakage, irreversible). Despite the
-    name, this is a cost, not a price displacement.
+    Integrated permanent impact in currency.
     """
     temporary_impact: float
     """
-    Temporary-impact component of the expected execution cost, in
-    currency units (order-flow pressure, mean-reverts). Despite the
-    name, this is a cost, not a price displacement.
+    Integrated temporary impact in currency.
     """
     total_cost: float
     """
-    Total expected execution cost (permanent + temporary), in currency
-    units.
+    Total expected impact in currency.
     """
 
 class IssuerTagPanel(TypedDict):
@@ -1049,6 +1191,32 @@ class IssuerTagPanel(TypedDict):
     tags: dict[str, IssuerTags]
     """
     Tag map keyed by issuer.
+    """
+
+class IvControls(TypedDict):
+    """
+    Search interval and paired premium replay tolerances. No defaults are inferred.
+    """
+
+    max_iterations: int
+    """
+    Positive budget of Brent updates after endpoint evaluation.
+    """
+    max_vol: float
+    """
+    Inclusive upper bound on annual volatility in model units.
+    """
+    price_abs_tol: float
+    """
+    Absolute premium tolerance in the original price units.
+    """
+    price_rel_tol: float
+    """
+    Relative tolerance as a fraction of each target premium.
+    """
+    vol_tol: float
+    """
+    Positive absolute stopping tolerance in annual volatility units.
     """
 
 KyleLambdaModelDict = TypedDict(
@@ -1211,6 +1379,29 @@ class LeverageImpactDict(TypedDict):
     """
     Gross debt of the target instrument before the exercise.
     """
+
+class LiquidationHorizonFinite(TypedDict):
+    """
+    A finite horizon including the zero quantity case.
+    """
+
+    days: float
+    """
+    Fractional trading days.
+    """
+    kind: Literal["finite"]
+
+class LiquidationHorizonNoCapacity(TypedDict):
+    """
+    A nonzero quantity cannot trade at the given ADV and participation.
+    """
+
+    kind: Literal["no_capacity"]
+
+LiquidationHorizon: TypeAlias = LiquidationHorizonFinite | LiquidationHorizonNoCapacity
+"""
+Finite liquidation time in trading days or no capacity.
+"""
 
 LiquidityTier: TypeAlias = Literal["tier1", "tier2", "tier3", "tier4", "tier5"]
 """
@@ -1399,35 +1590,113 @@ class LsmcResultDict(TypedDict):
     Least-squares Monte Carlo price estimate and fitted exercise diagnostics.
     """
 
+    basis_degree: int
+    """
+    Highest power requested by the holder.
+    """
+    deterministic_step: NotRequired[int | None]
+    """
+    Known exercise step for a deterministic path or frozen origin exercise.
+    """
     estimate: MoneyEstimate
     """
-    Price in the specified currency, with sampling error and confidence interval.
+    Price with sampling error conditional on the policy. Counts cover pricing only.
     """
     exercise_boundary: list[ExerciseBoundaryPoint]
     """
-    Diagnostics from the training paths, ordered by ascending step.
+    Training dates in chronological order, including sparse continue-only rules.
+    """
+    exercised_at_start: bool
+    """
+    Whether the frozen decision exercises at the opening spot.
+    """
+    pricing_start: NotRequired[SeedWire | None]
+    """
+    First held-out Philox stream, absent when pricing requires no simulation.
+    """
+    rank_tolerance: float
+    """
+    Strict minimum scaled singular-value ratio selected for training.
+    """
+    training_groups: int
+    """
+    Independent groups actually used to determine the policy.
+    """
+    training_simulated_paths: int
+    """
+    Actual training trajectories including antithetic partners.
+    """
+
+class LsmcSettings(TypedDict):
+    """
+    Explicit GBM exercise, fitting, sampling and reporting controls.
+    """
+
+    antithetic: bool
+    """
+    Pair each trajectory with the trajectory driven by the reflected normals.
+    """
+    basis_degree: int
+    """
+    Highest power of (spot minus strike) divided by strike, from 0 to 4.
+    """
+    currency: Currency
+    """
+    Currency of spot, strike and discounted unit payoff.
+    """
+    exercise_at_start: bool
+    """
+    Whether the holder may exercise at the opening spot.
+    """
+    max_iterations: int
+    """
+    Positive iteration budget for the singular value decomposition.
+    """
+    num_paths: int
+    """
+    Independent Philox groups reserved for pricing, 2 through 10 million.
+    """
+    rank_tolerance: float
+    """
+    Strict lower bound on the scaled singular-value ratio, in (0, 1).
+    """
+    seed: SeedWire
+    """
+    Root seed shared by disjoint training and pricing stream ranges.
+    """
+    time_grid: TimeGridSpec
+    """
+    Exact model-year grid beginning at zero and ending at the market expiry.
+    """
+    training_paths: int
+    """
+    Independent Philox groups reserved for training, 2 through 10 million.
+    """
+    use_parallel: bool
+    """
+    Generate path rows in parallel on native targets. WASM requires false.
     """
 
 class LvarBangiaScalarDict(TypedDict):
     """
-    Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known.
+    Single-position VaR adjusted for a supplied stressed full spread.
     """
 
     lvar: float
     """
-    Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).
+    Adjusted VaR in currency.
     """
     lvar_ratio: float | None
     """
-    Adjusted VaR divided by base VaR before amount rounding, null only at zero base VaR.
+    Unrounded adjusted-to-base ratio, null at zero VaR.
     """
     spread_cost: float
     """
-    Non-negative magnitude of the Bangia spread-cost add-on.
+    One-way spread cost in currency.
     """
     var: float
     """
-    Input VaR (non-positive loss number), echoed back for convenience.
+    Base VaR in currency, with losses negative.
     """
 
 class MasterScaleGradeDict(TypedDict):
@@ -1858,13 +2127,9 @@ class OptionModelBlackScholes(TypedDict):
 
 class OptionModelBlack76(TypedDict):
     """
-    Black-76 on a forward, discounted by `df`.
+    Black-76 on a forward in unit premium coordinates.
     """
 
-    df: float
-    """
-    Discount factor from valuation to payment, positive.
-    """
     expiry: float
     """
     Time to expiry in years.
@@ -1881,6 +2146,33 @@ class OptionModelBlack76(TypedDict):
     strike: float
     """
     Exercise price in the forward's units, positive.
+    """
+
+class OptionModelShiftedBlack(TypedDict):
+    """
+    Shifted Black on a forward in unit premium coordinates.
+    """
+
+    expiry: float
+    """
+    Time to expiry in model years.
+    """
+    forward: float
+    """
+    Original forward in price or rate units.
+    """
+    is_call: bool
+    """
+    True selects a call, false a put.
+    """
+    kind: Literal["shifted_black"]
+    shift: float
+    """
+    Common signed displacement making both coordinates positive.
+    """
+    strike: float
+    """
+    Strike in the forward's units.
     """
 
 class OptionModelBachelier(TypedDict):
@@ -1906,7 +2198,7 @@ class OptionModelBachelier(TypedDict):
     Exercise price in the forward's units; any sign.
     """
 
-OptionModel: TypeAlias = OptionModelBlackScholes | OptionModelBlack76 | OptionModelBachelier
+OptionModel: TypeAlias = OptionModelBlackScholes | OptionModelBlack76 | OptionModelShiftedBlack | OptionModelBachelier
 """
 A closed-form model and the option terms it reads.
 """
@@ -1929,11 +2221,14 @@ class OptionSolveImpliedVol(TypedDict):
     Invert a price to its implied volatility.
     """
 
+    controls: IvControls
+    """
+    Explicit annual volatility search and premium acceptance controls.
+    """
     kind: Literal["implied_vol"]
     price: float
     """
-    Option price per unit in the model's convention: discounted for
-    Black-Scholes and Black-76, undiscounted for Bachelier.
+    Spot premium for Black-Scholes, unit forward premium for every other model.
     """
 
 OptionSolve: TypeAlias = OptionSolvePrice | OptionSolveImpliedVol
@@ -2148,11 +2443,12 @@ class PositionRiskBudgetDict(TypedDict):
     Target fraction of portfolio VaR per position, in `[0, 1]` and summing
     to ~1.0, in position order.
     """
-    utilization_threshold: NotRequired[float | None]
+    utilization_threshold: float
     """
-    Actual-to-target ratio above which a breach is flagged; omitted uses
-    [`super::DEFAULT_UTILIZATION_THRESHOLD`].
+    Explicit positive actual-to-target ratio above which a breach is flagged.
     """
+
+PositionId: TypeAlias = str
 
 class PositionRiskSourceParametric(TypedDict):
     """
@@ -2401,7 +2697,7 @@ class RiskBudgetResultDict(TypedDict):
     """
     positions: list[PositionBudgetEntry]
     """
-    Per-position budget comparison.
+    Per-position budget comparison in source order, with unique nonblank IDs.
     """
     total_overbudget: float
     """
@@ -2615,18 +2911,25 @@ class SimulatedPathsDict(TypedDict):
     num_steps: int
     times: list[float]
 
-SpreadVolatilityKind: TypeAlias = Literal["relative", "absolute"]
+class SpreadVolatilityRelative(TypedDict):
+    """
+    Decimal relative spread standard deviation.
+    """
+
+    kind: Literal["relative"]
+    value: float
+
+class SpreadVolatilityAbsolute(TypedDict):
+    """
+    Absolute spread standard deviation in currency per traded unit.
+    """
+
+    kind: Literal["absolute"]
+    value: float
+
+SpreadVolatility: TypeAlias = SpreadVolatilityRelative | SpreadVolatilityAbsolute
 """
-How [`LiquidityProfile::spread_volatility`] should be interpreted.
-
-Bangia et al. (1999) phrase the LVaR add-on in terms of the volatility of the
-**relative** (proportional) spread. Some data providers quote spread
-volatility in absolute price units instead. This enum selects the convention;
-the LVaR calculator normalizes absolute spread volatilities to relative
-before combining with `z_alpha` and position value.
-
-The default is [`SpreadVolatilityKind::Relative`] to match the original
-Bangia convention.
+Observed standard deviation of the **full** spread, including its scale.
 """
 
 class StressPositionEntryDict(TypedDict):
@@ -2676,6 +2979,32 @@ class TailScenarioBreakdownDict(TypedDict):
     scenario_index: int
     """
     Scenario index in the original history.
+    """
+    weight: float
+    """
+    Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
+    """
+
+class TradeParamsDict(TypedDict):
+    """
+    Input parameters for a market impact calculation.
+    """
+
+    daily_volatility: float
+    """
+    Daily return standard deviation as a decimal.
+    """
+    horizon_days: float
+    """
+    Execution horizon in trading days.
+    """
+    quantity: float
+    """
+    Signed units to execute, positive for purchases.
+    """
+    reference_price: float
+    """
+    Arrival price in currency per unit.
     """
 
 class TrancheLossStatisticsDict(TypedDict):
@@ -2930,14 +3259,6 @@ class YieldPcaDict(TypedDict):
     PCA decomposition of yield curve changes.
     """
 
-    cumulative_variance: list[float]
-    """
-    Cumulative fraction of variance explained.
-    """
-    eigenvalues: list[float]
-    """
-    Eigenvalues in descending order (one per tenor, including zero-variance components).
-    """
     loadings: tuple[list[float], Loading, Loading] | list[list[float] | Loading]
     """
     Loadings matrix: N tenors x K components (columns are eigenvectors).
@@ -2953,10 +3274,6 @@ class YieldPcaDict(TypedDict):
     tenors: list[float]
     """
     Tenor grid (length N).
-    """
-    variance_explained: list[float]
-    """
-    Fraction of total variance explained by each component.
     """
 
 class YieldPcaViewDict(TypedDict):
@@ -2992,6 +3309,10 @@ class YieldPcaViewDict(TypedDict):
     """
     Tenor grid in years, in loading-row order.
     """
+    total_variance: float
+    """
+    Variance of the complete decomposition, including omitted components.
+    """
 
 class ZmijewskiInputDict(TypedDict):
     """
@@ -3015,45 +3336,6 @@ class ZmijewskiInputDict(TypedDict):
     total_liabilities_to_total_assets: float
     """
     Total Liabilities / Total Assets (leverage / financial leverage ratio).
-    """
-
-class ArbitrageCheckConfig(TypedDict):
-    """
-    Configuration for the arbitrage detection suite.
-    """
-
-    calendar_probe_scope: NotRequired[CalendarProbeScope]
-    """
-    Select the forward-moneyness probes for calendar checks.
-    """
-    check_butterfly: NotRequired[bool]
-    """
-    Run butterfly (strike convexity) check.
-    """
-    check_calendar_spread: NotRequired[bool]
-    """
-    Run calendar spread (expiry monotonicity) check.
-    """
-    check_call_price_spreads: NotRequired[bool]
-    """
-    Check undiscounted Black call convexity and vertical-spread payoff bounds.
-    """
-    check_local_vol_density: NotRequired[bool]
-    """
-    Run Dupire local vol density check.
-    """
-    forward_prices: NotRequired[list[float] | None]
-    """
-    One finite positive forward per expiry in surface order, in the strike's units.
-    May be omitted only when checking volatility bounds alone.
-    """
-    max_volatility: NotRequired[float | None]
-    """
-    When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
-    """
-    tolerance: NotRequired[float]
-    """
-    Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
     """
 
 class ArbitrageViolation(TypedDict):
@@ -3081,6 +3363,44 @@ class ArbitrageViolation(TypedDict):
     violation_type: ArbitrageType
     """
     What type of arbitrage condition was violated.
+    """
+
+class AsianPriceParams(TypedDict):
+    """
+    Observed levels, projected forwards and payment terms for a discrete Asian option.
+    """
+
+    averaging: AveragingMethod
+    """
+    Arithmetic or geometric average, with equal weight for every supplied slot.
+    """
+    observed_fixings: list[float]
+    """
+    Realized levels, finite for arithmetic averaging and strictly positive for geometric.
+    """
+    option_type: OptionType
+    """
+    Call on the average or put on the average.
+    """
+    payment_df: float
+    """
+    Positive deterministic discount factor from payment to valuation. May exceed one.
+    """
+    payment_time: float
+    """
+    Nonnegative payment horizon from valuation in the same model years as fixing times.
+    """
+    projected_fixings: list[AsianProjection]
+    """
+    Future observations in nondecreasing time order. Tied times share a Brownian shock.
+    """
+    strike: float
+    """
+    Positive strike in the same units as the observed and projected levels.
+    """
+    volatility: float
+    """
+    Annualized relative volatility as a nonnegative decimal, common to all future levels.
     """
 
 class CollateralPieceDict(TypedDict):
@@ -3242,29 +3562,41 @@ class ExchangeOfferDict(TypedDict):
     Terms of a distressed exchange offer, from the creditor's side.
     """
 
-    consent_fee: float
+    equity_pv: Money
     """
-    Cash consent or early-tender fee paid to participating holders;
-    non-negative.
-    """
-    equity_sweetener_value: float
-    """
-    Estimated value of equity or warrants attached to the new instrument;
-    non-negative.
+    Nonnegative PV of equity or warrants delivered on tender.
     """
     exchange_type: ExchangeType
     """
-    Structure of the offer, echoed onto the result.
+    Structure of the exchange, retained for provenance.
     """
-    new_pv: float
+    holdout_pv: Money
     """
-    Present value of the new instrument received on tendering;
-    non-negative.
+    Nonnegative holdout PV including proceeds retained by the holder.
     """
-    old_pv: float
+    minimum_gain: Money
     """
-    Present value of the existing claim if it is not tendered;
-    non-negative.
+    Nonnegative minimum gain in the same currency. Equality does not clear it.
+    """
+    old_par: NotRequired[Money | None]
+    """
+    Positive old face for the same position, when a per-par ratio is requested.
+    """
+    position_id: str
+    """
+    Nonblank identifier for the old holder position.
+    """
+    replacement_claims_pv: Money
+    """
+    Nonnegative PV of replacement claims, including note-form premiums.
+    """
+    tender_cash_pv: Money
+    """
+    Nonnegative PV of separate tender cash including eligible fees or accrued interest.
+    """
+    valuation_date: DateWire
+    """
+    Common present-value date for both choices.
     """
 
 class ExchangeOfferAnalysisDict(TypedDict):
@@ -3272,43 +3604,29 @@ class ExchangeOfferAnalysisDict(TypedDict):
     Hold-versus-tender economics of a distressed exchange offer.
     """
 
-    breakeven_recovery: float
+    breakeven_holdout_pv: Money
     """
-    Hold-out recovery, as a fraction of the existing claim's present value,
-    at which tendering and holding out break even. Capped at `1.0`.
+    Holdout PV that would equal the tender PV before applying the hurdle.
     """
-    consent_fee: float
+    clears_hurdle: bool
     """
-    Cash consent or early-tender fee.
+    True exactly when the signed gain exceeds the caller's minimum gain.
     """
-    delta_npv: float
+    offer: ExchangeOffer
     """
-    Tender consideration less the hold-out present value.
+    Resolved inputs and common valuation basis.
     """
-    equity_sweetener_value: float
+    pv_gain: Money
     """
-    Estimated value of attached equity or warrants.
+    Signed tender PV less holdout PV.
     """
-    exchange_type: ExchangeType
+    tender_pv: Money
     """
-    Structure of the offer, echoed back in canonical form.
+    Total PV of the replacement claims, separate cash and equity.
     """
-    new_npv: float
+    tender_pv_per_old_par: NotRequired[float | None]
     """
-    Present value of the new instrument received on tendering.
-    """
-    old_npv: float
-    """
-    Present value of the existing claim if the holder does not tender.
-    """
-    tender_recommended: bool
-    """
-    Whether the tender consideration clears the
-    [`TENDER_RECOMMENDATION_HURDLE`] cushion over the hold-out value.
-    """
-    tender_total: float
-    """
-    Total tender consideration: new instrument plus fee plus sweetener.
+    Uncapped tender PV per unit of old par, absent without old par.
     """
 
 class FactorModelConfigEnvelope(TypedDict):
@@ -3323,6 +3641,92 @@ class FactorModelConfigEnvelope(TypedDict):
     schema: FactorModelConfigSchema
     """
     Exact factor-model configuration contract marker.
+    """
+
+class FiniteDiffEstimateDict(TypedDict):
+    """
+    Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.
+    """
+
+    antithetic: bool
+    """
+    Whether every primary path was paired with a reflected path.
+    """
+    bump_fraction: float
+    """
+    Requested decimal relative bump.
+    """
+    chunk_size: int
+    """
+    Effective number of independent groups per reduction chunk.
+    """
+    ci_95: tuple[float, float] | list[float]
+    """
+    Two-sided 95% Student-t bounds using N − 1 degrees of freedom.
+    """
+    currency: Currency
+    """
+    PV currency of all payoff legs.
+    """
+    down_spot: float
+    """
+    Lower represented spot.
+    """
+    down_width: float
+    """
+    Actual distance from the lower node to the original spot.
+    """
+    grid: list[float]
+    """
+    Exact time grid in year fractions, including zero and the horizon.
+    """
+    initial_spot: float
+    """
+    Original unbumped spot.
+    """
+    mean: float
+    """
+    Mean of complete leg stencils, averaging paired legs within each group.
+    """
+    num_paths: int
+    """
+    Count of independent Philox groups.
+    """
+    num_simulated_paths: int
+    """
+    Physical paths per spot scenario, including reflected trajectories.
+    """
+    num_valuations: int
+    """
+    Physical trajectories across all two or three spot scenarios.
+    """
+    seed: SeedWire
+    """
+    Root Philox key as an unsigned decimal string on the wire.
+    """
+    std_dev: float
+    """
+    Sample standard deviation of the independent groups, divisor N − 1.
+    """
+    stderr: float
+    """
+    Standard error of the group mean.
+    """
+    unit: FiniteDiffUnit
+    """
+    Sensitivity units, including the spot denominator.
+    """
+    up_spot: float
+    """
+    Upper represented spot.
+    """
+    up_width: float
+    """
+    Actual distance from the original spot to the upper node.
+    """
+    use_parallel: bool
+    """
+    Whether deterministic chunks were scheduled in native parallel mode.
     """
 
 class GeneratorMatrixDict(TypedDict):
@@ -3354,58 +3758,32 @@ class GeneratorMatrixDict(TypedDict):
 
 class LiquidityProfileDict(TypedDict):
     """
-    Market microstructure data for a single instrument.
-
-    Users supply this data from their market data systems; the module does not
-    fetch it.
-
-    # Units
-
-    - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
-    - `avg_daily_volume` is in shares/contracts per day.
-    - `spread_volatility` is the standard deviation of the relative spread
-      (spread / mid) by default; see [`SpreadVolatilityKind`].
-
-    # References
-
-    - Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`
+    Bid, ask and observed volume and spread statistics.
     """
 
     ask: float
     """
-    Best ask price.
+    Quoted ask in currency per unit.
     """
     avg_daily_volume: float
     """
-    Average daily trading volume in shares/contracts.
+    Average daily volume in units per trading day.
     """
     bid: float
     """
-    Best bid price.
+    Quoted bid in currency per unit.
     """
     instrument_id: str
     """
-    Instrument identifier (must match `Position::instrument_id`).
+    Trimmed case-sensitive instrument identifier.
     """
-    mid: float
+    observation_days: int
     """
-    Mid-price (average of bid and ask).
+    Observation window in trading days.
     """
-    spread_volatility: float
+    spread_volatility: SpreadVolatility | None
     """
-    Standard deviation of the bid-ask spread.
-
-    Used in the Bangia et al. (1999) LVaR formula. Set to 0.0 if
-    spread volatility data is unavailable (degrades to exogenous LVaR).
-
-    The interpretation (relative vs. absolute) is controlled by
-    [`Self::spread_volatility_kind`], which defaults to
-    [`SpreadVolatilityKind::Relative`] (the original Bangia convention).
-    """
-    spread_volatility_kind: NotRequired[SpreadVolatilityKind]
-    """
-    Interpretation of [`Self::spread_volatility`]: relative or absolute
-    (`relative` when omitted from the wire form).
+    Full-spread standard deviation, null if unavailable.
     """
 
 class LmeAnalysisDict(TypedDict):
@@ -3503,17 +3881,15 @@ class OptionCalculationResultDict(TypedDict):
 
     greeks: OptionGreeks | None
     """
-    Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
-    """
-    implied_vol: float
-    """
-    Volatility the price and Greeks are at: the supplied vol for a price
-    solve, the solved implied volatility otherwise.
+    Whole Greek bundle, null at zero volatility or zero time.
     """
     price: float
     """
-    Option price per unit: computed for a price solve, the supplied price
-    for an implied-volatility solve.
+    Price per unit, equal to the supplied premium for an inverse.
+    """
+    vol: float
+    """
+    Supplied or solved annual model volatility.
     """
 
 class PositionRiskDecompositionDict(TypedDict):
@@ -3579,14 +3955,13 @@ class PositionRiskRequestDict(TypedDict):
     """
     Risk budget to evaluate against the decomposition; omitted skips it.
     """
-    confidence: NotRequired[float | None]
+    confidence: float
     """
-    Tail confidence as a decimal strictly inside `(0.5, 1)`; omitted is
-    `0.95`.
+    Required tail confidence as a decimal strictly inside `(0.5, 1)`.
     """
-    position_ids: list[str]
+    position_ids: list[PositionId]
     """
-    Position identifiers, in the order of the source's rows.
+    Unique nonblank position identifiers in the order of the source's rows.
     """
     source: PositionRiskSource
     """
@@ -3691,7 +4066,7 @@ class StressAttributionDict(TypedDict):
 
     Sorted by absolute contribution (largest risk driver first).
     """
-    position_ids: list[str]
+    position_ids: list[PositionId]
     """
     Canonical position ordering shared by every [`tail_scenarios`] entry.
 
@@ -3700,6 +4075,10 @@ class StressAttributionDict(TypedDict):
     scenario) avoids duplicating it `n_tail_scenarios` times.
 
     [`tail_scenarios`]: Self::tail_scenarios
+    """
+    tail_mass: float
+    """
+    Sum of the scenario weights, in observation equivalents.
     """
     tail_scenarios: list[TailScenarioBreakdown]
     """
@@ -3713,40 +4092,6 @@ class StressAttributionDict(TypedDict):
     """
     Portfolio VaR threshold (scenarios with P&L at or below this are
     "tail events"). Loss convention: reported as a negative number.
-    """
-
-class TradeParamsDict(TypedDict):
-    """
-    Input parameters for a market impact calculation.
-    """
-
-    daily_volatility: float
-    """
-    Daily return volatility of the instrument.
-    """
-    horizon_days: float
-    """
-    Execution horizon in trading days.
-    """
-    profile: LiquidityProfile
-    """
-    Liquidity profile for the instrument.
-    """
-    quantity: float
-    """
-    Total quantity to execute (positive = buy, negative = sell).
-    """
-    reference_price: NotRequired[float | None]
-    """
-    Finite, strictly positive reference price used to convert the return-space volatility
-    `daily_volatility` into a currency-space risk term (execution risk,
-    variance, etc.).
-
-    `None` means fall back to `profile.mid`, which matches the
-    historical default. Set explicitly when the arrival price or
-    decision-time price differs materially from the profile mid (e.g.
-    when the profile was calibrated from a snapshot stale relative to
-    the order).
     """
 
 class WorkoutLgdDict(TypedDict):
@@ -3837,11 +4182,11 @@ CreditExposure: TypeAlias = _host_CreditExposure | CreditExposureDict
 
 CreditScoreReport: TypeAlias = _host_CreditScoreReport | CreditScoreReportDict
 
-CreditState: TypeAlias = _host_CreditState | CreditStateDict
-
 DieboldLi: TypeAlias = _host_DieboldLi | DieboldLiDict
 
 EadCalculator: TypeAlias = _host_EadCalculator | EadCalculatorDict
+
+Estimate: TypeAlias = _host_Estimate | EstimateDict
 
 ExchangeOffer: TypeAlias = _host_ExchangeOffer | ExchangeOfferDict
 
@@ -3849,7 +4194,11 @@ ExchangeOfferAnalysis: TypeAlias = _host_ExchangeOfferAnalysis | ExchangeOfferAn
 
 ExecutionTrajectory: TypeAlias = _host_ExecutionTrajectory | ExecutionTrajectoryDict
 
+ExerciseBoundaryPoint: TypeAlias = _host_ExerciseBoundaryPoint | ExerciseBoundaryPointDict
+
 FactorTimeSeries: TypeAlias = _host_FactorTimeSeries | FactorTimeSeriesDict
+
+FiniteDiffEstimate: TypeAlias = _host_FiniteDiffEstimate | FiniteDiffEstimateDict
 
 ForwardGreeks: TypeAlias = _host_ForwardGreeks | ForwardGreeksDict
 
@@ -3980,11 +4329,12 @@ __all__ = [
     "ArbitrageViolation",
     "AsianFixing",
     "AsianMcSettings",
+    "AsianPriceParams",
+    "AsianProjection",
     "AssetDynamics",
     "AttributeFilter",
     "AveragingMethod",
     "BaseVolatility",
-    "BasisKind",
     "BetaRecovery",
     "BetaShrinkage",
     "BrownianParams",
@@ -3993,7 +4343,6 @@ __all__ = [
     "BucketWeighting",
     "BumpSizeConfig",
     "BumpUnits",
-    "CalendarProbeScope",
     "CheckCoverage",
     "CheyetteRoughVolParams",
     "CirParams",
@@ -4034,6 +4383,9 @@ __all__ = [
     "DynamicRecoverySpec",
     "EadCalculator",
     "EndogenousHazardSpec",
+    "EquityComparison",
+    "EquityComparisonParams",
+    "EquityDecision",
     "Estimate",
     "ExchangeOffer",
     "ExchangeOfferAnalysis",
@@ -4053,6 +4405,8 @@ __all__ = [
     "FactorTimeSeries",
     "FactorType",
     "FbmSpec",
+    "FiniteDiffEstimate",
+    "FiniteDiffUnit",
     "FitQuality",
     "FoldUpRecord",
     "ForwardGreeks",
@@ -4081,6 +4435,7 @@ __all__ = [
     "IssuerBetas",
     "IssuerTagPanel",
     "IssuerTags",
+    "IvControls",
     "KyleLambdaModel",
     "LatentFactorSpec",
     "LevelAnchor",
@@ -4090,6 +4445,7 @@ __all__ = [
     "LevelsAtDate",
     "LeverageHazardMap",
     "LeverageImpact",
+    "LiquidationHorizon",
     "LiquidityProfile",
     "LiquidityTier",
     "LmeAnalysis",
@@ -4101,6 +4457,7 @@ __all__ = [
     "LocalVolSurface",
     "LrmGreeks",
     "LsmcResult",
+    "LsmcSettings",
     "LvarBangiaScalar",
     "MappingRule",
     "MarketDependency",
@@ -4124,7 +4481,6 @@ __all__ = [
     "NonFiniteSentinel",
     "NonNegativeF64Wire",
     "OhlsonOScoreInput",
-    "OptimalToggle",
     "OptionCalculation",
     "OptionCalculationResult",
     "OptionContractParams",
@@ -4178,6 +4534,7 @@ __all__ = [
     "RunMetadata",
     "SabrCalibrationOutcome",
     "SabrParameters",
+    "Sampling",
     "SchemeSpec",
     "SchwartzSmithParams",
     "ScoringResult",
@@ -4187,7 +4544,9 @@ __all__ = [
     "SeniorityClass",
     "SimulatedPath",
     "SimulatedPaths",
-    "SpreadVolatilityKind",
+    "SobolConstruction",
+    "SobolProfile",
+    "SpreadVolatility",
     "StochasticDefaultSpec",
     "StochasticPrepaySpec",
     "StochasticToggle",

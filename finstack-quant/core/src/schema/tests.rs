@@ -235,6 +235,29 @@ fn packaging_externalizes_a_self_recursive_root_definition() {
 }
 
 #[test]
+fn output_artifacts_need_no_deserializer() {
+    #[derive(serde::Serialize, schemars::JsonSchema)]
+    struct Calculated {
+        value: f64,
+    }
+    let artifact = crate::schema_artifact!(
+        Calculated,
+        "models",
+        "calculated",
+        Output,
+        "Computed value."
+    );
+    assert_eq!(artifact.kind, SchemaKind::Output);
+    for kind in [SchemaKind::Input, SchemaKind::Component] {
+        assert!(artifact.with_kind(kind).generate().is_err());
+    }
+    assert_eq!(
+        artifact.generate().unwrap()["properties"]["value"]["type"],
+        "number"
+    );
+}
+
+#[test]
 fn generated_schema_preserves_derived_assertions() {
     #[allow(dead_code)]
     #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]

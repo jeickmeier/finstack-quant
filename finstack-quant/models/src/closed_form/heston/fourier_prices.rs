@@ -1,10 +1,10 @@
 //! One scalar inversion under the bounded profile in MODELS-ANALYTIC-09.
 
+use crate::closed_form::black_log_time_value;
 use crate::fourier::numerical;
 use crate::types::{OptionContractParams, OptionType};
 use crate::volatility::heston::{Contour, HestonParams, heston_log_cf};
 use finstack_quant_core::math::integration::gauss_legendre_grid;
-use finstack_quant_core::math::special_functions::log_norm_cdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, InputError, Result};
 use num_rational::BigRational;
@@ -193,27 +193,9 @@ impl Geometry {
                 "Heston deterministic total deviation is unrepresentable",
             ));
         }
-        if self.m == 0.0 {
-            let log_value = if sd < 1e-8 {
-                sd.ln() - 0.5 * (2.0 * PI).ln()
-            } else {
-                libm::erf(sd / (2.0 * 2.0_f64.sqrt())).ln()
-            };
-            return self.restore(log_value);
-        }
-        let distance = self.m.abs();
-        let z = -distance / sd;
-        let first = log_norm_cdf(z + 0.5 * sd)? - distance;
-        let second = log_norm_cdf(z - 0.5 * sd)?;
         let intrinsic = self.intrinsic(c.option_type);
-        if intrinsic > 0.0 && first == f64::NEG_INFINITY {
-            return self.restore(intrinsic.ln());
-        }
-        let difference = -(second - first).exp_m1();
-        if !difference.is_finite() || difference <= 0.0 {
-            return Err(numerical("Heston deterministic time value is unresolved"));
-        }
-        let log_tv = first + difference.ln();
+        let log_tv = black_log_time_value(self.m.abs(), sd)
+            .map_err(|_| numerical("Heston deterministic time value is unresolved"))?;
         if intrinsic == 0.0 {
             self.restore(log_tv)
         } else {

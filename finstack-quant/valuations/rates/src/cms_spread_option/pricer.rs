@@ -17,7 +17,7 @@ use finstack_quant_core::market_data::surfaces::VolSurfaceAxis;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{black_call, black_put};
+use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::VolSource;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -245,12 +245,12 @@ impl CmsSpreadOptionPricer {
             // Conditional on the long-rate normal, the short rate is
             // lognormal. Integrating it with Black removes the payoff kink
             // from the inner dimension and leaves one Gaussian expectation.
-            Ok(conditional_spread_payoff(
+            conditional_spread_payoff(
                 short_conditional_mean,
                 long_rate - strike,
                 conditional_stddev,
                 inst.option_type,
-            ))
+            )
         })?;
 
         if !expected.is_finite() || expected < 0.0 {
@@ -409,20 +409,19 @@ fn conditional_spread_payoff(
     long_less_strike: f64,
     short_stddev: f64,
     option_type: OptionType,
-) -> f64 {
-    // A spread call is a put on the conditional short rate, and vice versa.
-    // A nonpositive threshold cannot exceed a positive short rate; this also
-    // handles negative spread strikes without taking a logarithm of zero.
+) -> Result<f64> {
     if long_less_strike <= 0.0 {
-        return match option_type {
+        return Ok(match option_type {
             OptionType::Call => 0.0,
             OptionType::Put => short_mean - long_less_strike,
-        };
+        });
     }
-    match option_type {
-        OptionType::Call => black_put(short_mean, long_less_strike, short_stddev, 1.0),
-        OptionType::Put => black_call(short_mean, long_less_strike, short_stddev, 1.0),
-    }
+    // A spread call is a put on the conditional short rate and vice versa.
+    let side = match option_type {
+        OptionType::Call => OptionType::Put,
+        OptionType::Put => OptionType::Call,
+    };
+    black76_price(short_mean, long_less_strike, short_stddev, 1.0, side)
 }
 
 fn quantile_from_gaussian(leg: &CmsSpreadLeg, z: f64) -> f64 {
@@ -640,17 +639,21 @@ mod tests {
     fn conditional_payoff_handles_nonpositive_threshold_and_zero_variance() {
         for threshold in [-0.02, 0.0, 0.02, 0.06] {
             let mean = 0.04;
-            let call = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Call);
-            let put = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Put);
+            let call = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Call)
+                .expect("conditional price");
+            let put = conditional_spread_payoff(mean, threshold, 0.0, OptionType::Put)
+                .expect("conditional price");
             assert_eq!(call, (threshold - mean).max(0.0));
             assert_eq!(put, (mean - threshold).max(0.0));
             if threshold <= 0.0 {
                 assert_eq!(
-                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Call),
+                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Call)
+                        .expect("conditional price"),
                     0.0
                 );
                 assert_eq!(
-                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Put),
+                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Put)
+                        .expect("conditional price"),
                     mean - threshold
                 );
             }

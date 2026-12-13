@@ -3,12 +3,11 @@
 //! The CV adjustment mixes per-path MC payoffs (notional-scaled) with the
 //! analytical geometric-Asian control mean. The control must be scaled to the
 //! same notional units before the adjustment; a per-unit control silently
-//! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`
-//! .
+//! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`.
 //!
 //! With a shared deterministic seed the whole estimator is linear in notional,
 //! so `price(notional = N) / N` must match `price(notional = 1)` up to
-//! currency rounding of the unit price.
+//! floating-point accumulation error.
 
 mod cv_notional_tests {
     use finstack_quant_core::currency::Currency;
@@ -125,20 +124,17 @@ mod cv_notional_tests {
             .amount()
     }
 
-    /// `price(N) / N` must equal `price(1)` up to currency rounding of the
-    /// unit price (same instrument id → same seed → identical paths; the
-    /// CV-adjusted estimator is linear in notional).
+    /// The same instrument ID selects identical paths. The adjusted estimator
+    /// must scale linearly up to floating-point error.
     fn assert_notional_linear(option_type: OptionType) {
         let notional = 100_000.0;
         let unit_pv = priced(option_type, 1.0);
         let scaled_pv = priced(option_type, notional);
 
         assert!(unit_pv.is_finite() && unit_pv > 0.0, "unit pv: {unit_pv}");
-        // `Money` rounds the unit price to currency scale (1e-2 for USD), so
-        // allow that rounding plus float noise on the per-unit comparison.
         let per_unit = scaled_pv / notional;
         assert!(
-            (per_unit - unit_pv).abs() < 0.01,
+            (per_unit - unit_pv).abs() < 1e-10,
             "CV-adjusted Asian {option_type:?} price is not linear in notional: \
              unit pv = {unit_pv}, scaled pv / N = {per_unit}"
         );

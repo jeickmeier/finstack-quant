@@ -39,13 +39,15 @@ routes through `market_anchored`; and by both host bindings — see
 | [`merton/simulation.rs`](merton/simulation.rs) | `SimulatedPaths`, `simulate_paths` |
 | [`dynamic_recovery.rs`](dynamic_recovery.rs) | `DynamicRecoverySpec`, `DynamicRecoveryModel` |
 | [`endogenous_hazard.rs`](endogenous_hazard.rs) | `EndogenousHazardSpec`, `LeverageHazardMap` |
-| [`toggle_exercise.rs`](toggle_exercise.rs) | `ToggleExerciseModel`, `CreditState`, `ThresholdToggle`, `StochasticToggle`, `OptimalToggle` |
+| [`toggle_exercise/rules.rs`](toggle_exercise/rules.rs) | `ToggleExerciseModel`, `CreditState`, `ThresholdToggle`, `StochasticToggle` |
+| [`toggle_exercise/equity.rs`](toggle_exercise/equity.rs) | `EquityComparison`, `EquityComparisonParams`, `EquityDecision` |
 | [`market_anchored.rs`](market_anchored.rs) | Fractional-to-absolute credit-vol mappings (`conditional_average_hazard`, `cir_diffusion_coefficient`) |
 
 These modules are private; their items are public only at the `credit` root:
 `AssetDynamics`, `MertonBarrierType`, `MertonModel`, `SimulatedPaths`,
 `DynamicRecoveryModel`, `DynamicRecoverySpec`, `EndogenousHazardSpec`,
-`LeverageHazardMap`, `CreditState`, `CreditStateVariable`, `OptimalToggle`,
+`LeverageHazardMap`, `CreditState`, `CreditStateInput`, `CreditStateVariable`,
+`EquityComparison`, `EquityComparisonParams`, `EquityDecision`,
 `StochasticToggle`, `ThresholdDirection`, `ThresholdToggle`,
 `ToggleExerciseModel`.
 
@@ -214,50 +216,41 @@ a `NaN` raw rate (e.g. `0 · inf`) collapses to `0.0`. The order matters —
 mismatched vector lengths, reachable only through `Deserialize` since the
 constructor validates) yields `0.0`.
 
-## Toggle exercise (`toggle_exercise.rs`)
+## Toggle exercise (`toggle_exercise/`)
 
-Decides cash versus PIK at each coupon date.
+The instrument supplies two eligible actions at one coupon date. The model
+returns a conditional election. A tie always elects cash.
 
-| Variant | Rule |
-|---------|------|
-| `Threshold(ThresholdToggle)` | PIK when the credit metric crosses `threshold` in `direction` |
-| `Stochastic(StochasticToggle)` | `P(PIK) = 1 / (1 + exp(−(intercept + sensitivity·x)))` |
-| `OptimalExercise(OptimalToggle)` | Nested Monte Carlo comparing equity value under cash and PIK |
+| Constructor | Required state and decision |
+|-------------|-----------------------------|
+| `threshold(variable, threshold, direction)` | Elect PIK strictly above or below the threshold. |
+| `stochastic(variable, intercept, sensitivity)` | Compare a supplied uniform in `[0, 1)` with the conditional logistic probability. |
+| `equity_comparison(params)` | Elect PIK when the paired mean of terminal PIK equity less cash equity is positive. |
 
-Constructors `ToggleExerciseModel::threshold(variable, threshold, direction)`,
-`::stochastic(variable, intercept, sensitivity)` and
-`::optimal(nested_paths, asset_vol, risk_free_rate, horizon)` return `Result` and reject non-finite parameters (and, for
-`optimal`, zero paths, a negative volatility or a non-positive horizon).
-Deserializing an `OptimalToggle` directly or inside a `ToggleExerciseModel`
-applies the same checks. The four parameters are read-only after construction.
-`CreditState::new(...)` likewise rejects non-finite values.
+For the first two rules, pass `CreditStateInput::Feature` to
+`CreditState::new`. Supply the observed value, selected variable and its
+basis. Hazard is a nonnegative annual decimal intensity, leverage is a
+nonnegative ratio and distance to default is signed. Missing observations,
+blank bases and mismatched variables fail. The logistic rule compares
+log odds directly to a finite fused linear predictor. Zero draws elect PIK
+even for a very negative finite predictor.
 
-`should_pik(&CreditState, u) -> Result<bool>` uses the state and one uniform
-draw `u` in `[0, 1)` to make the decision.
+For `CreditStateInput::EquityComparison`, supply positive assets and debt
+and separate nonnegative cash and PIK amounts, all in the same monetary
+units. Paying cash reduces assets. PIK increases the debt barrier. Each
+action loses its equity on first touch at origin or a monitoring knot.
+A pair of origin breaches therefore elects cash. No barrier correction is
+applied between knots.
 
-`CreditStateVariable` is `HazardRate`, `DistanceToDefault`, or `Leverage`;
-`ThresholdDirection` is `Above` or `Below`. Both implement `FromStr` over the
-snake_case serde names, which is how both bindings accept strings; an unknown
-label's error lists the accepted ones.
-
-`CreditState` carries `hazard_rate`, `distance_to_default: Option<f64>`,
-`leverage`, `accreted_notional`, `coupon_due`, and `asset_value:
-Option<f64>`.
-
-**Missing distance-to-default reads as `0.0`** — maximally stressed. Under a
-`Below` rule that deterministically elects PIK. The pessimism is deliberate (an
-issuer with no computable DD should not be treated as healthy), but a
-`DistanceToDefault` rule should populate the field explicitly rather than rely
-on it.
-
-The optimal model simulates `nested_paths` GBM paths over `horizon` at
-`NESTED_STEPS_PER_YEAR = 12` steps per year with first-passage barrier checks
-under both scenarios, and elects PIK when the estimated equity value under PIK
-exceeds that under cash. A liquidity early-exit guard forces PIK when paying
-cash would itself breach the default barrier. The nested simulation uses the same risk-neutral GBM draws for both branches
-and compares undiscounted terminal payoff sums. The common discount factor
-and path-count normalization cancel in the comparison; omitting them avoids
-numerical underflow ties. The sums are decision inputs, not published equity prices.
+`EquityComparisonParams` specifies the positive horizon in years, annual
+decimal volatility, continuously compounded annual rate, paths, steps,
+work budget and exact PCG seed and stream. Both replay identifiers use
+unsigned 64-bit decimal strings on the wire. Path count times step count
+must fit the budget. Common normals are consumed in path-major order even
+after a breach. Zero volatility requires only one deterministic pair.
+`compare_equity` reports both origin flags, the mean undiscounted
+difference, the election and the replay controls. `should_pik` returns
+just the election. Only the stochastic rule needs a uniform draw.
 
 ## Market-anchored credit volatility (`market_anchored.rs`)
 
@@ -312,13 +305,20 @@ MertonMcConfig
 └── discount factors (optional term structure; otherwise a flat rate)
 ```
 
-Per path, per time step: evolve the asset value; take the hazard from
-`EndogenousHazardSpec` if present, otherwise from the Merton model; check
-first-passage default against the barrier; at coupon dates evaluate the toggle
-model when `PikMode::Toggle` is active; on default compute recovery through
-`DynamicRecoverySpec` if present, otherwise `recovery_rate`.
+Structural default follows the outer Merton barrier. At each modeled
+`PikMode::Toggle { cash_rate, pik_rate }` date a toggle model is required.
+The rates replace the scheduled rate on that date. Each action amount is
+the current accreted bond balance times its annual decimal rate times the
+accrual fraction. The election and the no-default benchmark use these
+same amounts. The leverage feature uses accreted bond debt over assets as
+a proxy. An intensity feature requires an explicit leverage map. Distance
+uses the terminal risk-neutral GBM model and requires positive remaining
+maturity and volatility. Nested streams start at the configured stream
+plus a checked offset for each outer path, antithetic leg and coupon.
+A stochastic nested comparison must use a distinct PCG seed or disjoint
+streams from the outer simulation. Logistic elections on paired outer
+legs use reflected uniform draws.
 
-`PikMode::Toggle` falls back to `Cash` when no toggle model is set.
 `BarrierCrossing` defaults to `BrownianBridge` when the Merton model uses
 `FirstPassage`, otherwise `Discrete`.
 
@@ -416,9 +416,9 @@ assert!((avg_hazard - 0.03).abs() < 1e-12);
 - Recovery is clamped to `[0, base_recovery]`; hazard to
   `[0, MAX_HAZARD_RATE]`.
 - Simulation is deterministic given the seed: the same `Pcg64Rng`
-  seed reproduces the same paths and the same toggle decisions.
+  seed and streams reproduce the same paths and decisions for fixed controls.
 - These are `f64` analytics, not `Money` — see
-  [INVARIANTS.md](../../../../../INVARIANTS.md) §1.
+  [INVARIANTS.md](../../../../INVARIANTS.md) §1.
 
 ## Binding exposure
 
@@ -451,47 +451,40 @@ The wire and export surface is not uniform across the eight classes:
 Every Rust constructor is bound: `DynamicRecoverySpec` (`constant`,
 `inverse_linear`, `inverse_power`, `floored_inverse`, `linear_decline`),
 `EndogenousHazardSpec` (`power_law`, `exponential`, `tabular`) and
-`ToggleExerciseModel` (`threshold`, `stochastic`, `optimal`).
+`ToggleExerciseModel` (`threshold`, `stochastic`, `equity_comparison`).
 
 **WASM** — bound as the `models.credit` namespace
-([`finstack-quant-wasm/exports/models/credit.js`](../../../../../finstack-quant-wasm/exports/models/credit.js)
-over [`src/api/models/credit/`](../../../../../finstack-quant-wasm/src/api/models/credit/))
+([`finstack-quant-wasm/exports/models/credit.js`](../../../../finstack-quant-wasm/exports/models/credit.js)
+over [`src/api/models/credit/`](../../../../finstack-quant-wasm/src/api/models/credit/))
 with the same typed handles as Python: `MertonModel`, `MertonBarrierType`,
 `AssetDynamics`, `SimulatedPaths`, `DynamicRecoverySpec`,
 `EndogenousHazardSpec`, `ToggleExerciseModel` and `RatingFactorTable`, each
 with the camelCase twin of every Python member and `toJson` / `fromJson`.
 `MertonModel.toHazardCurve` returns a `core.HazardCurve`. `CreditState` is a
-plain object (the generated `CreditState` type) passed to
-`ToggleExerciseModel.shouldPik`.
+plain object validated by `models.credit.creditState` and passed to
+`ToggleExerciseModel.shouldPik` or `ToggleExerciseModel.compareEquity`.
 
 `market_anchored` is Rust-only in both hosts.
 
 ## Verification
 
 ```bash
-# Unit tests for this module (never `cargo test` — it would run doc tests).
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/models::credit/)'
-
-# One area at a time.
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/credit::merton/)'
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/credit::toggle_exercise/)'
-
-mise run rust-test
-mise run rust-lint
-
-# Python binding behaviour.
+mise run rust-test-filter -- finstack-quant-models credit::
+mise run rust-test-filter -- finstack-quant-models credit::merton
+mise run rust-test-filter -- finstack-quant-models credit::toggle_exercise
+mise run rust-lint-crate -- finstack-quant-models
 mise run python-build
-uv run pytest finstack-quant-py/tests/test_merton_model.py
+mise run python-test-file -- finstack-quant-py/tests/models/test_merton_model.py
 ```
 
 Coverage highlights: textbook DD/PD values, monotonicity in vol and leverage,
 first-passage versus terminal ordering, implied-equity/KMV/CDS-spread/target-PD
 round-trips, the CreditGrades survival formula, hazard-curve survival matching,
 MC mean convergence, jump-diffusion versus GBM divergence; threshold
-above/below, stochastic probability monotonicity, optimal-toggle stressed
-versus healthy behaviour, seeded reproducibility, zero-notional and zero-vol
-guards; per-model recovery formulas with floor and cap enforcement; base
--leverage identity, leverage monotonicity, PIK accrual effect, tabular
+above/below, stochastic probability monotonicity, paired equity origin breaches,
+strict ties, independent amounts, seeded reproducibility, zero-notional and zero-vol
+guards; per-model recovery formulas with floor and cap enforcement, base leverage
+identity, leverage monotonicity, PIK accrual effect, tabular
 interpolation and extrapolation.
 
 ## Extending
@@ -508,8 +501,7 @@ monotonic where it should be, and that the `NaN`/`inf` guards hold.
 
 **New toggle model.** Add a `ToggleExerciseModel` variant and its config
 struct, implement the branch in `should_pik`, and test determinism under a
-fixed uniform draw, boundary behaviour, and the economic intuition that stressed firms prefer
-PIK.
+fixed replay inputs, boundary behaviour and contractual action amounts.
 
 **New asset dynamics.** Add an `AssetDynamics` variant, handle it in
 `simulate_paths` (including drift compensation), and either add an analytical
@@ -534,4 +526,4 @@ new variant into the Python binding at
 | Physical DD, EDF, default point | Crosbie, P. & Bohn, J. (2003). *Modeling Default Risk*. Moody's KMV. |
 | Credit triangle, CDS conventions | O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit Derivatives*. Wiley, §5.4. |
 
-Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../../docs/REFERENCES.md).
+Full bibliography with stable anchors: [docs/REFERENCES.md](../../../../docs/REFERENCES.md).

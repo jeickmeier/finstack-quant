@@ -103,7 +103,6 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
         CopulaSpec::Gaussian,
         CopulaSpec::student_t(5.0).expect("valid t"),
     ] {
-        let t_mixing = matches!(copula, CopulaSpec::StudentT { .. });
         let mut cfg = config(copula);
         cfg.num_paths = 64;
         for coordinate in 0..2 {
@@ -111,12 +110,15 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
             let result =
                 simulate_portfolio_loss(&portfolio, &cfg, Some(&recovery)).expect("valid run");
             for (i, observed) in result.losses.iter().enumerate() {
-                let mut rng = PhiloxRng::with_stream(cfg.seed, i as u64);
-                if t_mixing {
-                    rng.next_u01();
-                }
-                let mut z = [0.0; 2];
-                rng.fill_std_normals(&mut z).expect("systematic factors");
+                // Independent FNV-1a pairs for factor identities "0" and "1".
+                let z = [0x17fe_8819_52de_7277, 0x6926_187b_032e_33fc].map(|id| {
+                    let mut rng = PhiloxRng::with_stream(cfg.seed, id);
+                    for _ in 0..i {
+                        rng.next_u01();
+                        rng.next_u01();
+                    }
+                    rng.next_std_normal().expect("systematic factor")
+                });
                 let expected = if z[1] >= 0.0 {
                     100.0 / (1.0 + z[coordinate].exp())
                 } else {
@@ -201,33 +203,110 @@ fn simulation_rejects_path_loss_overflow() {
 }
 
 #[test]
-fn rounded_unit_norm_loadings_are_accepted_but_material_excess_is_rejected() {
-    let loading = 0.5_f64.sqrt();
+fn portfolio_admission_compares_represented_loading_squares_exactly() {
     let mut cfg = config(CopulaSpec::gaussian());
     cfg.num_paths = 8;
 
-    let accepted = exposure("unit", 100.0, 0.05, 0.6, vec![loading, loading]);
-    simulate_portfolio_loss(&[accepted], &cfg, None).expect("rounded unit norm should be accepted");
-
-    let rejected = exposure("over", 100.0, 0.05, 0.6, vec![0.8, 0.8]);
-    assert!(simulate_portfolio_loss(&[rejected], &cfg, None).is_err());
+    for first in [0.5_f64.next_down(), 0.5] {
+        let valid = exposure("unit", 100.0, 0.05, 0.6, vec![first, -0.5, 0.5, 0.5]);
+        simulate_portfolio_loss(&[valid], &cfg, None).expect("norm at or below one");
+    }
+    for loadings in [
+        vec![0.5_f64.next_up(), -0.5, 0.5, 0.5],
+        vec![0.5_f64.sqrt(); 2],
+        vec![1.0, f64::from_bits(1)],
+        vec![0.8, 0.8],
+    ] {
+        let invalid = exposure("over", 100.0, 0.05, 0.6, loadings);
+        let err = simulate_portfolio_loss(&[invalid], &cfg, None).unwrap_err();
+        assert!(err.to_string().contains("factor-loading norm"));
+    }
 }
 
 #[test]
-fn simulation_rejects_duplicate_trimmed_exposure_ids() {
-    let exposures = vec![
-        exposure("duplicate", 100.0, 0.05, 0.6, vec![0.3]),
-        exposure(" duplicate ", 100.0, 0.05, 0.6, vec![0.3]),
-    ];
-    let mut cfg = config(CopulaSpec::gaussian());
-    cfg.num_paths = 1;
+fn simulation_rejects_padding_and_duplicate_literal_ids() {
+    let cfg = config(CopulaSpec::gaussian());
+    let a = exposure("a", 1.0, 0.0, 0.0, vec![0.0]);
+    assert!(simulate_portfolio_loss(&[a.clone(), a], &cfg, None).is_err());
+    for id in [" a", "a ", " ", ""] {
+        let padded = exposure(id, 0.0, 0.0, 0.0, vec![0.0]);
+        assert!(simulate_portfolio_loss(&[padded], &cfg, None).is_err());
+    }
+}
 
-    let error =
-        simulate_portfolio_loss(&exposures, &cfg, None).expect_err("duplicate ids must fail");
-    assert_eq!(
-        error.to_string(),
-        "Validation error: duplicate credit exposure id after trimming: 'duplicate'"
+#[test]
+fn draws_are_independent_of_roster_order_and_recovery_stride() {
+    for copula in [CopulaSpec::Gaussian, CopulaSpec::student_t(7.0).unwrap()] {
+        let mut cfg = config(copula);
+        cfg.num_paths = 256;
+        let a = exposure("a", 0.0, 0.25, 1.0, vec![0.2]);
+        let b = exposure("B", 1.0, 0.5, 1.0, vec![0.2]);
+        let c = exposure("c", 10.0, 0.3, 1.0, vec![0.2]);
+        let names = [b.clone(), c.clone()];
+        let reordered = [c, a, b];
+        let recovery = RecoverySpec::market_correlated(0.5, 0.25, 0.0).unwrap();
+        for spec in [None, Some(&recovery)] {
+            let first = simulate_portfolio_loss(&names, &cfg, spec).unwrap();
+            let second = simulate_portfolio_loss(&reordered, &cfg, spec).unwrap();
+            assert_eq!(first, second);
+        }
+        let single = &reordered[1..];
+        let fixed = simulate_portfolio_loss(single, &cfg, None).unwrap();
+        let sampled = simulate_portfolio_loss(single, &cfg, Some(&recovery)).unwrap();
+        assert!(
+            fixed
+                .losses
+                .iter()
+                .zip(sampled.losses)
+                .all(|(a, b)| (*a == 0.0) == (b == 0.0))
+        );
+    }
+}
+
+#[test]
+fn certain_defaults_keep_small_contributions_and_reject_underflow() {
+    let mut cfg = config(CopulaSpec::Gaussian);
+    cfg.num_paths = 1;
+    let mut names = [
+        exposure("a", 1e16, 1.0, 1.0, vec![0.0]),
+        exposure("b", 1.0, 1.0, 1.0, vec![0.0]),
+        exposure("c", 1.0, 1.0, 1.0, vec![0.0]),
+    ];
+    let first = simulate_portfolio_loss(&names, &cfg, None).unwrap();
+    assert_eq!(first.losses, [1e16 + 2.0]);
+    names.reverse();
+    assert_eq!(simulate_portfolio_loss(&names, &cfg, None).unwrap(), first);
+    let tiny = exposure("small", f64::from_bits(1), 1.0, 0.1, vec![0.0]);
+    assert!(simulate_portfolio_loss(&[tiny], &cfg, None).is_err());
+}
+
+#[test]
+fn rank_and_tail_use_the_same_exact_confidence_before_and_after_restoration() {
+    let mut xs = vec![0.0; 10];
+    xs[0] = 100.0;
+    for (c, var, es) in [
+        (0.9_f64.next_down(), 0.0, 99.99999999999991),
+        (0.9, 100.0, 100.0),
+        (0.9_f64.next_up(), 100.0, 100.0),
+        (0.5, 0.0, 20.0),
+    ] {
+        let result = PortfolioLossResult::from_losses(xs.clone(), c).unwrap();
+        assert_eq!((result.var, result.expected_shortfall), (var, es));
+        let full = result.tranche_loss_statistics(0.0, 100.0, 100.0).unwrap();
+        assert_eq!((full.var_amount, full.expected_shortfall_amount), (var, es));
+        let wire = serde_json::to_string(&result).unwrap();
+        assert_eq!(
+            serde_json::from_str::<PortfolioLossResult>(&wire).unwrap(),
+            result
+        );
+    }
+    let tiny = f64::from_bits(1);
+    assert!(PortfolioLossResult::from_losses(vec![tiny, 0.0], 0.5).is_err());
+    assert!(
+        PortfolioLossResult::from_losses(vec![0.0; MAX_PORTFOLIO_LOSS_PATHS + 1], 0.5).is_err()
     );
+    let zero = PortfolioLossResult::from_losses(vec![-0.0], 0.9).unwrap();
+    assert_eq!(zero.losses[0].to_bits(), 0);
 }
 
 #[test]
@@ -272,7 +351,9 @@ fn simulation_rejects_invalid_paths_confidence_exposures_and_loadings() {
     ];
     assert!(simulate_portfolio_loss(&mismatched, &cfg, None).is_err());
 
-    cfg.copula = CopulaSpec::random_factor_loading(0.1);
+    cfg.copula = CopulaSpec::TwoFactorGaussian { sector_share: 0.4 };
+    assert!(simulate_portfolio_loss(std::slice::from_ref(&valid), &cfg, None).is_err());
+    cfg.copula = CopulaSpec::random_factor_loading(0.1).unwrap();
     assert!(simulate_portfolio_loss(&[valid], &cfg, None).is_err());
 }
 

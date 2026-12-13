@@ -1,5 +1,8 @@
 //! Shared tail, variance, and historical-scenario kernels for risk decomposition.
 
+use finstack_quant_core::math::{stats::exact, summation::neumaier_sum};
+use finstack_quant_core::{Error, decimal::f64_to_decimal};
+use std::collections::BTreeSet;
 use tracing::warn;
 
 use crate::RiskMeasure;
@@ -7,11 +10,24 @@ use crate::RiskMeasure;
 /// Absolute tolerance below which a computed variance is numerical noise:
 /// variances in `[-VARIANCE_TOLERANCE, 0)` clamp to zero, lower ones are
 /// rejected.
-pub(super) const VARIANCE_TOLERANCE: f64 = 1e-12;
+const VARIANCE_TOLERANCE: f64 = 1e-12;
 
-/// Snap tolerance used when deciding whether a floating-point tail-size
-/// product represents an integer.
-pub(super) const TAIL_COUNT_SNAP_TOLERANCE: f64 = 1e-9;
+pub(super) fn validate_position_ids<'a>(
+    position_ids: impl IntoIterator<Item = &'a String>,
+) -> finstack_quant_core::Result<BTreeSet<&'a String>> {
+    let mut seen = BTreeSet::new();
+    for id in position_ids {
+        if id.trim().is_empty() {
+            return Err(Error::Validation("position_id must not be blank".into()));
+        }
+        if !seen.insert(id) {
+            return Err(Error::Validation(format!(
+                "duplicate position_id '{id}' in position_ids"
+            )));
+        }
+    }
+    Ok(seen)
+}
 
 /// Normal-tail multipliers at `confidence`: the quantile `z = Φ⁻¹(c)` and the
 /// expected-shortfall multiplier `φ(z) / (1 − c)`.
@@ -23,60 +39,96 @@ pub(super) fn tail_multipliers(confidence: f64) -> finstack_quant_core::Result<(
     ))
 }
 
-/// Return the number of scenarios in the loss tail.
-pub(super) fn tail_scenario_count(confidence: f64, n_scenarios: usize) -> usize {
-    let raw = (1.0 - confidence) * n_scenarios as f64;
-    let snapped = if (raw - raw.round()).abs() < TAIL_COUNT_SNAP_TOLERANCE {
-        raw.round()
-    } else {
-        raw.ceil()
-    };
-    snapped as usize
+// The supplied confidence is a decimal fraction. Count full observations
+// and the remainder before converting to f64 so adjacent confidence inputs
+// remain distinct even when a product rounds to an integer.
+fn tail_mass(confidence: f64, count: usize) -> finstack_quant_core::Result<(usize, f64)> {
+    let decimal = f64_to_decimal(confidence)?;
+    // A validated confidence in (0.5, 1) has at most 17 decimal places.
+    // Its numerator times a usize count therefore fits in u128.
+    let scale = 10_u128.pow(decimal.scale());
+    let numerator = (scale - decimal.mantissa().unsigned_abs()) * count as u128;
+    Ok((
+        (numerator / scale) as usize,
+        (numerator % scale) as f64 / scale as f64,
+    ))
 }
 
-/// Empirical tail weights over ascending-sorted scenario P&Ls: exactly
-/// `(1 − confidence)·n` of probability mass, with every scenario tied at the
-/// boundary P&L sharing the fractional remainder equally.
+/// Empirical tail weights over scenario P&Ls ordered from worst to best.
+/// The weights sum to `(1 − confidence)·n` observation equivalents. Scenarios
+/// tied at the boundary P&L share the remaining weight equally.
 ///
 /// Historical expected shortfall and stress attribution both average the
 /// tail through these weights, so their tail means agree.
+#[derive(Default)]
 pub(super) struct TailWeights {
-    /// Total tail mass `(1 − confidence)·n`, snapped to an integer when within
-    /// [`TAIL_COUNT_SNAP_TOLERANCE`].
+    /// Total tail mass in observation equivalents.
     pub(super) tail_mass: f64,
     /// Sorted ranks below this index lie strictly inside the tail (weight 1).
     pub(super) before_boundary: usize,
     /// Sorted ranks below this index carry weight; ranks in
-    /// `before_boundary..after_boundary` share `boundary_weight`.
+    /// `before_boundary..after_boundary` share `boundary_mass` equally.
     pub(super) after_boundary: usize,
-    /// Weight of each scenario tied at the boundary P&L.
-    pub(super) boundary_weight: f64,
+    // Store before adding full scenarios so a tiny fraction is not rounded away.
+    boundary_mass: f64,
 }
 
 impl TailWeights {
-    /// Tail weights for `sorted_pnls` (ascending P&L) at `confidence`; the
-    /// boundary is the scenario at `tail_scenario_count − 1`.
-    pub(super) fn new(confidence: f64, sorted_pnls: &[(usize, f64)]) -> Self {
-        let n_scenarios = sorted_pnls.len();
-        let n_tail = tail_scenario_count(confidence, n_scenarios);
-        let raw_tail_mass = (1.0 - confidence) * n_scenarios as f64;
-        let tail_mass = if (raw_tail_mass - raw_tail_mass.round()).abs() < TAIL_COUNT_SNAP_TOLERANCE
-        {
-            raw_tail_mass.round()
-        } else {
-            raw_tail_mass
-        };
-        let boundary_pnl = sorted_pnls[(n_tail.max(1) - 1).min(n_scenarios - 1)].1;
+    fn new(whole: usize, fraction: f64, sorted_pnls: &[(usize, f64)]) -> Self {
+        let boundary = whole + usize::from(fraction > 0.0) - 1;
+        let boundary_pnl = sorted_pnls[boundary].1;
         let before_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl < boundary_pnl);
         let after_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl <= boundary_pnl);
-        let boundary_weight =
-            (tail_mass - before_boundary as f64) / (after_boundary - before_boundary) as f64;
+        let boundary_mass = (whole - before_boundary) as f64 + fraction;
         Self {
-            tail_mass,
+            tail_mass: whole as f64 + fraction,
             before_boundary,
             after_boundary,
-            boundary_weight,
+            boundary_mass,
         }
+    }
+
+    fn mean(&self, values: &[f64]) -> finstack_quant_core::Result<f64> {
+        // A constant tail is exact even if the shared boundary weight is
+        // recurring in binary or the unscaled sum would overflow.
+        if let Some(&first) = values.first()
+            && values
+                .iter()
+                .all(|&value| value.to_bits() == first.to_bits())
+        {
+            return Ok(first);
+        }
+        // Keep the established reduction order for one-sided losses. With
+        // offsets, compensate the sum before applying any fractional weight.
+        let mixed = values.iter().any(|&x| x < 0.0) && values.iter().any(|&x| x > 0.0);
+        let mean = if !mixed {
+            let total: f64 = values
+                .iter()
+                .enumerate()
+                .map(|(rank, value)| self.weight(rank) * value)
+                .sum();
+            Some(total / self.tail_mass)
+        } else if self.before_boundary == 0
+            || self.boundary_mass >= (self.after_boundary - self.before_boundary) as f64
+        {
+            // All weights are equal and cancel in the average.
+            neumaier_sum(values.iter().copied())
+                .ok()
+                .map(|sum| sum / values.len() as f64)
+        } else {
+            None
+        };
+        if let Some(mean) = mean.filter(|m| m.is_normal()) {
+            return Ok(mean);
+        }
+        // Apply the shared weight once to the exact boundary sum. This also
+        // handles totals outside the floating-point range with a finite mean.
+        let (full, tied) = values.split_at(self.before_boundary);
+        let boundary = exact::rational(self.boundary_mass)?;
+        let mass = exact::rational(full.len() as f64)? + &boundary;
+        let weight = boundary / exact::rational(tied.len() as f64)?;
+        let total = exact::sum(full)? + weight * exact::sum(tied)?;
+        exact::rational_to_f64(&(total / mass))
     }
 
     /// Weight of the scenario at sorted `rank`; zero outside the tail.
@@ -84,7 +136,7 @@ impl TailWeights {
         if rank < self.before_boundary {
             1.0
         } else if rank < self.after_boundary {
-            self.boundary_weight
+            self.boundary_mass / (self.after_boundary - self.before_boundary) as f64
         } else {
             0.0
         }
@@ -140,18 +192,15 @@ pub(super) fn signed_sigma_multiplier(
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(super) enum MinTail {
-    AtLeastOne,
-    AtLeastTwo,
-}
-
 pub(super) struct PreparedHistoricalScenarios<'a> {
     pub(super) position_ids: &'a [String],
     pub(super) position_pnls: &'a [f64],
     pub(super) n_scenarios: usize,
     pub(super) confidence: f64,
+    pub(super) tail: TailWeights,
     pub(super) portfolio_pnls: Vec<(usize, f64)>,
+    pub(super) portfolio_tail_mean: f64,
+    pub(super) position_tail_means: Vec<f64>,
 }
 
 impl<'a> PreparedHistoricalScenarios<'a> {
@@ -159,10 +208,9 @@ impl<'a> PreparedHistoricalScenarios<'a> {
         position_ids: &'a [String],
         position_pnls: &'a [f64],
         n_scenarios: usize,
-        confidence: Option<f64>,
-        min_tail: MinTail,
+        confidence: f64,
     ) -> finstack_quant_core::Result<Self> {
-        let confidence = confidence.unwrap_or(0.95);
+        validate_position_ids(position_ids)?;
         let n_positions = position_ids.len();
         let expected_len = n_scenarios.checked_mul(n_positions).ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
@@ -180,44 +228,30 @@ impl<'a> PreparedHistoricalScenarios<'a> {
 
         finstack_quant_core::validation::validate_tail_confidence(confidence, "confidence")?;
 
-        if n_positions == 0 || n_scenarios == 0 {
+        if n_positions == 0 {
             return Ok(Self {
                 position_ids,
                 position_pnls,
                 n_scenarios,
                 confidence,
+                tail: TailWeights::default(),
                 portfolio_pnls: Vec::new(),
+                portfolio_tail_mean: 0.0,
+                position_tail_means: Vec::new(),
             });
         }
 
-        match min_tail {
-            MinTail::AtLeastOne => {
-                if ((1.0 - confidence) * (n_scenarios as f64)) < 1.0 - TAIL_COUNT_SNAP_TOLERANCE {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "confidence {confidence} with {n_scenarios} scenarios yields zero tail \
-                         scenarios; lower confidence or provide more scenarios"
-                    )));
-                }
-            }
-            MinTail::AtLeastTwo => {
-                let n_tail = tail_scenario_count(confidence, n_scenarios);
-                if n_tail < 2 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "historical decomposition requires at least two tail scenarios for \
-                         confidence {confidence} (got {n_tail} from {n_scenarios} scenarios); \
-                         increase n_scenarios or lower the confidence level"
-                    )));
-                }
-                if n_tail < 30 {
-                    warn!(
-                        n_tail,
-                        n_scenarios,
-                        confidence,
-                        "Tail sample size is small; historical VaR/ES decomposition may lack \
-                         statistical reliability"
-                    );
-                }
-            }
+        let (whole, fraction) = tail_mass(confidence, n_scenarios)?;
+        if whole < 2 {
+            return Err(Error::Validation(format!(
+                "historical decomposition requires at least two tail scenarios of probability mass for confidence {confidence} and {n_scenarios} scenarios"
+            )));
+        }
+        if whole < 30 {
+            warn!(
+                whole,
+                n_scenarios, confidence, "Small historical tail sample"
+            );
         }
 
         // Pre-flight: any non-finite P&L corrupts the sort below
@@ -233,22 +267,42 @@ impl<'a> PreparedHistoricalScenarios<'a> {
             )));
         }
 
-        let mut portfolio_pnls: Vec<(usize, f64)> = (0..n_scenarios)
-            .map(|s| {
-                let row_start = s * n_positions;
-                let pnl: f64 = position_pnls[row_start..row_start + n_positions]
-                    .iter()
-                    .sum();
-                (s, pnl)
-            })
-            .collect();
+        // Resolve offsetting positions before sorting. Losing a small residual
+        // here changes both the tail membership and the attribution weights.
+        let mut portfolio_pnls = Vec::with_capacity(n_scenarios);
+        for (s, row) in position_pnls.chunks_exact(n_positions).enumerate() {
+            let pnl = neumaier_sum(row.iter().copied())
+                .or_else(|_| exact::rational_to_f64(&exact::sum(row)?))?;
+            portfolio_pnls.push((s, pnl));
+        }
         portfolio_pnls.sort_by(|a, b| a.1.total_cmp(&b.1));
 
+        // Compute once so stress and ES always use the same weighted means.
+        let tail = TailWeights::new(whole, fraction, &portfolio_pnls);
+        let rows = &portfolio_pnls[..tail.after_boundary];
+        let mut values: Vec<_> = rows.iter().map(|&(_, pnl)| pnl).collect();
+        let portfolio_tail_mean = tail.mean(&values)?;
+        let mut position_tail_means = Vec::with_capacity(n_positions);
+        for i in 0..n_positions {
+            for (entry, &(s, _)) in values.iter_mut().zip(rows) {
+                *entry = position_pnls[s * n_positions + i];
+            }
+            let mean = tail.mean(&values)?;
+            if portfolio_tail_mean != 0.0 && !(mean / portfolio_tail_mean).is_finite() {
+                return Err(Error::Validation(
+                    "nonfinite historical tail risk share".into(),
+                ));
+            }
+            position_tail_means.push(mean);
+        }
         Ok(Self {
             position_ids,
             position_pnls,
             n_scenarios,
             confidence,
+            tail,
+            portfolio_tail_mean,
+            position_tail_means,
             portfolio_pnls,
         })
     }
@@ -270,11 +324,48 @@ pub(crate) fn historical_sample_pnls() -> (Vec<String>, Vec<f64>, usize) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn tail_scenario_count_uses_exact_rational_ceil() {
-        assert_eq!(super::tail_scenario_count(0.99, 1000), 10);
-        assert_eq!(super::tail_scenario_count(0.99, 200), 2);
-        assert_eq!(super::tail_scenario_count(0.995, 200), 1);
-        assert_eq!(super::tail_scenario_count(0.90, 1000), 100);
-        assert_eq!(super::tail_scenario_count(0.99, 250), 3);
+    fn historical_tail_retains_small_losses_between_offsetting_positions()
+    -> finstack_quant_core::Result<()> {
+        let ids = ["long".into(), "fee".into(), "short".into()];
+        for row in [[1e16, -1.0, -1e16], [1e16, -1e16, -1.0]] {
+            let pnls = row.repeat(40);
+            let risk = super::PreparedHistoricalScenarios::prepare(&ids, &pnls, 40, 0.95)?;
+            assert!(risk.portfolio_pnls.iter().all(|&(_, loss)| loss == -1.0));
+            assert_eq!(risk.portfolio_tail_mean, -1.0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn boundary_weight_preserves_offsetting_contributions() -> finstack_quant_core::Result<()> {
+        let ids = ["a".into(), "b".into(), "fee".into()];
+        let mut pnls = [0.0, 0.0, -1.0].repeat(40);
+        pnls[..6].copy_from_slice(&[1e16, -1e16, -1.0, -1e16 + 2.0, 1e16 - 2.0, -1.0]);
+        let risk = super::PreparedHistoricalScenarios::prepare(&ids, &pnls, 40, 0.95)?;
+        // All 40 scenarios tie. The first two offset to 2 before equal weighting.
+        assert_eq!(risk.position_tail_means, [0.05, -0.05, -1.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_tail_keeps_fraction_below_one_ulp_of_mass() -> finstack_quant_core::Result<()> {
+        let (whole, fraction) = super::tail_mass(0.5714285714285714, 7)?;
+        let sorted = [(0, -4.0), (1, -3.0), (2, -2.0), (3, -1.0)];
+        let weights = super::TailWeights::new(whole, fraction, &sorted);
+        // The 2e-16 fourth weight is lost if reconstructed from rounded 3.0.
+        let mean = weights.mean(&[1.0, -1.0, 0.0, 1e16])?;
+        assert!((mean - 2.0 / 3.0).abs() < f64::EPSILON);
+        Ok(())
+    }
+
+    #[test]
+    fn decimal_tail_boundaries_keep_small_fractions() -> finstack_quant_core::Result<()> {
+        assert_eq!(super::tail_mass(0.99, 1000)?, (10, 0.0));
+        assert_eq!(super::tail_mass(0.90, 20)?, (2, 0.0));
+        assert_eq!(super::tail_mass(0.99, 250)?, (2, 0.5));
+        let (whole, fraction) = super::tail_mass(0.99_f64.next_down(), 200)?;
+        assert_eq!(whole, 2);
+        assert!(fraction > 0.0 && fraction < 1e-9);
+        Ok(())
     }
 }

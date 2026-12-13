@@ -1,9 +1,7 @@
 //! Per-path simulation primitives used by the `McEngine` pricing loops.
 //!
-//! The three methods exposed here (`simulate_path`, `simulate_path_with_capture`,
-//! and `simulate_antithetic_pair`) are pure per-path helpers. The outer loops
-//! (serial / parallel, with or without capture) live in
-//! [`super::pricing`] and call these primitives.
+//! Plain, captured and fractional paths share a single event loop.
+//! Paired paths use the same state validation and payoff callbacks on each leg.
 
 use super::pricing::{McEngine, PathInputs, PathScratch};
 use crate::monte_carlo::paths::{PathPoint, SimulatedPath};
@@ -14,7 +12,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::linalg::CorrelationFactor;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use smallvec::SmallVec;
 
 /// Strategy for filling the per-step shock vector `z`.
 ///
@@ -132,9 +129,42 @@ pub(crate) fn fill_shocks<R: RandomStream>(
     hook: &NoiseHook<'_>,
 ) -> Result<()> {
     if matches!(hook, NoiseHook::Correlation(None)) {
-        return rng.fill_std_normals(z);
+        rng.fill_std_normals(z)?;
+    } else {
+        fill_shocks_hook(rng, z, z_raw, step, hook)?;
     }
-    fill_shocks_hook(rng, z, z_raw, step, hook)
+    if z.iter().any(|x| !x.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "non-finite shock at step {step}"
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn dispatch<P: StochasticProcess, F: Payoff>(
+    process: &P,
+    raw: &[f64],
+    state: &mut PathState,
+    payoff: &mut F,
+    uniform: Option<f64>,
+) -> Result<()> {
+    if let Some(index) = raw.iter().position(|x| !x.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "non-finite state coordinate {index} at step {}",
+            state.step
+        )));
+    }
+    process.populate_path_state(raw, state);
+    if let Some(u) = uniform {
+        if !(u > 0.0 && u < 1.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "invalid uniform at step {}",
+                state.step
+            )));
+        }
+        state.set_uniform_random(u);
+    }
+    payoff.on_event(state)
 }
 
 /// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
@@ -154,6 +184,8 @@ pub(crate) fn run_path_loop<R, P, D, F>(
     path: &PathLoop<'_, P, D>,
     payoff: &mut F,
     buffers: PathBuffers<'_>,
+    mut retained: Option<&mut SimulatedPath>,
+    capture_payoffs: bool,
 ) -> Result<f64>
 where
     R: RandomStream,
@@ -185,141 +217,66 @@ where
         work.fill(0.0);
     }
 
-    let needs_uniform = payoff.needs_uniform_random();
-    let dts = time_grid.dts();
-    let num_steps = dts.len();
-    let times = &time_grid.times()[..=num_steps];
-
-    let mut path_state = PathState::new(0, 0.0);
-    process.populate_path_state(state, &mut path_state);
-    if needs_uniform {
-        path_state.set_uniform_random(rng.next_u01());
-    }
-    payoff.on_event(&mut path_state)?;
-
-    for (step, &dt) in dts.iter().enumerate() {
-        let t = times[step];
-        let next_t = times[step + 1];
-
-        fill_shocks(rng, z, z_raw, step, hook)?;
-        disc.step_at(
-            StepInterval { index: step, t, dt },
-            *process,
-            state,
-            z,
-            work,
-        )?;
-
-        path_state.set_step_time(step + 1, next_t);
-        process.populate_path_state(state, &mut path_state);
-        if needs_uniform {
-            path_state.set_uniform_random(rng.next_u01());
+    let mut node = PathState::new(0, 0.0);
+    let steps = time_grid.num_steps();
+    for (step, &time) in time_grid.times().iter().enumerate() {
+        node.reset(step, time);
+        if step > 0 {
+            let index = step - 1;
+            let interval = StepInterval {
+                index,
+                t: time_grid.time(index),
+                dt: time_grid.dt(index),
+            };
+            fill_shocks(rng, z, z_raw, index, hook)?;
+            disc.step_at_with_state(interval, *process, state, z, work, &mut node)?;
         }
-        payoff.on_event(&mut path_state)?;
+        let u = payoff.needs_uniform_at(step).then(|| rng.next_u01());
+        dispatch(*process, state, &mut node, payoff, u)?;
+        if let Some(path) = retained.as_deref_mut() {
+            let mut point = PathPoint::new(step, time);
+            point.state.try_reserve_exact(state.len()).map_err(|_| {
+                finstack_quant_core::Error::Validation("cannot reserve captured state".into())
+            })?;
+            point.state.extend_from_slice(state);
+            if capture_payoffs
+                && step < steps
+                && let Some(amount) = payoff.snapshot(*currency)?
+            {
+                if !amount.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "non-finite payoff snapshot at step {step}"
+                    )));
+                }
+                point.set_payoff(amount);
+            }
+            path.add_point(point);
+        }
     }
+    let amount = payoff.value_amount(*currency)?;
+    if capture_payoffs && let Some(last) = retained.and_then(|p| p.points.last_mut()) {
+        last.set_payoff(amount);
+    }
+    Ok(amount)
+}
 
-    payoff.value_amount(*currency)
+/// Prior events can leave one leg alone eligible for a conditional draw.
+fn paired_uniforms<R: RandomStream, F: Payoff>(
+    rng: &mut R,
+    primary: &F,
+    reflected: &F,
+    step: usize,
+) -> (Option<f64>, Option<f64>) {
+    let first = primary.needs_uniform_at(step);
+    let second = reflected.needs_uniform_at(step);
+    if !first && !second {
+        return (None, None);
+    }
+    let u = rng.next_u01();
+    (first.then_some(u), second.then_some(1.0 - u))
 }
 
 impl McEngine {
-    /// Simulate a single Monte Carlo path with full capture.
-    ///
-    /// Returns the payoff value and the captured path data. Visibility is
-    /// `pub(crate)` so specialised
-    /// pricer loops (e.g. Sobol path-dependent pricing) drive per-path RNGs
-    /// themselves while reusing the engine's capture bookkeeping.
-    pub(crate) fn simulate_path_with_capture<R, P, D, F>(
-        &self,
-        rng: &mut R,
-        inputs: PathInputs<'_, P, D>,
-        payoff: &mut F,
-        buffers: PathBuffers<'_>,
-        path_id: usize,
-    ) -> Result<(f64, SimulatedPath)>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P>,
-        F: Payoff,
-    {
-        let PathInputs {
-            process,
-            disc,
-            initial_state,
-            correlation,
-            currency,
-            discount_factor,
-        } = inputs;
-        let PathBuffers {
-            state,
-            z,
-            z_raw,
-            work,
-        } = buffers;
-        state.copy_from_slice(initial_state);
-        // Captured paths reuse the same scratch buffers as streaming paths.
-        // Clear history and step counters before each path, including when
-        // captured and uncaptured paths alternate within one chunk.
-        if !work.is_empty() {
-            work.fill(0.0);
-        }
-
-        let needs_uniform = payoff.needs_uniform_random();
-        let dts = self.config.time_grid.dts();
-        let n_steps = dts.len();
-        let times = &self.config.time_grid.times()[..=n_steps];
-
-        let mut path_state = PathState::new(0, 0.0);
-        process.populate_path_state(state, &mut path_state);
-        if needs_uniform {
-            path_state.set_uniform_random(rng.next_u01());
-        }
-        payoff.on_event(&mut path_state)?;
-
-        // Initialize simulated path after the initial event so the step-0 payoff
-        // snapshot is captured consistently.
-        let num_steps = n_steps + 1; // +1 for initial point
-        let mut simulated_path = SimulatedPath::with_capacity(path_id, num_steps);
-        let initial_state_vec = SmallVec::from_slice(state);
-        let mut initial_point = PathPoint::with_state(0, 0.0, initial_state_vec);
-        if self.config.path_capture.capture_payoffs {
-            initial_point.set_payoff(payoff.value_amount(currency)?);
-        }
-        simulated_path.add_point(initial_point);
-
-        let hook = NoiseHook::Correlation(correlation);
-        for (step, &dt) in dts.iter().enumerate() {
-            let t = times[step];
-            let next_t = times[step + 1];
-
-            fill_shocks(rng, z, z_raw, step, &hook)?;
-            disc.step_at(StepInterval { index: step, t, dt }, process, state, z, work)?;
-
-            path_state.set_step_time(step + 1, next_t);
-            process.populate_path_state(state, &mut path_state);
-            if needs_uniform {
-                path_state.set_uniform_random(rng.next_u01());
-            }
-
-            payoff.on_event(&mut path_state)?;
-
-            let state_vec = SmallVec::from_slice(state);
-            let mut point = PathPoint::with_state(step + 1, next_t, state_vec);
-
-            if self.config.path_capture.capture_payoffs {
-                // Undiscounted intermediate payoff.
-                point.set_payoff(payoff.value_amount(currency)?);
-            }
-            simulated_path.add_point(point);
-        }
-
-        let payoff_value = payoff.value_amount(currency)?;
-
-        simulated_path.set_final_value(payoff_value * discount_factor);
-
-        Ok((payoff_value, simulated_path))
-    }
-
     /// Simulate both legs of one group and return their undiscounted payoff amounts.
     ///
     /// Uses separate work buffers for primary and antithetic paths to prevent
@@ -379,31 +336,15 @@ impl McEngine {
             work_anti.fill(0.0);
         }
 
-        let needs_uniform = payoff_p.needs_uniform_random();
         let dts = self.config.time_grid.dts();
-        let num_steps = dts.len();
-        let times = &self.config.time_grid.times()[..=num_steps];
-
-        // Primary path
+        let times = self.config.time_grid.times();
         state_p.copy_from_slice(initial_state);
-        let mut path_state_p = PathState::new(0, 0.0);
-        process.populate_path_state(state_p, &mut path_state_p);
-        // Draw the shared per-path uniform only when the payoff consumes it
-        // (the antithetic partner mirrors it as `1 - u`).
-        let u_init = needs_uniform.then(|| rng.next_u01());
-        if let Some(u) = u_init {
-            path_state_p.set_uniform_random(u);
-        }
-        payoff_p.on_event(&mut path_state_p)?;
-
-        // Antithetic path
         state_a.copy_from_slice(initial_state);
+        let mut path_state_p = PathState::new(0, 0.0);
         let mut path_state_a = PathState::new(0, 0.0);
-        process.populate_path_state(state_a, &mut path_state_a);
-        if let Some(u) = u_init {
-            path_state_a.set_uniform_random(1.0 - u);
-        }
-        payoff_a.on_event(&mut path_state_a)?;
+        let (u, u_anti) = paired_uniforms(rng, payoff_p, payoff_a, 0);
+        dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
+        dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
 
         let hook = NoiseHook::Correlation(correlation);
         for (step, &dt) in dts.iter().enumerate() {
@@ -416,24 +357,21 @@ impl McEngine {
             }
 
             let interval = StepInterval { index: step, t, dt };
-            disc.step_at(interval, process, state_p, z, work)?;
-            disc.step_at(interval, process, state_a, z_anti, work_anti)?;
+            path_state_p.reset(step + 1, next_t);
+            path_state_a.reset(step + 1, next_t);
+            disc.step_at_with_state(interval, process, state_p, z, work, &mut path_state_p)?;
+            disc.step_at_with_state(
+                interval,
+                process,
+                state_a,
+                z_anti,
+                work_anti,
+                &mut path_state_a,
+            )?;
 
-            let u_step = needs_uniform.then(|| rng.next_u01());
-
-            path_state_p.set_step_time(step + 1, next_t);
-            process.populate_path_state(state_p, &mut path_state_p);
-            if let Some(u) = u_step {
-                path_state_p.set_uniform_random(u);
-            }
-            payoff_p.on_event(&mut path_state_p)?;
-
-            path_state_a.set_step_time(step + 1, next_t);
-            process.populate_path_state(state_a, &mut path_state_a);
-            if let Some(u) = u_step {
-                path_state_a.set_uniform_random(1.0 - u);
-            }
-            payoff_a.on_event(&mut path_state_a)?;
+            let (u, u_anti) = paired_uniforms(rng, payoff_p, payoff_a, step + 1);
+            dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
+            dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
         }
 
         let v_p = payoff_p.value_amount(currency)?;

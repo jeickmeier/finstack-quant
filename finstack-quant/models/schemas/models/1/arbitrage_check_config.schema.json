@@ -1,49 +1,17 @@
 {
-  "$defs": {
-    "CalendarProbeScope": {
-      "description": "Strike probes used for the fixed-forward-moneyness calendar check.",
-      "oneOf": [
-        {
-          "const": "earlier_clamped",
-          "description": "Probe earlier-expiry strikes and clamp the matched later strike to the grid.",
-          "type": "string"
-        },
-        {
-          "const": "common_overlap",
-          "description": "Probe the union of both rows’ forward-moneyness knots within their common support.",
-          "type": "string"
-        }
-      ]
-    }
-  },
   "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Configuration for the arbitrage detection suite.",
   "properties": {
-    "calendar_probe_scope": {
-      "$ref": "#/$defs/CalendarProbeScope",
-      "default": "earlier_clamped",
-      "description": "Select the forward-moneyness probes for calendar checks."
-    },
     "check_butterfly": {
-      "default": true,
-      "description": "Run butterfly (strike convexity) check.",
-      "type": "boolean"
-    },
-    "check_calendar_spread": {
-      "default": true,
-      "description": "Run calendar spread (expiry monotonicity) check.",
-      "type": "boolean"
-    },
-    "check_call_price_spreads": {
       "default": false,
-      "description": "Check undiscounted Black call convexity and vertical-spread payoff bounds.",
+      "description": "Check interior Durrleman density at the observed strike knots.",
       "type": "boolean"
     },
     "check_local_vol_density": {
-      "default": true,
-      "description": "Run Dupire local vol density check.",
+      "default": false,
+      "description": "Check the signs of Dupire density and time slope on strict matched support.",
       "type": "boolean"
     },
     "forward_prices": {
@@ -60,18 +28,30 @@
     },
     "max_volatility": {
       "default": null,
-      "description": "When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.",
+      "description": "When supplied, require each grid volatility to lie in (0, cap] in its native annualized quote units.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
     },
-    "tolerance": {
-      "default": 1e-10,
-      "description": "Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.",
+    "price_abs_tol": {
+      "default": null,
+      "description": "Maximum nonnegative excess of unit call premiums above sampled price constraints.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "total_variance_abs_tol": {
+      "default": null,
+      "description": "Maximum nonnegative fall in total variance at matched forward moneyness.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "title": "ArbitrageCheckConfig",

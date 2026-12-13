@@ -100,11 +100,33 @@ fn assert_close(actual: f64, expected: f64, label: &str) {
 #[test]
 fn asian_theta_records_the_held_spot_for_a_fixing_inside_the_roll() {
     let as_of = date!(2024 - 01 - 30);
-    let option = AsianOption::example().expect("example asian option");
+    let mut option = AsianOption::example().expect("example asian option");
+    option.strike = SPOT;
     let mut observed = option.clone();
     observed.past_fixings = vec![(date!(2024 - 01 - 31), SPOT)];
     let expected = one_day_reprice(&option, &observed, as_of);
+    assert!(
+        expected.abs() > 1.0,
+        "the roll must have a measurable effect"
+    );
     assert_close(theta(&option, as_of), expected, "asian option");
+}
+
+#[test]
+fn rolled_asian_rejects_an_unrepresentable_positive_premium() {
+    let as_of = date!(2024 - 01 - 30);
+    let rolled = date!(2024 - 01 - 31);
+    let mut option = AsianOption::example().expect("example asian option");
+    // At spot 100 the remaining lognormal tail above 4,500 has positive
+    // probability, but its discounted premium is below binary64 range.
+    option.strike = 4_500.0;
+    option.past_fixings = vec![(rolled, SPOT)];
+    let rolled_market = market(as_of).condition(rolled).expect("condition market");
+    let error = option
+        .value(&rolled_market, rolled)
+        .expect_err("premium underflow");
+    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Computation);
+    assert!(error.to_string().contains("discounted Asian price"));
 }
 
 #[test]

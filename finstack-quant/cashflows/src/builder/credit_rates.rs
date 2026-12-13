@@ -19,7 +19,8 @@
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` if `annual` is non-finite or outside `[0, 1]`.
+/// Returns `Error::Validation` if `annual` is non-finite or outside `[0, 1]`
+/// and `Error::Internal` if a positive rate would underflow to zero.
 ///
 /// # Examples
 ///
@@ -36,7 +37,13 @@ pub fn annual_to_monthly(annual: f64) -> finstack_quant_core::Result<f64> {
         return Ok(0.0);
     }
     // Retain precision for small mortality rates and finite-difference risks.
-    Ok(-((1.0 - annual).ln() / 12.0).exp_m1())
+    let monthly = -((-annual).ln_1p() / 12.0).exp_m1();
+    if monthly == 0.0 {
+        return Err(finstack_quant_core::Error::Internal(
+            "positive annual mortality is too small to represent as a monthly rate".into(),
+        ));
+    }
+    Ok(monthly)
 }
 
 /// Length of the PSA benchmark seasoning ramp, in months.
@@ -251,12 +258,13 @@ mod tests {
 
     #[test]
     fn annual_to_monthly_uses_stable_kernel() {
-        let annual = 0.02;
-        let expected = -((1.0_f64 - annual).ln() / 12.0).exp_m1();
-        assert_eq!(
-            annual_to_monthly(annual).expect("valid annual rate"),
-            expected
-        );
+        for annual in [5e-11, 1e-15, 1e-20, 1e-300] {
+            let monthly = annual_to_monthly(annual).unwrap();
+            assert!(monthly > 0.0);
+            let restored = monthly_to_annual(monthly).unwrap();
+            assert!((restored / annual - 1.0).abs() < 4.0 * f64::EPSILON);
+        }
+        assert!(annual_to_monthly(f64::from_bits(1)).is_err());
     }
 
     #[test]

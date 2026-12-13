@@ -39,9 +39,56 @@ use crate::gaussian::{log_norm_cdf_or_nan, norm_cdf_or_nan, norm_pdf_or_nan};
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::norm_cdf;
 
-/// Absolute carry threshold for the L'Hôpital limit of the reflection term.
-/// Below this threshold, evaluating the general 0/0 expression loses precision.
-const RATE_EQ_DIV_TOL: f64 = 1e-7;
+use super::black::{deterministic_price, mills_quotient, shifted_log_moneyness};
+use super::bs_price_unchecked;
+use crate::types::OptionType;
+
+/// Reflection premium on a maximum (call) or minimum (put) threshold.
+/// With d the oriented zero-carry d1 and h the drift in standard deviations,
+/// the normalized reflection is [Φ(d+h) − exp(−2hd) Φ(d−h)] / (2h).
+fn reflection(
+    spot: f64,
+    threshold: f64,
+    time: f64,
+    rate: f64,
+    div_yield: f64,
+    vol: f64,
+    side: OptionType,
+) -> f64 {
+    let sign = if side == OptionType::Call { 1.0 } else { -1.0 };
+    let sd = vol * time.sqrt();
+    let d = sign * (shifted_log_moneyness(spot, threshold, 0.0) / sd + 0.5 * sd);
+    let carry = rate - div_yield;
+    let h = sign * carry * time.sqrt() / vol;
+    let scale = spot * (-div_yield * time).exp() * sd;
+    if d + h.abs() <= -4.0 {
+        // The exponential cancels the reflected density exactly.
+        return scale * norm_pdf_or_nan(d + h) * mills_quotient(-d - h, -d + h);
+    }
+    if carry == 0.0 {
+        return scale * (norm_pdf_or_nan(d) + d * norm_cdf_or_nan(d));
+    }
+    if h.abs() * (1.0 + d.abs()) < 1e-3 {
+        // Integrate the density over [d-h,d+h] before dividing by 2h.
+        // The even expansion retains all terms through order h².
+        let average = norm_pdf_or_nan(d) * (1.0 + (d * d - 1.0) * h * h / 6.0);
+        let power = -2.0 * h * d;
+        let relative = if power == 0.0 {
+            1.0
+        } else {
+            power.exp_m1() / power
+        };
+        return scale * (average + d * relative * norm_cdf_or_nan(d - h));
+    }
+    let direct = log_norm_cdf_or_nan(d + h);
+    let reflected = -2.0 * h * d + log_norm_cdf_or_nan(d - h);
+    let difference = if h > 0.0 {
+        direct.exp() * -(reflected - direct).exp_m1()
+    } else {
+        reflected.exp() * (direct - reflected).exp_m1()
+    };
+    scale * (difference / (2.0 * h))
+}
 
 /// Price a fixed-strike lookback call option (continuous monitoring).
 ///
@@ -91,44 +138,20 @@ pub fn fixed_strike_lookback_call(
     if time <= 0.0 {
         return (s_max - strike).max(0.0);
     }
-    if vol <= 0.0 {
-        let forward = spot * ((rate - div_yield) * time).exp();
-        return ((forward.max(s_max) - strike) * (-rate * time).exp()).max(0.0);
-    }
-
-    let df = (-rate * time).exp();
-
-    let intrinsic_pv = (s_max - strike).max(0.0) * df;
-    let strike = strike.max(s_max);
-    let sqrt_t = time.sqrt();
-    let vol_sqrt_t = vol * sqrt_t;
-    let vol2 = vol * vol;
-    let df_q = (-div_yield * time).exp();
-    let b = rate - div_yield;
-    let d1 = ((spot / strike).ln() + (b + 0.5 * vol2) * time) / vol_sqrt_t;
-    let d2 = d1 - vol_sqrt_t;
-
-    let term1 = spot * df_q * norm_cdf_or_nan(d1);
-    let term2 = -strike * df * norm_cdf_or_nan(d2);
-    let term3 = if b.abs() < RATE_EQ_DIV_TOL {
-        // L'Hôpital limit of the (σ²/2b)[…] term as b = r − q → 0.
-        let log_ratio = (spot / strike).ln();
-        spot * df
-            * (vol * sqrt_t * norm_pdf_or_nan(d1)
-                + log_ratio * norm_cdf_or_nan(d1)
-                + 0.5 * vol2 * time * norm_cdf_or_nan(d1))
+    let locked = s_max - strike;
+    let intrinsic_pv = if locked > 0.0 {
+        locked * (-rate * time).exp()
     } else {
-        let d_corr = d1 - 2.0 * b * sqrt_t / vol;
-        // Combine the reflection power and Gaussian tail before exponentiating:
-        // separately they can overflow and underflow even when their product is finite.
-        let reflected = (-rate * time - 2.0 * b / vol2 * (spot / strike).ln()
-            + log_norm_cdf_or_nan(d_corr))
-        .exp();
-        let direct = (-div_yield * time + log_norm_cdf_or_nan(d1)).exp();
-        spot * (vol2 / (2.0 * b)) * (direct - reflected)
+        0.0
     };
-
-    (intrinsic_pv + term1 + term2 + term3).clamp(0.0, f64::INFINITY)
+    let strike = strike.max(s_max);
+    if vol <= 0.0 {
+        return intrinsic_pv
+            + deterministic_price(spot, strike, rate, div_yield, time, OptionType::Call);
+    }
+    let vanilla = bs_price_unchecked(spot, strike, rate, div_yield, vol, time, OptionType::Call);
+    let extra = reflection(spot, strike, time, rate, div_yield, vol, OptionType::Call);
+    intrinsic_pv + vanilla + extra
 }
 
 /// Price a fixed-strike lookback put option (continuous monitoring).
@@ -179,42 +202,20 @@ pub fn fixed_strike_lookback_put(
     if time <= 0.0 {
         return (strike - s_min).max(0.0);
     }
-    if vol <= 0.0 {
-        let forward = spot * ((rate - div_yield) * time).exp();
-        return ((strike - forward.min(s_min)) * (-rate * time).exp()).max(0.0);
-    }
-
-    let df = (-rate * time).exp();
-
-    let intrinsic_pv = (strike - s_min).max(0.0) * df;
-    let strike = strike.min(s_min);
-    let sqrt_t = time.sqrt();
-    let vol_sqrt_t = vol * sqrt_t;
-    let vol2 = vol * vol;
-    let df_q = (-div_yield * time).exp();
-    let b = rate - div_yield;
-    let d1 = ((spot / strike).ln() + (b + 0.5 * vol2) * time) / vol_sqrt_t;
-    let d2 = d1 - vol_sqrt_t;
-
-    let term1 = strike * df * norm_cdf_or_nan(-d2);
-    let term2 = -spot * df_q * norm_cdf_or_nan(-d1);
-    let term3 = if b.abs() < RATE_EQ_DIV_TOL {
-        // L'Hôpital limit of the (σ²/2b)[…] term as b = r − q → 0.
-        let log_ratio = (spot / strike).ln();
-        spot * df
-            * (vol * sqrt_t * norm_pdf_or_nan(d1)
-                - log_ratio * norm_cdf_or_nan(-d1)
-                - 0.5 * vol2 * time * norm_cdf_or_nan(-d1))
+    let locked = strike - s_min;
+    let intrinsic_pv = if locked > 0.0 {
+        locked * (-rate * time).exp()
     } else {
-        let d_corr = d1 - 2.0 * b * sqrt_t / vol;
-        let reflected = (-rate * time - 2.0 * b / vol2 * (spot / strike).ln()
-            + log_norm_cdf_or_nan(-d_corr))
-        .exp();
-        let direct = (-div_yield * time + log_norm_cdf_or_nan(-d1)).exp();
-        spot * (vol2 / (2.0 * b)) * (reflected - direct)
+        0.0
     };
-
-    (intrinsic_pv + term1 + term2 + term3).clamp(0.0, f64::INFINITY)
+    let strike = strike.min(s_min);
+    if vol <= 0.0 {
+        return intrinsic_pv
+            + deterministic_price(spot, strike, rate, div_yield, time, OptionType::Put);
+    }
+    let vanilla = bs_price_unchecked(spot, strike, rate, div_yield, vol, time, OptionType::Put);
+    let extra = reflection(spot, strike, time, rate, div_yield, vol, OptionType::Put);
+    intrinsic_pv + vanilla + extra
 }
 
 /// Price a floating-strike lookback call option (continuous monitoring).
@@ -273,38 +274,11 @@ pub fn floating_strike_lookback_call(
         return (spot - s_min).max(0.0);
     }
     if vol <= 0.0 {
-        let forward = spot * ((rate - div_yield) * time).exp();
-        return (forward - s_min.min(forward)).max(0.0) * (-rate * time).exp();
+        return deterministic_price(spot, s_min, rate, div_yield, time, OptionType::Call);
     }
 
-    let sqrt_t = time.sqrt();
-    let vol_sqrt_t = vol * sqrt_t;
-    let vol2 = vol * vol;
-    let df = (-rate * time).exp();
-    let df_q = (-div_yield * time).exp();
-    let b = rate - div_yield;
-
-    let a1 = ((spot / s_min).ln() + (b + 0.5 * vol2) * time) / vol_sqrt_t;
-    let a2 = a1 - vol_sqrt_t;
-
-    let term1 = spot * df_q * norm_cdf_or_nan(a1);
-    let term2 = -s_min * df * norm_cdf_or_nan(a2);
-    let term3 = if b.abs() < RATE_EQ_DIV_TOL {
-        // L'Hôpital limit of the (σ²/2b)[…] term as b = r − q → 0.
-        let log_ratio = (spot / s_min).ln();
-        spot * df
-            * (vol * sqrt_t * norm_pdf_or_nan(a1)
-                - log_ratio * norm_cdf_or_nan(-a1)
-                - 0.5 * vol2 * time * norm_cdf_or_nan(-a1))
-    } else {
-        let d3 = a1 - 2.0 * b * sqrt_t / vol;
-        let reflected =
-            (-rate * time - 2.0 * b / vol2 * (spot / s_min).ln() + log_norm_cdf_or_nan(-d3)).exp();
-        let direct = (-div_yield * time + log_norm_cdf_or_nan(-a1)).exp();
-        spot * (vol2 / (2.0 * b)) * (reflected - direct)
-    };
-
-    (term1 + term2 + term3).clamp(0.0, f64::INFINITY)
+    let vanilla = bs_price_unchecked(spot, s_min, rate, div_yield, vol, time, OptionType::Call);
+    vanilla + reflection(spot, s_min, time, rate, div_yield, vol, OptionType::Put)
 }
 
 /// Price a floating-strike lookback put option (continuous monitoring).
@@ -332,7 +306,8 @@ pub fn floating_strike_lookback_call(
 /// `max(M, future_max) - S_T = (future_max - M).max(0) + M - S_T`.
 /// Thus the price is a fixed-strike lookback call struck at M plus
 /// `M exp(-r T) - S exp(-q T)`. The fixed-strike formula also supplies
-/// the continuous zero-carry limit when r = q.
+/// the continuous zero-carry limit when r = q. Put-call parity combines the
+/// vanilla call and forward legs into a put before adding the reflection.
 pub fn floating_strike_lookback_put(
     spot: f64,
     time: f64,
@@ -356,14 +331,11 @@ pub fn floating_strike_lookback_put(
         return (s_max - spot).max(0.0);
     }
     if vol <= 0.0 {
-        let forward = spot * ((rate - div_yield) * time).exp();
-        return (s_max.max(forward) - forward).max(0.0) * (-rate * time).exp();
+        return deterministic_price(spot, s_max, rate, div_yield, time, OptionType::Put);
     }
 
-    let maximum_premium =
-        fixed_strike_lookback_call(spot, s_max, time, rate, div_yield, vol, s_max);
-    (maximum_premium + s_max * (-rate * time).exp() - spot * (-div_yield * time).exp())
-        .clamp(0.0, f64::INFINITY)
+    let vanilla = bs_price_unchecked(spot, s_max, rate, div_yield, vol, time, OptionType::Put);
+    vanilla + reflection(spot, s_max, time, rate, div_yield, vol, OptionType::Call)
 }
 
 #[cfg(test)]
@@ -561,8 +533,6 @@ mod tests {
     #[test]
     fn test_r_equals_q_continuity() {
         // Prices should be continuous as r approaches q.
-        // RATE_EQ_DIV_TOL is 1e-7, so a delta of 0.02 places us far
-        // outside the tolerance band (general formula vs limiting form).
         let spot = 100.0;
         let s_min = 95.0;
         let time = 1.0;
@@ -659,13 +629,8 @@ mod tests {
 
     #[test]
     fn test_r_eq_q_limiting_branch_matches_general_formula() {
-        // Regression test: the r=q limiting branch must be continuous with the general
-        // formula. We evaluate one point strictly INSIDE the tolerance band (hits the
-        // limiting form) and one point strictly OUTSIDE (hits the general formula).
-        //
-        // RATE_EQ_DIV_TOL = 1e-7.  Choosing r = q (inside) and r = q + 2e-7 (outside).
-        // The two prices must agree to within ~1e-5 relative.  The previous (buggy)
-        // limiting form disagreed by ~18%.
+        // Both sides of the exact zero-carry limit should agree for a small
+        // perturbation at ordinary volatility.
         let spot = 100.0_f64;
         let s_min = 95.0_f64;
         let s_max = 105.0_f64;
@@ -674,9 +639,7 @@ mod tests {
         let q = 0.05_f64;
 
         // --- Floating-strike lookback CALL ---
-        // inside tolerance: r = q exactly  (|b| = 0, limiting branch)
         let call_limit = floating_strike_lookback_call(spot, time, q, q, vol, s_min);
-        // outside tolerance: r = q + 2e-7   (|b| = 2e-7 > 1e-7, general formula)
         let r_outside = q + 2e-7;
         let call_general = floating_strike_lookback_call(spot, time, r_outside, q, vol, s_min);
 
@@ -700,45 +663,16 @@ mod tests {
     }
 
     #[test]
-    fn test_rate_eq_div_tol_boundary_continuity() {
-        // Verify that the general formula and L'Hôpital limiting form agree
-        // at the RATE_EQ_DIV_TOL crossover boundary (|b| = 1e-7).
-        let spot = 100.0;
-        let s_min = 95.0;
-        let s_max = 105.0;
-        let time = 1.0;
-        let vol = 0.2;
-        let q = 0.05;
-
-        let eps = 1e-6; // Tiny perturbation around the boundary
-
-        // --- Floating-strike lookback call ---
-        // Just inside tolerance (limiting form): b = 1e-7 - eps ≈ 0
-        let r_inside = q + super::RATE_EQ_DIV_TOL - eps;
-        let call_inside = floating_strike_lookback_call(spot, time, r_inside, q, vol, s_min);
-        // Just outside tolerance (general form): b = 1e-7 + eps
-        let r_outside = q + super::RATE_EQ_DIV_TOL + eps;
-        let call_outside = floating_strike_lookback_call(spot, time, r_outside, q, vol, s_min);
-
-        let rel_diff_call =
-            (call_inside - call_outside).abs() / call_inside.max(call_outside).max(1e-10);
-        assert!(
-            rel_diff_call < 1e-3,
-            "Floating-strike lookback call should be continuous at RATE_EQ_DIV_TOL boundary: \
-             inside={call_inside:.8}, outside={call_outside:.8}, rel_diff={rel_diff_call:.2e}"
-        );
-
-        // --- Floating-strike lookback put ---
-        let put_inside = floating_strike_lookback_put(spot, time, r_inside, q, vol, s_max);
-        let put_outside = floating_strike_lookback_put(spot, time, r_outside, q, vol, s_max);
-
-        let rel_diff_put =
-            (put_inside - put_outside).abs() / put_inside.max(put_outside).max(1e-10);
-        assert!(
-            rel_diff_put < 1e-3,
-            "Floating-strike lookback put should be continuous at RATE_EQ_DIV_TOL boundary: \
-             inside={put_inside:.8}, outside={put_outside:.8}, rel_diff={rel_diff_put:.2e}"
-        );
+    fn reflection_transition_varies_with_standardized_carry() {
+        for vol in [0.2, 1e-4, 2.0_f64.powi(-24)] {
+            let transition = 1e-3 * vol / (1.0 + 0.5 * vol);
+            for carry in [-transition, transition] {
+                let premium = |b| floating_strike_lookback_put(100.0, 1.0, b, 0.0, vol, 100.0);
+                let below = premium(carry * (1.0 - 1e-8));
+                let above = premium(carry * (1.0 + 1e-8));
+                assert!((above / below - 1.0).abs() < 1e-9);
+            }
+        }
     }
 
     /// The exact Conze-Viswanathan OTM fixed-strike lookback (observed extremum

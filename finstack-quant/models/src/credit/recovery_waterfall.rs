@@ -19,8 +19,8 @@ use finstack_quant_core::{Error, Result};
 const CONSERVATION_REL_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 
 /// A claim participating in a recovery waterfall.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct RecoveryClaim {
     /// Stable claim identifier.
     pub id: String,
@@ -39,6 +39,26 @@ pub struct RecoveryClaim {
     /// Collateral haircut as a decimal fraction between 0 and 1 inclusive.
     pub collateral_haircut: f64,
 }
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "RecoveryClaim", deny_unknown_fields)]
+struct RecoveryClaimWire {
+    id: String,
+    seniority: String,
+    priority: u32,
+    principal: f64,
+    accrued: f64,
+    penalties: f64,
+    collateral_value: Option<f64>,
+    collateral_haircut: f64,
+}
+
+crate::credit::input::finite_credit_input!(
+    RecoveryClaim,
+    RecoveryClaimWire,
+    [principal, accrued, penalties, collateral_haircut],
+    collateral_value
+);
 
 impl RecoveryClaim {
     /// Total allowed claim amount: principal plus accrued amounts and penalties.

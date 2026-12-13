@@ -74,6 +74,7 @@ wire_methods!(
 );
 
 py_getters!(PyTailScenarioBreakdown("TailScenarioBreakdown", module = "finstack_quant.models.factor.risk._stress") |s| {
+    weight -> f64 = s.inner.weight;
     scenario_index -> usize = s.inner.scenario_index;
     portfolio_pnl -> f64 = s.inner.portfolio_pnl;
     position_pnls -> Vec<f64> = s.inner.position_pnls.clone();
@@ -127,6 +128,7 @@ wire_methods!(
 
 py_getters!(PyStressAttribution("StressAttribution", module = "finstack_quant.models.factor.risk._stress") |s| {
     var_threshold -> f64 = s.inner.var_threshold;
+    tail_mass -> f64 = s.inner.tail_mass;
     n_tail_scenarios -> usize = s.inner.n_tail_scenarios;
     position_ids -> Vec<String> = s
         .inner
@@ -175,12 +177,12 @@ tabular_methods!(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "build_stress_attribution")]
 #[pyfunction]
-#[pyo3(signature = (position_ids, position_pnls, confidence = None))]
+#[pyo3(signature = (position_ids, position_pnls, confidence))]
 pub(super) fn build_stress_attribution(
     py: Python<'_>,
     position_ids: Option<Vec<String>>,
     position_pnls: &Bound<'_, PyAny>,
-    confidence: Option<f64>,
+    confidence: f64,
 ) -> PyResult<PyStressAttribution> {
     let (position_ids, position_pnls) = extract_pnl_input(py, position_ids, position_pnls)?;
     let n_positions = position_ids.len();

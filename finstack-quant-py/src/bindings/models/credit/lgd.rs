@@ -520,17 +520,19 @@ impl PyEadCalculator {
 
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.leq_from_observed_ead")]
     #[pyo3(text_signature = "($self, observed_ead)")]
-    fn leq_from_observed_ead(&self, observed_ead: f64) -> Option<f64> {
-        self.inner.leq_from_observed_ead(observed_ead)
+    fn leq_from_observed_ead(&self, observed_ead: f64) -> PyResult<Option<f64>> {
+        self.inner
+            .leq_from_observed_ead(observed_ead)
+            .map_err(core_to_py)
     }
 }
 
 serde_repr!(PyEadCalculator, "EadCalculator");
 
 py_getters!(PyEadCalculator("EadCalculator", module = "finstack_quant.models.credit.lgd") |s| {
-    ead -> f64 = s.inner.ead();
-    utilization -> f64 = s.inner.utilization();
-    total_commitment -> f64 = s.inner.total_commitment();
+    ead -> PyResult<f64> = s.inner.ead().map_err(core_to_py);
+    utilization -> Option<f64> = s.inner.utilization();
+    total_commitment -> PyResult<f64> = s.inner.total_commitment().map_err(core_to_py);
 });
 
 wire_methods!(

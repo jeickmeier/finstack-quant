@@ -26,20 +26,12 @@ pub(crate) struct StochasticPricerConfig {
     /// and the path seed.
     pub tree_config: ScenarioTreeConfig,
 
-    /// AssetPool-granularity policy for copula-based default models.
-    ///
-    /// [`PoolGranularity::PerName`] (the default) realizes each pool asset's
-    /// default individually — the correct treatment for concentrated CLOs
-    /// where name-level lumpiness dominates mezzanine/equity risk.
-    /// [`PoolGranularity::LargeHomogeneous`] is an explicit opt-in fast-path
-    /// that applies the closed-form large-homogeneous-pool limit, acceptable
-    /// only for genuinely granular pools. Ignored by non-copula default
-    /// models.
-    pub pool_granularity: PoolGranularity,
+    /// Required for copula defaults. Other default models leave this unset.
+    pub pool_granularity: Option<PoolGranularity>,
 }
 
 impl StochasticPricerConfig {
-    /// Create a new pricer configuration with the default pool granularity.
+    /// Create a new pricer configuration without a copula granularity.
     ///
     /// # Arguments
     ///
@@ -59,17 +51,14 @@ impl StochasticPricerConfig {
             discount_curve,
             pricing_mode,
             tree_config,
-            pool_granularity: PoolGranularity::default(),
+            pool_granularity: None,
         }
     }
 
     /// Select the pool-granularity policy for copula-based default models.
     ///
-    /// Defaults to [`PoolGranularity::PerName`]; pass
-    /// [`PoolGranularity::LargeHomogeneous`] to opt into the closed-form LHP
-    /// fast-path for genuinely granular pools.
     pub(crate) fn with_pool_granularity(mut self, granularity: PoolGranularity) -> Self {
-        self.pool_granularity = granularity;
+        self.pool_granularity = Some(granularity);
         self
     }
 }

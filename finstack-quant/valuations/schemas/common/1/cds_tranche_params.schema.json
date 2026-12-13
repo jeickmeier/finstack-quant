@@ -5,7 +5,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "description": "One-factor Gaussian copula.\n\nSimple and fast, but lacks tail dependence.",
           "properties": {
             "type": {
               "const": "gaussian",
@@ -41,11 +41,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nOne shared clipped-normal loading draw independent of the market factor.",
           "properties": {
             "loading_volatility": {
-              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "description": "Standard deviation of the loading before clipping.",
               "format": "double",
+              "maximum": 0.5,
+              "minimum": 0.0,
               "type": "number"
             },
             "type": {
@@ -63,13 +65,21 @@
           "additionalProperties": false,
           "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
           "properties": {
+            "sector_share": {
+              "description": "Fraction of shared variance assigned to the sector, in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
             "type": {
-              "const": "multi_factor",
+              "const": "two_factor_gaussian",
               "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "sector_share"
           ],
           "type": "object"
         }

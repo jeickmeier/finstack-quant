@@ -49,6 +49,10 @@ impl ExactGbm {
 }
 
 impl Discretization<GbmProcess> for ExactGbm {
+    fn scheme_id(&self) -> &'static str {
+        "exact_gbm"
+    }
+
     fn prepare(
         &mut self,
         process: &GbmProcess,
@@ -60,21 +64,19 @@ impl Discretization<GbmProcess> for ExactGbm {
             return;
         }
         let params = process.params();
-        let half_sigma_sq = 0.5 * params.sigma * params.sigma;
         let drift_schedule = process.drift_schedule();
-        let const_rate = params.r - params.q;
         self.prepared = (0..time_grid.num_steps())
             .map(|step| {
                 let t = time_grid.time(step);
                 let dt = time_grid.dt(step);
                 let drift_increment = match drift_schedule {
-                    Some(schedule) => schedule.log_drift_increment(t, t + dt),
-                    None => const_rate * dt,
+                    Some(schedule) => schedule.log_drift_increment(t, time_grid.time(step + 1)),
+                    None => carry(params.r, params.q, dt),
                 };
                 PreparedGbmStep {
                     t,
                     dt,
-                    drift: drift_increment - half_sigma_sq * dt,
+                    drift: drift_increment - half_variance(params.sigma, dt),
                     vol_sqrt_dt: params.sigma * dt.sqrt(),
                 }
             })
@@ -96,7 +98,7 @@ impl Discretization<GbmProcess> for ExactGbm {
             && c.t.to_bits() == interval.t.to_bits()
             && c.dt.to_bits() == interval.dt.to_bits()
         {
-            x[0] *= (c.drift + c.vol_sqrt_dt * z[0]).exp();
+            x[0] = gbm_spot(x[0], c.drift + c.vol_sqrt_dt * z[0])?;
             return Ok(());
         }
         self.step(process, interval.t, interval.dt, x, z, work)
@@ -118,12 +120,12 @@ impl Discretization<GbmProcess> for ExactGbm {
         // constant (r−q)·Δt.
         let drift_increment = match process.drift_schedule() {
             Some(schedule) => schedule.log_drift_increment(t, t + dt),
-            None => (params.r - params.q) * dt,
+            None => carry(params.r, params.q, dt),
         };
 
         // Drift component: ∫(r−q) − ½σ²Δt
-        let drift = drift_increment - 0.5 * params.sigma * params.sigma * dt;
-        x[0] *= gbm_growth(drift, params.sigma, dt, z[0]);
+        let drift = drift_increment - half_variance(params.sigma, dt);
+        x[0] = gbm_spot(x[0], drift + params.sigma * dt.sqrt() * z[0])?;
         Ok(())
     }
 
@@ -132,17 +134,67 @@ impl Discretization<GbmProcess> for ExactGbm {
     }
 }
 
-/// Exact one-step GBM growth factor `exp(drift + σ√Δt·z)`.
-///
-/// # Arguments
-///
-/// * `drift` - Log-drift over the step, `∫(r−q)dt − ½σ²Δt`, as a decimal.
-/// * `sigma` - Annualized volatility over the step.
-/// * `dt` - Step length in years.
-/// * `z` - Standard normal shock.
+/// Only multiply the two rates separately when their difference overflows.
 #[inline]
-pub(crate) fn gbm_growth(drift: f64, sigma: f64, dt: f64, z: f64) -> f64 {
-    (drift + sigma * dt.sqrt() * z).exp()
+fn carry(r: f64, q: f64, dt: f64) -> f64 {
+    let rate = r - q;
+    if rate.is_finite() {
+        rate * dt
+    } else {
+        r * dt - q * dt
+    }
+}
+
+/// Annual variance need not fit when the integrated variance does.
+#[inline]
+fn half_variance(sigma: f64, dt: f64) -> f64 {
+    let annual = 0.5 * sigma * sigma;
+    if annual.is_normal() || sigma == 0.0 {
+        annual * dt
+    } else {
+        let amplitude = sigma * dt.sqrt();
+        0.5 * amplitude * amplitude
+    }
+}
+
+/// Keep the original rate-first operation order on flat multiasset,
+/// piecewise and dividend-paying steps whenever the annual terms resolve.
+#[inline]
+pub(crate) fn flat_drift(r: f64, q: f64, sigma: f64, dt: f64) -> f64 {
+    let annual = 0.5 * sigma * sigma;
+    let net = r - q - annual;
+    if net.is_finite() && (annual.is_normal() || sigma == 0.0) {
+        net * dt
+    } else {
+        carry(r, q, dt) - half_variance(sigma, dt)
+    }
+}
+
+/// Preserve an absorbing zero, but never turn an unresolved transition into one.
+#[inline]
+pub(crate) fn gbm_spot(spot: f64, log_growth: f64) -> finstack_quant_core::Result<f64> {
+    if !log_growth.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "non-finite GBM log return".into(),
+        ));
+    }
+    if spot == 0.0 {
+        return Ok(spot);
+    }
+    let growth = log_growth.exp();
+    let next = if growth.is_normal() {
+        spot * growth
+    } else {
+        // Four factors stay normal wherever the final state can be represented.
+        let factor = (0.25 * log_growth).exp();
+        spot * factor * factor * factor * factor
+    };
+    if !next.is_finite() || next == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "GBM spot is outside the representable range".into(),
+        ));
+    }
+    Ok(next)
 }
 
 /// Per-step precomputed multi-GBM coefficients for a prepared time grid.
@@ -243,10 +295,10 @@ fn step_multi_gbm_with_work<P: StochasticProcess>(
         let (mu, sigma) =
             recover_rate_coefficients(&mut recovery_ctx, x, drift_vec[i], diff_vec[i], i)?;
 
-        let drift_term = (mu - 0.5 * sigma * sigma) * dt;
+        let drift_term = flat_drift(mu, 0.0, sigma, dt);
         let diffusion_term = sigma * sqrt_dt * z[i];
 
-        x[i] *= (drift_term + diffusion_term).exp();
+        x[i] = gbm_spot(x[i], drift_term + diffusion_term)?;
     }
     Ok(())
 }
@@ -290,7 +342,7 @@ where
             }
             intervals.push((t.to_bits(), dt.to_bits()));
             for i in 0..dim {
-                drift_terms.push((mu[i] - 0.5 * sigma[i] * sigma[i]) * dt);
+                drift_terms.push(flat_drift(mu[i], 0.0, sigma[i], dt));
                 vol_sqrt_dts.push(sigma[i] * sqrt_dt);
             }
         }
@@ -329,7 +381,7 @@ where
                 if x[i] == 0.0 {
                     continue;
                 }
-                x[i] *= (drifts[i] + vols[i] * z[i]).exp();
+                x[i] = gbm_spot(x[i], drifts[i] + vols[i] * z[i])?;
             }
             return Ok(());
         }
@@ -368,6 +420,44 @@ where
 mod tests {
     use super::super::super::process::gbm::{GbmParams, GbmProcess, MultiGbmProcess};
     use super::*;
+
+    #[test]
+    fn exact_gbm_integrates_variance_before_rounding_extreme_annual_volatility() {
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        // The integrated variance is one, although the annual variance overflows.
+        let dt = 1e-310;
+        let grid = TimeGrid::uniform(dt, 1).unwrap();
+        let iv = StepInterval {
+            index: 0,
+            t: 0.,
+            dt,
+        };
+        let params = GbmParams::new(0., 0., 1e155).unwrap();
+        let multi = MultiGbmProcess::new(vec![params.clone()], None).unwrap();
+        let single = GbmProcess::new(params);
+        let mut one = ExactGbm::new();
+        let mut many = ExactMultiGbm::new();
+        for prepared in [false, true] {
+            if prepared {
+                one.prepare(&single, &grid);
+                many.prepare(&multi, &grid);
+            }
+            let mut a = [100.];
+            let mut b = a;
+            one.step_at(iv, &single, &mut a, &[1.], &mut []).unwrap();
+            many.step_at(iv, &multi, &mut b, &[1.], &mut []).unwrap();
+            let expected = 100.0 * 0.5_f64.exp();
+            for actual in [a[0], b[0]] {
+                assert!((actual / expected - 1.).abs() < 1e-14);
+            }
+        }
+        let mut state = [100.];
+        assert!(
+            one.step(&single, 0., 1., &mut state, &[1.], &mut [])
+                .is_err()
+        );
+        assert_eq!(state, [100.]);
+    }
 
     #[test]
     fn test_exact_gbm_step() {
@@ -536,6 +626,65 @@ mod tests {
     }
 
     #[test]
+    fn exact_gbm_preserves_representable_spots_for_extreme_growth_factors() {
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        let grid = TimeGrid::uniform(1.0, 1).unwrap();
+        for (spot, rate) in [(1e307_f64, -744.0_f64), (1e-307, 744.0)] {
+            let half = (rate * 0.5).exp();
+            let expected = spot * half * half;
+            let process = GbmProcess::new(GbmParams::new(0.0, -rate, 0.0).unwrap());
+            let mut disc = ExactGbm::new();
+            let mut direct = [spot];
+            disc.step(&process, 0.0, 1.0, &mut direct, &[0.0], &mut [])
+                .unwrap();
+            let mut prepared = [spot];
+            disc.prepare(&process, &grid);
+            disc.step_at(
+                StepInterval {
+                    index: 0,
+                    t: 0.0,
+                    dt: 1.0,
+                },
+                &process,
+                &mut prepared,
+                &[0.0],
+                &mut [],
+            )
+            .unwrap();
+            assert!((direct[0] / expected - 1.0).abs() < 1e-13);
+            assert_eq!(prepared, direct);
+        }
+    }
+
+    #[test]
+    fn prepared_carry_stops_at_the_stored_endpoint() {
+        use super::super::super::process::gbm::DriftSchedule;
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        let end = 0.29_f64;
+        let schedule =
+            DriftSchedule::new(vec![0.0, end, end.next_up()], vec![0.0, 0.0, 0.25]).unwrap();
+        let process = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.0).unwrap())
+            .with_drift_schedule(std::sync::Arc::new(schedule));
+        let grid = TimeGrid::from_times(vec![0.0, 0.03, end]).unwrap();
+        let mut disc = ExactGbm::new();
+        disc.prepare(&process, &grid);
+        let mut spot = [100.0];
+        disc.step_at(
+            StepInterval {
+                index: 1,
+                t: grid.time(1),
+                dt: grid.dt(1),
+            },
+            &process,
+            &mut spot,
+            &[0.0],
+            &mut [],
+        )
+        .unwrap();
+        assert_eq!(spot[0], 100.0);
+    }
+
+    #[test]
     fn exact_gbm_prepared_step_at_matches_inline_bit_for_bit() {
         use super::super::super::process::gbm::DriftSchedule;
         use finstack_quant_core::math::time_grid::TimeGrid;
@@ -667,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn test_exact_multi_gbm_smallest_subnormal_can_round_to_zero() {
+    fn exact_multi_gbm_rejects_underflow_of_positive_spot() {
         let params = vec![
             GbmParams::new(0.05, 0.02, 0.2).unwrap(),
             GbmParams::new(0.05, 0.03, 0.3).unwrap(),
@@ -680,13 +829,11 @@ mod tests {
         let z = vec![0.0, -3.0];
         let mut work = vec![0.0; disc.work_size(&process)];
 
-        disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
-            .expect("valid simulation step");
-
-        assert_eq!(x[0], 0.0);
-        assert!(x[0].is_finite());
-        assert_eq!(x[1], 0.0);
-        assert!(x[1].is_finite());
+        assert!(
+            disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
+                .is_err()
+        );
+        assert_eq!(x, [0.0, smallest_subnormal]);
     }
 
     #[test]

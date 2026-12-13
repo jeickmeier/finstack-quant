@@ -476,8 +476,12 @@ mod tests {
         let restored: LocalVolSurface =
             serde_json::from_value(serde_json::to_value(&local).expect("encode")).expect("decode");
         assert!((restored.value(1.5, 100.0) - 0.005_f64.sqrt()).abs() < 1e-14);
-        let diagnostic =
-            LocalVolSurface::from_implied_vol(&market, &[100.0, 100.0]).expect("diagnostic");
+        let diagnostic = LocalVolSurface::from_implied_vol(
+            &market,
+            &[100.0, 100.0],
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("diagnostic");
         assert!((diagnostic.value(1.0, 100.0) - 0.005_f64.sqrt()).abs() < 1e-12);
     }
 }

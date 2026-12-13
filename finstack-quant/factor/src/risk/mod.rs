@@ -15,7 +15,7 @@ mod table;
 mod types;
 
 pub use budget::{
-    DEFAULT_UTILIZATION_THRESHOLD, PositionBudgetEntry, RiskBudgetResult, evaluate_risk_budget,
+    PositionBudgetEntry, RiskBudgetResult, evaluate_risk_budget,
     evaluate_risk_budget_from_decomposition,
 };
 pub use parametric::decompose_factors;
@@ -39,6 +39,6 @@ pub use types::{
 #[cfg(test)]
 pub(super) use kernel::historical_sample_pnls;
 use kernel::{
-    MinTail, PreparedHistoricalScenarios, VARIANCE_TOLERANCE, matvec_square,
-    signed_sigma_multiplier, tail_multipliers, tail_scenario_count, validated_variance,
+    PreparedHistoricalScenarios, matvec_square, signed_sigma_multiplier, tail_multipliers,
+    validated_variance,
 };

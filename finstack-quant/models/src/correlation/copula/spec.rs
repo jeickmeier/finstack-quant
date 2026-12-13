@@ -1,6 +1,6 @@
 //! Copula trait and specification enum.
 
-use super::{GaussianCopula, MultiFactorCopula, RandomFactorLoadingCopula, StudentTCopula};
+use super::{GaussianCopula, RandomFactorLoadingCopula, StudentTCopula, TwoFactorGaussianCopula};
 use crate::correlation::{Error, Result};
 
 /// Fallible two-valued integrand over a copula factor realization.
@@ -15,279 +15,241 @@ pub(super) fn validate_mixing_uniform(u01: f64) -> finstack_quant_core::Result<(
     Ok(())
 }
 
-/// Copula model for portfolio default correlation.
-///
-/// Implementations provide the conditional default probability P(τᵢ ≤ t | M)
-/// given the systematic factor(s) M, enabling integration over the factor space.
-///
-/// # Model Framework
-///
-/// All copula models follow the latent variable approach:
-/// ```text
-/// Aᵢ = f(M, εᵢ)  where M = systematic factors, εᵢ = idiosyncratic
-/// Default: τᵢ ≤ t ⟺ Aᵢ ≤ threshold(PD(t))
-/// ```
-///
-/// The copula determines the joint distribution of (M, εᵢ).
+use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_core::{
+    Error as CoreError, Result as CoreResult, validation::validate_f64_unit_interval,
+};
+
+/// Conditional default and tail diagnostics for a validated copula family.
 pub trait Copula: Send + Sync {
-    /// Conditional default probability given factor realization(s).
-    ///
-    /// P(default | Z) = P(Aᵢ ≤ threshold | Z)
+    /// Family and parameters used by the simulation and conditioning kernels.
+    fn spec(&self) -> CopulaSpec;
+
+    /// Conditional probability given all common factors.
     ///
     /// # Arguments
-    /// * `default_threshold` - Φ⁻¹(PD) or t⁻¹(PD) depending on copula
-    /// * `factor_realization` - Systematic factor value(s)
-    /// * `correlation` - Asset correlation parameter(s)
-    ///
-    /// # Returns
-    ///
-    /// A conditional default probability in `[0, 1]`.
+    /// * `marginal_pd` - Unconditional default probability in [0, 1] for this period.
+    /// * `factor_realization` - Gaussian `[Z]`, Student-t `[Z,W]` with positive scale, random loading `[Z,η]` or two-factor Gaussian `[global,sector]`. All coordinates must be finite.
+    /// * `correlation` - Latent pair correlation in [0, 1].
     fn conditional_default_prob(
         &self,
-        default_threshold: f64,
+        marginal_pd: f64,
         factor_realization: &[f64],
         correlation: f64,
-    ) -> f64;
-
-    /// LHP conditional default probability given the *Gaussian* systematic
-    /// draw `z` and the shared mixing draw `w`.
-    ///
-    /// This is the large-homogeneous-pool (`N → ∞`) limit of the per-name
-    /// latent construction [`Self::latent_variable`] — the sampling
-    /// counterpart computed in the **same** `(Z, W)` sigma-algebra as
-    /// [`Self::latent_variable`], so a per-name pool and the LHP fast-path
-    /// converge as `N → ∞`.
-    ///
-    /// It differs from [`Self::conditional_default_prob`]: that method takes
-    /// the copula's *own systematic factor* (for the Student-t copula the
-    /// `t(ν)`-distributed `M = Z/√W`, with `W` already integrated out). Here
-    /// the caller passes the raw Gaussian `Z` and the explicitly-drawn `W`,
-    /// matching how [`Self::latent_variable`] is fed by the per-name engine.
-    ///
-    /// # Arguments
-    ///
-    /// * `default_threshold` — the per-name default barrier `c` (`Φ⁻¹(PD)`
-    ///   for Gaussian-marginal copulas, `t_ν⁻¹(PD)` for the Student-t copula).
-    /// * `systematic` — the Gaussian systematic draw `Z ~ N(0,1)` for the
-    ///   period, shared by every name.
-    /// * `mixing` — the shared mixing variable `W` drawn via
-    ///   [`Self::sample_mixing`] (`1.0` for copulas without a mixing
-    ///   variable). Student-t requires a finite, strictly positive value;
-    ///   invalid Student-t mixing inputs produce `NaN`.
-    /// * `correlation` — the asset correlation `ρ`.
-    ///
-    /// # Implementation requirement
-    ///
-    /// This method is deliberately **required** (no trait default). A default
-    /// forwarding `&[systematic]` to [`Self::conditional_default_prob`] is
-    /// only correct for single-slot Gaussian-systematic copulas; for any
-    /// multi-slot copula (`num_factors() > 1`, e.g. RFL or multi-factor) it
-    /// silently passes a wrong-length factor vector — debug panic / biased
-    /// release pricing. Each copula must state its own `(Z, W)` conditional:
-    ///
-    /// - Gaussian: `Φ((c − √ρ·Z)/√(1−ρ))`, mixing ignored.
-    /// - Student-t: `Φ((c·√W − √ρ·Z)/√(1−ρ))`.
-    /// - RFL: `Φ((c − β(η)·Z)/√(1−β(η)²))` with `mixing = η`.
-    /// - Multi-factor: sector factor integrated out,
-    ///   `Φ((c − β_G·Z)/√(1−β_G²))`.
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        default_threshold: f64,
-        systematic: f64,
-        mixing: f64,
-        correlation: f64,
-    ) -> f64;
-
-    /// Per-name latent variable `Aᵢ` for a finite-pool Monte Carlo draw.
-    ///
-    /// This realizes the copula's *own* latent-variable construction (the
-    /// one documented in each model's module header) so a finite pool can be
-    /// simulated name-by-name rather than collapsed to the large-homogeneous
-    /// pool (LHP) limit. It is the sampling counterpart of
-    /// [`Self::conditional_default_prob`], which only returns the analytic
-    /// `P(default | Z)` and therefore cannot capture name-level lumpiness.
-    ///
-    /// # Arguments
-    ///
-    /// * `systematic` — a standard-normal draw `Z ~ N(0,1)` shared by every
-    ///   name in the pool for this period.
-    /// * `idiosyncratic` — a standard-normal draw `εᵢ ~ N(0,1)` unique to
-    ///   name `i`.
-    /// * `mixing` — the shared positive mixing variable `W` for copulas with
-    ///   a variance-mixture representation (Student-t: `W ~ Gamma(ν/2, ν/2)`).
-    ///   Pass `1.0` for copulas without a mixing variable (Gaussian); the
-    ///   default implementation ignores it. Invalid Student-t mixing inputs
-    ///   (non-finite or not strictly positive) produce `NaN`.
-    /// * `correlation` — the asset correlation `ρ`.
-    ///
-    /// # Default implementation
-    ///
-    /// The Gaussian one-factor construction
-    /// `Aᵢ = √ρ · Z + √(1−ρ) · εᵢ`.
-    /// Copulas with a different latent structure (Student-t) override this.
-    /// A name defaults when `Aᵢ ≤ threshold` where `threshold` is the copula's
-    /// default threshold (`Φ⁻¹(PD)` for Gaussian, `t_ν⁻¹(PD)` for Student-t).
-    fn latent_variable(
-        &self,
-        systematic: f64,
-        idiosyncratic: f64,
-        mixing: f64,
-        correlation: f64,
-    ) -> f64 {
-        let _ = mixing;
-        let rho = correlation.clamp(0.0, 1.0);
-        rho.sqrt() * systematic + (1.0 - rho).sqrt() * idiosyncratic
+    ) -> CoreResult<f64> {
+        let marginal = self.spec().prepare_marginal(marginal_pd)?;
+        self.conditional_default_prob_prepared(marginal, factor_realization, correlation)
     }
 
-    /// Draw the shared mixing variable `W` for variance-mixture copulas.
+    /// Condition one inverted marginal, preparing the specified correlation for this call.
     ///
-    /// The default implementation returns
-    /// `1.0` (no mixing — Gaussian). The Student-t copula overrides this to
-    /// sample `W ~ Gamma(ν/2, ν/2)` so that `M = Z/√W` is `t(ν)`-distributed
-    /// and the shared `W` induces tail dependence across every name. The RFL
-    /// copula overrides it to sample the loading shock `η = Φ⁻¹(u01)`, drawn
-    /// once per period and shared so the realized loading `β(η)` is common
-    /// across the pool.
+    /// For repeated factor nodes use [`CopulaSpec::prepare`] once and evaluate
+    /// each node's [`ConditionalDefault::probability`] across the marginals.
     ///
     /// # Arguments
+    /// * `marginal` - Validated probability and inverse for the copula's marginal law.
+    /// * `factor_realization` - Full common coordinates as in [`Self::conditional_default_prob`].
+    /// * `correlation` - Finite latent pair correlation in [0, 1].
+    fn conditional_default_prob_prepared(
+        &self,
+        marginal: PreparedMarginal,
+        factor_realization: &[f64],
+        correlation: f64,
+    ) -> CoreResult<f64> {
+        self.spec()
+            .prepare(correlation)?
+            .condition(factor_realization)?
+            .probability(marginal)
+    }
+
+    /// Transform an open uniform into the shared mixing variable when required.
     ///
-    /// * `u01` - Finite uniform draw strictly inside `(0, 1)`. Endpoints are
-    ///   rejected because inverse transforms can produce zero or infinite
-    ///   mixing values there. The draw is consumed once per shared period.
-    ///
-    /// # Returns
-    ///
-    /// A finite shared factor: positive variance multiplier for Student-t,
-    /// normal loading shock for RFL, or `1.0` for Gaussian copulas.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] for an invalid
-    /// uniform draw or a failed numerical distribution transform.
-    fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
+    /// # Arguments
+    /// * `u01` - Finite uniform draw strictly inside (0, 1).
+    fn sample_mixing(&self, u01: f64) -> CoreResult<f64> {
         validate_mixing_uniform(u01)?;
         Ok(1.0)
     }
 
-    /// Number of systematic factors in the model.
-    ///
-    /// # Returns
-    ///
-    /// The length of the factor vector expected by
-    /// [`Self::conditional_default_prob`].
-    fn num_factors(&self) -> usize;
-
-    /// Checked conditional default probability for public/host boundaries.
-    ///
-    /// Concrete copulas retain their infallible hot-path implementation, while
-    /// this wrapper rejects factor-shape mistakes and non-finite inputs before
-    /// they can silently decondition a portfolio calculation.
-    fn conditional_default_prob_checked(
-        &self,
-        default_threshold: f64,
-        factor_realization: &[f64],
-        correlation: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        let expected = self.num_factors();
-        if factor_realization.len() != expected {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{} expects exactly {} systematic factors, got {}",
-                self.model_name(),
-                expected,
-                factor_realization.len()
-            )));
-        }
-        if !default_threshold.is_finite()
-            || !correlation.is_finite()
-            || factor_realization.iter().any(|value| !value.is_finite())
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{} conditional default probability requires finite threshold, correlation, and factors",
-                self.model_name()
-            )));
-        }
-        if !(0.0..=1.0).contains(&correlation) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{} correlation must lie within [0, 1], got {}",
-                self.model_name(),
-                correlation
-            )));
-        }
-        let value =
-            self.conditional_default_prob(default_threshold, factor_realization, correlation);
-        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{} produced invalid conditional default probability {}",
-                self.model_name(),
-                value
-            )));
-        }
-        Ok(value)
+    /// Number of independent conditioning coordinates.
+    fn num_factors(&self) -> usize {
+        if self.spec().is_gaussian() { 1 } else { 2 }
     }
 
-    /// Model description for diagnostics.
-    ///
-    /// # Returns
-    ///
-    /// A static human-readable model name.
+    /// Human-readable family name.
     fn model_name(&self) -> &'static str;
 
-    /// Return a model-specific stress-correlation diagnostic.
+    /// Common lower and upper pair tail coefficient.
     ///
     /// # Arguments
-    ///
-    /// * `correlation` - Base asset correlation as a decimal in `[0, 1]`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when the concrete
-    /// copula does not define this diagnostic.
-    fn stress_correlation_proxy(&self, correlation: f64) -> finstack_quant_core::Result<f64> {
-        let _ = correlation;
-        Err(finstack_quant_core::Error::Validation(format!(
-            "stress_correlation_proxy is only defined for the Random Factor Loading copula, got '{}'",
-            self.model_name()
-        )))
+    /// * `correlation` - Finite latent pair correlation in [0, 1].
+    fn tail_dependence(&self, correlation: f64) -> CoreResult<f64> {
+        validate_f64_unit_interval(correlation, "correlation")?;
+        Ok(f64::from(correlation >= 1.0))
+    }
+}
+
+/// A validated marginal paired with its normal or Student-t quantile.
+#[derive(Clone, Copy, Debug)]
+pub struct PreparedMarginal {
+    pd: f64,
+    threshold: f64,
+    student_df: Option<u64>,
+}
+
+impl PreparedMarginal {
+    /// Authored unconditional period probability as a decimal.
+    pub fn get_probability(self) -> f64 {
+        self.pd
+    }
+    /// Family quantile, including negative or positive infinity for literal endpoints.
+    pub fn get_threshold(self) -> f64 {
+        self.threshold
+    }
+}
+
+/// Family parameters and immutable loading calibration reused for each period.
+#[derive(Debug)]
+pub struct PreparedCopula {
+    spec: CopulaSpec,
+    rho: f64,
+    loading_location: Option<f64>,
+}
+
+/// One event law conditional on every common coordinate.
+pub struct ConditionalDefault {
+    student_df: Option<u64>,
+    pub(super) offset: f64,
+    residual: f64,
+    scale: f64,
+    independent: bool,
+}
+
+impl PreparedCopula {
+    pub(crate) fn requires_mixing(&self) -> bool {
+        self.spec.is_student_t() || self.loading_location.is_some()
     }
 
-    /// Lower-tail dependence coefficient at the given correlation.
-    ///
-    /// Strict definition:
-    /// `λ_L = lim_{u→0} P(U₂ ≤ u | U₁ ≤ u)`.
-    ///
-    /// - Gaussian copula: λ_L = 0 (no tail dependence)
-    /// - Student-t copula: λ_L > 0 (positive tail dependence)
-    /// - Random Factor Loading copula: the probability of the perfect-loading
-    ///   atom, `P(β = 1)`, in its calibrated clipped-normal loading distribution.
-    ///
-    /// Implementations that cannot supply a closed-form `λ_L` MUST return
-    /// `f64::NAN` rather than a heuristic proxy. Callers should check
-    /// `is_nan()` before using the result.
-    ///
-    /// # Returns
-    ///
-    /// The strict `λ_L`, or `f64::NAN` if the model has no closed form.
+    /// Freeze the common shocks once for every obligor sharing this realization.
     ///
     /// # Arguments
+    /// * `factors` - Finite `[Z]` for Gaussian, `[Z,W]` with positive W for Student-t,
+    ///   `[Z,η]` for random loading or `[global,sector]` for two-factor Gaussian.
+    pub fn condition(&self, factors: &[f64]) -> CoreResult<ConditionalDefault> {
+        let expected = if self.spec.is_gaussian() { 1 } else { 2 };
+        if factors.len() != expected || factors.iter().any(|v| !v.is_finite()) {
+            return Err(CoreError::Validation(format!(
+                "copula requires {expected} finite factors, got {factors:?}"
+            )));
+        }
+        let z = factors[0];
+        let rho = self.rho;
+        let mut law = ConditionalDefault {
+            student_df: self.spec.student_df(),
+            offset: rho.sqrt() * z,
+            residual: (1.0 - rho).sqrt(),
+            scale: 1.0,
+            independent: rho == 0.0,
+        };
+        match self.spec {
+            CopulaSpec::Gaussian => {}
+            CopulaSpec::StudentT { .. } => {
+                if factors[1] <= 0.0 {
+                    return Err(CoreError::Validation(
+                        "Student-t shared scale W must be positive".into(),
+                    ));
+                }
+                law.scale = factors[1].sqrt();
+                law.independent = false;
+            }
+            CopulaSpec::TwoFactorGaussian { sector_share } => {
+                // Split the loading after taking the square root. The
+                // variance of a component can underflow before its loading.
+                let common = rho.sqrt();
+                law.offset = common * (1.0 - sector_share).sqrt() * z
+                    + common * sector_share.sqrt() * factors[1];
+            }
+            CopulaSpec::RandomFactorLoading { loading_volatility } => {
+                if let Some(location) = self.loading_location {
+                    let beta = loading_volatility.mul_add(factors[1], location);
+                    let complement = (-loading_volatility).mul_add(factors[1], 1.0 - location);
+                    if beta <= 0.0 {
+                        law.offset = 0.0;
+                        law.residual = 1.0;
+                        law.independent = true;
+                    } else if complement <= 0.0 {
+                        law.offset = z;
+                        law.residual = 0.0;
+                    } else {
+                        law.offset = beta * z;
+                        law.residual = (complement * (1.0 + beta)).sqrt();
+                    }
+                }
+            }
+        }
+        if !law.offset.is_finite() || !law.residual.is_finite() {
+            return Err(CoreError::Validation(
+                "non-finite conditional copula geometry".into(),
+            ));
+        }
+        Ok(law)
+    }
+}
+
+impl ConditionalDefault {
+    pub(crate) fn needs_residual(&self) -> bool {
+        self.residual != 0.0
+    }
+
+    /// Evaluate a previously inverted marginal under this factor realization.
     ///
-    /// * `correlation` - Pairwise latent asset correlation in `[0, 1]`.
-    fn tail_dependence(&self, correlation: f64) -> f64;
+    /// # Arguments
+    /// * `marginal` - Validated period probability with a normal or matching Student-t quantile.
+    #[inline]
+    pub fn probability(&self, marginal: PreparedMarginal) -> CoreResult<f64> {
+        if marginal.student_df != self.student_df {
+            return Err(CoreError::Validation(
+                "prepared marginal belongs to another copula law".into(),
+            ));
+        }
+        if self.independent {
+            return Ok(marginal.pd);
+        }
+        self.conditional_probability(marginal.threshold)
+    }
+
+    pub(super) fn conditional_probability(&self, threshold: f64) -> CoreResult<f64> {
+        if threshold.is_nan() {
+            return Err(CoreError::Validation(
+                "default threshold cannot be NaN".into(),
+            ));
+        }
+        let barrier = threshold * self.scale;
+        if self.residual == 0.0 {
+            return Ok(f64::from(self.offset <= barrier));
+        }
+        norm_cdf((barrier - self.offset) / self.residual)
+    }
+
+    pub(crate) fn event(&self, threshold: f64, residual: f64) -> CoreResult<bool> {
+        if !residual.is_finite() || threshold.is_nan() {
+            return Err(CoreError::Validation("invalid copula event inputs".into()));
+        }
+        Ok(self.residual.mul_add(residual, self.offset) <= threshold * self.scale)
+    }
 }
 
 /// Copula model specification for configuration and serialization.
 ///
 /// Allows copula selection without constructing the full model,
 /// enabling deferred construction with market data.
-#[derive(
-    Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 // Deserialization runs `CopulaSpec::validate` via `RawCopulaSpec`.
 #[serde(tag = "type", rename_all = "snake_case", try_from = "RawCopulaSpec")]
 pub enum CopulaSpec {
-    /// One-factor Gaussian copula (market standard default).
+    /// One-factor Gaussian copula.
     ///
     /// Simple and fast, but lacks tail dependence.
-    #[default]
     Gaussian,
 
     /// Student-t copula with specified degrees of freedom.
@@ -308,15 +270,19 @@ pub enum CopulaSpec {
 
     /// Random Factor Loading copula (stochastic correlation).
     ///
-    /// Models correlation itself as random, capturing the empirical
-    /// observation that correlation increases during market stress.
+    /// One shared clipped-normal loading draw independent of the market factor.
     RandomFactorLoading {
-        /// Volatility of the factor loading (correlation vol proxy)
+        /// Standard deviation of the loading before clipping.
+        #[schemars(range(min = 0.0, max = 0.5))]
         loading_volatility: f64,
     },
 
     /// Two-factor Gaussian copula with one global and one shared sector factor.
-    MultiFactor,
+    TwoFactorGaussian {
+        /// Fraction of shared variance assigned to the sector, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        sector_share: f64,
+    },
 }
 
 // Unvalidated wire representation of `CopulaSpec` so `#[serde(try_from = ...)]`
@@ -330,7 +296,7 @@ pub enum CopulaSpec {
 #[schemars(rename = "CopulaSpec")]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum RawCopulaSpec {
-    /// One-factor Gaussian copula (market standard default).
+    /// One-factor Gaussian copula.
     ///
     /// Simple and fast, but lacks tail dependence.
     Gaussian,
@@ -352,14 +318,18 @@ enum RawCopulaSpec {
     },
     /// Random Factor Loading copula (stochastic correlation).
     ///
-    /// Models correlation itself as random, capturing the empirical
-    /// observation that correlation increases during market stress.
+    /// One shared clipped-normal loading draw independent of the market factor.
     RandomFactorLoading {
-        /// Volatility of the factor loading (correlation vol proxy)
+        /// Standard deviation of the loading before clipping.
+        #[schemars(range(min = 0.0, max = 0.5))]
         loading_volatility: f64,
     },
     /// Two-factor Gaussian copula with one global and one shared sector factor.
-    MultiFactor,
+    TwoFactorGaussian {
+        /// Fraction of shared variance assigned to the sector, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
+        sector_share: f64,
+    },
 }
 
 impl TryFrom<RawCopulaSpec> for CopulaSpec {
@@ -372,7 +342,9 @@ impl TryFrom<RawCopulaSpec> for CopulaSpec {
             RawCopulaSpec::RandomFactorLoading { loading_volatility } => {
                 Self::RandomFactorLoading { loading_volatility }
             }
-            RawCopulaSpec::MultiFactor => Self::MultiFactor,
+            RawCopulaSpec::TwoFactorGaussian { sector_share } => {
+                Self::TwoFactorGaussian { sector_share }
+            }
         };
         spec.validate()?;
         Ok(spec)
@@ -417,28 +389,46 @@ impl CopulaSpec {
         Ok(CopulaSpec::StudentT { degrees_of_freedom })
     }
 
-    /// Create a Random Factor Loading specification.
+    /// Configure the clipped normal random factor loading law.
     ///
     /// # Arguments
-    /// * `loading_vol` - Volatility of factor loading (0.05-0.20 typical)
-    ///
-    /// # Returns
-    ///
-    /// A [`CopulaSpec::RandomFactorLoading`] configuration with bounded
-    /// loading volatility.
-    pub fn random_factor_loading(loading_vol: f64) -> Self {
-        CopulaSpec::RandomFactorLoading {
-            loading_volatility: loading_vol.clamp(0.0, 0.5),
-        }
+    /// * `loading_vol` - Standard deviation of the pre-clipping loading in [0, 0.5].
+    pub fn random_factor_loading(loading_vol: f64) -> Result<Self> {
+        validate_rfl_loading_volatility(loading_vol)?;
+        Ok(Self::RandomFactorLoading {
+            loading_volatility: loading_vol,
+        })
     }
 
-    /// Create a global-plus-sector Gaussian copula specification.
+    /// Configure a shared global and sector Gaussian pair.
     ///
-    /// # Returns
+    /// # Arguments
+    /// * `sector_share` - Fraction of common variance assigned to the sector in [0, 1].
+    pub fn two_factor_gaussian(sector_share: f64) -> Result<Self> {
+        validate_f64_unit_interval(sector_share, "sector_share")?;
+        Ok(Self::TwoFactorGaussian { sector_share })
+    }
+
+    /// Validate one correlation and calibrate the common loading for all factor realizations.
     ///
-    /// A [`CopulaSpec::MultiFactor`] configuration with exactly two factors.
-    pub fn multi_factor() -> Self {
-        CopulaSpec::MultiFactor
+    /// # Arguments
+    /// * `rho` - Finite pairwise latent asset correlation in [0, 1].
+    pub fn prepare(&self, rho: f64) -> CoreResult<PreparedCopula> {
+        self.validate()?;
+        validate_f64_unit_interval(rho, "correlation")?;
+        let loading_location = match *self {
+            Self::RandomFactorLoading { loading_volatility }
+                if loading_volatility > 0.0 && rho > 0.0 && rho < 1.0 =>
+            {
+                Some(RandomFactorLoadingCopula::new(loading_volatility)?.loading_location(rho)?)
+            }
+            _ => None,
+        };
+        Ok(PreparedCopula {
+            spec: self.clone(),
+            rho,
+            loading_location,
+        })
     }
 
     /// Validate this specification's parameters without constructing a copula.
@@ -448,10 +438,14 @@ impl CopulaSpec {
     /// Returns [`crate::correlation::Error`] when a Student-t spec has
     /// degrees of freedom outside `(2, 1e8]`, or when a Random Factor
     /// Loading spec has non-finite or out-of-range (`[0.0, 0.5]`) loading
-    /// volatility.
+    /// volatility. The sector share must lie in `[0, 1]`.
     pub fn validate(&self) -> Result<()> {
         match self {
-            CopulaSpec::Gaussian | CopulaSpec::MultiFactor => Ok(()),
+            CopulaSpec::Gaussian => Ok(()),
+            CopulaSpec::TwoFactorGaussian { sector_share } => {
+                validate_f64_unit_interval(*sector_share, "sector_share")?;
+                Ok(())
+            }
             CopulaSpec::StudentT { degrees_of_freedom } => {
                 validate_student_t_degrees_of_freedom(*degrees_of_freedom)
             }
@@ -469,7 +463,7 @@ impl CopulaSpec {
     ///
     /// # Errors
     /// Returns [`crate::correlation::Error`] for invalid Student-t degrees
-    /// of freedom or non-finite/out-of-range RFL loading volatility.
+    /// of freedom, RFL loading volatility or sector share.
     pub fn build(&self) -> Result<Box<dyn Copula>> {
         Ok(match self {
             CopulaSpec::Gaussian => Box::new(GaussianCopula::new()),
@@ -479,13 +473,34 @@ impl CopulaSpec {
             CopulaSpec::RandomFactorLoading { loading_volatility } => {
                 Box::new(RandomFactorLoadingCopula::new(*loading_volatility)?)
             }
-            CopulaSpec::MultiFactor => Box::new(MultiFactorCopula::new()),
+            CopulaSpec::TwoFactorGaussian { sector_share } => {
+                Box::new(TwoFactorGaussianCopula::new(*sector_share)?)
+            }
+        })
+    }
+
+    fn student_df(&self) -> Option<u64> {
+        match self {
+            Self::StudentT { degrees_of_freedom } => Some(degrees_of_freedom.to_bits()),
+            _ => None,
+        }
+    }
+
+    /// Invert a marginal once for repeated conditional evaluations under this law.
+    ///
+    /// # Arguments
+    /// * `pd` - Finite unconditional period default probability in [0, 1].
+    pub fn prepare_marginal(&self, pd: f64) -> CoreResult<PreparedMarginal> {
+        Ok(PreparedMarginal {
+            pd,
+            threshold: self.default_threshold(pd)?,
+            student_df: self.student_df(),
         })
     }
 
     /// Compute the default barrier (`Φ⁻¹(pd)` or `t_ν⁻¹(pd)`) for marginal default probability `pd`.
     ///
-    /// Gaussian, RFL, and Multi-factor copulas invert the standard normal CDF;
+    /// Gaussian, RFL, and two-factor Gaussian copulas invert the standard normal CDF;
     /// the Student-t copula validates degrees of freedom in `(2, 1e8]` and inverts `t_ν`.
     ///
     /// # Arguments
@@ -497,12 +512,18 @@ impl CopulaSpec {
     ///
     /// # Errors
     /// Returns [`finstack_quant_core::Error::Validation`] if `pd` is non-finite or outside
-    /// `[0, 1]`, or if a Student-t specification has invalid degrees of freedom.
+    /// `[0, 1]` or if any family parameter is invalid.
     pub fn default_threshold(&self, pd: f64) -> finstack_quant_core::Result<f64> {
-        finstack_quant_core::validation::validate_f64_unit_interval(pd, "default_probability")?;
+        self.validate()?;
+        validate_f64_unit_interval(pd, "default_probability")?;
+        if pd == 0.0 {
+            return Ok(f64::NEG_INFINITY);
+        }
+        if pd >= 1.0 {
+            return Ok(f64::INFINITY);
+        }
         match self {
             CopulaSpec::StudentT { degrees_of_freedom } => {
-                validate_student_t_degrees_of_freedom(*degrees_of_freedom)?;
                 finstack_quant_core::math::special_functions::student_t_inv_cdf(
                     pd,
                     *degrees_of_freedom,
@@ -510,7 +531,7 @@ impl CopulaSpec {
             }
             CopulaSpec::Gaussian
             | CopulaSpec::RandomFactorLoading { .. }
-            | CopulaSpec::MultiFactor => {
+            | CopulaSpec::TwoFactorGaussian { .. } => {
                 finstack_quant_core::math::special_functions::standard_normal_inv_cdf(pd)
             }
         }
@@ -543,13 +564,13 @@ impl CopulaSpec {
         matches!(self, CopulaSpec::RandomFactorLoading { .. })
     }
 
-    /// Check if this is a Multi-factor copula specification.
+    /// Check if this is a two-factor Gaussian copula specification.
     ///
     /// # Returns
     ///
-    /// `true` if this value is [`CopulaSpec::MultiFactor`].
-    pub fn is_multi_factor(&self) -> bool {
-        matches!(self, CopulaSpec::MultiFactor)
+    /// `true` if this value is [`CopulaSpec::TwoFactorGaussian`].
+    pub fn is_two_factor_gaussian(&self) -> bool {
+        matches!(self, CopulaSpec::TwoFactorGaussian { .. })
     }
 }
 

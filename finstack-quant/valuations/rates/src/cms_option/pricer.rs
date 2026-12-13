@@ -39,7 +39,7 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{black_call, black_put};
+use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError,
@@ -165,12 +165,12 @@ impl CmsOptionPricer {
                 &vol_surface,
                 time_to_fixing.max(0.0),
                 strike,
-            );
+            )?;
             let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
                 &vol_surface,
                 time_to_fixing.max(0.0),
                 forward_swap_rate,
-            );
+            )?;
 
             // Convexity adjustment using Hagan (2003) formula with the ATM vol.
             let raw_convexity_adj = if time_to_fixing > 0.0 {
@@ -206,14 +206,13 @@ impl CmsOptionPricer {
                     }
                 }
             } else {
-                match inst.option_type {
-                    finstack_quant_models::types::OptionType::Call => {
-                        black_call(adjusted_rate, strike, strike_vol, time_to_fixing)
-                    }
-                    finstack_quant_models::types::OptionType::Put => {
-                        black_put(adjusted_rate, strike, strike_vol, time_to_fixing)
-                    }
-                }
+                black76_price(
+                    adjusted_rate,
+                    strike,
+                    strike_vol,
+                    time_to_fixing,
+                    inst.option_type,
+                )?
             };
 
             // 4. Discount to present using curve-consistent relative DF

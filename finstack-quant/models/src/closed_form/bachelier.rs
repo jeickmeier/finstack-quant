@@ -20,6 +20,33 @@
 
 use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 
+/// Preserve the spread scale when two opposite-signed levels overflow on subtraction.
+pub(super) fn normal_log_distance(forward: f64, strike: f64) -> f64 {
+    let spread = forward - strike;
+    if spread.is_finite() {
+        spread.abs().ln()
+    } else {
+        (0.5 * forward - 0.5 * strike).abs().ln() + std::f64::consts::LN_2
+    }
+}
+
+/// Log normal time value, using the complement of the Mills ratio in the tail.
+/// Work with log standard deviation so trial prices need not fit binary64.
+pub(super) fn normal_log_time_value(log_distance: f64, log_sd: f64) -> f64 {
+    let z = (log_distance - log_sd).exp();
+    let log_density = -0.5 * (z * z + std::f64::consts::TAU.ln());
+    if z >= 4.0 {
+        // 1 - z R(z) = r/(z+r) with r = 1/(z+2/(z+3/...)).
+        let mut r = 0.0;
+        for n in (1..=64).rev() {
+            r = f64::from(n) / (z + r);
+        }
+        log_sd + log_density + r.ln() - (z + r).ln()
+    } else {
+        log_sd + (norm_pdf_or_nan(z) - z * norm_cdf_or_nan(-z)).ln()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct BachelierState {
     st: f64,
@@ -38,10 +65,15 @@ fn bachelier_state(forward: f64, strike: f64, sigma_n: f64, t: f64) -> Option<Ba
     }
 
     let st = sigma_n * t.sqrt();
-    Some(BachelierState {
-        st,
-        d: (forward - strike) / st,
-    })
+    let spread = forward - strike;
+    let d = if st.is_normal() && spread.is_finite() {
+        spread / st
+    } else {
+        (normal_log_distance(forward, strike) - sigma_n.ln() - 0.5 * t.ln())
+            .exp()
+            .copysign(spread)
+    };
+    Some(BachelierState { st, d })
 }
 
 /// Bachelier normal call price with unit annuity.
@@ -59,21 +91,20 @@ fn bachelier_state(forward: f64, strike: f64, sigma_n: f64, t: f64) -> Option<Ba
 /// annuity, discount factor, or notional. At zero expiry or volatility returns
 /// intrinsic value `(forward - strike).max(0.0)`. Invalid inputs return `NaN`.
 ///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_models::closed_form::{bachelier_call, bachelier_put};
-///
-/// let call = bachelier_call(0.03, 0.025, 0.005, 2.0);
-/// let put = bachelier_put(0.03, 0.025, 0.005, 2.0);
-/// assert!((call - put - 0.005).abs() < 1e-12);
-/// ```
-pub fn bachelier_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
     match bachelier_state(forward, strike, sigma_n, t) {
         Some(state) => {
+            if state.d.abs() >= 4.0 || !state.st.is_normal() || !(forward - strike).is_finite() {
+                return (forward - strike).max(0.0)
+                    + normal_log_time_value(
+                        normal_log_distance(forward, strike),
+                        sigma_n.ln() + 0.5 * t.ln(),
+                    )
+                    .exp();
+            }
             (forward - strike) * norm_cdf_or_nan(state.d) + state.st * norm_pdf_or_nan(state.d)
         }
         None => (forward - strike).max(0.0),
@@ -94,12 +125,20 @@ pub fn bachelier_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
 /// Returns `(K - F) N(-d) + sigma_n sqrt(T) n(d)` before multiplying by any
 /// annuity, discount factor, or notional. At zero expiry or volatility returns
 /// intrinsic value `(strike - forward).max(0.0)`. Invalid inputs return `NaN`.
-pub fn bachelier_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
     match bachelier_state(forward, strike, sigma_n, t) {
         Some(state) => {
+            if state.d.abs() >= 4.0 || !state.st.is_normal() || !(forward - strike).is_finite() {
+                return (strike - forward).max(0.0)
+                    + normal_log_time_value(
+                        normal_log_distance(forward, strike),
+                        sigma_n.ln() + 0.5 * t.ln(),
+                    )
+                    .exp();
+            }
             (strike - forward) * norm_cdf_or_nan(-state.d) + state.st * norm_pdf_or_nan(state.d)
         }
         None => (strike - forward).max(0.0),
@@ -121,7 +160,7 @@ pub fn bachelier_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
 /// Returns `sqrt(T) n(d)` on the same unit-annuity scale as
 /// [`bachelier_call`]. At zero volatility, the ATM right derivative is positive for positive time. Off ATM it is zero.
 /// Returns zero at expiry and NaN for invalid inputs.
-pub fn bachelier_vega(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_vega(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
@@ -152,7 +191,7 @@ pub fn bachelier_vega(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
 /// * `sigma_n` - Annualized normal volatility in forward-price units, not a
 ///   lognormal percentage volatility.
 /// * `t` - Time to expiry in years.
-pub fn bachelier_delta_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_delta_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
@@ -183,7 +222,7 @@ pub fn bachelier_delta_call(forward: f64, strike: f64, sigma_n: f64, t: f64) -> 
 /// * `sigma_n` - Annualized normal volatility in forward-price units, not a
 ///   lognormal percentage volatility.
 /// * `t` - Time to expiry in years.
-pub fn bachelier_delta_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_delta_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
@@ -208,50 +247,18 @@ pub fn bachelier_delta_put(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f
 /// * `sigma_n` - Annualized normal volatility in forward-price units, not a
 ///   lognormal percentage volatility.
 /// * `t` - Time to expiry in years.
-pub fn bachelier_gamma(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
+pub(crate) fn bachelier_gamma(forward: f64, strike: f64, sigma_n: f64, t: f64) -> f64 {
     if !valid_bachelier_inputs(forward, strike, sigma_n, t) {
         return f64::NAN;
     }
     match bachelier_state(forward, strike, sigma_n, t) {
+        Some(state) if !state.st.is_normal() => {
+            (-0.5 * (state.d * state.d + std::f64::consts::TAU.ln()) - sigma_n.ln() - 0.5 * t.ln())
+                .exp()
+        }
         Some(state) => norm_pdf_or_nan(state.d) / state.st,
         None => 0.0,
     }
-}
-
-/// Bachelier (Normal) model price scaled by an annuity (unchecked).
-///
-/// The canonical checked unit-annuity price the host bindings expose is
-/// [`crate::closed_form::bachelier_price`]; this variant multiplies by a
-/// caller-supplied annuity and collapses degenerate inputs to intrinsic value.
-///
-/// # Arguments
-/// * `option_type` - Call (payer) or Put (receiver)
-/// * `forward` - Forward rate or price at expiry, in the same units as the
-///   strike and normal volatility.
-/// * `strike` - Exercise rate or price in the same units as `forward`.
-/// * `sigma` - Normal volatility (in rate terms, not percentage)
-/// * `t` - Time to expiry in years
-/// * `annuity` - Present value of 1bp running (sum of discount factors × accrual fractions)
-///
-/// # Returns
-/// Option premium in the same units as annuity (typically currency units)
-#[inline]
-#[must_use]
-pub fn bachelier_price_with_annuity(
-    option_type: crate::types::OptionType,
-    forward: f64,
-    strike: f64,
-    sigma: f64,
-    t: f64,
-    annuity: f64,
-) -> f64 {
-    // Degenerate inputs (`t <= 0` or `sigma <= 0`) collapse to intrinsic value
-    // inside the unit-annuity kernels.
-    let unit_price = match option_type {
-        crate::types::OptionType::Call => bachelier_call(forward, strike, sigma, t),
-        crate::types::OptionType::Put => bachelier_put(forward, strike, sigma, t),
-    };
-    annuity * unit_price
 }
 
 #[cfg(test)]

@@ -661,6 +661,12 @@ test('cashflows accrual preserves ICMA reference periods and ISDA termination da
 });
 
 test('canonical credit-rate conversions preserve boundaries and reject invalid rates', () => {
+  for (const annual of [5e-11, 1e-15, 1e-20]) {
+    const monthly = cashflows.annualToMonthly(annual);
+    assert.ok(monthly > 0);
+    assert.ok(Math.abs(cashflows.monthlyToAnnual(monthly) / annual - 1) < 1e-15);
+  }
+  assert.throws(() => cashflows.annualToMonthly(Number.MIN_VALUE), /too small/);
   for (const rate of [0, 0.02, 0.06, 0.5, 1]) {
     const monthly = cashflows.annualToMonthly(rate);
     assert.ok(Math.abs(cashflows.monthlyToAnnual(monthly) - rate) < 1e-14);

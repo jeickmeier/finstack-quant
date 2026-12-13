@@ -805,7 +805,10 @@ financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency("3M"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency(
+            "3M"
+        ),
+        "net_leverage",
     ),
     CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "DSCR").with_test_frequency("3M"), "dscr"),
 ])
@@ -2212,7 +2215,10 @@ financials = statements.to_pandas(orient="wide")
 period = "2025Q4"
 covenant_engine = CovenantEngine([
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency("3M"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "Net leverage").with_test_frequency(
+            "3M"
+        ),
+        "net_leverage",
     ),
     CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "DSCR").with_test_frequency("3M"), "dscr"),
 ])

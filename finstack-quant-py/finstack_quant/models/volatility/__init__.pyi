@@ -47,8 +47,6 @@ __all__ = [
     "get_fx_delta_vol",
     "get_surface_vol",
     "get_surface_vol_clamped",
-    "implied_vol_bachelier",
-    "implied_vol_black",
     "materialize_cube_expiry_slice",
     "materialize_cube_tenor_slice",
     "materialize_fx_delta_surface",
@@ -678,7 +676,7 @@ class SabrSmile:
         """
         ...
 
-    def strike_from_delta(self, delta: float, is_call: bool) -> float:
+    def strike_from_atm_delta(self, delta: float, is_call: bool, delta_rel_tol: float) -> float:
         """
         Strike for an absolute forward delta, using the smile's ATM volatility.
 
@@ -692,7 +690,9 @@ class SabrSmile:
             Absolute undiscounted forward delta strictly between 0 and 1
             (``0.25`` for a 25-delta option).
         is_call : bool
-            ``True`` for call delta; ``False`` for absolute put delta.
+            ``True`` for call delta, ``False`` for absolute put delta.
+        delta_rel_tol : float
+            Relative tolerance in (0, 1) on the smaller delta tail at the returned strike.
 
         Returns
         -------
@@ -702,14 +702,14 @@ class SabrSmile:
         Raises
         ------
         ValueError
-            If ``delta`` is outside ``(0, 1)``, the expiry or forward is
-            outside the model domain, or the strike overflows.
+            If ``delta`` or ``delta_rel_tol`` is outside ``(0, 1)``, the expiry or forward is
+            outside the model domain, or the strike is inadmissible or misses the requested tolerance.
 
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
         >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-        >>> smile.strike_from_delta(0.25, True) > 100.0
+        >>> smile.strike_from_atm_delta(0.25, True, 1e-10) > 100.0
         True
         """
         ...
@@ -760,7 +760,8 @@ class SabrSmile:
         -------
         ArrowTable
             Columns ``strike``, ``vol`` (relative decimal for Black or
-            absolute forward units for Normal, as selected by ``quote_type``), and ``log_moneyness``.
+            absolute forward units for Normal), and either ``strike_offset``
+            (Normal K−F) or ``log_moneyness`` (Black, including any shift).
 
         Raises
         ------
@@ -783,10 +784,10 @@ class SabrSmile:
         -------
         pandas.DataFrame
             Columns ``strike``, ``vol`` (relative decimal for Black or
-            absolute forward units for Normal, as selected by ``quote_type``) and ``log_moneyness``
-            (``ln((K + s) / (F + s))`` with the SABR shift ``s``, ``0`` when
-            unshifted, computed in Rust; ``NaN`` when a shifted rate is not
-            positive).
+            absolute forward units for Normal) and a quote-specific axis.
+            Normal uses ``strike_offset`` in forward units, K−F. Black uses
+            ``log_moneyness``, computed as ``ln((K + s) / (F + s))`` with
+            displacement ``s``, zero when unshifted.
 
         Raises
         ------
@@ -817,7 +818,7 @@ class SabrSmile:
         Returns
         -------
         polars.DataFrame
-            Columns ``strike``, ``vol``, and ``log_moneyness``.
+            Columns ``strike``, ``vol`` and either ``strike_offset`` (Normal K−F) or ``log_moneyness`` (Black).
 
         Raises
         ------
@@ -841,7 +842,7 @@ class SabrSmile:
         Returns
         -------
         pyarrow.Table
-            Columns ``strike``, ``vol``, and ``log_moneyness``.
+            Columns ``strike``, ``vol`` and either ``strike_offset`` (Normal K−F) or ``log_moneyness`` (Black).
 
         Raises
         ------
@@ -1338,106 +1339,6 @@ class SabrCalibrator:
         """
         ...
 
-def implied_vol_bachelier(price: float, forward: float, strike: float, t: float, is_call: bool) -> float:
-    """
-    Bachelier (normal) implied volatility from an undiscounted option price.
-
-    Inverts the Bachelier price per unit annuity (``df = 1``) with a
-    bracketed bisection plus third-order Householder refinement. Forward and
-    strike may be zero or negative, which the lognormal solvers reject.
-
-    Parameters
-    ----------
-    price : float
-        Non-negative undiscounted option price (forward premium per unit
-        annuity), in the forward's units.
-    forward : float
-        Finite forward rate or price; negative values are allowed.
-    strike : float
-        Finite strike in the forward's units; negative values are allowed.
-    t : float
-        Strictly positive time to expiry in years.
-    is_call : bool
-        ``True`` for a call, ``False`` for a put.
-
-    Returns
-    -------
-    float
-        Normal volatility in absolute forward units per square-root year
-        (``0.006`` = 60bp); ``0.0`` when ``price`` equals intrinsic value.
-
-    Raises
-    ------
-    ValueError
-        If ``forward`` or ``strike`` is non-finite, ``t`` is not positive,
-        ``price`` is negative or non-finite or below intrinsic value, or the
-        solver does not converge.
-
-    Examples
-    --------
-    >>> from finstack_quant.models import bachelier_price
-    >>> from finstack_quant.models.volatility import implied_vol_bachelier
-    >>> price = bachelier_price(-0.002, -0.001, 0.006, 1.0, True)
-    >>> round(implied_vol_bachelier(price, -0.002, -0.001, 1.0, True), 10)
-    0.006
-
-    Sources
-    -------
-    - Bachelier (1900): see docs/REFERENCES.md#bachelier-1900
-    """
-    ...
-
-def implied_vol_black(price: float, forward: float, strike: float, t: float, is_call: bool) -> float:
-    """
-    Black-76 (lognormal) implied volatility from an undiscounted option price.
-
-    Inverts the Black-76 price per unit annuity (``df = 1``) with a
-    bracketed bisection plus third-order Householder refinement. Divide
-    a discounted per-unit premium by its positive discount factor before
-    calling this function.
-
-    Parameters
-    ----------
-    price : float
-        Non-negative undiscounted option price (forward premium per unit
-        annuity), in the forward's units.
-    forward : float
-        Strictly positive forward rate or price.
-    strike : float
-        Strictly positive strike in the forward's units.
-    t : float
-        Strictly positive time to expiry in years.
-    is_call : bool
-        ``True`` for a call, ``False`` for a put.
-
-    Returns
-    -------
-    float
-        Black volatility as an annualized decimal (``0.25`` = 25%); ``0.0``
-        when ``price`` equals intrinsic value.
-
-    Raises
-    ------
-    ValueError
-        If ``forward``, ``strike`` or ``t`` is not positive and finite,
-        ``price`` is negative or non-finite, ``price`` is below intrinsic
-        value or at/above the upper bound (forward for a call, strike for a
-        put), or the solver does not converge.
-
-    Examples
-    --------
-    >>> from finstack_quant.models import black76_price
-    >>> from finstack_quant.models.volatility import implied_vol_black
-    >>> price = black76_price(100.0, 105.0, 1.0, 0.25, 1.0, True)
-    >>> round(implied_vol_black(price, 100.0, 105.0, 1.0, True), 10)
-    0.25
-
-    Sources
-    -------
-    - Black (1976): see docs/REFERENCES.md#black-1976
-    """
-    ...
-
 def get_surface_vol(surface: VolSurface, expiry: float, strike: float) -> float:
     """Evaluate a stored surface with checked grid bounds.
 
@@ -1467,7 +1368,7 @@ def get_surface_vol(surface: VolSurface, expiry: float, strike: float) -> float:
     ------
     ValueError
         If a coordinate is non-finite, lies outside the nodes of a grid, or is
-        a non-positive expiry on a flat surface.
+        a non-positive expiry on a flat surface, or active rows have different displacements.
 
     Examples
     --------
@@ -1498,16 +1399,19 @@ def get_surface_vol_clamped(surface: VolSurface, expiry: float, strike: float) -
     surface : VolSurface
         Data-only core surface artifact.
     expiry : float
-        Finite expiry in years, clamped to the stored axis.
+        Positive finite expiry in years, clamped to the stored axis.
     strike : float
         Finite secondary coordinate, clamped to the stored axis.
 
     Returns
     -------
     float
-        Interpolated volatility, or nan for a non-finite input.
+        Interpolated annualized volatility in the stored quote convention.
 
-    This function does not raise; invalid finite model outputs are returned as nan.
+    Raises
+    ------
+    ValueError
+        If a coordinate is non-finite, expiry is non-positive, or active rows use different displacements.
 
     Examples
     --------
@@ -1737,7 +1641,8 @@ def get_cube_expiry_slice_vol(slice: VolCubeExpirySlice, tenor: float, strike: f
     Raises
     ------
     ValueError
-        If a coordinate is non-finite, outside the grid, or interpolation fails.
+        If a coordinate is non-finite or outside the grid, the contributing
+        tenors use different displacements, or interpolation fails.
 
     Examples
     --------
@@ -1764,11 +1669,12 @@ def get_cube_expiry_slice_vol_clamped(slice: VolCubeExpirySlice, tenor: float, s
     Returns
     -------
     float
-        Volatility in the grid's quote convention. Invalid non-finite inputs return NaN.
+        Interpolated annualized volatility in the stored quote convention.
 
-    Notes
-    -----
-    This function does not raise; invalid numeric inputs return NaN.
+    Raises
+    ------
+    ValueError
+        If a coordinate is non-finite or the contributing tenors use different displacements.
 
     Examples
     --------
@@ -2000,6 +1906,8 @@ def convert_atm_volatility(
     to_convention: _VolatilityConvention,
     forward_rate: float,
     time_to_expiry: float,
+    price_abs_tol: float,
+    price_rel_tol: float,
 ) -> float:
     """
     Convert an ATM volatility quote between normal, lognormal and shifted-lognormal conventions.
@@ -2012,7 +1920,7 @@ def convert_atm_volatility(
     vol : float
         Input volatility in the source convention: decimal Black vol for
         ``"lognormal"`` / shifted-lognormal, absolute vol in the forward's rate
-        units for ``"normal"`` (``0.0075`` = 75 bp on decimal rates). Positive.
+        units for ``"normal"`` (``0.0075`` = 75 bp on decimal rates). Nonnegative.
     from_convention : str or dict
         Convention *vol* is quoted in: ``"normal"`` (absolute/Bachelier vol),
         ``"lognormal"`` (decimal Black vol), or
@@ -2028,7 +1936,12 @@ def convert_atm_volatility(
         positive for lognormal conventions, ``forward + shift > 0`` for
         shifted ones.
     time_to_expiry : float
-        Time to expiry in years (non-negative); ``0`` returns ``vol`` unchanged.
+        Positive finite time to expiry in years.
+    price_abs_tol : float
+        Nonnegative absolute limit on repricing error in premium units.
+    price_rel_tol : float
+        Relative error limit strictly between zero and one. Repricing must
+        satisfy both the absolute and relative limits.
 
     Returns
     -------
@@ -2041,13 +1954,13 @@ def convert_atm_volatility(
         If ``vol`` / ``time_to_expiry`` / a convention is invalid, or the
         forward is outside the convention domain.
     RuntimeError
-        If the price-matching solver fails to converge.
+        If the converted premium cannot be represented.
 
     Examples
     --------
     >>> from finstack_quant.models.volatility import convert_atm_volatility
-    >>> ln = convert_atm_volatility(0.01, "normal", "lognormal", 0.05, 1.0)
-    >>> round(convert_atm_volatility(ln, "lognormal", "normal", 0.05, 1.0), 10)
+    >>> ln = convert_atm_volatility(0.01, "normal", "lognormal", 0.05, 1.0, 1e-12, 1e-9)
+    >>> round(convert_atm_volatility(ln, "lognormal", "normal", 0.05, 1.0, 1e-12, 1e-9), 10)
     0.01
     """
     ...
@@ -2077,7 +1990,7 @@ class LocalVolSurface:
     ...     quote_type="black_lognormal",
     ...     interpolation_mode="vol",
     ... )
-    >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 100.0])
+    >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 100.0], "flat")
     >>> local.grid_shape
     (2, 3)
     >>> round(local.value(0.75, 95.0), 10)
@@ -2190,7 +2103,9 @@ class LocalVolSurface:
         ...
 
     @staticmethod
-    def from_implied_vol(surface: VolSurface, forwards: list[float]) -> LocalVolSurface:
+    def from_implied_vol(
+        surface: VolSurface, forwards: list[float], wing_policy: Literal["strict", "flat"]
+    ) -> LocalVolSurface:
         """
         Extract pointwise Dupire diagnostics at the quoted tenors. Use calibrate for simulation.
 
@@ -2210,6 +2125,8 @@ class LocalVolSurface:
             Forward price of the underlying for each surface expiry, in strike
             units and in the order of ``surface.expiries``; finite and
             positive. For a flat carry, ``F(T) = S * exp((r - q) * T)``.
+        wing_policy : {"strict", "flat"}
+            Require every matched strike on the observed grid or extend each implied smile flat.
 
         Returns
         -------
@@ -2219,6 +2136,7 @@ class LocalVolSurface:
         Raises
         ------
         ValueError
+            If strict matching requires an unsupported strike or the policy is unknown.
             If the surface has fewer than two expiries or three strikes, does
             not use a strike axis, holds normal or displaced quotes, has a
             non-positive strike, ``forwards`` has the wrong length or a
@@ -2240,7 +2158,7 @@ class LocalVolSurface:
         ...     quote_type="black_lognormal",
         ...     interpolation_mode="vol",
         ... )
-        >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 101.0])
+        >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 101.0], "flat")
         >>> [round(vol, 10) for vol in local.local_vols]
         [0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
         """
@@ -2251,6 +2169,7 @@ class LocalVolSurface:
         surface: VolSurface,
         forwards: list[float],
         sigma_strikes: float,
+        wing_policy: Literal["strict", "flat"],
     ) -> LocalVolSurface:
         """
         Extract local volatility after Gaussian smoothing along the strike axis.
@@ -2269,6 +2188,8 @@ class LocalVolSurface:
         sigma_strikes : float
             Standard deviation of the Gaussian kernel in strike (price) units,
             non-negative. Zero disables smoothing.
+        wing_policy : {"strict", "flat"}
+            Require every matched strike on the observed grid or extend each implied smile flat.
 
         Returns
         -------
@@ -2279,6 +2200,7 @@ class LocalVolSurface:
         Raises
         ------
         ValueError
+            If strict matching requires an unsupported strike or the policy is unknown.
             If ``sigma_strikes`` is negative or non-finite, or for any error
             of :meth:`from_implied_vol` on the smoothed surface.
 
@@ -2295,7 +2217,7 @@ class LocalVolSurface:
         ...     quote_type="black_lognormal",
         ...     interpolation_mode="vol",
         ... )
-        >>> local = LocalVolSurface.from_implied_vol_smoothed(implied, [100.0, 101.0], 5.0)
+        >>> local = LocalVolSurface.from_implied_vol_smoothed(implied, [100.0, 101.0], 5.0, "flat")
         >>> round(local.value(1.0, 100.0), 10)
         0.2
         """
@@ -2553,7 +2475,8 @@ class SviParams:
 
     ``w(k) = a + b * (rho * (k - m) + sqrt((k - m)^2 + sigma^2))`` in
     log-moneyness ``k = ln(K / F)``. Construction validates the
-    Gatheral-Jacquier necessary no-arbitrage conditions.
+    nonnegative minimum and the wing bounds ``b(1−rho) <= 2`` and
+    ``b(1+rho) < 2``. These checks do not certify butterfly-free prices.
 
     Examples
     --------
@@ -2731,7 +2654,8 @@ class SviParams:
         Returns
         -------
         float
-            ``g(k)``; non-negative everywhere means butterfly-arbitrage-free.
+            Sampled ``g(k)``, or negative infinity when variance is nonpositive.
+            A negative value at positive variance indicates negative density.
             Does not raise.
         """
         ...

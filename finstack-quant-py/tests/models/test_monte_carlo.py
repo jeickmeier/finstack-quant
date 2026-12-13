@@ -9,8 +9,8 @@ import pytest
 
 from finstack_quant.models import HestonParams
 from finstack_quant.models.monte_carlo import (
-    Estimate,
     EuropeanPricer,
+    FiniteDiffEstimate,
     LrmGreeks,
     PathDependentPricer,
     PathSummary,
@@ -19,7 +19,7 @@ from finstack_quant.models.monte_carlo import (
     simulate_paths,
 )
 
-GreekFunction = Callable[..., Estimate]
+GreekFunction = Callable[..., FiniteDiffEstimate]
 
 
 _ONE_STEP = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
@@ -317,6 +317,25 @@ def test_simulate_paths_scheme_changes_the_paths_but_not_the_seeded_draws() -> N
         ({**_GBM_SPEC, "process": {"type": "variance_gamma"}}, "unknown variant"),
         ({**_GBM_SPEC, "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": -0.2}}, "sigma"),
         ({**_GBM_SPEC, "initial_state": [-100.0]}, "initial"),
+        (
+            {
+                **_GBM_SPEC,
+                "process": {
+                    "type": "gbm_with_dividends",
+                    "params": {"r": 0.05, "q": 0.0, "sigma": 0.2},
+                    "dividends": [[0.0, {"cash": 1.0}]],
+                },
+            },
+            "Dividend time",
+        ),
+        (
+            {
+                **_GBM_SPEC,
+                "process": {"type": "multi_gbm", "assets": [{"r": 0.05, "q": 0.0, "sigma": 0.2}] * 2},
+                "initial_state": [100.0, 0.0],
+            },
+            "strictly positive",
+        ),
         ({**_GBM_SPEC, "initial_state": [100.0, 1.0]}, "initial_state"),
         ({**_GBM_SPEC, "num_paths": 0}, "num_paths"),
         (
@@ -403,6 +422,26 @@ _CALL = {
 }
 
 
+def test_gbm_preserves_integrated_variance_at_short_expiry() -> None:
+    pricer = EuropeanPricer(512, 42, use_parallel=False)
+    base = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 1.0}
+    ordinary = pricer.price_gbm(base, _ONE_STEP)
+    scaled = {**base, "volatility": 1e155, "time_to_expiry": 1e-310}
+    short = pricer.price_gbm(scaled, {**_ONE_STEP, "expiry": 1e-310})
+    assert short.mean.amount == pytest.approx(ordinary.mean.amount, rel=1e-12)
+
+
+def test_asian_flat_geometric_and_signed_historical_fixings() -> None:
+    pricer = PathDependentPricer(2, 42, use_parallel=False)
+    base = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 0.0}
+    fixed = {**base, "spot": 1e16, "strike": 1e16}
+    tied = {**_MONTHLY, "averaging": "geometric", "history": [1e16]}
+    assert pricer.price_asian(fixed, tied).mean.amount == 0.0
+    observed = {**_MONTHLY, "fixings": [], "history": [1e16, 1.0, -1e16]}
+    price = pricer.price_asian({**base, "strike": 0.2}, observed)
+    assert price.mean.amount == pytest.approx(1 / 3 - 0.2)
+
+
 def test_lrm_streams_more_than_four_million_grid_points() -> None:
     settings = {**_MONTHLY, "time_grid": {**_ONE_STEP, "num_steps": 40}}
     greeks = PathDependentPricer(100_001).price_with_lrm_greeks(_CALL, settings)
@@ -442,6 +481,7 @@ def test_asian_schedule_duplicates_and_history(averaging: str) -> None:
     assert greeks.price.mean.amount == pytest.approx(pricer.price_asian(_CALL, settings).mean.amount)
     assert greeks.price.num_paths == greeks.delta.num_paths == greeks.vega.num_paths == 500
     assert greeks.price.num_simulated_paths == 1000
+    assert greeks.price.sampling == {"type": "antithetic"}
 
 
 def test_mc_requires_matching_grid_and_explicit_fixings() -> None:
@@ -455,10 +495,72 @@ def test_mc_requires_matching_grid_and_explicit_fixings() -> None:
                 price(_CALL, {k: v for k, v in _MONTHLY.items() if k != key})
         with pytest.raises(ValueError, match="expiry"):
             price(_CALL, {**_MONTHLY, "time_grid": short_grid})
+
+
+def test_mc_relative_stderr_handles_zero_and_small_means() -> None:
+    pricer = EuropeanPricer(128, seed=17)
+    zero = pricer.price_gbm({**_CALL, "spot": 1.0, "volatility": 0.0}, _ONE_STEP)
+    assert zero.sampling == {"type": "independent"}
+    assert zero.relative_stderr() is None
+    assert zero.stderr == zero.ci_lower.amount == zero.ci_upper.amount == 0
+    assert type(zero).from_json(zero.to_json()).relative_stderr() is None
+    small = pricer.price_gbm({**_CALL, "spot": 1e-11, "strike": 1e-11}, _ONE_STEP)
+    assert 0 < small.mean.amount < 1e-10
+    assert small.relative_stderr() == pytest.approx(small.stderr / small.mean.amount)
+
+
+@pytest.mark.parametrize("construction", ["chronological", "brownian_bridge"])
+def test_sobol_profile_and_replicate_spread(construction: str) -> None:
+    profile = {"replicates": 3, "points_per_replicate": 4, "construction": construction, "seed": "18446744073709551615"}
+    pricer = PathDependentPricer(sobol=profile)
+    assert pricer.num_paths == 12
+    assert pricer.sobol == profile
+    assert not pricer.use_parallel
+    assert not pricer.antithetic
+    result = pricer.price_asian(_CALL, _MONTHLY)
+    assert result.num_paths == 3
+    assert result.num_simulated_paths == 12
+    assert result.stderr is result.ci_lower is result.ci_upper is result.std_dev is result.relative_stderr() is None
+    assert result.sampling["type"] == "sobol"
+    assert result.sampling["profile"] == profile
+    assert result.sampling["use_parallel"] is False
+    assert result.sampling["times"][-1] == 1.0
+    assert result.sampling["replicate_std_dev"] > 0
+    assert type(result).from_json(result.to_json()).to_json() == result.to_json()
+    assert result.to_json() == pricer.price_asian(_CALL, _MONTHLY).to_json()
     with pytest.raises(ValueError, match="Sobol"):
-        PathDependentPricer(512, use_sobol=True, use_parallel=False).price_with_lrm_greeks(_CALL, _MONTHLY)
+        pricer.price_with_lrm_greeks(_CALL, _MONTHLY)
     with pytest.raises(ValueError, match="Sobol"):
-        PathDependentPricer(512, use_brownian_bridge=True, use_sobol=False, use_parallel=False)
+        pricer.price_asian(_CALL, {**_MONTHLY, "time_grid": {**_ONE_STEP, "num_steps": 41}})
+    for key in profile:
+        with pytest.raises(ValueError, match=key):
+            PathDependentPricer(sobol={name: value for name, value in profile.items() if name != key})
+    for bad in ({"replicates": 1}, {"replicates": 17}, {"points_per_replicate": 3}, {"points_per_replicate": 2**22}):
+        with pytest.raises(ValueError, match="Sobol"):
+            PathDependentPricer(sobol={**profile, **bad})
+    for conflicts in ({"num_paths": 17}, {"seed": 7}, {"antithetic": True}, {"use_parallel": True}):
+        with pytest.raises(ValueError, match="Sobol"):
+            PathDependentPricer(sobol=profile, **conflicts)
+
+
+def test_sobol_restoration_rejects_inconsistent_inference() -> None:
+    profile = {"replicates": 2, "points_per_replicate": 1, "construction": "chronological", "seed": "0"}
+    pricer = PathDependentPricer(sobol=profile)
+    zero = pricer.price_asian({**_CALL, "spot": 1.0, "volatility": 0.0}, _MONTHLY)
+    assert zero.sampling["replicate_std_dev"] == 0.0
+    assert zero.stderr is zero.ci_lower is zero.ci_upper is None
+    result = pricer.price_asian(_CALL, _MONTHLY)
+    wire = json.loads(result.to_json())
+    for bad in ({"stderr": 0}, {"num_paths": 3}, {"num_simulated_paths": 3}):
+        with pytest.raises(ValueError, match="Sobol"):
+            type(result).from_json(json.dumps({**wire, **bad}))
+
+
+def test_money_estimate_rejects_unordered_retained_path_statistics() -> None:
+    result = EuropeanPricer(16).price_gbm(_CALL, _ONE_STEP)
+    wire = json.loads(result.to_json())
+    with pytest.raises(ValueError, match="distribution"):
+        type(result).from_json(json.dumps({**wire, "min": 4.0, "median": 3.0}))
 
 
 def test_mc_rejects_oversized_runs_before_building_the_grid() -> None:
@@ -486,20 +588,21 @@ def test_heston_params_feller_condition_includes_the_boundary() -> None:
     ],
 )
 @pytest.mark.parametrize(
-    ("spot", "bump_size", "message"),
+    ("spot", "bump_fraction", "message"),
     [
-        (0.0, 0.01, "initial_spot"),
+        (0.0, 0.01, "spot"),
         # A non-finite float has no JSON form, so the spec itself is rejected.
         (float("nan"), 0.01, "invalid GbmEuropeanFdSpec"),
-        (100.0, 0.0, "bump_size"),
+        (100.0, 0.0, "bump_fraction"),
         (100.0, float("inf"), "invalid GbmEuropeanFdSpec"),
-        (1e-8, 2.0, "central stencil"),
+        (1e-8, 2.0, "bump_fraction"),
+        (1e9, 1e-18, "collapsed"),
     ],
 )
 def test_finite_difference_greeks_map_invalid_stencils_to_value_error(
     greek: GreekFunction,
     spot: float,
-    bump_size: float,
+    bump_fraction: float,
     message: str,
 ) -> None:
     with pytest.raises(ValueError, match=message):
@@ -512,6 +615,59 @@ def test_finite_difference_greeks_map_invalid_stencils_to_value_error(
             "time_to_expiry": 1.0,
             "option_type": "call",
             "num_paths": 8,
-            "num_steps": 1,
-            "bump_size": bump_size,
+            "currency": "USD",
+            "seed": "42",
+            "antithetic": True,
+            "use_parallel": False,
+            "bump_fraction": bump_fraction,
         })
+
+
+def test_paired_finite_difference_geometry_uncertainty_and_work() -> None:
+    spec = {
+        "spot": float(2**52),
+        "strike": 1.0,
+        "rate": 0.0,
+        "dividend_yield": 0.0,
+        "volatility": 0.0,
+        "time_to_expiry": 1.0,
+        "option_type": "call",
+        "currency": "EUR",
+        "seed": str(2**64 - 1),
+        "num_paths": 3,
+        "antithetic": True,
+        "use_parallel": False,
+        "bump_fraction": 5 * 2.0**-55,
+    }
+    delta, gamma = finite_diff_delta(spec), finite_diff_gamma(spec)
+    assert delta.grid == [0.0, 1.0]
+    assert (delta.down_width, delta.up_width) == (0.5, 1.0)
+    assert delta.ci_95 == (1.0, 1.0)
+    assert gamma.ci_95 == (0.0, 0.0)
+    assert (delta.unit, gamma.unit) == ("currency_per_spot", "currency_per_spot_squared")
+    assert (delta.currency, delta.seed) == ("EUR", 2**64 - 1)
+    assert (delta.num_paths, delta.num_simulated_paths) == (3, 6)
+    assert (delta.num_valuations, gamma.num_valuations) == (12, 18)
+    assert FiniteDiffEstimate.from_json(gamma.to_json()).to_json() == gamma.to_json()
+    payload = json.loads(gamma.to_json())
+    assert payload["seed"] == spec["seed"]
+    with pytest.raises(ValueError, match="work counts"):
+        FiniteDiffEstimate.from_json(json.dumps(payload | {"num_valuations": 6}))
+    for invalid in (
+        {"std_dev": 1.0, "stderr": 1.0, "ci_95": [-1.0, 1.0]},
+        {"std_dev": 3**0.5, "stderr": 1.0, "ci_95": [-42.0, 42.0]},
+    ):
+        with pytest.raises(ValueError, match="uncertainty"):
+            FiniteDiffEstimate.from_json(json.dumps(payload | invalid))
+    for invalid, reason in [
+        ({"num_steps": 100_000_000, "num_paths": 1}, "num_steps"),
+        ({"num_steps": 1}, "num_steps"),
+        ({"num_paths": 1}, "num_paths"),
+        ({"strike": 0.0}, "strike"),
+        ({"bump_fraction": 1.0}, "bump_fraction"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            finite_diff_delta(spec | invalid)
+    for field in ("bump_fraction", "currency", "num_paths", "seed", "use_parallel", "antithetic"):
+        with pytest.raises(ValueError, match=field):
+            finite_diff_gamma({k: v for k, v in spec.items() if k != field})

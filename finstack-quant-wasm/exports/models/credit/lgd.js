@@ -22,5 +22,6 @@ export const lgd = {
   EadCalculator: wasm.EadCalculator,
   seniorityCalibrationIds: wasm.seniorityCalibrationIds,
   seniorityRecoveryStats: wasm.seniorityRecoveryStats,
+  collateralPiece: wasm.collateralPiece,
   collateralPieceLiquidationValue: wasm.collateralPieceLiquidationValue,
 };

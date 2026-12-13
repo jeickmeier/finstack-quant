@@ -369,6 +369,10 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         0.25,
         0.12,
     ));
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.025, 0.35));
     deal.credit_model.correlation_structure =

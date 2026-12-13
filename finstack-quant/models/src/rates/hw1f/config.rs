@@ -19,8 +19,8 @@ pub struct Hw1fMcConfig {
     pub seed: u64,
     /// Whether to pair each estimator with its sign-flipped mirror path.
     pub antithetic: bool,
-    /// Minimum number of simulation sub-steps between two consecutive
-    /// observation/coupon dates. Ensures accurate short-rate dynamics.
+    /// Minimum subdivisions between critical dates for the discretized LMM
+    /// swaption engine. Exact Hull-White transitions use explicit knots only.
     pub min_steps_between_events: usize,
     /// Polynomial basis degree for LSMC regression (only used by
     /// [`crate::rates::hw1f::Hw1fLsmcPricer`]; see [`crate::rates::hw1f::ShortRateBasis`]).

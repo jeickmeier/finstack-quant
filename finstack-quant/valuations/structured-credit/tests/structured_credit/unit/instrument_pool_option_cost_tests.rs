@@ -181,6 +181,10 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         },
         0.25,
     );
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
     let market = market()
@@ -245,7 +249,8 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     let pool_se =
         (paths.iter().map(|x| (x - pool_mean).powi(2)).sum::<f64>() / (n - 1.0) / n).sqrt();
     let standalone_mean = standalone.mean.amount();
-    let tolerance = 3.0 * (pool_se.powi(2) + standalone.stderr.powi(2)).sqrt();
+    let tolerance =
+        3.0 * (pool_se.powi(2) + standalone.stderr.expect("standard error").powi(2)).sqrt();
     assert!(
         standalone_mean < 0.0 && pool_mean < 0.0,
         "both costs are negative under widening: pool {pool_mean}, standalone {standalone_mean}"
@@ -254,7 +259,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
         (pool_mean - standalone_mean).abs() <= tolerance,
         "pool {pool_mean} (se {pool_se}) vs standalone {standalone_mean} (se {}) differ by more \
          than {tolerance}",
-        standalone.stderr
+        standalone.stderr.expect("standard error")
     );
 }
 
@@ -285,6 +290,10 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
                 tranche.coupon = RateSpec::Fixed { rate: 0.01 };
             }
         }
+        deal.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
         deal

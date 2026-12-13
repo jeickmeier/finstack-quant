@@ -165,35 +165,21 @@ impl Solver2D {
     ///
     /// # Errors
     ///
-    /// - [`Error::Validation`] if `maturity <= 0`, the stepper has zero time
-    ///   steps, a [`BoundaryCondition::Degenerate`] edge cannot be imposed, or
-    ///   a step width is non-positive.
-    /// - [`Error::Internal`] if a Modified Craig-Sneyd ADI tridiagonal solve
-    ///   hits a degenerate pivot.
+    /// - [`Error::Validation`] for an invalid or oversized time grid (see
+    ///   [`McsStepper::time_levels`]) or an unsupported [`BoundaryCondition::Degenerate`] edge.
+    /// - [`Error::Internal`] on time-grid allocation failure or a degenerate pivot.
     pub fn solve<P: PdeProblem2D + ?Sized>(
         &self,
         problem: &P,
         maturity: f64,
     ) -> Result<PdeSolution2D> {
-        if !maturity.is_finite() || maturity <= 0.0 {
-            return Err(Error::Validation(format!(
-                "PDE solve requires a strictly positive maturity, got {maturity:e}"
-            )));
-        }
-        let n_steps = self.stepper.n_steps();
-        if n_steps == 0 {
-            return Err(Error::Validation(
-                "PDE solve requires at least one time step, got n_steps = 0".into(),
-            ));
-        }
-
+        let levels = self.stepper.time_levels(maturity)?;
         validate_degenerate_edges(problem, &self.grid, maturity)?;
 
         let ratios = GridRatios2D::new(&self.grid);
         let (mut u_full, mut u_int) =
             terminal_state_with_ratios(problem, &self.grid, &ratios, maturity);
 
-        let levels = self.stepper.time_levels(maturity);
         let mut buffers = AdiWorkBuffers::for_problem(problem, &self.grid);
         let mut cache = StepCache2D::for_solve(problem, &self.grid, &ratios, levels[0]);
         let mut ctx = StepContext2D {
@@ -202,12 +188,12 @@ impl Solver2D {
             cache: Some(&mut cache),
         };
 
-        for step in 0..n_steps {
+        for (step, times) in levels.windows(2).enumerate() {
             self.stepper.step_with_context(
                 problem,
                 &self.grid,
                 (&mut u_full, &mut u_int),
-                (levels[step], levels[step + 1]),
+                (times[0], times[1]),
                 step,
                 &mut ctx,
             )?;
@@ -674,6 +660,15 @@ mod tests {
             ),
             "negative maturity must be rejected"
         );
+
+        let oversized = Solver2D::new(
+            Grid2D::new(gx.clone(), gy.clone()),
+            McsStepper::new(64_000_000),
+        );
+        assert!(matches!(
+            oversized.solve(&Heat2D, 1.0),
+            Err(Error::Validation(_))
+        ));
 
         let zero_step_solver = Solver2D::new(Grid2D::new(gx, gy), McsStepper::new(0));
         assert!(

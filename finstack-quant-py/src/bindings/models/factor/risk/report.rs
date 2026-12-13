@@ -8,6 +8,7 @@ use finstack_quant_factor::risk::{
 use super::budget::PyRiskBudgetResult;
 use super::contributions::PyPositionRiskDecomposition;
 use super::stress::PyStressAttribution;
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -45,22 +46,21 @@ impl PyPositionRiskSource {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource.parametric")]
     #[staticmethod]
     #[pyo3(signature = (weights, covariance, *, compute_incremental=false))]
-    fn parametric(weights: Vec<f64>, covariance: Vec<Vec<f64>>, compute_incremental: bool) -> Self {
-        Self {
-            inner: PositionRiskSource::Parametric {
-                weights,
-                covariance,
-                compute_incremental,
-            },
-        }
+    fn parametric(
+        weights: Vec<f64>,
+        covariance: Vec<Vec<f64>>,
+        compute_incremental: bool,
+    ) -> PyResult<Self> {
+        let inner = PositionRiskSource::parametric(weights, covariance, compute_incremental)
+            .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource.historical")]
     #[staticmethod]
-    fn historical(pnls: Vec<Vec<f64>>) -> Self {
-        Self {
-            inner: PositionRiskSource::Historical { pnls },
-        }
+    fn historical(pnls: Vec<Vec<f64>>) -> PyResult<Self> {
+        let inner = PositionRiskSource::historical(pnls).map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 
@@ -86,21 +86,20 @@ crate::bindings::macros::wire_methods!(
 
 py_getters!(PyPositionRiskBudget("PositionRiskBudget", module = "finstack_quant.models.factor.risk._report") |s| {
     targets -> Vec<f64> = s.inner.targets.clone();
-    utilization_threshold -> Option<f64> = s.inner.utilization_threshold;
+    utilization_threshold -> f64 = s.inner.utilization_threshold;
 });
 
 #[pymethods]
 impl PyPositionRiskBudget {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskBudget.__init__")]
     #[new]
-    #[pyo3(signature = (targets, *, utilization_threshold=None))]
-    fn new(targets: Vec<f64>, utilization_threshold: Option<f64>) -> Self {
-        Self {
-            inner: PositionRiskBudget {
-                targets,
-                utilization_threshold,
-            },
-        }
+    #[pyo3(signature = (targets, *, utilization_threshold))]
+    fn new(
+        targets: Vec<f64>,
+        #[pyo3(from_py_with = real)] utilization_threshold: f64,
+    ) -> PyResult<Self> {
+        let inner = PositionRiskBudget::new(targets, utilization_threshold).map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 
@@ -128,7 +127,7 @@ py_getters!(PyPositionRiskRequest("PositionRiskRequest", module = "finstack_quan
     source -> PyPositionRiskSource = PyPositionRiskSource {
         inner: s.inner.source.clone(),
     };
-    confidence -> Option<f64> = s.inner.confidence;
+    confidence -> f64 = s.inner.confidence;
     budget -> Option<PyPositionRiskBudget> = s
         .inner
         .budget
@@ -140,21 +139,21 @@ py_getters!(PyPositionRiskRequest("PositionRiskRequest", module = "finstack_quan
 impl PyPositionRiskRequest {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskRequest.__init__")]
     #[new]
-    #[pyo3(signature = (position_ids, source, *, confidence=None, budget=None))]
+    #[pyo3(signature = (position_ids, source, *, confidence, budget=None))]
     fn new(
         position_ids: Vec<String>,
         source: &PyPositionRiskSource,
-        confidence: Option<f64>,
+        confidence: f64,
         budget: Option<&PyPositionRiskBudget>,
-    ) -> Self {
-        Self {
-            inner: PositionRiskRequest {
-                position_ids,
-                source: source.inner.clone(),
-                confidence,
-                budget: budget.map(|budget| budget.inner.clone()),
-            },
-        }
+    ) -> PyResult<Self> {
+        let inner = PositionRiskRequest::new(
+            position_ids,
+            source.inner.clone(),
+            confidence,
+            budget.map(|budget| budget.inner.clone()),
+        )
+        .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 

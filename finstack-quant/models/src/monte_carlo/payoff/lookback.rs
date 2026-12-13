@@ -232,10 +232,12 @@ impl Lookback {
     ///
     /// * `monitoring` - `Continuous { start_step }` observes every event step
     ///   from `start_step`; `Discrete { observation_steps }` observes only the
-    ///   listed contractual observation steps (sorted and deduplicated on setup).
+    ///   listed contractual observations in strictly increasing step order.
+    ///   An empty list requires a finite historical extremum and means
+    ///   that all observations occurred before the simulation started.
     #[must_use]
     pub fn with_monitoring(mut self, monitoring: BarrierMonitoring) -> Self {
-        self.monitoring = monitoring.normalized();
+        self.monitoring = monitoring;
         self.bridge = None;
         self
     }
@@ -265,6 +267,14 @@ impl Lookback {
 }
 
 impl Payoff for Lookback {
+    fn validate_events(
+        &self,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        self.monitoring
+            .validate(self.maturity_step, grid, self.initial_extreme.is_finite())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.bridge.is_none() && self.maturity_step > 0 && !self.monitoring.observes(0)
     }
@@ -417,10 +427,12 @@ impl FloatingStrikeLookback {
     ///
     /// * `monitoring` - `Continuous { start_step }` observes every event step
     ///   from `start_step`; `Discrete { observation_steps }` observes only the
-    ///   listed contractual observation steps (sorted and deduplicated on setup).
+    ///   listed contractual observations in strictly increasing step order.
+    ///   An empty list requires a finite historical extremum and means
+    ///   that all observations occurred before the simulation started.
     #[must_use]
     pub fn with_monitoring(mut self, monitoring: BarrierMonitoring) -> Self {
-        self.monitoring = monitoring.normalized();
+        self.monitoring = monitoring;
         self.bridge = None;
         self
     }
@@ -450,6 +462,14 @@ impl FloatingStrikeLookback {
 }
 
 impl Payoff for FloatingStrikeLookback {
+    fn validate_events(
+        &self,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        self.monitoring
+            .validate(self.maturity_step, grid, self.initial_extreme.is_finite())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.bridge.is_none() && self.maturity_step > 0 && !self.monitoring.observes(0)
     }
@@ -860,6 +880,60 @@ mod tests {
     }
 
     #[test]
+    fn lookbacks_reject_missing_and_out_of_range_observations_before_execution() {
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        let grid = TimeGrid::uniform(1.0, 3).expect("grid");
+        for schedule in [
+            BarrierMonitoring::Continuous { start_step: 3 },
+            BarrierMonitoring::Discrete {
+                observation_steps: vec![],
+            },
+            BarrierMonitoring::Discrete {
+                observation_steps: vec![0, 3],
+            },
+            BarrierMonitoring::Discrete {
+                observation_steps: vec![2, 1],
+            },
+        ] {
+            let fixed =
+                Lookback::new(OptionType::Call, 100.0, 1.0, 2).with_monitoring(schedule.clone());
+            let floating =
+                FloatingStrikeLookback::new(OptionType::Call, 1.0, 2).with_monitoring(schedule);
+            assert!(fixed.validate_events(&grid).is_err());
+            assert!(floating.validate_events(&grid).is_err());
+        }
+    }
+
+    #[test]
+    fn completed_lookback_monitoring_requires_history_and_still_settles_at_maturity() {
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        let grid = TimeGrid::uniform(1.0, 1).expect("grid");
+        let completed = BarrierMonitoring::Discrete {
+            observation_steps: vec![],
+        };
+        let mut fixed = Lookback::with_initial_extremum(OptionType::Call, 100.0, 1.0, 1, 120.0)
+            .with_monitoring(completed.clone());
+        fixed.validate_events(&grid).expect("historical maximum");
+        fixed.on_event(&mut create_state(1, 150.0)).expect("settle");
+        assert_eq!(fixed.value(Currency::USD).expect("fixed").amount(), 20.0);
+        let mut floating =
+            FloatingStrikeLookback::with_initial_extremum(OptionType::Call, 1.0, 1, 80.0)
+                .with_monitoring(completed.clone());
+        floating.validate_events(&grid).expect("historical minimum");
+        floating
+            .on_event(&mut create_state(1, 150.0))
+            .expect("settle");
+        assert_eq!(
+            floating.value(Currency::USD).expect("floating").amount(),
+            70.0
+        );
+        let missing_terminal =
+            FloatingStrikeLookback::with_initial_extremum(OptionType::Call, 1.0, 2, 80.0)
+                .with_monitoring(completed);
+        assert!(missing_terminal.validate_events(&grid).is_err());
+    }
+
+    #[test]
     fn discrete_monitoring_ignores_unobserved_steps() {
         // Path 100 -> 150 (step 1, unobserved) -> 110 (step 2, observed).
         let path = [(0, 100.0), (1, 150.0), (2, 110.0)];
@@ -1073,7 +1147,7 @@ mod tests {
                 for (result, reference) in
                     [(&fixed, fixed_reference), (&floating, floating_reference)]
                 {
-                    let half_width = 2.5758293035489004 * result.stderr;
+                    let half_width = 2.5758293035489004 * result.stderr.unwrap();
                     assert!(
                         half_width < budget,
                         "steps={steps}, seed={seed}, 99% half-width={half_width}"
@@ -1082,7 +1156,7 @@ mod tests {
                         (result.mean.amount() - reference).abs() < budget,
                         "steps={steps}, seed={seed}, value={}, reference={reference}, stderr={}",
                         result.mean.amount(),
-                        result.stderr
+                        result.stderr.unwrap()
                     );
                 }
                 fixed_values.push(fixed.mean.amount());

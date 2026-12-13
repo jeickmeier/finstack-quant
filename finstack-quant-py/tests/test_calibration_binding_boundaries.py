@@ -349,18 +349,14 @@ def test_typed_quotes_expose_fields_and_reject_invalid_inputs() -> None:
 
 def _overlap_checks(forwards: list[float]) -> "ArbitrageCheckConfig":
     return {
-        "check_butterfly": False,
-        "check_calendar_spread": True,
-        "check_local_vol_density": False,
-        "calendar_probe_scope": "common_overlap",
         "forward_prices": forwards,
-        "tolerance": 1e-8,
+        "total_variance_abs_tol": 1e-8,
     }
 
 
 def test_model_surface_checks_distinguish_findings_from_invalid_inputs() -> None:
     clean = _surface([[0.205, 0.20, 0.205], [0.215, 0.21, 0.215]])
-    config = _overlap_checks([100.0, 100.0]) | {"check_call_price_spreads": True}
+    config = _overlap_checks([100.0, 100.0]) | {"price_abs_tol": 1e-8}
     assert check_surface(clean, config).status == "passed"
 
     inverted = _surface([[0.30, 0.30, 0.30], [0.10, 0.10, 0.10]])
@@ -368,9 +364,6 @@ def test_model_surface_checks_distinguish_findings_from_invalid_inputs() -> None
     assert report.status == "failed"
     assert report.counts_by_type["calendar_spread"] > 0
     bounds = {
-        "check_butterfly": False,
-        "check_calendar_spread": False,
-        "check_local_vol_density": False,
         "max_volatility": 0.1,
     }
     assert check_surface(clean, bounds).counts_by_type == {"volatility_bounds": 6}
@@ -517,14 +510,14 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
         interpolation_mode="vol",
     )
     assert check_surface(surface, _overlap_checks([100.0, 100.0])).status == "passed"
-    point_only = check_surface(surface, _overlap_checks([100.0, 200.0]) | {"tolerance": 0.09})
+    point_only = check_surface(surface, _overlap_checks([100.0, 200.0]) | {"total_variance_abs_tol": 0.09})
     assert point_only.status == "incomplete"
     assert len(point_only.calendar_coverage_gaps) == 1
     drift = _overlap_checks([100.0, 150.0])
     report = check_surface(surface, drift)
     assert report.status == "failed"
     assert report.counts_by_type["calendar_spread"] > 0
-    assert check_surface(surface, drift | {"tolerance": 0.09}).status == "passed"
+    assert check_surface(surface, drift | {"total_variance_abs_tol": 0.09}).status == "passed"
 
 
 def test_calibration_params_objects_take_python_dates() -> None:

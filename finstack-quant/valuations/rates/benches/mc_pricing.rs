@@ -163,13 +163,9 @@ fn capture_result(
                         .expect("capture base grid")
                 }
                 None => {
-                    build_event_aligned_grid(
-                        &exercise_times,
-                        horizon,
-                        config.mc.min_steps_between_events,
-                    )
-                    .expect("capture event grid")
-                    .0
+                    build_event_aligned_grid(&exercise_times, horizon, &[])
+                        .expect("capture event grid")
+                        .0
                 }
             };
             grid.times().to_vec()
@@ -194,7 +190,7 @@ fn capture_result(
             .map(|event| {
                 times
                     .iter()
-                    .position(|node| (node - event).abs() < 1e-10)
+                    .position(|node| node.to_bits() == event.to_bits())
                     .expect("capture contractual exercise node")
             })
             .collect();

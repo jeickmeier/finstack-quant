@@ -451,9 +451,9 @@ impl Bond {
     /// `MertonMcResult` without the valuation envelope.
     ///
     /// Extracts the coupon rate from the bond's `CashflowSpec` and drives the
-    /// simulation from the bond's own remaining coupon dates and accrual
-    /// fractions (on the coupon day-count clock, with the ACT/ACT (ICMA)
-    /// quasi-coupon context where needed). The full next coupon is paid, so
+    /// simulation on ACT/365F with the remaining coupon dates as exact knots.
+    /// Accrual fractions keep the contract's coupon day count and any required
+    /// ACT/ACT (ICMA) quasi-coupon context. The full next coupon is paid, so
     /// `dirty_price_pct` is the simulated PV and `clean_price_pct` subtracts
     /// the accrued interest at `as_of`.
     ///

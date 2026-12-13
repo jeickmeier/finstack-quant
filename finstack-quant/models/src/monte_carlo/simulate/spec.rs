@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 
 /// Upper bound on stored scalars: every path's states plus the shared time
 /// grids. Checked before the time grid or any path buffer is allocated.
-pub(crate) const MAX_STORED_VALUES: usize = 64_000_000;
+pub(crate) const MAX_STORED_VALUES: usize =
+    finstack_quant_core::math::MAX_WORKSPACE_BYTES / size_of::<f64>();
 
 /// Stochastic process to simulate, with its parameters.
 ///

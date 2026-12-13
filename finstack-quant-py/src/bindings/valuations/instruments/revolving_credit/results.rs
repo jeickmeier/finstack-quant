@@ -29,16 +29,21 @@ crate::bindings::macros::wire_methods!(
 impl PyEnhancedMonteCarloResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.pv_ci_95")]
     #[getter]
-    fn pv_ci_95(&self) -> (PyMoney, PyMoney) {
-        let (low, high) = self.inner.mc_result.estimate.ci_95;
-        (PyMoney::from_inner(low), PyMoney::from_inner(high))
+    fn pv_ci_95(&self) -> Option<(PyMoney, PyMoney)> {
+        self.inner
+            .mc_result
+            .estimate
+            .ci_95
+            .map(|(low, high)| (PyMoney::from_inner(low), PyMoney::from_inner(high)))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.draw_option_cost_ci_95")]
     #[getter]
-    fn draw_option_cost_ci_95(&self) -> (PyMoney, PyMoney) {
-        let (low, high) = self.inner.draw_option_cost.ci_95;
-        (PyMoney::from_inner(low), PyMoney::from_inner(high))
+    fn draw_option_cost_ci_95(&self) -> Option<(PyMoney, PyMoney)> {
+        self.inner
+            .draw_option_cost
+            .ci_95
+            .map(|(low, high)| (PyMoney::from_inner(low), PyMoney::from_inner(high)))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.results", "EnhancedMonteCarloResult.path_pvs")]
@@ -120,7 +125,7 @@ crate::bindings::macros::tabular_methods!(
 crate::bindings::macros::py_getters!(PyEnhancedMonteCarloResult("EnhancedMonteCarloResult", module = "finstack_quant.valuations.instruments._revolving_credit.results") |s| {
     pv -> PyMoney = PyMoney::from_inner(s.inner.mc_result.estimate.mean);
 
-    pv_std_error -> f64 = s.inner.mc_result.estimate.stderr;
+    pv_std_error -> Option<f64> = s.inner.mc_result.estimate.stderr;
 
     num_paths -> usize = s.inner.mc_result.estimate.num_paths;
 
@@ -128,5 +133,5 @@ crate::bindings::macros::py_getters!(PyEnhancedMonteCarloResult("EnhancedMonteCa
 
     draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost.mean);
 
-    draw_option_cost_std_error -> f64 = s.inner.draw_option_cost.stderr;
+    draw_option_cost_std_error -> Option<f64> = s.inner.draw_option_cost.stderr;
 });

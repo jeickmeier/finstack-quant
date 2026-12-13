@@ -53,6 +53,10 @@ pub const CREDIT_GENERIC_FACTOR_ID: &str = "credit::generic";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditHierarchicalConfig {
+    /// Finite nonnegative year fraction already applied to the systematic
+    /// covariance. Portfolio risk applies it once to annual issuer variance.
+    #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
+    pub horizon_years: f64,
     /// Dependency filter; defaults to "any credit-curve dependency".
     #[serde(default)]
     pub dependency_filter: DependencyFilter,
@@ -519,6 +523,7 @@ mod tests {
     fn matcher_with_one_issuer() -> CreditHierarchicalMatcher {
         let row = issuer_row("ISSUER-A", 0.9, vec![0.85, 0.8, 0.75], three_level_tags());
         CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter {
                 dependency_type: Some(DependencyType::Credit),
                 curve_type: None,
@@ -607,6 +612,7 @@ mod tests {
     fn require_issuer_id_rejects_missing_issuer_meta() {
         let row = issuer_row("ISSUER-A", 0.9, vec![0.85, 0.8, 0.75], three_level_tags());
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter {
                 dependency_type: Some(DependencyType::Credit),
                 curve_type: None,
@@ -679,6 +685,7 @@ mod tests {
         tags.remove("region"); // Known issuer, but tagged for only level 0.
         let row = issuer_row("ISSUER-MISSING", 1.0, vec![1.0, 1.0, 1.0], tags);
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![row],
@@ -709,6 +716,7 @@ mod tests {
         let row_a = issuer_row("ISSUER-A", 0.9, vec![0.85, 0.8, 0.75], three_level_tags());
         let row_z = issuer_row("ISSUER-Z", 1.1, vec![1.0, 1.0, 1.0], three_level_tags());
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![row_z, row_a],
@@ -736,6 +744,7 @@ mod tests {
         // Two betas for a three-level hierarchy.
         let row = issuer_row("ISSUER-SHORT", 0.9, vec![0.85, 0.8], three_level_tags());
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![row],
@@ -768,6 +777,7 @@ mod tests {
     #[test]
     fn unknown_issuer_with_partial_tags_errors_instead_of_truncating() {
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![],
@@ -811,6 +821,7 @@ mod tests {
         // Level 1 folded (β = 0.0).
         let row = issuer_row("ISSUER-F", 0.9, vec![0.85, 0.0, 0.75], three_level_tags());
         let config = CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![row],
@@ -846,6 +857,7 @@ mod tests {
     fn credit_hierarchical_matcher_treats_unknown_issuer_as_bucket_only_when_tags_exist() {
         // Configure with NO known issuers; all matches must come from instrument tags.
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: vec![],
@@ -905,6 +917,7 @@ mod tests {
 
         let row = issuer_row("ISS-X", 1.0, vec![1.0, 1.0], tags);
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: spec,
             issuer_betas: vec![row],
@@ -929,6 +942,7 @@ mod tests {
     fn enumerate_factor_ids_returns_pc_and_all_buckets() {
         let row = issuer_row("ISSUER-A", 0.9, vec![0.85, 0.8, 0.75], three_level_tags());
         let config = CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter {
                 dependency_type: Some(DependencyType::Credit),
                 curve_type: None,
@@ -960,6 +974,7 @@ mod tests {
             ));
         }
         let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: three_level_spec(),
             issuer_betas: rows,
@@ -977,6 +992,7 @@ mod tests {
     #[test]
     fn credit_hierarchical_config_serde_roundtrip() {
         let config = CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter {
                 dependency_type: Some(DependencyType::Credit),
                 curve_type: None,

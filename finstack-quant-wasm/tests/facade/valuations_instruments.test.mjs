@@ -234,6 +234,11 @@ test('RevolvingCredit.priceWithPaths keeps every simulated path of a stochastic 
   const result = facility.priceWithPaths(FLAT_MARKET, '2024-01-15');
   assert.equal(result.path_results.length, 8);
   assert.equal(result.mc_result.estimate.num_simulated_paths, 8);
+  for (const estimate of [result.mc_result.estimate, result.draw_option_cost]) {
+    assert.equal(estimate.sampling.type, 'independent');
+    assert.ok(Number.isFinite(estimate.stderr));
+    assert.equal(estimate.ci_95.length, 2);
+  }
   assert.equal(result.draw_option_cost.mean.currency, 'USD');
   assert.ok(
     result.path_results.every((path) => Number.isFinite(Number(path.draw_option_cost.amount)))

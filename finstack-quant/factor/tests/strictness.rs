@@ -144,7 +144,8 @@ fn closed_risk_wires_reject_unknown_fields() {
 
     let stress = json!({
         "var_threshold": -1.0,
-        "n_tail_scenarios": 1,
+        "n_tail_scenarios": 2,
+        "tail_mass": 2.0,
         "position_ids": ["A"],
         "position_contributions": [{
             "position_id": "A",
@@ -154,6 +155,12 @@ fn closed_risk_wires_reject_unknown_fields() {
         }],
         "tail_scenarios": [{
             "scenario_index": 0,
+            "weight": 1.0,
+            "portfolio_pnl": -1.0,
+            "position_pnls": [-1.0]
+        }, {
+            "scenario_index": 1,
+            "weight": 1.0,
             "portfolio_pnl": -1.0,
             "position_pnls": [-1.0]
         }]

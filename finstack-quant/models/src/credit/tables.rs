@@ -207,41 +207,49 @@ impl MertonModel {
 }
 
 impl ExchangeOfferAnalysis {
-    /// Export the exchange offer NPV, sweetener, breakeven recovery, and recommendation as a single-row table.
+    /// Export one comparison with exact decimal amount strings and a common currency.
     ///
     /// # Errors
     ///
-    /// Returns an error if the exchange type label cannot be serialized or table validation fails.
+    /// Returns an error for an invalid exchange label or table.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let exchange_type = serde_label(&self.exchange_type)?;
+        let offer = &self.offer;
+        let text = |name: &str, value: String| {
+            TableColumn::new(name, TableColumnData::String(vec![value]))
+        };
+        let amount = |name: &str, value: finstack_quant_core::money::Money| {
+            text(name, value.amount_decimal().to_string())
+        };
         TableEnvelope::new(
             vec![
+                text("position_id", offer.position_id.clone()),
                 TableColumn::new(
-                    "exchange_type",
-                    TableColumnData::String(vec![exchange_type]),
+                    "valuation_date",
+                    TableColumnData::Date(vec![offer.valuation_date]),
                 ),
-                TableColumn::new("old_npv", TableColumnData::Float64(vec![self.old_npv])),
-                TableColumn::new("new_npv", TableColumnData::Float64(vec![self.new_npv])),
+                text("exchange_type", serde_label(&offer.exchange_type)?),
+                text("currency", offer.holdout_pv.currency().to_string()),
+                amount("holdout_pv", offer.holdout_pv),
+                amount("replacement_claims_pv", offer.replacement_claims_pv),
+                amount("tender_cash_pv", offer.tender_cash_pv),
+                amount("equity_pv", offer.equity_pv),
+                amount("minimum_gain", offer.minimum_gain),
                 TableColumn::new(
-                    "consent_fee",
-                    TableColumnData::Float64(vec![self.consent_fee]),
+                    "old_par",
+                    TableColumnData::NullableString(vec![
+                        offer.old_par.map(|v| v.amount_decimal().to_string()),
+                    ]),
+                ),
+                amount("tender_pv", self.tender_pv),
+                amount("pv_gain", self.pv_gain),
+                amount("breakeven_holdout_pv", self.breakeven_holdout_pv),
+                TableColumn::new(
+                    "tender_pv_per_old_par",
+                    TableColumnData::NullableFloat64(vec![self.tender_pv_per_old_par]),
                 ),
                 TableColumn::new(
-                    "equity_sweetener_value",
-                    TableColumnData::Float64(vec![self.equity_sweetener_value]),
-                ),
-                TableColumn::new(
-                    "tender_total",
-                    TableColumnData::Float64(vec![self.tender_total]),
-                ),
-                TableColumn::new("delta_npv", TableColumnData::Float64(vec![self.delta_npv])),
-                TableColumn::new(
-                    "breakeven_recovery",
-                    TableColumnData::Float64(vec![self.breakeven_recovery]),
-                ),
-                TableColumn::new(
-                    "tender_recommended",
-                    TableColumnData::Boolean(vec![self.tender_recommended]),
+                    "clears_hurdle",
+                    TableColumnData::Boolean(vec![self.clears_hurdle]),
                 ),
             ],
             Default::default(),

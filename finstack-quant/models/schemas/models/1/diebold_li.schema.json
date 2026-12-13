@@ -44,17 +44,23 @@
           "type": "array"
         },
         "r_squared": {
-          "description": "R-squared per tenor (length N).",
+          "description": "Time-series R-squared per tenor. A constant observed tenor has no score.",
           "items": {
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "type": "array"
         },
         "r_squared_avg": {
-          "description": "Overall cross-sectional R-squared (average across tenors).",
+          "description": "Unweighted mean when every tenor has a defined score.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "residuals": {
           "description": "Residuals from OLS factor extraction: T x N.",

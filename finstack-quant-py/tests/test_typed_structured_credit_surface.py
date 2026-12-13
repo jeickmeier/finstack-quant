@@ -387,7 +387,7 @@ def test_deal_builder_setters_land_in_the_wire_form_and_getters() -> None:
     assert deal.waterfall is None
     assert deal.hedge_swaps == []
     assert deal.with_standard_fees().fees["special_servicer_fee_bp"] is None
-    assert deal.enable_stochastic().stochastic_prepay_spec is not None
+    assert deal.enable_stochastic("per_name").stochastic_prepay_spec is not None
     assert StructuredCredit.from_json(deal.to_json()).to_dict() == deal.to_dict()
 
 
@@ -423,7 +423,7 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
 
 
 def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
-    stochastic = StructuredCredit.example().enable_stochastic().credit_model
+    stochastic = StructuredCredit.example().enable_stochastic("per_name").credit_model
     assert {"prepayment_spec", "stochastic_prepay_spec", "correlation_structure"} <= stochastic.keys()
     builder = StructuredCredit.builder()
     assert builder.credit_model(stochastic) is builder
@@ -433,6 +433,19 @@ def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key()
     )
     with pytest.raises(ValueError, match="unknown field `prepayment_spce`"):
         builder.credit_model({"prepayment_spce": {"cpr": 0.05, "curve": "constant"}})
+
+
+@pytest.mark.parametrize(("base_cdr", "correlation"), [(-0.1, 0.3), (0.02, 1.1)])
+def test_credit_model_rejects_invalid_copula_inputs(base_cdr: float, correlation: float) -> None:
+    with pytest.raises(ValueError, match=r"finite number in \[0, 1\]"):
+        StructuredCredit.builder().credit_model({
+            "stochastic_default_spec": {
+                "model": "copula",
+                "copula_spec": {"type": "gaussian"},
+                "base_cdr": base_cdr,
+                "correlation": correlation,
+            }
+        })
 
 
 def test_diagnostics_carry_the_period_record_and_coverage_tests() -> None:
@@ -983,7 +996,7 @@ def test_structured_credit_reports_the_effective_policies() -> None:
     assert _clo().effective_loss_allocation == "par_preserving"
 
     assert not clo.is_stochastic
-    stochastic = clo.enable_stochastic()
+    stochastic = clo.enable_stochastic("per_name")
     assert stochastic.is_stochastic
     assert not stochastic.disable_stochastic().is_stochastic
 

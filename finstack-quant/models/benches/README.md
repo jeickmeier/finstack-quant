@@ -46,7 +46,7 @@ not a pathwise-discounted caplet or bond option.
 All path-pricing cases use seed 42 (with serial execution unless explicitly testing
 parallel Rayon scaling). LSMC explicitly enables antithetic pairing; each configured
 estimator uses two physical paths. Other generic engine cases explicitly disable
-antithetic, capture and auto-stopping and retain adaptive deterministic chunking.
+antithetic and capture, retaining adaptive deterministic chunking.
 EuropeanPricer exposes seed/parallel settings only; its observed independent/physical
 counts and absent capture diagnostics are checked. Migration recreates seed 42 for
 recorded paths and seed 7 for empirical matrices. Volterra normals are generated from
@@ -61,7 +61,7 @@ squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liqu
 | Group / IDs | Workload | Throughput unit |
 | --- | --- | --- |
 | `european_pricer/paths/10000` | GBM/ExactGbm call, 10,000 physical paths x252 steps | Physical paths |
-| `lsmc_pricer/estimators/5000_physical_paths_10000` | 5,000 estimators/10,000 physical paths, monthly Bermudan put on indices 1..=12, quadratic basis | Physical paths |
+| `lsmc_pricer/estimators/5000_per_stage_physical_paths_20000` | 5,000 training and 5,000 pricing pairs, monthly Bermudan put on indices 1..=12, quadratic basis | Physical paths |
 | `lsq_regression/observations/500` | 500x3 full-rank SVD, expected beta [1,7,3] | Rows |
 | `heston_qe_pricer/paths/5000` | 5,000 physical Heston/QE paths x252 steps | Physical paths |
 | `rough_heston_step/steps/{100,252}` | Full [spot,variance] synthetic path, z=[.5,-.3,.2] | Triangular history terms |
@@ -74,7 +74,7 @@ squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liqu
 | `scaling_european_paths/{2500,10000,40000}` | 52 steps | Physical paths |
 | `scaling_european_steps/{52,126,252}` | 2,000 physical paths | Physical path-steps |
 | `scaling_heston_paths/{1000,4000,8000}` | 52 steps | Physical paths |
-| `scaling_lsmc_estimators/{1000_estimators_2000_physical_paths,2500_estimators_5000_physical_paths,5000_estimators_10000_physical_paths}` | 12 monthly exercise dates, quadratic basis | Physical paths |
+| `scaling_lsmc_estimators/{1000_per_stage_4000_physical_paths,2500_per_stage_10000_physical_paths,5000_per_stage_20000_physical_paths}` | 12 monthly exercise dates, quadratic basis | Physical paths |
 | `scaling_lsq_observations/{100,500,2000}` | Three basis columns; expected beta [1,2,3] | Rows |
 | `scaling_rough_heston_steps/{50,100,200}` | One synthetic H=.1 path | Triangular history terms |
 | `scaling_lmm_forwards_fixed_2y_8_steps/{10,20,40,80}` | Two years, eight steps, two factors | Forwards |
@@ -156,7 +156,7 @@ terminal-forward path.
 
 `correlation_and_credit` registers:
 
-- `copula_conditional_pd/{gaussian_125,student_t_125,rfl_125,multi_factor_125}`
+- `copula_conditional_pd/{gaussian_125,student_t_125,rfl_125,two_factor_gaussian_125}`
 - `portfolio_loss_mc/{125x5000_gaussian_serial,125x5000_gaussian_parallel,125x5000_student_t_parallel,125x5000_corr_recovery_parallel}`
 - `merton_credit/{calibrate_from_equity_64,default_prob_term_20,simulate_2000x52}`
 - `credit_pool/{per_name_100_60m,copula_based_60m,richard_roll_prepay_60m}`
@@ -239,5 +239,4 @@ policy matched.
 targets. Rust lint tasks omit benches. Explicit checked benchmark execution is
 therefore required in addition to appropriate owner tests. No performance gain is
 established by a passing smoke run, and repaired workload boundaries need a fresh
-baseline. See the [performance plan](../../../.plans/CORE-CASHFLOW-MODEL-PERFORMANCE-PLAN.md)
-and [review](../../../benchmarks/CORE_CASHFLOW_MODEL_PERFORMANCE_REVIEW.md).
+baseline. See the [performance review](../../../benchmarks/CORE_CASHFLOW_MODEL_PERFORMANCE_REVIEW.md).

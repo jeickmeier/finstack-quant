@@ -112,7 +112,9 @@ impl YieldPanel {
     ///
     /// Returns a validation error if `label` is neither a finite number nor a valid tenor.
     pub fn parse_tenor_label(label: &str) -> finstack_quant_core::Result<f64> {
-        if let Ok(value) = label.parse::<f64>() {
+        if let Ok(value) = label.parse::<f64>()
+            && value.is_finite()
+        {
             return Ok(value);
         }
         finstack_quant_core::dates::Tenor::parse(label).map(|tenor| tenor.to_years_approx())
@@ -272,6 +274,8 @@ impl YieldPanel {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawFactorTimeSeries")]
 #[schemars(!try_from)]
+// Require the key without stripping the null branch from the mean's schema.
+#[schemars(extend("required" = ["factors", "residuals", "r_squared", "r_squared_avg"]))]
 pub struct FactorTimeSeries {
     /// Observation dates copied from the source [`YieldPanel`] (length T)
     /// when the panel carried them; `None` for unlabeled panels.
@@ -284,10 +288,10 @@ pub struct FactorTimeSeries {
     /// Residuals from OLS factor extraction: T x N.
     #[schemars(with = "(Vec<f64>, usize, usize)")]
     pub residuals: DMatrix<f64>,
-    /// R-squared per tenor (length N).
-    pub r_squared: Vec<f64>,
-    /// Overall cross-sectional R-squared (average across tenors).
-    pub r_squared_avg: f64,
+    /// Time-series R-squared per tenor. A constant observed tenor has no score.
+    pub r_squared: Vec<Option<f64>>,
+    /// Unweighted mean when every tenor has a defined score.
+    pub r_squared_avg: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -296,8 +300,9 @@ struct RawFactorTimeSeries {
     dates: Option<Vec<finstack_quant_core::dates::Date>>,
     factors: DMatrix<f64>,
     residuals: DMatrix<f64>,
-    r_squared: Vec<f64>,
-    r_squared_avg: f64,
+    r_squared: Vec<Option<f64>>,
+    #[serde(deserialize_with = "Option::<f64>::deserialize")]
+    r_squared_avg: Option<f64>,
 }
 
 impl TryFrom<RawFactorTimeSeries> for FactorTimeSeries {
@@ -317,6 +322,17 @@ impl TryFrom<RawFactorTimeSeries> for FactorTimeSeries {
 }
 
 impl FactorTimeSeries {
+    pub(super) fn mean_score(scores: &[Option<f64>]) -> finstack_quant_core::Result<Option<f64>> {
+        if scores.iter().any(Option::is_none) {
+            return Ok(None);
+        }
+        let n = scores.len() as f64;
+        finstack_quant_core::math::summation::neumaier_sum(
+            scores.iter().flatten().map(|score| score / n),
+        )
+        .map(Some)
+    }
+
     pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
         let observations = self.factors.nrows();
         if let Some(dates) = &self.dates {
@@ -340,12 +356,35 @@ impl FactorTimeSeries {
             .factors
             .iter()
             .chain(self.residuals.iter())
-            .chain(self.r_squared.iter())
             .any(|v| !v.is_finite())
-            || !self.r_squared_avg.is_finite()
+            || self
+                .r_squared
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || *v > 1.0)
+            || self.r_squared_avg != Self::mean_score(&self.r_squared)?
         {
             return Err(finstack_quant_core::Error::Validation(
-                "FactorTimeSeries values must be finite".into(),
+                "FactorTimeSeries requires finite values and consistent tenor scores and mean"
+                    .into(),
+            ));
+        }
+        // Identical factor rows imply identical fitted curves. For a tenor
+        // whose residual also never changes, the observed yield is constant
+        // regardless of the loading matrix. Its score must be absent.
+        let constant = |values: &[f64]| values.iter().all(|x| (*x - values[0]).abs() == 0.0);
+        if self
+            .factors
+            .column_iter()
+            .all(|col| constant(col.as_slice()))
+            && self
+                .residuals
+                .column_iter()
+                .zip(&self.r_squared)
+                .any(|(col, score)| score.is_some() && constant(col.as_slice()))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "FactorTimeSeries requires null scores for constant tenors".into(),
             ));
         }
         Ok(())
@@ -532,6 +571,13 @@ mod tests {
 
     fn date(day: u8) -> Date {
         Date::from_calendar_date(2025, Month::January, day).expect("valid test date")
+    }
+
+    #[test]
+    fn tenor_labels_reject_nonfinite_and_non_rust_numbers() {
+        for label in ["1_0", "NaN", "inf", "-inf"] {
+            assert!(YieldPanel::parse_tenor_label(label).is_err());
+        }
     }
 
     #[test]

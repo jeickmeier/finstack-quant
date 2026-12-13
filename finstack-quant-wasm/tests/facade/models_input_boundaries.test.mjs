@@ -33,34 +33,31 @@ const invalidObjectCount = (label) => (error) => {
 test('forward option APIs validate input domains before intrinsic branches', () => {
   for (const invalid of [NaN, Infinity, -Infinity]) {
     for (const expiry of [0, 1]) {
-      assert.throws(() => models.black76Price(invalid, 100, 0.95, 0.2, expiry, true));
+      assert.throws(() => models.black76Price(invalid, 100, 0.2, expiry, true));
       assert.throws(() => models.black76Greeks(invalid, 100, 0.2, expiry, true));
       assert.throws(() => models.bachelierPrice(invalid, 100, 0.2, expiry, true));
       assert.throws(() => models.bachelierGreeks(invalid, 100, 0.2, expiry, true));
       assert.throws(() => models.blackShiftedPrice(-0.01, -0.01, 0.2, expiry, invalid, true));
-      assert.throws(() => models.blackShiftedVega(-0.01, -0.01, 0.2, expiry, invalid));
+      assert.throws(() => models.blackShiftedGreeks(-0.01, -0.01, 0.2, expiry, invalid, true));
     }
-  }
-  for (const df of [0, -0.95, NaN, Infinity]) {
-    assert.throws(() => models.black76Price(100, 100, df, 0.2, 1, true));
   }
   for (const [vol, expiry] of [
     [-0.2, 1],
     [0.2, -1],
   ]) {
-    assert.throws(() => models.black76Price(100, 100, 0.95, vol, expiry, true));
+    assert.throws(() => models.black76Price(100, 100, vol, expiry, true));
     assert.throws(() => models.black76Greeks(100, 100, vol, expiry, true));
     assert.throws(() => models.bachelierPrice(100, 100, vol, expiry, true));
     assert.throws(() => models.bachelierGreeks(100, 100, vol, expiry, true));
     assert.throws(() => models.blackShiftedPrice(-0.01, -0.01, vol, expiry, 0.02, true));
-    assert.throws(() => models.blackShiftedVega(-0.01, -0.01, vol, expiry, 0.02));
+    assert.throws(() => models.blackShiftedGreeks(-0.01, -0.01, vol, expiry, 0.02, true));
   }
   assert.equal(models.black76Greeks(100, 100, 0.2, 0, true), null);
   assert.equal(models.bachelierGreeks(0.03, 0.03, 0, 1, true), null);
   assert.ok(
     Math.abs(5e8 * models.bachelierPrice(0.03, 0.03, 0.0001, 1, true) - 19947.11402) < 0.01
   );
-  assert.equal(models.black76Price(110, 100, 0.95, 0, 1, true), 9.5);
+  assert.equal(models.black76Price(110, 100, 0, 1, true), 10);
   assert.equal(models.bachelierPrice(-0.01, -0.02, 0, 1, true), 0.01);
   assert.ok(Math.abs(models.blackShiftedPrice(-0.01, -0.02, 0, 1, 0.03, true) - 0.01) < 1e-15);
 });
@@ -80,22 +77,6 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
   const calibrator = new models.volatility.SabrCalibrator();
   try {
     for (const count of invalidCounts) {
-      assert.throws(
-        () =>
-          models.asianOptionPrice(
-            {
-              spot: 100,
-              strike: 100,
-              rate: 0.05,
-              dividend_yield: 0,
-              volatility: 0.2,
-              time_to_expiry: 1,
-              option_type: 'call',
-            },
-            count
-          ),
-        invalidCount('numFixings')
-      );
       assert.throws(
         () =>
           models.bsCosPrice(
@@ -185,8 +166,18 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
       assert.throws(() => model.simulatePaths(count, 1, 1, '42', false), invalidCount('numPaths'));
       assert.throws(() => model.simulatePaths(2, count, 1, '42', false), invalidCount('numSteps'));
       assert.throws(
-        () => models.credit.ToggleExerciseModel.optimal(count, 0.25, 0.04, 5),
-        invalidCount('nestedPaths')
+        () =>
+          models.credit.ToggleExerciseModel.equityComparison({
+            paths: count,
+            steps: 2,
+            asset_vol: 0.25,
+            risk_free_rate: 0.04,
+            horizon: 5,
+            seed: '42',
+            stream: '7',
+            work_budget: 16,
+          }),
+        invalidObjectCount('params')
       );
       assert.throws(() => calibrator.withMaxIterations(count), invalidCount('maxIterations'));
     }
@@ -299,12 +290,12 @@ test('credit model JSON cannot bypass recovery and hazard validation', () => {
 
 test('risk budget rejects invalid finite-share and threshold inputs', () => {
   const risk = models.factor.risk;
-  assert.throws(() => risk.evaluateRiskBudget('["A", "B"]', '[1, 1]', '[-0.5, 1.5]', 2));
+  assert.throws(() => risk.evaluateRiskBudget(['A', 'B'], [1, 1], [-0.5, 1.5], 2, 1.2));
   for (const invalid of [NaN, Infinity, -Infinity]) {
-    assert.throws(() => risk.evaluateRiskBudget('["A"]', '[1]', '[1]', invalid));
-    assert.throws(() => risk.evaluateRiskBudget('["A"]', '[1]', '[1]', 1, invalid));
+    assert.throws(() => risk.evaluateRiskBudget(['A'], [1], [1], invalid, 1.2));
+    assert.throws(() => risk.evaluateRiskBudget(['A'], [1], [1], 1, invalid));
   }
-  assert.throws(() => risk.evaluateRiskBudget('["A"]', '[1]', '[1]', 1, 0));
+  assert.throws(() => risk.evaluateRiskBudget(['A'], [1], [1], 1, 0));
 });
 
 test('Cheyette consumes decimal rate amplitudes supplied by the caller', () => {

@@ -238,14 +238,14 @@ Independent path streams simulate correlated obligor defaults and optional logis
 
 ### Scope and input domain
 
-Nonnegative finite exposure notional, probability/LGD in [0,1], unique trimmed IDs, equal nonempty factor-loading dimensions and squared norm≤1 (with epsilon tolerance). Positive bounded path count and confidence strictly between zero and one. RFL is rejected; MultiFactor requires two loadings.
+Nonnegative finite exposure notional, probability/LGD in [0,1], unique already-trimmed literal UTF-8 IDs, equal nonempty factor-loading dimensions and squared norm≤1 (with epsilon tolerance). Positive bounded path count and confidence strictly between zero and one. Only the Gaussian and Student-t portfolio laws are supported.
 
 ### Algorithm
 
-1. Each path uses Philox(seed,path index), one shared Student-t mixing draw where selected and independent standard-normal systematic factors. For name i form normalized loading dot product, rho=loading squared norm, add idiosyncratic copula shock, and default when latent≤marginal threshold.
-2. Loss sums notional×LGD for defaulted names. Without a recovery model use exposure LGD; with it sample recovery using normalized systematic projection (or first factor for zero loading) and an independent recovery normal when needed. Recovery shocks are drawn consistently for every name before checking default.
+1. Philox uses the literal seed as key and path index as block. Mixing, each systematic coordinate and each exposure’s default and recovery shocks have distinct FNV-1a stream addresses. Admission reserves every role and rejects collisions.
+2. Defaults use the signed Gaussian loading projection and an independent residual, with one shared Student-t mixing draw when selected. The selected raw Gaussian coordinate drives systematic recovery. For each default, compute a checked fixed or complementary logistic-normal loss amount and accumulate it with compensation in ascending UTF-8 ID order.
 3. Correlated recovery is sigmoid(logit(m)+[vol/(m(1−m))]×[corr×Z+√(1−corr²)ε]). Endpoints/zero volatility are deterministic. The supplied mean parameter is the zero-shock center; actual expectation is numerically integrated and cached. Conditional expectation integrates residual normal risk. Adaptive Simpson uses tolerance 1e−12/depth24 with a normal correction on [0,10] for small scaled variance and a logistic-density transformation on [0,36] for large variance.
-4. Loss mean uses scaled compensated summation. VaR uses the ascending order statistic ceil(confidence×N)−1 after rounded multiplication. ES uses the supplied binary64 tail probability `1−confidence`, including fractional weight on the boundary observation. Static tranche allocation compares losses against exact percentage-derived amounts. It aggregates partial losses and full writedowns before rounding the reported amounts and fractions.
+4. Mean and weighted tails use exact sums of the represented losses. Compute `r=N×confidence` exactly from binary64 confidence. VaR takes order statistic `ceil(r)−1` and ES gives that observation weight `ceil(r)−r` in total mass `N−r`. Static tranche allocation compares losses against exact percentage-derived amounts. It aggregates partial losses and full writedowns before rounding the reported amounts and fractions.
 5. Native parallel paths preserve deterministic indexed streams and report the lowest-index failure; WASM fills serially. Recovery draws are interleaved with name default draws. Deserialization rebuilds and exactly compares carried aggregate statistics, while Rust result fields are public.
 
 ### Selection and controls
@@ -258,7 +258,7 @@ Exposure losses are money amounts in a common external unit. Portfolio tranche i
 
 ### Limitations, failure and fallback
 
-No temporal default schedule, discounting, contagion or obligor-state migration is modeled. Unconditional expected recovery differs from recovery conditional on default. Copula MultiFactor in this simulator uses supplied loadings, not the observed kernel’s fixed 60/40 decomposition. Zero-loading exposures can still have common recovery-factor dependence.
+No temporal default schedule, discounting, contagion or obligor-state migration is modeled. Unconditional expected recovery differs from recovery conditional on default. Zero-loading exposures can still have common recovery-factor dependence.
 
 ### Alternatives and tradeoffs
 

@@ -11,7 +11,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
@@ -54,7 +54,15 @@ fn price_with_tree(
                 ..
             } = collect_inputs(inst, curves, as_of)?;
             (
-                bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type),
+                bs_price(&OptionMarketParams {
+                    spot,
+                    strike: inst.strike,
+                    rate: r,
+                    dividend_yield: q,
+                    volatility: sigma,
+                    time_to_expiry: t,
+                    option_type: inst.option_type,
+                })?,
                 None,
             )
         }
@@ -258,12 +266,12 @@ pub(crate) fn compute_greeks(
                 let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
                 let future_divs = future_dividends(inst, disc_curve.as_ref(), as_of)?;
                 if future_divs.is_empty() {
-                    (greeks_unit.rho_r, greeks_unit.theta)
+                    (greeks_unit.get_rho_r(), greeks_unit.get_theta())
                 } else {
                     // `future_divs` already contains each dividend's PV.
                     let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-                    let rho_pct = greeks_unit.rho_r
-                        + greeks_unit.delta * ds_star_dr * DECIMAL_TO_PERCENT.recip();
+                    let rho_pct = greeks_unit.get_rho_r()
+                        + greeks_unit.get_delta() * ds_star_dr * DECIMAL_TO_PERCENT.recip();
 
                     // Smooth calendar theta also differentiates S* = S - PV(D).
                     // Hold each dividend's own zero yield fixed as its remaining
@@ -282,8 +290,8 @@ pub(crate) fn compute_greeks(
                             dividend_carry += zero_yield * amount * df;
                         }
                     }
-                    let theta = greeks_unit.theta
-                        - greeks_unit.delta * dividend_carry
+                    let theta = greeks_unit.get_theta()
+                        - greeks_unit.get_delta() * dividend_carry
                             / inst.metric_pricing_overrides.theta_days_per_year();
                     (rho_pct, theta)
                 }
@@ -291,9 +299,9 @@ pub(crate) fn compute_greeks(
 
             let scale = inst.quantity;
             Ok(EquityOptionGreeks {
-                delta: greeks_unit.delta * scale,
-                gamma: greeks_unit.gamma * scale,
-                vega: greeks_unit.vega * inputs.quote_to_model_scale * scale,
+                delta: greeks_unit.get_delta() * scale,
+                gamma: greeks_unit.get_gamma() * scale,
+                vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale,
                 theta: theta * scale,
                 rho: rho_pct * scale / 100.0,
             })

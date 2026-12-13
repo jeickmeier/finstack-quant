@@ -1,8 +1,9 @@
 //! Commodity Asian option instrument module.
 //!
-//! Asian options on commodity forward prices with analytical pricing via
-//! Turnbull-Wakeman (arithmetic) and Kemna-Vorst (geometric) methods.
-//! Uses forward prices from a price curve for each fixing date.
+//! The `AsianTurnbullWakeman` model key dispatches on the booked average.
+//! Arithmetic uses a two-moment lognormal fit to the projected contribution.
+//! Geometric uses the exact discrete Kemna–Vorst law. Both take one dated
+//! price-curve forward per pending fixing and discount once at payment.
 
 /// Pricer for commodity Asian options.
 pub(crate) mod pricer;

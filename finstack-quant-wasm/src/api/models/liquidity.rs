@@ -8,19 +8,18 @@ use finstack_quant_models::liquidity::{
 use wasm_bindgen::prelude::*;
 
 /// Estimate the effective bid-ask spread using Roll's serial-covariance model.
-/// @param returns - Decimal returns in time order, as a `number[]` or `Float64Array`.
-/// @returns Effective spread in return units, or `undefined` when it cannot be estimated.
+/// @param returns - Contiguous chronological simple decimal returns above −1 on positive transaction prices.
+/// @returns Effective spread in return units, or `undefined` for fewer than two returns or nonnegative lag covariance.
 ///
 /// # Errors
 ///
-/// Throws a `TypeError` if `returns` is not an array of numbers. Invalid
-/// estimator samples return `undefined`.
+/// Throws for invalid returns, malformed arrays or unrepresentable results.
 #[wasm_bindgen(js_name = rollEffectiveSpread)]
 pub fn roll_effective_spread(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] returns: JsValue,
 ) -> Result<Option<f64>, JsValue> {
     let returns = js_f64_seq(&returns, "returns")?;
-    Ok(liquidity::roll_effective_spread(&returns))
+    liquidity::roll_effective_spread(&returns).map_err(to_js_err)
 }
 
 /// Estimate Amihud illiquidity from daily simple returns and actual cash turnover.
@@ -44,88 +43,66 @@ pub fn amihud_illiquidity(
 /// @param positionQuantity - Shares or contracts to liquidate; the absolute value is used.
 /// @param adv - Average daily volume in the same quantity units.
 /// @param participationRate - Fraction of ADV available for execution each trading day.
-/// @returns Liquidation horizon in trading days, or infinity for non-positive capacity.
-#[wasm_bindgen(js_name = daysToLiquidate)]
+/// @returns A tagged finite trading-day horizon or `no_capacity` for nonzero quantity at zero capacity.
+/// @throws For nonfinite inputs, negative ADV, participation outside [0,1] or an unrepresentable time.
+#[wasm_bindgen(js_name = daysToLiquidate, unchecked_return_type="generated.models.LiquidationHorizon")]
 pub fn days_to_liquidate(
     #[wasm_bindgen(js_name = "positionQuantity", unchecked_param_type = "number")]
     position_quantity: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] adv: JsValue,
     #[wasm_bindgen(js_name = "participationRate", unchecked_param_type = "number")]
     participation_rate: JsValue,
-) -> Result<f64, JsValue> {
+) -> Result<JsValue, JsValue> {
     let position_quantity = js_f64(&position_quantity, "positionQuantity")?;
     let adv = js_f64(&adv, "adv")?;
     let participation_rate = js_f64(&participation_rate, "participationRate")?;
-    Ok(liquidity::days_to_liquidate(
-        position_quantity,
-        adv,
-        participation_rate,
-    ))
+    to_js_value(
+        &liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
+            .map_err(to_js_err)?,
+    )
 }
 
-/// Classify a liquidation horizon into a liquidity tier.
-/// @param daysToLiquidate - Estimated unwind horizon in trading days.
-/// @param thresholds - Optional upper bounds of Tiers 1-4 in trading days, `[tier1Max, tier2Max, tier3Max, tier4Max]`; omitted or `null` uses the Rust `LiquidityConfig` default `[1, 5, 20, 60]`.
-/// @returns One of `tier1` through `tier5`, with Tier 1 the most liquid.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `thresholds` is not an array of four numbers, and
-/// a `validation` error if a threshold is non-finite or not positive, or the
-/// thresholds are not strictly ascending.
+/// Classify finite trading days using the supplied cutoffs.
+/// @param daysToLiquidate - Nonnegative finite estimated trading days.
+/// @param thresholds - Four strictly increasing positive trading-day cutoffs.
+/// @returns A tier label from `tier1` through `tier5`. Equality enters the next tier.
+/// @throws For a malformed cutoff array, invalid day count or invalid threshold.
 #[wasm_bindgen(js_name = liquidityTier)]
 pub fn liquidity_tier(
-    #[wasm_bindgen(js_name = "daysToLiquidate", unchecked_param_type = "number")] days_to_liquidate: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "NumericArray | null")] thresholds: Option<
-        JsValue,
-    >,
+    #[wasm_bindgen(js_name="daysToLiquidate",unchecked_param_type="number")] days_to_liquidate:JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] thresholds: JsValue,
 ) -> Result<String, JsValue> {
-    let days_to_liquidate = js_f64(&days_to_liquidate, "daysToLiquidate")?;
-    let thresholds = match thresholds {
-        Some(value) if !(value.is_null() || value.is_undefined()) => {
-            let values = js_f64_seq(&value, "thresholds")?;
-            let count = values.len();
-            Some(<[f64; 4]>::try_from(values).map_err(|_| {
-                crate::utils::input::invalid_type(
-                    "thresholds",
-                    &format!("expected 4 tier thresholds, got {count}"),
-                )
-            })?)
-        }
-        _ => None,
-    };
-    liquidity::liquidity_tier(days_to_liquidate, thresholds)
+    let days = js_f64(&days_to_liquidate, "daysToLiquidate")?;
+    let thresholds = js_f64_seq(&thresholds, "thresholds")?
+        .try_into()
+        .map_err(|_| crate::utils::input::invalid_type("thresholds", "expected four cutoffs"))?;
+    liquidity::liquidity_tier(days, thresholds)
         .and_then(|tier| finstack_quant_core::wire::serde_label(&tier))
         .map_err(to_js_err)
 }
 
-/// Compute Bangia liquidity-adjusted VaR under the loss-sign convention.
-/// @param varValue - Finite non-positive base VaR; a negative value denotes a loss.
-/// @param spreadMean - Finite non-negative mean relative bid-ask spread as a decimal.
-/// @param spreadVol - Finite non-negative volatility of the relative spread.
-/// @param confidence - Confidence level strictly between 0.5 and 1.
-/// @param positionValue - Finite current market value; only its magnitude is used.
-/// @returns The base `var`, `spread_cost`, adjusted `lvar`, and `lvar_ratio`
-/// computed before rounding the amounts. The ratio is null only at zero base VaR.
-/// @throws A validation error for invalid inputs or a computation error if a
-/// requested amount or ratio overflows or a nonzero amount underflows to zero.
-#[wasm_bindgen(js_name = lvarBangia, unchecked_return_type = "LvarBangiaScalar")]
+/// Apply a one-way stressed spread to an existing loss-negative VaR.
+/// @param varValue - Finite nonpositive base VaR in currency.
+/// @param positionValue - Signed market value in the same currency.
+/// @param stressedSpread - Nonnegative stressed full relative spread as a decimal fraction.
+/// @returns Base VaR, spread cost, adjusted VaR and unrounded ratio, null only at zero VaR.
+/// @throws If any input is invalid or a requested amount or ratio is unrepresentable.
+#[wasm_bindgen(js_name=lvarBangia,unchecked_return_type="LvarBangiaScalar")]
 pub fn lvar_bangia(
     #[wasm_bindgen(js_name = "varValue", unchecked_param_type = "number")] var: JsValue,
-    #[wasm_bindgen(js_name = "spreadMean", unchecked_param_type = "number")] spread_mean: JsValue,
-    #[wasm_bindgen(js_name = "spreadVol", unchecked_param_type = "number")] spread_vol: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
     #[wasm_bindgen(js_name = "positionValue", unchecked_param_type = "number")]
     position_value: JsValue,
+    #[wasm_bindgen(js_name = "stressedSpread", unchecked_param_type = "number")]
+    stressed_spread: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let var = js_f64(&var, "varValue")?;
-    let spread_mean = js_f64(&spread_mean, "spreadMean")?;
-    let spread_vol = js_f64(&spread_vol, "spreadVol")?;
-    let confidence = js_f64(&confidence, "confidence")?;
-    let position_value = js_f64(&position_value, "positionValue")?;
-    let result = liquidity::lvar_bangia(var, spread_mean, spread_vol, confidence, position_value)
-        .map_err(to_js_err)?;
-    to_js_value(&result)
+    to_js_value(
+        &liquidity::lvar_bangia(
+            js_f64(&var, "varValue")?,
+            js_f64(&position_value, "positionValue")?,
+            js_f64(&stressed_spread, "stressedSpread")?,
+        )
+        .map_err(to_js_err)?,
+    )
 }
 
 /// Estimate an unsigned-volume proxy for Kyle's permanent price impact.
@@ -149,194 +126,92 @@ pub fn kyle_volume_proxy(
     .map_err(to_js_err)
 }
 
-macro_rules! liquidity_profile_metric {
-    (
-        $(#[$doc:meta])*
-        $name:ident as $js_name:ident => $method:ident
-    ) => {
-        #[finstack_quant_wasm_macros::plain_docs]
-        $(#[$doc])*
-        #[wasm_bindgen(js_name = $js_name)]
-        pub fn $name(
-            #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
-            profile: JsValue,
-        ) -> Result<f64, JsValue> {
-            let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
-            Ok(profile.$method())
-        }
-    };
+/// Validate the quote and historical statistics with Rust.
+/// @param profile - Object or JSON with trimmed ID, positive bid and ask, nonnegative ADV, positive observation days and full-spread SD as null or {kind, value}.
+/// @returns The validated source fields, excluding computed mid and spreads.
+/// @throws For invalid quotes, historical statistics, labels or extra fields.
+#[wasm_bindgen(js_name=liquidityProfile,unchecked_return_type="generated.models.LiquidityProfile")]
+pub fn liquidity_profile(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<LiquidityProfile>(&profile, "profile")?)
 }
 
-liquidity_profile_metric!(
-    /// Absolute bid-ask spread of a liquidity profile.
-    ///
-    /// Twin of the Rust `LiquidityProfile::spread` and the Python property
-    /// `LiquidityProfile.spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-    /// @returns `ask - bid`, in price units.
-    ///
-    /// @example
-    /// ```typescript
-    /// import init, { models } from "finstack-quant-wasm";
-    /// await init();
-    /// const profile = {
-    ///   instrument_id: "XYZ",
-    ///   mid: 100,
-    ///   bid: 99.5,
-    ///   ask: 100.5,
-    ///   avg_daily_volume: 1_000_000,
-    ///   spread_volatility: 0.05,
-    ///   spread_volatility_kind: "absolute" as const,
-    /// };
-    /// console.log(models.liquidity.liquidityProfileSpread(profile)); // 1
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `profile` is neither a string nor a plain object,
-    /// and a `validation` error if it is malformed or fails the profile's
-    /// quote and volume checks.
-    liquidity_profile_spread as liquidityProfileSpread => spread
-);
-
-liquidity_profile_metric!(
-    /// Relative bid-ask spread of a liquidity profile, as a fraction of mid.
-    ///
-    /// Twin of the Rust `LiquidityProfile::relative_spread` and the Python
-    /// property `LiquidityProfile.relative_spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-    /// @returns `(ask - bid) / mid`, as a decimal fraction of the mid price.
-    ///
-    /// @example
-    /// ```typescript
-    /// import init, { models } from "finstack-quant-wasm";
-    /// await init();
-    /// const profile = {
-    ///   instrument_id: "XYZ",
-    ///   mid: 100,
-    ///   bid: 99.5,
-    ///   ask: 100.5,
-    ///   avg_daily_volume: 1_000_000,
-    ///   spread_volatility: 0.05,
-    ///   spread_volatility_kind: "absolute" as const,
-    /// };
-    /// console.log(models.liquidity.liquidityProfileRelativeSpread(profile)); // 0.01
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `profile` is neither a string nor a plain object,
-    /// and a `validation` error if it is malformed or fails the profile's
-    /// quote and volume checks.
-    liquidity_profile_relative_spread as liquidityProfileRelativeSpread => relative_spread
-);
-
-liquidity_profile_metric!(
-    /// Half the absolute bid-ask spread of a liquidity profile: the one-way
-    /// transaction cost at mid.
-    ///
-    /// Twin of the Rust `LiquidityProfile::half_spread` and the Python property
-    /// `LiquidityProfile.half_spread`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-    /// @returns `0.5 * (ask - bid)`, in price units.
-    ///
-    /// @example
-    /// ```typescript
-    /// import init, { models } from "finstack-quant-wasm";
-    /// await init();
-    /// const profile = {
-    ///   instrument_id: "XYZ",
-    ///   mid: 100,
-    ///   bid: 99.5,
-    ///   ask: 100.5,
-    ///   avg_daily_volume: 1_000_000,
-    ///   spread_volatility: 0.05,
-    ///   spread_volatility_kind: "absolute" as const,
-    /// };
-    /// console.log(models.liquidity.liquidityProfileHalfSpread(profile)); // 0.5
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `profile` is neither a string nor a plain object,
-    /// and a `validation` error if it is malformed or fails the profile's
-    /// quote and volume checks.
-    liquidity_profile_half_spread as liquidityProfileHalfSpread => half_spread
-);
-
-liquidity_profile_metric!(
-    /// Spread volatility of a liquidity profile normalised to relative
-    /// (fraction-of-mid) units.
-    ///
-    /// A `"relative"` `spread_volatility_kind` returns the stored value; an
-    /// `"absolute"` one divides it by `mid`. Twin of the Rust
-    /// `LiquidityProfile::relative_spread_volatility` and the Python property
-    /// `LiquidityProfile.relative_spread_volatility`.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-    /// @returns The spread standard deviation as a decimal fraction of the mid price.
-    ///
-    /// @example
-    /// ```typescript
-    /// import init, { models } from "finstack-quant-wasm";
-    /// await init();
-    /// const profile = {
-    ///   instrument_id: "XYZ",
-    ///   mid: 100,
-    ///   bid: 99.5,
-    ///   ask: 100.5,
-    ///   avg_daily_volume: 1_000_000,
-    ///   spread_volatility: 0.05,
-    ///   spread_volatility_kind: "absolute" as const,
-    /// };
-    /// console.log(models.liquidity.liquidityProfileRelativeSpreadVolatility(profile)); // 0.0005
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `profile` is neither a string nor a plain object,
-    /// and a `validation` error if it is malformed or fails the profile's
-    /// quote and volume checks.
-    liquidity_profile_relative_spread_volatility as liquidityProfileRelativeSpreadVolatility => relative_spread_volatility
-);
-
-/// Reference price a trade actually uses: its explicit `reference_price`, or
-/// the profile's `mid` when that is `null`.
-///
-/// Twin of the Rust `TradeParams::effective_reference_price` and the Python
-/// property `TradeParams.effective_reference_price`.
-/// @param params - `TradeParams` object or JSON (`quantity`, `horizon_days`, `daily_volatility`, `reference_price`, `profile`).
-/// @returns The reference price in price units.
-///
-/// @example
-/// ```typescript
-/// import init, { models } from "finstack-quant-wasm";
-/// await init();
-/// const profile = {
-///   instrument_id: "XYZ",
-///   mid: 100,
-///   bid: 99.5,
-///   ask: 100.5,
-///   avg_daily_volume: 1_000_000,
-///   spread_volatility: 0.05,
-///   spread_volatility_kind: "absolute" as const,
-/// };
-/// const params = { quantity: 10_000, horizon_days: 2, daily_volatility: 0.02, profile };
-/// console.log(models.liquidity.tradeParamsEffectiveReferencePrice(params)); // 100
-/// console.log(
-///   models.liquidity.tradeParamsEffectiveReferencePrice({ ...params, reference_price: 101 })
-/// ); // 101
-/// ```
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `params` is neither a string nor a plain object,
-/// and a `validation` error if it is malformed.
-#[wasm_bindgen(js_name = tradeParamsEffectiveReferencePrice)]
-pub fn trade_params_effective_reference_price(
+/// Validate signed trade size, trading clock and arrival price.
+/// @param params - Trade object or JSON with finite quantity, positive horizon in trading days, nonnegative daily decimal volatility and positive price per unit.
+/// @returns The validated trade source fields.
+/// @throws If the input is malformed, invalid or includes a retired profile.
+#[wasm_bindgen(js_name=tradeParams,unchecked_return_type="generated.models.TradeParams")]
+pub fn trade_params(
     #[wasm_bindgen(unchecked_param_type = "generated.models.TradeParams | string")] params: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<TradeParams>(&params, "params")?)
+}
+
+/// Derive the arithmetic quote midpoint.
+/// @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+/// @returns Midpoint in currency per traded unit.
+/// @throws If the profile is malformed or invalid, or the result is unrepresentable.
+#[wasm_bindgen(js_name=liquidityProfileMid)]
+pub fn liquidity_profile_mid(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
 ) -> Result<f64, JsValue> {
-    let params: TradeParams = from_js_json(&params, "params")?;
-    Ok(params.effective_reference_price())
+    let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
+    Ok(profile.mid())
+}
+
+/// Measure the full absolute bid-ask spread.
+/// @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+/// @returns Ask minus bid in currency per traded unit.
+/// @throws If the profile is malformed or invalid, or the result is unrepresentable.
+#[wasm_bindgen(js_name=liquidityProfileSpread)]
+pub fn liquidity_profile_spread(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
+) -> Result<f64, JsValue> {
+    let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
+    Ok(profile.spread())
+}
+
+/// Measure the full relative spread.
+/// @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+/// @returns Spread divided by the unrounded quote midpoint.
+/// @throws If the profile is malformed or invalid, or the result is unrepresentable.
+#[wasm_bindgen(js_name=liquidityProfileRelativeSpread)]
+pub fn liquidity_profile_relative_spread(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
+) -> Result<f64, JsValue> {
+    let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
+    profile.relative_spread().map_err(to_js_err)
+}
+
+/// Measure the one-way spread cost per traded unit.
+/// @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+/// @returns Half the full spread in currency per unit.
+/// @throws If the profile is malformed or invalid, or the result is unrepresentable.
+#[wasm_bindgen(js_name=liquidityProfileHalfSpread)]
+pub fn liquidity_profile_half_spread(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
+) -> Result<f64, JsValue> {
+    let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
+    profile.half_spread().map_err(to_js_err)
+}
+
+/// Express observed full-spread volatility relative to a fixed quote midpoint.
+/// @param profile - Quote and historical statistics as a LiquidityProfile object or JSON.
+/// @returns Standard deviation in relative units or null if unobserved.
+/// @throws If the profile is malformed or invalid, or the result is unrepresentable.
+#[wasm_bindgen(js_name=liquidityProfileRelativeSpreadVolatility,unchecked_return_type="number | null")]
+pub fn liquidity_profile_relative_spread_volatility(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
+    profile: JsValue,
+) -> Result<JsValue, JsValue> {
+    let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
+    to_js_value(&profile.relative_spread_volatility().map_err(to_js_err)?)
 }
 
 /// Almgren-Chriss market-impact model with linear permanent impact and
@@ -346,11 +221,8 @@ pub fn trade_params_effective_reference_price(
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const profile = {
-///   instrument_id: "ACME", mid: 100, bid: 99.95, ask: 100.05, avg_daily_volume: 1000000, spread_volatility: 0.0002, spread_volatility_kind: "relative" as const,
-/// };
 /// const model = new models.liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0);
-/// const params = { quantity: 50000, horizon_days: 5, daily_volatility: 0.02, profile, reference_price: null };
+/// const params = { quantity: 50000, horizon_days: 5, daily_volatility: 0.02, reference_price: 100 };
 /// console.log(model.estimateCost(params).total_cost, model.optimalTrajectory(params, 5, 1e-6).quantities);
 /// model.free();
 /// ```
@@ -376,8 +248,8 @@ macro_rules! impact_estimate_cost {
         #[wasm_bindgen(js_class = $class)]
         impl $js {
             /// Expected cost and risk of executing a trade at a uniform rate.
-            /// @param params - `TradeParams` object or JSON: `quantity` (signed, in units), `horizon_days`, `daily_volatility`, `profile` (a `LiquidityProfile`), and an optional `reference_price`.
-            /// @returns The `ImpactEstimate` object (`permanent_impact`, `temporary_impact`, `total_cost`, `cost_bp`, `execution_risk`).
+            /// @param params - `TradeParams` object or JSON: `quantity` (signed, in units), `horizon_days`, `daily_volatility` (decimal), and positive `reference_price` in currency per unit.
+            /// @returns The `ImpactEstimate` object (`permanent_impact`, `temporary_impact`, `total_cost`, `cost_bp` (null for zero quantity), `execution_risk`).
             ///
             /// # Errors
             ///
@@ -399,9 +271,9 @@ impact_estimate_cost!(JsKyleLambdaModel, KyleLambdaModel);
 
 #[wasm_bindgen(js_class = AlmgrenChrissModel)]
 impl JsAlmgrenChrissModel {
-    /// Optimize a linear temporary-impact execution schedule for the supplied risk preference.
+    /// Sample the continuous optimum at exactly unit delta and score the actual bucketed inventory.
     /// @param params - Trade size, horizon, price and volatility as a TradeParams object or JSON.
-    /// @param numBuckets - Positive number of equal time intervals.
+    /// @param numBuckets - Positive number of intervals within the 512,000,000 byte workspace.
     /// @param riskAversion - Nonnegative weight on inventory variance, in inverse currency.
     /// @returns Per-bucket trades, remaining inventory, expected cost and variance.
     /// @throws If the trade, bucket count or risk weight is invalid, or temporary impact is nonlinear.
@@ -430,12 +302,12 @@ impl JsAlmgrenChrissModel {
 
     /// Model from explicit impact coefficients.
     /// @param gamma - Permanent-impact coefficient: price move per unit traded; non-negative.
-    /// @param eta - Temporary-impact coefficient: price concession per unit of trading rate; non-negative.
+    /// @param eta - Positive temporary coefficient in price per (units per trading day)^delta.
     /// @param delta - Temporary-impact exponent on the trading rate, in `(0, 1]`; 1 is the linear model.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if a coefficient is negative, non-finite, or
+    /// Throws a `validation` error if eta is zero, a coefficient is negative or non-finite, or
     /// `delta` is outside `(0, 1]`.
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -450,28 +322,6 @@ impl JsAlmgrenChrissModel {
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
-    }
-
-    /// Calibrate the impact coefficients from a liquidity profile.
-    /// @param profile - `LiquidityProfile` object or JSON (`instrument_id`, `mid`, `bid`, `ask`, `avg_daily_volume`, `spread_volatility`, `spread_volatility_kind`).
-    /// @param dailyVolatility - Daily return volatility as a decimal; positive.
-    /// @returns The calibrated model.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the profile is malformed or the
-    /// volatility or volume is not positive.
-    #[wasm_bindgen(js_name = fromProfile)]
-    pub fn from_profile(
-        #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
-        profile: JsValue,
-        #[wasm_bindgen(js_name = "dailyVolatility", unchecked_param_type = "number")]
-        daily_volatility: JsValue,
-    ) -> Result<JsAlmgrenChrissModel, JsValue> {
-        let profile: LiquidityProfile = from_js_json(&profile, "profile")?;
-        AlmgrenChrissModel::from_profile(&profile, js_f64(&daily_volatility, "dailyVolatility")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
     }
 }
 
@@ -511,7 +361,7 @@ impl JsKyleLambdaModel {
 
     /// Split the signed trade equally across the execution horizon and score its risk.
     /// @param params - Trade size, horizon, price and volatility as a TradeParams object or JSON.
-    /// @param numBuckets - Positive number of equal time intervals.
+    /// @param numBuckets - Positive number of intervals within the 512,000,000 byte workspace.
     /// @returns The uniform trajectory, its expected impact cost and inventory variance.
     /// @throws If the trade inputs or bucket count are invalid.
     #[wasm_bindgen(js_name = uniformTrajectory, unchecked_return_type = "generated.models.ExecutionTrajectory")]

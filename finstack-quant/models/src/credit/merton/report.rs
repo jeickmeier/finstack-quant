@@ -326,7 +326,7 @@ pub fn merton_report(request: &MertonReportRequest) -> Result<MertonReport> {
         distance_to_default: horizons
             .iter()
             .map(|horizon| model.distance_to_default(*horizon))
-            .collect(),
+            .collect::<Result<_>>()?,
         grades,
         implied_spread,
         debt_spread,
@@ -396,8 +396,8 @@ mod tests {
         assert_eq!(
             report.distance_to_default,
             vec![
-                model.distance_to_default(1.0),
-                model.distance_to_default(5.0)
+                model.distance_to_default(1.0).unwrap(),
+                model.distance_to_default(5.0).unwrap()
             ]
         );
         assert_eq!(

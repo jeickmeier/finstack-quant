@@ -10,6 +10,7 @@ from datetime import date
 import json
 import pickle
 
+import numpy as np
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
@@ -187,6 +188,17 @@ def test_canonical_nested_sensitivity_json_roundtrips_and_reconciles_risk() -> N
         matrix.delta(2, "F")
     assert matrix.position_deltas(0) == [2.0]
     assert matrix.factor_deltas(0) == [2.0, 3.0]
+    assert matrix.position_deltas(np.int64(1)) == [3.0]
+    assert matrix.factor_deltas(np.int64(0)) == [2.0, 3.0]
+    for invalid in (True, False, np.bool_(True), np.bool_(False)):
+        with pytest.raises(TypeError, match="bool"):
+            matrix.delta(invalid, "F")
+        with pytest.raises(TypeError, match="bool"):
+            matrix.delta("A", invalid)
+        with pytest.raises(TypeError, match="bool"):
+            matrix.position_deltas(invalid)
+        with pytest.raises(TypeError, match="bool"):
+            matrix.factor_deltas(invalid)
     assert json.loads(pickle.loads(pickle.dumps(matrix)).to_json()) == payload  # noqa: S301
     decomposition = decompose_factors(matrix, {"factor_ids": ["F"], "n": 1, "data": [0.04]})
     assert decomposition.total_risk == pytest.approx(1.0)
@@ -255,3 +267,18 @@ def test_typed_position_risk_matches_wire_with_budget() -> None:
     invalid = PositionRiskRequest(["A", "B"], source, confidence=0.5)
     with pytest.raises(ValueError, match="confidence"):
         position_risk_report(invalid)
+
+
+def test_position_risk_preserves_representable_volatility_below_variance_range() -> None:
+    from finstack_quant.models.factor.risk import position_risk_report
+
+    report = position_risk_report({
+        "position_ids": ["A"],
+        "confidence": 0.95,
+        "source": {"kind": "parametric", "weights": [1e-200], "covariance": [[1.0]]},
+        "budget": {"targets": [1.0], "utilization_threshold": 1.2},
+    })
+    assert report.decomposition.portfolio_var / 1e-200 == pytest.approx(-1.6448536269514722)
+    assert report.decomposition.portfolio_es / 1e-200 == pytest.approx(-2.062712807507426)
+    assert report.decomposition.var_contributions[0].relative_var == pytest.approx(1.0)
+    assert report.budget.positions[0].utilization == pytest.approx(1.0)

@@ -42,8 +42,16 @@ def test_defaults_rust_leaves_to_the_caller_are_required() -> None:
         model.to_hazard_curve("X", datetime.date(2025, 1, 15), [1.0, 5.0], 0.4)  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="participation_fraction"):
         liability_management.LmeTerms(lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9)
-    with pytest.raises(TypeError):
-        liability_management.ExchangeOffer(old_pv=80.0, new_pv=90.0)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="minimum_gain"):
+        liability_management.analyze_exchange_offer({
+            "position_id": "loan-42",
+            "valuation_date": "2026-03-31",
+            "exchange_type": "discount",
+            **{
+                name: {"currency": "USD", "amount": "0"}
+                for name in ("holdout_pv", "replacement_claims_pv", "tender_cash_pv", "equity_pv")
+            },
+        })
     lme = liability_management.analyze_lme(
         liability_management.LmeTerms(
             lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9, participation_fraction=1.0
@@ -71,16 +79,14 @@ def test_toggle_label_errors_come_from_rust() -> None:
 
 
 def test_constructors_reject_values_json_cannot_carry() -> None:
-    with pytest.raises(ValueError, match="must be finite"):
-        CreditState(hazard_rate=math.nan)
+    with pytest.raises(ValueError, match="non-finite"):
+        CreditState({"type": "feature", "variable": "hazard_rate", "basis": "annual", "value": math.nan})
     with pytest.raises(ValueError, match="must be finite"):
         ToggleExerciseModel.threshold("leverage", math.nan, "above")
     with pytest.raises(ValueError, match="must be finite"):
         ToggleExerciseModel.stochastic("leverage", 1.0, math.inf)
-    with pytest.raises(ValueError, match="nested_paths"):
-        ToggleExerciseModel.optimal(0, 0.3, 0.03, 1.0)
-    with pytest.raises(ValueError, match="must be finite"):
-        ToggleExerciseModel.optimal(100, 0.3, math.nan, 1.0)
+    with pytest.raises(ValueError, match="nonnegative"):
+        CreditState({"type": "feature", "variable": "leverage", "basis": "debt / assets", "value": -1.0})
     with pytest.raises(ValueError, match="must be finite"):
         EndogenousHazardSpec.power_law(0.05, 1.5, math.nan)
 
@@ -114,30 +120,87 @@ def test_unknown_registry_ids_raise_key_error() -> None:
         lgd.DownturnLgd.from_registry_id(id="nope")
 
 
+def _comparison() -> ToggleExerciseModel:
+    return ToggleExerciseModel.equity_comparison({
+        "paths": 8,
+        "steps": 2,
+        "asset_vol": 0.0,
+        "risk_free_rate": 0.0,
+        "horizon": 1.0,
+        "seed": "18446744073709551615",
+        "stream": "9007199254740993",
+        "work_budget": 16,
+    })
+
+
+def _actions(assets: float, pik: float) -> CreditState:
+    return CreditState({
+        "type": "equity_comparison",
+        "asset_value": assets,
+        "debt": 100.0,
+        "cash_outflow": 5.0,
+        "pik_addition": pik,
+    })
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("nested_paths", 0), ("asset_vol", -0.1), ("horizon", 0.0), ("horizon", -1.0)],
+    [
+        ("paths", 0),
+        ("steps", 0),
+        ("work_budget", 15),
+        ("asset_vol", -0.1),
+        ("horizon", 0.0),
+        ("equity_discount_rate", 0.01),
+        ("seed", 1),
+        ("stream", "18446744073709551616"),
+    ],
 )
-def test_optimal_toggle_json_rejects_invalid_parameters(field: str, value: float) -> None:
-    model = ToggleExerciseModel.optimal(1, 0.0, -0.01, 1.0)
-    wire = json.loads(model.to_json())
-    wire["optimal_exercise"][field] = value
-    with pytest.raises(ValueError, match=field):
+def test_equity_comparison_json_rejects_invalid_parameters(field: str, value: object) -> None:
+    wire = json.loads(_comparison().to_json())
+    wire["equity_comparison"][field] = value
+    with pytest.raises(ValueError, match="invalid ToggleExerciseModel JSON"):
         ToggleExerciseModel.from_json(json.dumps(wire))
 
 
-def test_optimal_toggle_wire_has_only_decision_parameters() -> None:
-    with pytest.raises(TypeError):
-        ToggleExerciseModel.optimal(100, 0.05, 0.3, 0.03, 1.0)  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        ToggleExerciseModel.optimal(100, 0.3, 0.03, 1.0, equity_discount_rate=0.05)  # type: ignore[call-arg]
-    model = ToggleExerciseModel.optimal(nested_paths=100, asset_vol=0.3, risk_free_rate=0.03, horizon=1.0)
-    wire = json.loads(model.to_json())
-    assert set(wire["optimal_exercise"]) == {"nested_paths", "asset_vol", "risk_free_rate", "horizon"}
-    assert ToggleExerciseModel.from_json(model.to_json()).to_json() == model.to_json()
-    wire["optimal_exercise"]["equity_discount_rate"] = 1000.0
-    with pytest.raises(ValueError, match=r"unknown field.*equity_discount_rate"):
-        ToggleExerciseModel.from_json(json.dumps(wire))
+def test_nested_equity_grid_rejects_excessive_storage() -> None:
+    wire = json.loads(_comparison().to_json())["equity_comparison"]
+    with pytest.raises(ValueError, match="storage"):
+        ToggleExerciseModel.equity_comparison({**wire, "paths": 1, "steps": 32_000_000, "work_budget": 32_000_000})
+
+
+def test_equity_comparison_origin_ties_amounts_and_replay() -> None:
+    model = _comparison()
+    assert model.kind == "equity_comparison"
+    for assets in (104.0, 105.0, math.nextafter(105.0, math.inf)):
+        result = model.compare_equity(_actions(assets, 5.0))
+        assert result["cash_breached"] == result["pik_breached"] == (assets <= 105.0)
+        assert not result["should_pik"]
+        assert result["mean_difference"] == 0.0
+
+    state = _actions(104.0, 3.0)
+    result = model.compare_equity(state)
+    assert result["cash_breached"]
+    assert not result["pik_breached"]
+    assert result["mean_difference"] == pytest.approx(1.0)
+    assert result["should_pik"]
+    assert model.should_pik(state)
+    assert result["controls"]["seed"] == "18446744073709551615"
+    assert result["controls"]["stream"] == "9007199254740993"
+    assert ToggleExerciseModel.from_json(model.to_json()).compare_equity(state) == result
+    with pytest.raises(ValueError, match="equity comparison"):
+        model.should_pik(state, 0.5)
+
+
+def test_logistic_draw_and_selected_feature_are_required() -> None:
+    rule = ToggleExerciseModel.stochastic("leverage", -1000.0, 0.0)
+    state = CreditState({"type": "feature", "variable": "leverage", "basis": "debt / assets", "value": 0.8})
+    assert rule.should_pik(state, 0.0)
+    for draw in (None, -1.0, 1.0, math.nan):
+        with pytest.raises(ValueError, match="uniform"):
+            rule.should_pik(state, draw)
+    with pytest.raises(ValueError, match="required toggle feature"):
+        rule.should_pik(_actions(104.0, 3.0), 0.1)
 
 
 def test_recovery_relative_sensitivity_and_single_point_hazard() -> None:
@@ -160,6 +223,17 @@ def test_simulated_path_dataframe_uses_validated_times() -> None:
     wire["times"].pop()
     with pytest.raises(ValueError, match="times length"):
         SimulatedPaths.from_json(json.dumps(wire))
+
+
+def test_lme_rejects_a_nonzero_leverage_reduction_lost_to_underflow() -> None:
+    with pytest.raises(ValueError, match="leverage_reduction"):
+        liability_management.analyze_lme({
+            "lme_type": "tender_offer",
+            "notional": 1.0,
+            "participation_fraction": 1e-30,
+            "purchase_price_fraction": 1.0,
+            "ebitda": 1e300,
+        })
 
 
 def test_lme_terms_are_transaction_specific_fractions() -> None:

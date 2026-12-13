@@ -84,14 +84,14 @@ fn spread_black_gamma(
         ctx.spread_strike()?,
         sigma,
         t,
-    );
+    )?;
     let down = black_delta_ratio(
         option.option_type,
         (clean_forward - GAMMA_SPREAD_BUMP).max(1e-12),
         ctx.spread_strike()?,
         sigma,
         t,
-    );
+    )?;
     Ok(up - down)
 }
 

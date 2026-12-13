@@ -98,15 +98,17 @@ impl SimpleBondMertonMcPricer {
             discount_rate,
         } = merton_mc_time_basis(bond, &disc, as_of, ctx)?;
 
-        // ---- Calibration pass (opt-in) ---------------------------------
+        // Fit and price on the same dated discount knots. Structural drift
+        // still comes from the model, independently of the discount source.
         let mut effective_config = base_config.clone();
+        populate_cashflow_dfs_if_needed(&mut effective_config, &disc, as_of, &schedule, ctx)?;
         let calibration = if let Some(ref cal_spec) = base_config.calibration {
             let cal_output = calibrate_parameter_to_market(
                 bond,
                 market,
                 as_of,
                 discount_rate,
-                base_config,
+                &effective_config,
                 cal_spec,
             )
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
@@ -116,10 +118,6 @@ impl SimpleBondMertonMcPricer {
         } else {
             None
         };
-
-        // Build term-structure discount factors from the curve for cashflow
-        // discounting. The Merton model supplies its own drift rate.
-        populate_cashflow_dfs_if_needed(&mut effective_config, &disc, as_of, &schedule, ctx)?;
 
         // ---- Full pricing pass -----------------------------------------
         let mc_result = bond
@@ -334,7 +332,19 @@ mod tests {
     fn missing_benchmark_omits_loss_measures_and_retains_pv_and_dispersion() {
         use crate::{PikMode, PikSchedule};
         let (bond, config) = test_bond_and_config();
-        let config = config.pik_schedule(PikSchedule::Uniform(PikMode::Toggle));
+        let config = config
+            .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+                cash_rate: 0.08,
+                pik_rate: 0.08,
+            }))
+            .toggle_model(
+                finstack_quant_models::credit::ToggleExerciseModel::threshold(
+                    finstack_quant_models::credit::CreditStateVariable::Leverage,
+                    0.8,
+                    finstack_quant_models::credit::ThresholdDirection::Above,
+                )
+                .expect("model"),
+            );
         let market = test_market();
         let price = |config| {
             SimpleBondMertonMcPricer

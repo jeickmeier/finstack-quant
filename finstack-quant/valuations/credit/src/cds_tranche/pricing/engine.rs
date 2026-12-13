@@ -11,37 +11,27 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
-use finstack_quant_models::correlation::{Copula, CopulaSpec, GaussianCopula};
+use finstack_quant_models::correlation::{ConditionalDefault, CopulaSpec, PreparedMarginal};
 use std::sync::Arc;
 
 impl CdsTranchePricer {
-    /// Return the copula instance constructed for this pricer.
-    pub(super) fn copula(&self) -> &dyn Copula {
-        self.copula.as_ref()
+    #[cfg(test)]
+    pub(super) fn copula(&self) -> Box<dyn finstack_quant_models::correlation::Copula> {
+        self.copula_spec.build().expect("validated copula")
     }
 
-    pub(super) fn default_threshold_for_copula(&self, default_prob: f64) -> Result<f64> {
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            default_prob,
-            "default_probability",
-        )?;
-        self.copula_spec.default_threshold(default_prob)
-    }
-
-    pub(super) fn conditional_default_prob_copula(
+    pub(super) fn conditional_pd(
         &self,
-        copula: &dyn Copula,
-        default_threshold: f64,
-        factor_realization: &[f64],
-        correlation: f64,
-    ) -> f64 {
-        if default_threshold.is_infinite() && (0.0..=1.0).contains(&correlation) {
-            return f64::from(default_threshold.is_sign_positive());
+        node: &ConditionalDefault,
+        marginal: PreparedMarginal,
+    ) -> Result<f64> {
+        #[cfg(test)]
+        if let Some(calls) = &self.conditional_pd_calls {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        copula
-            .conditional_default_prob(default_threshold, factor_realization, correlation)
-            .clamp(0.0, 1.0)
+        node.probability(marginal)
     }
+
     /// Resolve the explicit dependence law and fit basis selected for this trade.
     ///
     /// # Arguments
@@ -60,7 +50,8 @@ impl CdsTranchePricer {
         Self {
             copula_spec: CopulaSpec::Gaussian,
             fixed_correlation: None,
-            copula: Arc::new(GaussianCopula::new()),
+            #[cfg(test)]
+            conditional_pd_calls: None,
             student_t_rules: Default::default(),
         }
     }
@@ -72,7 +63,7 @@ impl CdsTranchePricer {
     /// * `copula_spec` - Copula model used for every valuation performed by
     ///   the pricer: Gaussian, Student-t (degrees of freedom in `(2, 1e8]`; typical
     ///   4-10 for CDX), random factor loading (loading volatility in
-    ///   `[0, 0.5]`) or the global-plus-sector multi-factor copula.
+    ///   `[0, 0.5]`) or the two-factor Gaussian copula with an explicit sector share.
     ///
     /// # Returns
     ///
@@ -84,13 +75,14 @@ impl CdsTranchePricer {
     /// degrees of freedom or the loading volatility are outside their
     /// documented ranges.
     pub fn with_copula(copula_spec: CopulaSpec) -> Result<Self> {
-        let copula = copula_spec
-            .build()
+        copula_spec
+            .validate()
             .map_err(|error| Error::Validation(error.to_string()))?;
         Ok(Self {
             copula_spec,
             fixed_correlation: None,
-            copula: Arc::from(copula),
+            #[cfg(test)]
+            conditional_pd_calls: None,
             student_t_rules: Default::default(),
         })
     }

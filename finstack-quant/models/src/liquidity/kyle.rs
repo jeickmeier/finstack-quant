@@ -27,9 +27,10 @@ use super::impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};
 /// Supply a coefficient from signed-flow data or the unsigned volume proxy.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawKyleLambdaModel")]
-#[schemars(!try_from)]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct KyleLambdaModel {
     /// Price impact per unit of order flow.
+    #[schemars(range(min = 0.0))]
     lambda: f64,
 }
 
@@ -57,8 +58,8 @@ impl TryFrom<RawKyleLambdaModel> for KyleLambdaModel {
 ///
 /// # Errors
 ///
-/// Malformed samples, an invalid price, or an unrepresentable result produce a
-/// validation error. Empty aligned samples return `Ok(None)`.
+/// Invalid samples or prices fail validation. Unrepresentable estimates raise a
+/// computation error. Empty aligned samples return `Ok(None)`.
 pub fn kyle_volume_proxy(
     returns: &[f64],
     share_volumes: &[f64],
@@ -93,81 +94,34 @@ impl KyleLambdaModel {
 }
 
 impl KyleLambdaModel {
-    /// Estimate the total execution cost of a trade.
+    /// Estimate integrated impact and timing risk for uniform execution.
     ///
     /// # Arguments
     ///
-    /// * `params` - Trade parameters including size, urgency, and market data.
-    ///
-    /// # Returns
-    ///
-    /// Estimated total cost in the instrument's native currency.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for non-finite or non-positive trade inputs.
+    /// * `params` - Validated quantity, horizon in trading days, daily decimal
+    ///   return volatility and arrival price in currency per unit.
     pub fn estimate_cost(&self, params: &TradeParams) -> Result<ImpactEstimate> {
-        params.validate()?;
-
-        let q = params.quantity;
-
-        // Kyle model: total price impact = lambda * |Q|
-        // Cost = lambda * Q^2 / 2 (integrated impact over linear execution)
-        let permanent_impact = (self.lambda * q * q * 0.5).abs();
-        Ok(ImpactEstimate::from_components(
-            params,
-            permanent_impact,
-            0.0,
-        ))
+        ImpactEstimate::uniform(params, self.lambda, 0.0, 1.0)
     }
 
-    /// Divide signed inventory equally over the execution horizon and score its cost and variance.
+    /// Score uniform execution using the actual bucket widths.
     ///
     /// # Arguments
     ///
-    /// * `params` - Trade parameters.
-    /// * `num_buckets` - Number of time intervals to divide execution into.
-    ///
-    /// # Returns
-    ///
-    /// Uniform trajectory with signed quantities per bucket.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for invalid trade inputs or a zero bucket count.
+    /// * `params` - Validated signed trade, trading horizon, daily volatility and arrival price.
+    /// * `num_buckets` - Positive interval count within a 512,000,000 byte workspace.
     pub fn uniform_trajectory(
         &self,
         params: &TradeParams,
         num_buckets: usize,
     ) -> Result<ExecutionTrajectory> {
-        if num_buckets == 0 {
-            return Err(invalid_input("num_buckets must be > 0"));
-        }
-        params.validate()?;
-
-        let q = params.quantity;
-        let t = params.horizon_days;
-        let dt = t / num_buckets as f64;
-        let (quantities, remaining, time_points) =
-            ExecutionTrajectory::uniform_steps(q, t, num_buckets);
-        let expected_cost = (self.lambda * q * q * 0.5).abs();
-        let sigma = params.daily_volatility * params.effective_reference_price();
-        let cost_variance = ExecutionTrajectory::piecewise_linear_variance(&remaining, dt, sigma);
-
-        Ok(ExecutionTrajectory {
-            quantities,
-            remaining,
-            expected_cost,
-            cost_variance,
-            time_points,
-        })
+        ExecutionTrajectory::sample(params, num_buckets, self.lambda, 0.0, 0.0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::liquidity::types::LiquidityProfile;
 
     #[test]
     fn deserialization_revalidates_lambda() {
@@ -180,42 +134,8 @@ mod tests {
         assert!(serde_json::from_str::<KyleLambdaModel>(r#"{"lambda":-1.0}"#).is_err());
     }
 
-    #[test]
-    fn cost_and_trajectory_reject_invalid_consumed_trade_inputs() {
-        let model = KyleLambdaModel::new(0.001).unwrap();
-        for volatility in [f64::NAN, f64::INFINITY, -0.01, 0.0] {
-            let mut params = test_params(1000.0).unwrap();
-            params.daily_volatility = volatility;
-            assert!(model.estimate_cost(&params).is_err());
-            assert!(model.uniform_trajectory(&params, 1).is_err());
-        }
-        for reference_price in [f64::NAN, f64::INFINITY, -1.0, 0.0] {
-            let mut params = test_params(1000.0).unwrap();
-            params.reference_price = Some(reference_price);
-            assert!(model.estimate_cost(&params).is_err());
-            assert!(model.uniform_trajectory(&params, 1).is_err());
-        }
-    }
-
-    fn test_profile() -> std::result::Result<LiquidityProfile, Box<dyn std::error::Error>> {
-        Ok(LiquidityProfile::new(
-            "TEST",
-            100.0,
-            99.5,
-            100.5,
-            1_000_000.0,
-            0.001,
-        )?)
-    }
-
-    fn test_params(quantity: f64) -> std::result::Result<TradeParams, Box<dyn std::error::Error>> {
-        Ok(TradeParams {
-            quantity,
-            horizon_days: 5.0,
-            daily_volatility: 0.02,
-            profile: test_profile()?,
-            reference_price: None,
-        })
+    fn test_params(quantity: f64) -> Result<TradeParams> {
+        TradeParams::new(quantity, 5.0, 0.02, 100.0)
     }
 
     #[test]
@@ -246,8 +166,8 @@ mod tests {
 
         let params = test_params(10_000.0)?;
         let est = model.estimate_cost(&params)?;
-        assert!((est.total_cost - 5_000.0).abs() < 1e-10);
-        assert!((est.cost_bp - 50.0).abs() < 1e-10);
+        assert!((est.total_cost() - 5_000.0).abs() < 1e-10);
+        assert!((est.cost_bp().unwrap() - 50.0).abs() < 1e-10);
         Ok(())
     }
 
@@ -278,13 +198,13 @@ mod tests {
         let params = test_params(10_000.0)?;
         let est = model.estimate_cost(&params)?;
 
-        assert!(est.total_cost >= 0.0);
-        assert!(est.cost_bp >= 0.0);
-        let expected_execution_risk = params.daily_volatility * params.horizon_days.sqrt()
+        assert!(est.total_cost() >= 0.0);
+        assert!(est.cost_bp().unwrap() >= 0.0);
+        let expected_execution_risk = params.daily_volatility() * params.horizon_days().sqrt()
             / 3.0_f64.sqrt()
-            * params.quantity.abs()
-            * params.effective_reference_price();
-        assert!((est.execution_risk - expected_execution_risk).abs() < 1e-9);
+            * params.quantity().abs()
+            * params.reference_price();
+        assert!((est.execution_risk() - expected_execution_risk).abs() < 1e-9);
         Ok(())
     }
 
@@ -299,9 +219,9 @@ mod tests {
         let params = test_params(1_000.0)?;
         let est = model.estimate_cost(&params)?;
         assert!(
-            (est.total_cost - 500.0).abs() < 1e-6,
+            (est.total_cost() - 500.0).abs() < 1e-6,
             "expected 500.0, got {}",
-            est.total_cost
+            est.total_cost()
         );
         Ok(())
     }
@@ -312,16 +232,16 @@ mod tests {
         let params = test_params(10_000.0)?;
         let traj = model.uniform_trajectory(&params, 5)?;
 
-        assert_eq!(traj.quantities.len(), 5);
+        assert_eq!(traj.quantities().len(), 5);
         let expected = 10_000.0 / 5.0;
-        for q in &traj.quantities {
+        for q in traj.quantities() {
             assert!(
                 (q - expected).abs() < 1e-6,
                 "expected uniform {expected}, got {q}"
             );
         }
 
-        let total: f64 = traj.quantities.iter().sum();
+        let total: f64 = traj.quantities().iter().sum();
         assert!((total - 10_000.0).abs() < 1e-6);
         Ok(())
     }
@@ -332,9 +252,9 @@ mod tests {
         let params = test_params(10_000.0)?;
         let traj = model.uniform_trajectory(&params, 10)?;
 
-        for i in 1..traj.remaining.len() {
+        for i in 1..traj.remaining().len() {
             assert!(
-                traj.remaining[i] <= traj.remaining[i - 1] + 1e-10,
+                traj.remaining()[i] <= traj.remaining()[i - 1] + 1e-10,
                 "remaining should be monotonically decreasing"
             );
         }
@@ -352,14 +272,14 @@ mod tests {
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = KyleLambdaModel::new(0.001)?;
         let params = test_params(10_000.0)?;
-        let expected = model.estimate_cost(&params)?.execution_risk.powi(2);
+        let expected = model.estimate_cost(&params)?.execution_risk().powi(2);
         assert!(expected > 0.0);
         for n in [1_usize, 5] {
             let traj = model.uniform_trajectory(&params, n)?;
             assert!(
-                ((traj.cost_variance - expected) / expected).abs() < 1e-9,
+                ((traj.cost_variance() - expected) / expected).abs() < 1e-9,
                 "n={n}: cost_variance {} must reproduce execution_risk^2 {expected}",
-                traj.cost_variance
+                traj.cost_variance()
             );
         }
         Ok(())

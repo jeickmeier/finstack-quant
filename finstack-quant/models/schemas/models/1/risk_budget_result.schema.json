@@ -87,7 +87,7 @@
       "type": "boolean"
     },
     "positions": {
-      "description": "Per-position budget comparison.",
+      "description": "Per-position budget comparison in source order, with unique nonblank IDs.",
       "items": {
         "$ref": "#/$defs/PositionBudgetEntry"
       },

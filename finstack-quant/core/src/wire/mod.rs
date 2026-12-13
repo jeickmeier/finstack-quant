@@ -6,6 +6,7 @@ mod codec;
 mod counts_wire;
 mod date_wire;
 mod decimal_wire;
+mod fields;
 mod non_finite;
 mod seed_wire;
 #[cfg(test)]

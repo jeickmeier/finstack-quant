@@ -49,15 +49,19 @@ impl PyCopulaSpec {
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.random_factor_loading")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, loading_vol)")]
-    fn random_factor_loading(_cls: &Bound<'_, PyType>, loading_vol: f64) -> Self {
-        Self::from_inner(CopulaSpec::random_factor_loading(loading_vol))
+    fn random_factor_loading(_cls: &Bound<'_, PyType>, loading_vol: f64) -> PyResult<Self> {
+        CopulaSpec::random_factor_loading(loading_vol)
+            .map(Self::from_inner)
+            .map_err(correlation_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.multi_factor")]
+    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.two_factor_gaussian")]
     #[classmethod]
-    #[pyo3(text_signature = "($cls)")]
-    fn multi_factor(_cls: &Bound<'_, PyType>) -> Self {
-        Self::from_inner(CopulaSpec::multi_factor())
+    #[pyo3(text_signature = "($cls, sector_share)")]
+    fn two_factor_gaussian(_cls: &Bound<'_, PyType>, sector_share: f64) -> PyResult<Self> {
+        CopulaSpec::two_factor_gaussian(sector_share)
+            .map(Self::from_inner)
+            .map_err(correlation_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.build")]
@@ -75,7 +79,7 @@ py_getters!(PyCopulaSpec("CopulaSpec", module = "finstack_quant.models.correlati
     is_gaussian -> bool = s.inner.is_gaussian();
     is_student_t -> bool = s.inner.is_student_t();
     is_rfl -> bool = s.inner.is_rfl();
-    is_multi_factor -> bool = s.inner.is_multi_factor();
+    is_two_factor_gaussian -> bool = s.inner.is_two_factor_gaussian();
 });
 
 wire_methods!(
@@ -95,30 +99,22 @@ pub struct PyCopula {
 #[pymethods]
 impl PyCopula {
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.conditional_default_prob")]
-    #[pyo3(text_signature = "($self, default_threshold, factor_realization, correlation)")]
+    #[pyo3(text_signature = "($self, marginal_pd, factor_realization, correlation)")]
     fn conditional_default_prob(
         &self,
-        default_threshold: f64,
+        marginal_pd: f64,
         factor_realization: Vec<f64>,
         correlation: f64,
     ) -> PyResult<f64> {
         self.inner
-            .conditional_default_prob_checked(default_threshold, &factor_realization, correlation)
+            .conditional_default_prob(marginal_pd, &factor_realization, correlation)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.tail_dependence")]
     #[pyo3(text_signature = "($self, correlation)")]
-    fn tail_dependence(&self, correlation: f64) -> f64 {
-        self.inner.tail_dependence(correlation)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.stress_correlation_proxy")]
-    #[pyo3(text_signature = "($self, correlation)")]
-    fn stress_correlation_proxy(&self, correlation: f64) -> PyResult<f64> {
-        self.inner
-            .stress_correlation_proxy(correlation)
-            .map_err(core_to_py)
+    fn tail_dependence(&self, correlation: f64) -> PyResult<f64> {
+        self.inner.tail_dependence(correlation).map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {

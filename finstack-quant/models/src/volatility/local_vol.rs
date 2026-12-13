@@ -39,8 +39,8 @@
 //! - Gatheral, J. (2006). *The Volatility Surface: A Practitioner's Guide*.
 //!   John Wiley & Sons. Chapters 1-2. `docs/REFERENCES.md#gatheral-volatility-surface`
 
-use crate::volatility::arbitrage::DEFAULT_ARBITRAGE_TOLERANCE;
-use crate::volatility::dupire::{MoneynessLookup, dupire_node};
+pub use crate::volatility::dupire::ImpliedWingPolicy;
+use crate::volatility::dupire::dupire_node;
 use finstack_quant_core::InputError;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -133,7 +133,7 @@ pub enum LocalVolGridKind {
 ///
 /// // One forward per expiry: F(T) = S·exp((r − q)·T) with S = 100, r − q = 2%.
 /// let forwards: Vec<f64> = expiries.iter().map(|t| 100.0 * (0.02 * t).exp()).collect();
-/// let local_vol = LocalVolSurface::from_implied_vol(&surface, &forwards)?;
+/// let local_vol = LocalVolSurface::from_implied_vol(&surface, &forwards, finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat)?;
 ///
 /// assert_eq!(local_vol.grid_shape(), (4, 5));
 /// // A negative skew is steeper in local than in implied volatility.
@@ -350,10 +350,8 @@ impl LocalVolSurface {
     ///
     /// At every node of the implied grid the local variance is
     /// `(∂w/∂T) / g` (see the [module documentation](self)), with `∂w/∂T`
-    /// taken at fixed log-moneyness `k = ln(K / F_T)`. Where the remapped
-    /// strike `F_j·e^k` of a neighbouring expiry falls outside the strike
-    /// grid, that expiry is read at the nearest grid strike (a flat implied
-    /// wing).
+    /// taken at fixed log-moneyness `k = ln(K / F_T)`. The wing policy applies if a
+    /// remapped strike falls outside the neighbouring expiry's observed support.
     ///
     /// # Arguments
     ///
@@ -365,6 +363,8 @@ impl LocalVolSurface {
     ///   expiry, in the units of the strikes and in the order of
     ///   `surface.expiries()`; finite and positive. For a flat carry,
     ///   `F_T = S·exp((r − q)·T)`.
+    /// * `wing_policy` - `Strict` requires matched strikes on observed support.
+    ///   `Flat` extends the nearest boundary implied volatility beyond each wing.
     ///
     /// # Returns
     ///
@@ -380,7 +380,11 @@ impl LocalVolSurface {
     /// variance, non-positive Dupire density `g` (butterfly arbitrage), or
     /// total variance decreasing in expiry at fixed log-moneyness (calendar
     /// arbitrage). The message names the node.
-    pub fn from_implied_vol(surface: &VolSurface, forwards: &[f64]) -> Result<Self> {
+    pub fn from_implied_vol(
+        surface: &VolSurface,
+        forwards: &[f64],
+        wing_policy: ImpliedWingPolicy,
+    ) -> Result<Self> {
         validate_diagnostic_grid(surface, forwards)?;
         let expiries = surface.expiries().to_vec();
         let strikes = surface.secondary_values().to_vec();
@@ -393,25 +397,24 @@ impl LocalVolSurface {
                         "cannot extract local volatility at expiry {t}, strike {strike}: {what}"
                     ))
                 };
-                let node = dupire_node(surface, forwards, ei, si, MoneynessLookup::Clamped)
+                let node = dupire_node(surface, forwards, ei, si, wing_policy)
                     .ok_or_else(|| arbitrage("implied total variance is not positive".into()))?;
-                let dw_dt = node
-                    .dw_dt
-                    .ok_or_else(|| arbitrage("neighbouring expiries coincide".into()))?;
+                let dw_dt = node.dw_dt.ok_or_else(|| {
+                    arbitrage("matched strike outside implied volatility support".into())
+                })?;
                 if !(node.density.is_finite() && node.density > 0.0) {
                     return Err(arbitrage(format!(
                         "the Dupire density is {:e}, not positive (butterfly arbitrage)",
                         node.density
                     )));
                 }
-                if dw_dt.is_nan() || dw_dt < -DEFAULT_ARBITRAGE_TOLERANCE {
+                if !dw_dt.is_finite() || dw_dt < 0.0 {
                     return Err(arbitrage(format!(
                         "total variance falls with expiry at fixed log-moneyness, slope {dw_dt:e} \
                          (calendar arbitrage)"
                     )));
                 }
-                // A slope within tolerance of zero is a flat total variance.
-                let local_vol = (dw_dt.max(0.0) / node.density).sqrt();
+                let local_vol = (dw_dt / node.density).sqrt();
                 if !local_vol.is_finite() {
                     return Err(arbitrage("the local variance is not finite".into()));
                 }
@@ -444,6 +447,8 @@ impl LocalVolSurface {
     ///   (price) units, non-negative. Zero disables smoothing and equals
     ///   [`Self::from_implied_vol`].
     ///
+    /// * `wing_policy` - Require observed matched strikes or extend the boundary implied sigma flat.
+    ///
     /// # Errors
     ///
     /// Returns a validation error if `sigma_strikes` is negative or not
@@ -453,6 +458,7 @@ impl LocalVolSurface {
         surface: &VolSurface,
         forwards: &[f64],
         sigma_strikes: f64,
+        wing_policy: ImpliedWingPolicy,
     ) -> Result<Self> {
         validate_diagnostic_grid(surface, forwards)?;
         if !(sigma_strikes.is_finite() && sigma_strikes >= 0.0) {
@@ -460,23 +466,18 @@ impl LocalVolSurface {
                 "sigma_strikes must be finite and non-negative".to_string(),
             ));
         }
-        if sigma_strikes < 1e-14 {
-            return Self::from_implied_vol(surface, forwards);
+        if sigma_strikes == 0.0 {
+            return Self::from_implied_vol(surface, forwards, wing_policy);
         }
 
         let expiries = surface.expiries();
         let strikes = surface.secondary_values();
         let mut smoothed_vols = Vec::with_capacity(expiries.len() * strikes.len());
-        for &t in expiries {
-            let raw: Vec<f64> = strikes
-                .iter()
-                .map(|&k| crate::volatility::get_surface_vol_clamped(surface, t, k))
-                .collect();
-
+        for raw in surface.vols().chunks_exact(strikes.len()) {
             for &k_center in strikes {
                 let mut weight_sum = 0.0;
                 let mut value_sum = 0.0;
-                for (&k_j, &vol) in strikes.iter().zip(&raw) {
+                for (&k_j, &vol) in strikes.iter().zip(raw) {
                     let d = (k_j - k_center) / sigma_strikes;
                     let w = (-0.5 * d * d).exp();
                     weight_sum += w;
@@ -501,7 +502,7 @@ impl LocalVolSurface {
             surface.displacements(),
         )?;
 
-        Self::from_implied_vol(&smoothed_surface, forwards)
+        Self::from_implied_vol(&smoothed_surface, forwards, wing_policy)
     }
 
     /// Returns the origin and time interpolation convention of this grid.
@@ -749,6 +750,8 @@ mod tests {
         let report = check_surface(
             &surface,
             &ArbitrageCheckConfig {
+                total_variance_abs_tol: Some(1e-10),
+                check_local_vol_density: true,
                 forward_prices: Some(forwards),
                 ..ArbitrageCheckConfig::default()
             },
@@ -805,14 +808,22 @@ mod tests {
         )
         .expect("tenor surface");
         for surface in [shifted, normal, tenor_grid] {
-            let expected_error = LocalVolSurface::from_implied_vol(&surface, &forwards)
-                .expect_err("unshifted Black extraction must reject incompatible metadata")
-                .to_string();
+            let expected_error = LocalVolSurface::from_implied_vol(
+                &surface,
+                &forwards,
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            )
+            .expect_err("unshifted Black extraction must reject incompatible metadata")
+            .to_string();
             for width in [0.0, 7.5] {
-                let smoothed_error =
-                    LocalVolSurface::from_implied_vol_smoothed(&surface, &forwards, width)
-                        .expect_err("smoothing must preserve and enforce input convention")
-                        .to_string();
+                let smoothed_error = LocalVolSurface::from_implied_vol_smoothed(
+                    &surface,
+                    &forwards,
+                    width,
+                    crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+                )
+                .expect_err("smoothing must preserve and enforce input convention")
+                .to_string();
                 assert_eq!(smoothed_error, expected_error);
             }
         }
@@ -827,16 +838,41 @@ mod tests {
             vec![100.0, 100.0, 0.0, 100.0],
             vec![100.0, -1.0, 100.0, 100.0],
         ] {
-            let error = LocalVolSurface::from_implied_vol(&surface, &bad)
-                .expect_err("invalid forwards must be rejected");
+            let error = LocalVolSurface::from_implied_vol(
+                &surface,
+                &bad,
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            )
+            .expect_err("invalid forwards must be rejected");
             assert!(error.to_string().contains("forward"), "{error}");
         }
 
         let one_expiry = flat_surface(&[1.0], &[80.0, 90.0, 100.0, 110.0, 120.0], 0.2);
-        assert!(LocalVolSurface::from_implied_vol(&one_expiry, &[100.0]).is_err());
+        assert!(
+            LocalVolSurface::from_implied_vol(
+                &one_expiry,
+                &[100.0],
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            )
+            .is_err()
+        );
         let two_strikes = flat_surface(&[1.0, 2.0], &[90.0, 110.0], 0.2);
-        assert!(LocalVolSurface::from_implied_vol(&two_strikes, &[100.0, 100.0]).is_err());
-        assert!(LocalVolSurface::from_implied_vol(&surface, &forwards).is_ok());
+        assert!(
+            LocalVolSurface::from_implied_vol(
+                &two_strikes,
+                &[100.0, 100.0],
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            )
+            .is_err()
+        );
+        assert!(
+            LocalVolSurface::from_implied_vol(
+                &surface,
+                &forwards,
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            )
+            .is_ok()
+        );
     }
 
     /// Pins the row-major (expiry = slow axis, strike = fast axis) storage
@@ -845,8 +881,12 @@ mod tests {
     #[test]
     fn local_vol_grid_is_row_major_expiry_slow_strike_fast() {
         let (surface, forwards) = test_surface();
-        let lv = LocalVolSurface::from_implied_vol(&surface, &forwards)
-            .expect("extraction should succeed");
+        let lv = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("extraction should succeed");
 
         // 4 expiries x 7 strikes: a transposition would report (7, 4).
         assert_eq!(lv.grid_shape(), (4, 7));
@@ -872,8 +912,13 @@ mod tests {
     fn local_vol_smoothed_rejects_negative_sigma() {
         let (surface, forwards) = test_surface();
         for width in [-1.0, f64::NAN] {
-            let err = LocalVolSurface::from_implied_vol_smoothed(&surface, &forwards, width)
-                .expect_err("invalid smoothing width should be rejected");
+            let err = LocalVolSurface::from_implied_vol_smoothed(
+                &surface,
+                &forwards,
+                width,
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            )
+            .expect_err("invalid smoothing width should be rejected");
             assert!(
                 err.to_string().contains("sigma_strikes"),
                 "unexpected error: {err}"
@@ -884,19 +929,38 @@ mod tests {
     #[test]
     fn local_vol_smoothed_zero_sigma_matches_unsmoothed() {
         let (surface, forwards) = test_surface();
-        let unsmoothed = LocalVolSurface::from_implied_vol(&surface, &forwards)
-            .expect("extraction should succeed");
-        let smoothed = LocalVolSurface::from_implied_vol_smoothed(&surface, &forwards, 0.0)
-            .expect("zero smoothing should delegate to unsmoothed extractor");
+        let unsmoothed = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("extraction should succeed");
+        let smoothed = LocalVolSurface::from_implied_vol_smoothed(
+            &surface,
+            &forwards,
+            0.0,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("zero smoothing should delegate to unsmoothed extractor");
         assert_eq!(smoothed, unsmoothed);
     }
 
     #[test]
     fn local_vol_smoothed_positive_sigma_flattens_the_skew() {
         let (surface, forwards) = test_surface();
-        let raw = LocalVolSurface::from_implied_vol(&surface, &forwards).expect("raw");
-        let lv = LocalVolSurface::from_implied_vol_smoothed(&surface, &forwards, 15.0)
-            .expect("positive smoothing should succeed");
+        let raw = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("raw");
+        let lv = LocalVolSurface::from_implied_vol_smoothed(
+            &surface,
+            &forwards,
+            15.0,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("positive smoothing should succeed");
 
         assert!(lv.local_vols().iter().all(|v| *v > 0.0 && v.is_finite()));
         let skew = |surface: &LocalVolSurface| surface.value(1.0, 80.0) - surface.value(1.0, 120.0);
@@ -954,7 +1018,12 @@ mod tests {
         }
 
         let (surface, forwards) = test_surface();
-        let lv = LocalVolSurface::from_implied_vol(&surface, &forwards).expect("extraction");
+        let lv = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("extraction");
         let json = serde_json::to_string(&lv).expect("serialize");
         let restored: LocalVolSurface = serde_json::from_str(&json).expect("round trip");
         assert_eq!(restored, lv);
@@ -982,8 +1051,12 @@ mod tests {
         let strikes = linspace(60.0, 160.0, 21);
         let flat = flat_surface(&expiries, &strikes, 0.20);
         for carry in [0.0, 0.03, -0.02] {
-            let lv = LocalVolSurface::from_implied_vol(&flat, &forwards(100.0, carry, &expiries))
-                .expect("extraction should succeed");
+            let lv = LocalVolSurface::from_implied_vol(
+                &flat,
+                &forwards(100.0, carry, &expiries),
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            )
+            .expect("extraction should succeed");
             for (index, vol) in lv.local_vols().iter().enumerate() {
                 assert!(
                     (vol - 0.20).abs() < 1e-12,
@@ -1002,7 +1075,12 @@ mod tests {
         let strikes = linspace(50.0, 170.0, 241);
         let forwards = forwards(100.0, 0.02, &expiries);
         let surface = SKEWED.surface(&expiries, &strikes, &forwards);
-        let lv = LocalVolSurface::from_implied_vol(&surface, &forwards).expect("extraction");
+        let lv = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("extraction");
 
         let mut worst: f64 = 0.0;
         for (ei, &t) in expiries.iter().enumerate() {
@@ -1028,10 +1106,34 @@ mod tests {
     /// declaring a carry changes the fixed-moneyness time derivative.
     #[test]
     fn local_vol_depends_on_the_forward_term_structure() {
-        let (surface, sloped) = test_surface();
-        let with_carry = LocalVolSurface::from_implied_vol(&surface, &sloped).expect("carry");
-        let no_carry = LocalVolSurface::from_implied_vol(&surface, &[100.0; 4]).expect("flat");
-        assert!((with_carry.value(1.0, 100.0) - no_carry.value(1.0, 100.0)).abs() > 1e-4);
+        // w(K,T) = 0.04 T + 0.01 ln(K / 100). The center forward remains
+        // 100, so **only** the fixed-moneyness time derivative changes.
+        // The remapped strikes are exact nodes in both neighboring rows.
+        let expiries = [0.5, 1.0, 1.5];
+        let strikes = [50.0_f64, 100.0, 200.0];
+        let mut builder = VolSurface::builder("CARRY")
+            .expiries(&expiries)
+            .secondary_values(&strikes)
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol);
+        for t in expiries {
+            builder = builder.row(&strikes.map(|k| (0.04 + 0.01 * (k / 100.0).ln() / t).sqrt()));
+        }
+        let surface = builder.build().expect("surface");
+        let density = 1.0 - 0.25 * (0.25 + 1.0 / 0.04) * 0.01_f64.powi(2);
+        for (forwards, slope) in [
+            ([50.0, 100.0, 200.0], 0.04 + 0.02 * std::f64::consts::LN_2),
+            ([100.0; 3], 0.04),
+        ] {
+            let local = LocalVolSurface::from_implied_vol(
+                &surface,
+                &forwards,
+                crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            )
+            .expect("positive local variance");
+            assert!((local.value(1.0, 100.0) - (slope / density).sqrt()).abs() < 1e-13);
+        }
     }
 
     /// The surface of the type-level doc example.
@@ -1049,18 +1151,31 @@ mod tests {
             builder = builder.row(&smile);
         }
         let surface = builder.build().expect("surface should build");
-        let lv = LocalVolSurface::from_implied_vol(&surface, &forwards(100.0, 0.02, &EXPIRIES))
-            .expect("extraction should succeed");
+        let lv = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards(100.0, 0.02, &EXPIRIES),
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("extraction should succeed");
         assert_eq!(lv.grid_shape(), (4, 5));
         assert!(lv.value(1.0, 90.0) - lv.value(1.0, 110.0) > 0.22 - 0.19);
 
         // The fixture of the Python and WASM tests and of their parity case.
         let host_forwards = [100.5, 101.0, 102.0, 104.0];
-        let host = LocalVolSurface::from_implied_vol(&surface, &host_forwards)
-            .expect("host fixture extracts");
+        let host = LocalVolSurface::from_implied_vol(
+            &surface,
+            &host_forwards,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("host fixture extracts");
         assert!(host.value(1.0, 90.0) - host.value(1.0, 110.0) > 0.22 - 0.19);
-        let smoothed = LocalVolSurface::from_implied_vol_smoothed(&surface, &host_forwards, 10.0)
-            .expect("smoothed host fixture extracts");
+        let smoothed = LocalVolSurface::from_implied_vol_smoothed(
+            &surface,
+            &host_forwards,
+            10.0,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("smoothed host fixture extracts");
         assert!(
             smoothed.value(1.0, 80.0) - smoothed.value(1.0, 120.0)
                 < host.value(1.0, 80.0) - host.value(1.0, 120.0)
@@ -1080,11 +1195,13 @@ mod tests {
             .row(&[0.15, 0.15, 0.15, 0.15, 0.15])
             .build()
             .expect("surface should build");
-        let error = LocalVolSurface::from_implied_vol(&surface, &[100.0; 3])
-            .expect_err(
-                "total variance falls from T=1 to T=2, seen by the backward difference at T=2",
-            )
-            .to_string();
+        let error = LocalVolSurface::from_implied_vol(
+            &surface,
+            &[100.0; 3],
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect_err("total variance falls from T=1 to T=2, seen by the backward difference at T=2")
+        .to_string();
         assert!(
             error.contains("calendar arbitrage") && error.contains("expiry 2, strike 80"),
             "{error}"
@@ -1104,15 +1221,24 @@ mod tests {
             .row(&[0.22, 0.47, 0.22, 0.47, 0.22])
             .build()
             .expect("surface should build");
-        let error = LocalVolSurface::from_implied_vol(&surface, &[100.0; 3])
-            .expect_err("a concave smile has negative density")
-            .to_string();
+        let error = LocalVolSurface::from_implied_vol(
+            &surface,
+            &[100.0; 3],
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect_err("a concave smile has negative density")
+        .to_string();
         assert!(
             error.contains("butterfly arbitrage") && error.contains("expiry 0.5"),
             "{error}"
         );
         // Heavy smoothing removes the oscillation and the surface extracts.
-        LocalVolSurface::from_implied_vol_smoothed(&surface, &[100.0; 3], 60.0)
-            .expect("smoothed surface is arbitrage-free");
+        LocalVolSurface::from_implied_vol_smoothed(
+            &surface,
+            &[100.0; 3],
+            60.0,
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("smoothed surface is arbitrage-free");
     }
 }

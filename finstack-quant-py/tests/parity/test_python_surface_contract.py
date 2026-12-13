@@ -93,7 +93,7 @@ def test_signature_describes_keyword_input(callable_: Callable[..., object], par
     ("callable_", "parameter", "expected"),
     [
         (lookback_option_price, "strike_type", "fixed"),
-        (evaluate_risk_budget, "utilization_threshold", 1.2),
+        (evaluate_risk_budget, "utilization_threshold", inspect.Parameter.empty),
         (DcfInputs, "ufcf_node", "ufcf"),
         (evaluate_dcf, "market", None),
     ],

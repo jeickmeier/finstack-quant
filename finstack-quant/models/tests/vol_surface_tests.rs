@@ -67,13 +67,16 @@ fn test_vol_surface_value_clamped() {
         .unwrap();
 
     // Out-of-bounds queries should clamp
-    let v1 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 0.5, 100.0); // Clamp expiry to 1.0
-    let v2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 100.0); // Exact
+    let v1 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 0.5, 100.0)
+        .expect("valid volatility lookup"); // Clamp expiry to 1.0
+    let v2 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 100.0)
+        .expect("valid volatility lookup"); // Exact
     assert!((v1 - v2).abs() < 1e-10);
 
     // Clamp strike to 90.0, then interpolate along expiry:
     // expiry=1.5 is midpoint between rows at strike=90: (0.20 + 0.19) / 2 = 0.195
-    let v3 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.5, 80.0);
+    let v3 = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.5, 80.0)
+        .expect("valid volatility lookup");
     assert!((v3 - 0.195).abs() < 1e-12);
 }
 
@@ -86,16 +89,17 @@ fn value_clamped_handles_nan_and_singleton_axes() {
         .build()
         .unwrap();
     assert_eq!(
-        finstack_quant_models::volatility::get_surface_vol_clamped(&one_by_one, 2.0, 120.0),
+        finstack_quant_models::volatility::get_surface_vol_clamped(&one_by_one, 2.0, 120.0)
+            .expect("valid volatility lookup"),
         0.25
     );
     assert!(
         finstack_quant_models::volatility::get_surface_vol_clamped(&one_by_one, f64::NAN, 100.0)
-            .is_nan()
+            .is_err()
     );
     assert!(
         finstack_quant_models::volatility::get_surface_vol_clamped(&one_by_one, 1.0, f64::NAN)
-            .is_nan()
+            .is_err()
     );
 
     let one_by_many = black_vol_builder("ROW")
@@ -106,6 +110,7 @@ fn value_clamped_handles_nan_and_singleton_axes() {
         .unwrap();
     assert!(
         (finstack_quant_models::volatility::get_surface_vol_clamped(&one_by_many, 3.0, 100.0)
+            .expect("valid volatility lookup")
             - 0.25)
             .abs()
             < 1e-12
@@ -120,6 +125,7 @@ fn value_clamped_handles_nan_and_singleton_axes() {
         .unwrap();
     assert!(
         (finstack_quant_models::volatility::get_surface_vol_clamped(&many_by_one, 1.5, 120.0)
+            .expect("valid volatility lookup")
             - 0.25)
             .abs()
             < 1e-12
@@ -280,15 +286,24 @@ fn test_vol_surface_negative_strikes() {
         .expect("normal vol surface allows non-positive strikes");
     // Test interpolation with negative strikes
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, -10.0) - 0.2).abs()
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, -10.0)
+            .expect("valid volatility lookup")
+            - 0.2)
+            .abs()
             < 1e-12
     );
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, 0.0) - 0.2).abs()
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, 0.0)
+            .expect("valid volatility lookup")
+            - 0.2)
+            .abs()
             < 1e-12
     );
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, 10.0) - 0.2).abs()
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surf, 1.0, 10.0)
+            .expect("valid volatility lookup")
+            - 0.2)
+            .abs()
             < 1e-12
     );
 }
@@ -502,22 +517,30 @@ fn test_vol_surface_single_point() {
 
     // Clamped queries (should all give same value)
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 0.5, 100.0) - 0.25)
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 0.5, 100.0)
+            .expect("valid volatility lookup")
+            - 0.25)
             .abs()
             < 1e-12
     );
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 2.0, 100.0) - 0.25)
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 2.0, 100.0)
+            .expect("valid volatility lookup")
+            - 0.25)
             .abs()
             < 1e-12
     );
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 90.0) - 0.25)
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 90.0)
+            .expect("valid volatility lookup")
+            - 0.25)
             .abs()
             < 1e-12
     );
     assert!(
-        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 110.0) - 0.25)
+        (finstack_quant_models::volatility::get_surface_vol_clamped(&surface, 1.0, 110.0)
+            .expect("valid volatility lookup")
+            - 0.25)
             .abs()
             < 1e-12
     );
@@ -658,8 +681,8 @@ fn total_variance_preserves_exact_knots_and_scales_extreme_vols() {
     let source = VolSource::Surface(Arc::new(knots.clone()));
     assert!(source.get_vol_clamped(0.0, 0.0, 100.0).is_err());
     assert!(source.get_vol_clamped(-0.1, 0.0, 100.0).is_err());
-    assert!(get_surface_vol_clamped(&knots, 0.0, 100.0).is_nan());
-    assert!(get_surface_vol_clamped(&knots, -0.1, 100.0).is_nan());
+    assert!(get_surface_vol_clamped(&knots, 0.0, 100.0).is_err());
+    assert!(get_surface_vol_clamped(&knots, -0.1, 100.0).is_err());
 }
 
 #[test]
@@ -685,7 +708,10 @@ fn flat_surface_answers_every_checked_lookup_with_its_level() {
         (2.0, -5.0),
     ] {
         assert_eq!(get_surface_vol(&flat, expiry, strike).unwrap(), 0.25);
-        assert_eq!(get_surface_vol_clamped(&flat, expiry, strike), 0.25);
+        assert_eq!(
+            get_surface_vol_clamped(&flat, expiry, strike).expect("valid volatility lookup"),
+            0.25
+        );
     }
     let source = VolSource::Surface(Arc::new(flat.clone()));
     assert_eq!(source.get_vol(7.0, 3.0, 4_200.0).unwrap(), 0.25);
@@ -702,7 +728,7 @@ fn flat_surface_answers_every_checked_lookup_with_its_level() {
     ] {
         assert!(get_surface_vol(&flat, expiry, strike).is_err());
         // The clamped lookup has no answer there either, as on a grid.
-        assert!(get_surface_vol_clamped(&flat, expiry, strike).is_nan());
+        assert!(get_surface_vol_clamped(&flat, expiry, strike).is_err());
     }
 
     // A whole-level shock moves every lookup; the surface stays flat.
@@ -737,7 +763,10 @@ fn one_node_grid_without_the_mark_is_still_refused_off_its_node() {
     assert_eq!(get_surface_vol(&observed, 1.0, 1.0).unwrap(), 0.25);
     for (expiry, strike) in [(0.75, 1.0), (1.0, 100.0), (2.0, 0.5)] {
         assert!(get_surface_vol(&observed, expiry, strike).is_err());
-        assert_eq!(get_surface_vol_clamped(&observed, expiry, strike), 0.25);
+        assert_eq!(
+            get_surface_vol_clamped(&observed, expiry, strike).expect("valid volatility lookup"),
+            0.25
+        );
     }
 
     // The mark does not survive being dropped from the stored form.

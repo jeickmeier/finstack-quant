@@ -4,7 +4,7 @@
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::Date;
-use finstack_quant_models::correlation::{Copula, CopulaSpec};
+use finstack_quant_models::correlation::CopulaSpec;
 use std::sync::{Arc, OnceLock};
 
 // Pricing Model Constants
@@ -68,8 +68,8 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 /// copulas selected through [`CopulaSpec`]. Recovery is the index (or
 /// per-issuer) recovery rate.
 ///
-/// The copula instance is constructed and validated at pricer creation and
-/// reused for the pricer's lifetime. Gaussian, RFL, and multi-factor expected
+/// Validate the family at construction and prepare each correlation once
+/// per factor integral. Gaussian, RFL, and two-factor Gaussian expected
 /// losses use adaptive integration over every conditioning factor with explicit
 /// tail and convergence budgets. Student-t compares two shared-scale quadratures and rejects unresolved prices.
 ///
@@ -80,7 +80,8 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 pub struct CdsTranchePricer {
     pub(super) copula_spec: CopulaSpec,
     pub(super) fixed_correlation: Option<f64>,
-    pub(super) copula: Arc<dyn Copula>,
+    #[cfg(test)]
+    pub(super) conditional_pd_calls: Option<Arc<std::sync::atomic::AtomicUsize>>,
     /// Lazily prepared 32- and 64-node positive chi-squared scale rules.
     pub(super) student_t_rules: Arc<OnceLock<Result<StudentTScaleRules>>>,
 }

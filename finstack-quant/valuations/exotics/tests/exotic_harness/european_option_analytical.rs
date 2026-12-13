@@ -65,6 +65,8 @@ fn short_rate_european_call_matches_analytical() {
             as_of,
         )
         .unwrap(),
+        terminal_time: t,
+        sampling_times: Vec::new(),
         event_times: vec![t],
         config: Hw1fMcConfig {
             num_paths: 100_000,
@@ -81,13 +83,13 @@ fn short_rate_european_call_matches_analytical() {
         })
         .expect("MC pricing should succeed");
 
-    let tol = 5.0 * est.stderr;
+    let tol = 5.0 * est.stderr.expect("standard error");
     assert!(
         (est.mean.amount() - expected).abs() < tol,
         "MC = {:.4}, analytical = {:.4}, stderr = {:.4}, tol = {:.4}, diff = {:.4}",
         est.mean.amount(),
         expected,
-        est.stderr,
+        est.stderr.expect("standard error"),
         tol,
         (est.mean.amount() - expected).abs()
     );
@@ -96,7 +98,7 @@ fn short_rate_european_call_matches_analytical() {
         "MC = {:.6}, analytical = {:.6}, stderr = {:.6}, tol = {:.6}, diff = {:.6}",
         est.mean.amount(),
         expected,
-        est.stderr,
+        est.stderr.expect("standard error"),
         tol,
         (est.mean.amount() - expected).abs()
     );

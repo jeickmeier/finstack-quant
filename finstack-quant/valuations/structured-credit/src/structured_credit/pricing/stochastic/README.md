@@ -22,16 +22,18 @@ stochastic/
 
 ```rust
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
+use finstack_quant_models::credit::pool::{CorrelationStructure, PoolGranularity, StochasticDefaultSpec};
 use finstack_quant_models::credit::pool::StochasticPrepaySpec;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
 
 let mut clo = StructuredCredit::example().expect("example");
 
 // Applies valuation-owned, registry-backed presets for the deal type.
-clo.enable_stochastic().expect("valid built-in stochastic defaults");
+clo.enable_stochastic(PoolGranularity::PerName).expect("valid built-in stochastic defaults");
 
 // Or supply explicit models-owned specifications.
+clo.instrument_pricing_overrides.model_config.structured_credit_pool_granularity =
+    Some(PoolGranularity::PerName);
 clo.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
     PrepaymentModelSpec::constant_cpr(0.15),
     0.40,

@@ -1,184 +1,125 @@
-//! Canonical GBM European finite-difference Greek entry points for host bindings.
-//!
-//! These free functions own the `TimeGrid` + engine + GBM process + vanilla
-//! payoff composition that Python and WASM expose as `finite_diff_delta` /
-//! `finite_diff_gamma`, so the pipeline — including registry-backed defaults —
-//! is defined once in Rust.
+//! Unit European cash payoffs on the exact two-node GBM grid.
 
+use crate::monte_carlo::convenience::check_pricing_work;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::engine::{McEngine, McEngineConfig};
-use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::greeks::finite_diff::{
-    FiniteDiffInputs, finite_diff_delta_from_inputs, finite_diff_gamma_from_inputs,
+    FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
+    finite_diff_gamma_from_inputs,
 };
 use crate::monte_carlo::payoff::vanilla::European;
-use crate::monte_carlo::process::gbm::GbmProcess;
-use crate::monte_carlo::registry;
-use crate::monte_carlo::rng::philox::PhiloxRng;
-use crate::types::OptionType;
+use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
+use crate::types::{OptionMarketParams, OptionType, invalid_input};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::flat_discount_factor;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
-/// Two-sided 95% normal quantile used to turn `(value, stderr)` into a CI.
-const CI_95_Z: f64 = 1.96;
-
-/// Inputs for the GBM European finite-difference Greek convenience functions.
-///
-/// The serde form is the host-facing `spec` of `finite_diff_delta` and
-/// `finite_diff_gamma`; the `Option` fields may be omitted.
+/// Explicit market, contract and fixed-sample controls for one exact GBM step.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GbmEuropeanFdSpec {
-    /// Spot level at time `0`.
+    /// Positive initial spot in payoff price units.
     pub spot: f64,
-    /// Exercise price in the same units as `spot`.
+    /// Positive exercise price in the same units as spot.
     pub strike: f64,
-    /// Continuously compounded risk-free rate (decimal, annualized).
+    /// Continuously compounded risk-free rate as a signed annual decimal.
     pub rate: f64,
-    /// Continuous dividend yield (decimal, annualized).
+    /// Continuous dividend yield as a signed annual decimal.
     pub dividend_yield: f64,
-    /// Annualized GBM volatility (decimal); must be strictly positive.
+    /// Annualized GBM volatility as a nonnegative decimal.
     pub volatility: f64,
-    /// Time to expiry in years; also the uniform-grid horizon.
+    /// Positive expiry in years.
     pub time_to_expiry: f64,
-    /// Independent estimators; `None` uses the registry binding default.
-    /// Each estimator uses two physical paths when the registry enables antithetics.
-    #[serde(default)]
-    pub num_paths: Option<usize>,
-    /// RNG seed; `None` uses the registry binding default.
-    #[serde(default)]
-    #[serde(with = "finstack_quant_core::wire::optional_seed")]
-    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
-    pub seed: Option<u64>,
-    /// Time steps per path; `None` uses the registry binding default.
-    #[serde(default)]
-    pub num_steps: Option<usize>,
-    /// Relative spot bump used as an MC finite-difference shock; `None` uses
-    /// the registry binding default (a 1% of spot MC shock, not a local
-    /// closed-form step).
-    #[serde(default)]
-    pub bump_size: Option<f64>,
-    /// Call or put payoff. Required; there is no default option type.
+    /// Count of independent Philox groups, from two through ten million.
+    pub num_paths: usize,
+    /// Exact Philox key, transported as an unsigned decimal string.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+    pub seed: u64,
+    /// Relative spot fraction strictly between zero and one.
+    pub bump_fraction: f64,
+    /// Direction of the unit cash-settled payoff.
     pub option_type: OptionType,
-    /// Currency stamped on simulated payoffs; `None` uses the registry default.
-    #[serde(default)]
-    pub currency: Option<Currency>,
+    /// Present-value currency for all scenarios.
+    pub currency: Currency,
+    /// Average two reflected leg stencils per independent observation.
+    pub antithetic: bool,
+    /// Request native parallel execution. Must be false on WebAssembly.
+    pub use_parallel: bool,
 }
 
-enum FdKind {
-    Delta,
-    Gamma,
-}
-
-/// Finite-difference delta for a vanilla European option under GBM.
-///
-/// Central difference in spot with common random numbers: the up and down
-/// valuations share each path's random draws, the estimate is the mean of
-/// the per-path differences, and the reported standard error is the paired
-/// (common-random-number) standard error of those differences.
+/// Estimate the finite endpoint secant in PV currency per unit of spot.
 ///
 /// # Arguments
 ///
-/// * `spec` - Spot, strike, GBM parameters, required `option_type`, and
-///   optional registry overrides. `bump_size` is a relative MC shock
-///   (registry default `0.01` = 1% of spot).
-///
-/// # Returns
-///
-/// An [`Estimate`] whose `mean` is the delta, `stderr` the paired standard
-/// error, `ci_95` the symmetric normal 95% band, and `num_paths` the
-/// independent estimator count. `num_simulated_paths` records the physical
-/// path count per stencil point, including antithetic partners.
+/// * `spec` - Unit European payoff, annual GBM inputs, explicit relative bump,
+///   currency and fixed group controls. Zero volatility is deterministic.
 ///
 /// # Errors
 ///
-/// Returns an error if registry defaults cannot be loaded, `volatility` is not
-/// strictly positive, GBM or bump inputs fail validation, or a path
-/// simulation fails.
-pub fn finite_diff_delta(spec: GbmEuropeanFdSpec) -> Result<Estimate> {
-    run_gbm_fd(spec, FdKind::Delta)
+/// Rejects invalid market inputs, stencils, run budgets or path arithmetic.
+pub fn finite_diff_delta(spec: GbmEuropeanFdSpec) -> Result<FiniteDiffEstimate> {
+    run_gbm_fd(spec, finite_diff_delta_from_inputs)
 }
 
-/// Finite-difference gamma for a vanilla European option under GBM.
-///
-/// Second central difference in spot with common random numbers; the
-/// estimate is the mean of the per-path second differences and the reported
-/// standard error is their paired (common-random-number) standard error.
+/// Estimate the quadratic interpolant's curvature in PV currency per spot squared.
 ///
 /// # Arguments
 ///
-/// * `spec` - Spot, strike, GBM parameters, required `option_type`, and
-///   optional registry overrides.
-///
-/// # Returns
-///
-/// An [`Estimate`] shaped as for [`finite_diff_delta`], with `mean` the
-/// gamma per squared unit of spot.
+/// * `spec` - Unit European payoff, annual GBM inputs, explicit relative bump,
+///   currency and fixed group controls. Zero volatility is deterministic.
 ///
 /// # Errors
 ///
-/// Same failure modes as [`finite_diff_delta`].
-pub fn finite_diff_gamma(spec: GbmEuropeanFdSpec) -> Result<Estimate> {
-    run_gbm_fd(spec, FdKind::Gamma)
+/// Rejects invalid market inputs, stencils, run budgets or path arithmetic.
+pub fn finite_diff_gamma(spec: GbmEuropeanFdSpec) -> Result<FiniteDiffEstimate> {
+    run_gbm_fd(spec, finite_diff_gamma_from_inputs)
 }
 
-fn run_gbm_fd(spec: GbmEuropeanFdSpec, kind: FdKind) -> Result<Estimate> {
-    let defaults = &registry::embedded_defaults()?.convenience.greeks;
-    let num_paths = spec.num_paths.unwrap_or(defaults.num_paths);
-    let seed = spec.seed.unwrap_or(defaults.seed);
-    let num_steps = spec.num_steps.unwrap_or(defaults.num_steps);
-    let bump_size = spec.bump_size.unwrap_or(defaults.bump_size);
-    let currency = crate::monte_carlo::convenience::resolve_currency(spec.currency)?;
+type GbmInputs<'a> = FiniteDiffInputs<'a, GbmProcess, ExactGbm, European>;
 
-    let use_parallel = !cfg!(target_arch = "wasm32") && defaults.use_parallel;
-
-    crate::monte_carlo::require_positive_vol(spec.volatility)?;
-    let time_grid = TimeGrid::uniform(spec.time_to_expiry, num_steps)?;
-    let engine = McEngine::new(
-        McEngineConfig::new(num_paths, time_grid)
-            .parallel(use_parallel)
-            .chunk_size(defaults.chunk_size)
-            .antithetic(defaults.antithetic),
-    );
-    let rng = PhiloxRng::new(seed);
-    let gbm = crate::monte_carlo::process::gbm::GbmParams::new(
+fn run_gbm_fd(
+    spec: GbmEuropeanFdSpec,
+    estimate: fn(&GbmInputs<'_>, f64, f64) -> Result<FiniteDiffEstimate>,
+) -> Result<FiniteDiffEstimate> {
+    OptionMarketParams {
+        spot: spec.spot,
+        strike: spec.strike,
+        rate: spec.rate,
+        dividend_yield: spec.dividend_yield,
+        volatility: spec.volatility,
+        time_to_expiry: spec.time_to_expiry,
+        option_type: spec.option_type,
+    }
+    .validate_allow_zero_vol()?;
+    if spec.time_to_expiry <= 0.0 || !(spec.rate - spec.dividend_yield).is_finite() {
+        return Err(invalid_input(
+            "GBM requires positive expiry and finite net carry",
+        ));
+    }
+    check_pricing_work(spec.num_paths, 1, spec.antithetic, 1, false, 0)?;
+    let discount_factor = flat_discount_factor(spec.rate, spec.time_to_expiry)?;
+    let gbm = GbmProcess::new(GbmParams::new(
         spec.rate,
         spec.dividend_yield,
         spec.volatility,
-    )
-    .map(GbmProcess::new)?;
-    let disc = ExactGbm::new();
-    let discount_factor = flat_discount_factor(spec.rate, spec.time_to_expiry)?;
-
-    let payoff = European::new(spec.option_type, spec.strike, 1.0, num_steps);
+    )?);
+    let engine = McEngine::new(
+        McEngineConfig::new(spec.num_paths, TimeGrid::uniform(spec.time_to_expiry, 1)?)
+            .parallel(spec.use_parallel)
+            .antithetic(spec.antithetic),
+    );
     let inputs = FiniteDiffInputs {
         engine: &engine,
-        rng: &rng,
+        seed: spec.seed,
         process: &gbm,
-        disc: &disc,
-        payoff: &payoff,
-        currency,
+        disc: &ExactGbm::new(),
+        payoff: &European::new(spec.option_type, spec.strike, 1.0, 1),
+        currency: spec.currency,
         discount_factor,
     };
-    let (value, stderr) = match kind {
-        FdKind::Delta => finite_diff_delta_from_inputs(&inputs, spec.spot, bump_size)?,
-        FdKind::Gamma => finite_diff_gamma_from_inputs(&inputs, spec.spot, bump_size)?,
-    };
-
-    let half_width = CI_95_Z * stderr;
-    Ok(Estimate::new(
-        value,
-        stderr,
-        (value - half_width, value + half_width),
-        num_paths,
-    )
-    .with_num_simulated_paths(if defaults.antithetic {
-        2 * num_paths
-    } else {
-        num_paths
-    }))
+    estimate(&inputs, spec.spot, spec.bump_fraction)
 }
 
 #[cfg(test)]
@@ -193,12 +134,13 @@ mod tests {
             dividend_yield: 0.0,
             volatility: 0.2,
             time_to_expiry: 1.0,
-            num_paths: Some(2_000),
-            seed: Some(42),
-            num_steps: Some(12),
-            bump_size: None,
+            num_paths: 2_000,
+            seed: 42,
+            antithetic: true,
+            use_parallel: false,
+            bump_fraction: 0.01,
             option_type: OptionType::Call,
-            currency: None,
+            currency: Currency::USD,
         }
     }
 
@@ -238,16 +180,10 @@ mod tests {
         GbmEuropeanFdSpec {
             spot,
             strike,
-            rate: 0.05,
-            dividend_yield: 0.0,
-            volatility: 0.2,
-            time_to_expiry: 1.0,
-            num_paths: Some(8_000),
-            seed: Some(7),
-            num_steps: Some(1),
-            bump_size: Some(0.01),
+            num_paths: 8_000,
+            seed: 7,
             option_type,
-            currency: None,
+            ..atm_spec()
         }
     }
 
@@ -300,16 +236,6 @@ mod tests {
         let put = || crn_spec(100.0, 110.0, OptionType::Put);
         for (estimate, mean, stderr) in [
             (
-                finite_diff_delta(atm_spec()),
-                0.6327256679939411,
-                0.002906188808079818,
-            ),
-            (
-                finite_diff_gamma(atm_spec()),
-                0.01957569417511879,
-                0.001682394092043128,
-            ),
-            (
                 finite_diff_delta(put()),
                 -0.5457244775663593,
                 0.002747080461811759,
@@ -321,8 +247,8 @@ mod tests {
             ),
         ] {
             let estimate = estimate.expect("paired finite differences");
-            // The engine evolves and rounds each step, while the independent
-            // reference evaluates one terminal exponential per path.
+            // Allow the final rounding difference between exact stored cash
+            // contrasts and the independent binary64 terminal reference.
             assert!(
                 (estimate.mean - mean).abs() <= 2e-15,
                 "mean {} vs {mean}",
@@ -336,6 +262,35 @@ mod tests {
         }
     }
 
+    // MC25 integrates the two reflected terminal payoffs against one
+    // standard normal at the actual nodes 99, 100 and 101. This checks the
+    // finite target and paired group dispersion independently of local Greeks.
+    #[test]
+    fn paired_gbm_matches_integrated_finite_target_and_group_dispersion() {
+        let spec = GbmEuropeanFdSpec {
+            dividend_yield: 0.02,
+            num_paths: 16_000,
+            ..atm_spec()
+        };
+        for (estimate, target, group_sd, sd_tolerance) in [
+            (
+                finite_diff_delta(spec.clone()).unwrap(),
+                0.586780115041,
+                0.08846568,
+                0.005,
+            ),
+            (
+                finite_diff_gamma(spec).unwrap(),
+                0.018947785514,
+                0.07516269,
+                0.006,
+            ),
+        ] {
+            assert!((estimate.mean - target).abs() < 5.0 * estimate.stderr);
+            assert!((estimate.std_dev - group_sd).abs() < sd_tolerance);
+        }
+    }
+
     #[test]
     fn finite_diff_put_delta_is_negative() {
         let est = finite_diff_delta(crn_spec(100.0, 100.0, OptionType::Put)).expect("put delta");
@@ -343,13 +298,147 @@ mod tests {
     }
 
     #[test]
-    fn finite_diff_delta_gbm_rejects_non_positive_vol() {
-        let mut spec = atm_spec();
-        spec.volatility = 0.0;
-        let err = finite_diff_delta(spec).expect_err("zero vol");
-        assert!(
-            err.to_string().contains("strictly positive volatility"),
-            "unexpected error: {err}"
+    fn represented_widths_and_complete_work_are_reported() {
+        let spec = GbmEuropeanFdSpec {
+            spot: 2_f64.powi(52),
+            strike: 1.0,
+            rate: 0.0,
+            volatility: 0.0,
+            bump_fraction: 5.0 * 2_f64.powi(-55),
+            num_paths: 3,
+            seed: u64::MAX,
+            ..atm_spec()
+        };
+        let delta = finite_diff_delta(spec.clone()).unwrap();
+        let gamma = finite_diff_gamma(spec).unwrap();
+        assert_eq!((delta.down_width, delta.up_width), (0.5, 1.0));
+        assert_eq!((delta.mean, gamma.mean), (1.0, 0.0));
+        assert_eq!(delta.grid, [0.0, 1.0]);
+        assert_eq!(delta.ci_95, (1.0, 1.0));
+        assert_eq!(gamma.ci_95, (0.0, 0.0));
+        assert_eq!((delta.num_paths, delta.num_simulated_paths), (3, 6));
+        assert_eq!((delta.num_valuations, gamma.num_valuations), (12, 18));
+        let mut wire = serde_json::to_value(&gamma).unwrap();
+        assert_eq!(
+            serde_json::from_value::<FiniteDiffEstimate>(wire.clone()).unwrap(),
+            gamma
+        );
+        wire["num_valuations"] = serde_json::json!(6);
+        assert!(serde_json::from_value::<FiniteDiffEstimate>(wire).is_err());
+    }
+
+    #[test]
+    fn zero_volatility_strike_kink_retains_finite_bump_dependence() {
+        for (bump_fraction, expected) in [(0.01, 1.0), (0.005, 2.0)] {
+            let spec = GbmEuropeanFdSpec {
+                volatility: 0.0,
+                rate: 0.0,
+                bump_fraction,
+                num_paths: 2,
+                antithetic: false,
+                ..atm_spec()
+            };
+            let delta = finite_diff_delta(spec.clone()).unwrap();
+            let gamma = finite_diff_gamma(spec).unwrap();
+            assert_eq!(delta.ci_95, (0.5, 0.5));
+            assert_eq!(gamma.ci_95, (expected, expected));
+            assert_eq!(gamma.num_valuations, 6);
+        }
+    }
+
+    #[test]
+    fn rejects_collapsed_stencil_invalid_market_and_unbounded_work() {
+        for spec in [
+            GbmEuropeanFdSpec {
+                spot: 1e9,
+                bump_fraction: 1e-18,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                bump_fraction: 1.0,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                strike: f64::NAN,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                strike: 0.0,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                volatility: -0.01,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                time_to_expiry: 0.0,
+                ..atm_spec()
+            },
+            GbmEuropeanFdSpec {
+                num_paths: usize::MAX,
+                ..atm_spec()
+            },
+        ] {
+            assert!(finite_diff_gamma(spec).is_err());
+        }
+    }
+
+    #[test]
+    fn failed_work_or_uncertainty_checks_cannot_be_bypassed_on_the_wire() {
+        use serde::Deserialize;
+        let mut result = finite_diff_delta(GbmEuropeanFdSpec {
+            num_paths: 3,
+            ..atm_spec()
+        })
+        .unwrap();
+        assert!(result.stderr > 0.);
+        let valid = serde_json::to_value(&result).unwrap();
+        for (field, replacement) in [
+            ("num_valuations", serde_json::json!(1)),
+            ("std_dev", serde_json::json!(result.std_dev * 2.)),
+            (
+                "ci_95",
+                serde_json::json!([result.mean - 42., result.mean + 42.]),
+            ),
+        ] {
+            let mut malformed = valid.clone();
+            malformed[field] = replacement;
+            assert!(
+                FiniteDiffEstimate::deserialize(malformed).is_err(),
+                "{field}"
+            );
+        }
+        result.num_valuations = 1;
+        assert!(serde_json::to_string(&result).is_err());
+    }
+
+    #[test]
+    fn interval_uses_student_t_on_independent_groups() {
+        let delta = finite_diff_delta(GbmEuropeanFdSpec {
+            num_paths: 3,
+            ..atm_spec()
+        })
+        .unwrap();
+        assert!(delta.stderr > 0.0);
+        assert!((delta.stderr * 3_f64.sqrt() - delta.std_dev).abs() < 1e-14);
+        assert!(((delta.ci_95.1 - delta.mean) / delta.stderr - 4.30265273).abs() < 1e-7);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn serial_and_parallel_reduce_groups_identically() {
+        let serial = finite_diff_delta(atm_spec()).unwrap();
+        let parallel = finite_diff_delta(GbmEuropeanFdSpec {
+            use_parallel: true,
+            ..atm_spec()
+        })
+        .unwrap();
+        assert_eq!(
+            parallel,
+            FiniteDiffEstimate {
+                use_parallel: true,
+                ..serial
+            }
         );
     }
 }

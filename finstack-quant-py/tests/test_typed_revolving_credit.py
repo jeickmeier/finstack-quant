@@ -227,7 +227,15 @@ def test_price_with_paths_returns_every_path_and_the_option_cost() -> None:
     assert len(result.observation_dates) == len(result.utilization_paths[0])
     # Draws at a margin below a widening fair spread cost the lender.
     assert result.draw_option_cost.amount < 0.0
-    assert result.draw_option_cost_ci_95[1].amount <= result.draw_option_cost_ci_95[1].amount
+    assert result.draw_option_cost_std_error is not None
+    assert result.pv_std_error is not None
+    assert result.draw_option_cost_ci_95 is not None
+    assert result.pv_ci_95 is not None
+    low, high = result.draw_option_cost_ci_95
+    assert low.amount <= result.draw_option_cost.amount <= high.amount
+    wire = json.loads(result.to_json())
+    assert wire["mc_result"]["estimate"]["sampling"]["type"] == "antithetic"
+    assert wire["draw_option_cost"]["sampling"]["type"] == "antithetic"
     assert result.pv_ci_95[0].amount <= result.pv.amount <= result.pv_ci_95[1].amount
 
     frame = result.to_pandas()

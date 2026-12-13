@@ -831,6 +831,27 @@ fn joint_probabilities_realize_configured_correlation_when_unclamped() {
 
 struct DummyValuator;
 
+#[test]
+fn remediation_joint_invalid_oas_is_rejected() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 4,
+        ..Default::default()
+    });
+    calibrate_for_test(
+        &mut tree,
+        &sloped_discount_curve(),
+        &test_hazard_curve(),
+        2.0,
+    )
+    .unwrap();
+    for bp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+        assert!(
+            tree.price_with_node_coupons(bp, &DummyValuator, &[])
+                .is_err()
+        );
+    }
+}
+
 impl TreeValuator for DummyValuator {
     fn value_at_maturity(&self, _state: &NodeState) -> Result<f64> {
         Ok(1.0)

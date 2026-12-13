@@ -32,13 +32,12 @@ pub(crate) fn price_result_with_context(
     model: &str,
     metrics: Vec<String>,
     extras: PriceExtras,
-) -> Result<ValuationResult, JsValue> {
+) -> finstack_quant_core::Result<ValuationResult> {
     let options =
         extras.into_pricing_options(finstack_quant_calibration::recalibration::pricing_options());
     finstack_quant_valuations::pricer::price_instrument(
         instrument, market, as_of, model, &metrics, options,
     )
-    .map_err(to_js_err)
 }
 
 /// Validate a canonical v1 instrument envelope after optional metric-pricing
@@ -300,7 +299,8 @@ impl PriceRequest {
             self.model.as_deref().unwrap_or("default"),
             self.metrics,
             self.extras,
-        )?;
+        )
+        .map_err(to_js_err)?;
         valuation_result_value(&result)
     }
 }

@@ -45,15 +45,14 @@ class TestCopulaSpec:
     def test_gaussian_conditional_default_prob(self) -> None:
         """Conditional default prob is in [0, 1] for valid inputs."""
         copula = CopulaSpec.gaussian().build()
-        p = copula.conditional_default_prob(-1.5, [0.0], 0.3)
+        p = copula.conditional_default_prob(0.05, [0.0], 0.3)
         assert 0.0 <= p <= 1.0
 
     def test_gaussian_extreme_correlation(self) -> None:
-        """At correlation=0 the factor drops out; P(default|Z) ≈ Φ(threshold)."""
+        """At zero correlation the marginal is recovered exactly."""
         copula = CopulaSpec.gaussian().build()
-        threshold = 0.0  # Φ(0) = 0.5
-        p = copula.conditional_default_prob(threshold, [0.0], 0.0)
-        assert p == pytest.approx(0.5, abs=0.01)
+        p = copula.conditional_default_prob(0.03, [0.0], 0.0)
+        assert p == 0.03
 
     def test_student_t_builds(self) -> None:
         """Student-t copula requires df > 2."""
@@ -337,3 +336,18 @@ def test_copula_spec_from_json_validates_parameters() -> None:
     with pytest.raises(ValueError, match="loading_volatility"):
         CopulaSpec.from_json('{"type":"random_factor_loading","loading_volatility":-0.1}')
     assert CopulaSpec.from_json('{"type":"student_t","degrees_of_freedom":5.0}').is_student_t
+
+
+def test_checked_copula_parameters_and_limits() -> None:
+    for bad in (-0.1, 0.75, float("nan")):
+        with pytest.raises(ValueError, match="loading_volatility"):
+            CopulaSpec.random_factor_loading(bad)
+    spec = CopulaSpec.two_factor_gaussian(0.25)
+    assert spec.is_two_factor_gaussian
+    model = spec.build()
+    assert model.tail_dependence(1.0) == 1.0
+    assert model.conditional_default_prob(0.0, [-8.0, -8.0], 0.99) == 0.0
+    with pytest.raises(ValueError, match="correlation"):
+        model.tail_dependence(1.1)
+    with pytest.raises(ValueError, match="factors"):
+        CopulaSpec.student_t(5.0).build().conditional_default_prob(0.1, [0.0], 0.2)

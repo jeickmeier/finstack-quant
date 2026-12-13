@@ -5,11 +5,11 @@
 //! [`PdeSolution`] with the solution values and interpolation.
 
 use super::boundary::BoundaryCondition;
-use super::exercise::{EarlyExercise, ExerciseType, PenaltyScratch};
+use super::exercise::{EarlyExercise, PenaltyScratch};
 use super::grid::Grid1D;
 use super::operator::{ThomasFactor, TridiagOperator};
 use super::problem::PdeProblem1D;
-use super::stepper::{ThetaStepper, sqrt_graded_time_levels};
+use super::stepper::{ThetaStepper, backward_time_levels, validate_step_inputs};
 use finstack_quant_core::{Error, Result};
 
 /// Maximum number of pre-factored `alpha.to_bits()` entries cached during a
@@ -87,8 +87,9 @@ impl Solver1DBuilder {
     /// # Arguments
     ///
     /// * `payoff_values` - Intrinsic values at each interior spatial grid node.
-    /// * `exercise_times` - Finite year fractions in `[0, maturity]` that must
-    ///   coincide with the configured solver's time levels.
+    /// * `exercise_times` - Nonempty set of distinct year fractions in
+    ///   `[0, maturity)` matching receiving time levels exactly. The problem's
+    ///   terminal condition supplies any exercise entitlement at maturity.
     pub fn bermudan(mut self, payoff_values: Vec<f64>, exercise_times: Vec<f64>) -> Self {
         self.exercise = Some(EarlyExercise::bermudan(payoff_values, exercise_times));
         self
@@ -147,78 +148,25 @@ impl Solver1D {
     ///
     /// # Errors
     ///
-    /// - [`Error::Validation`] if `maturity <= 0`, the stepper has zero time
-    ///   steps, a `Degenerate` boundary is supplied on a 1D edge, a Bermudan
-    ///   exercise time is invalid or unaligned, or a step width is non-positive.
-    /// - [`Error::Internal`] if a tridiagonal solve encounters a degenerate pivot.
+    /// - [`Error::Validation`] for an invalid or oversized time grid (see
+    ///   [`ThetaStepper::time_levels`]), a `Degenerate` boundary on a 1D edge
+    ///   or an invalid or unaligned Bermudan exercise time.
+    /// - [`Error::Internal`] on time-grid allocation failure or a degenerate pivot.
     pub fn solve<P: PdeProblem1D + ?Sized>(
         &self,
         problem: &P,
         maturity: f64,
     ) -> Result<PdeSolution> {
-        if !maturity.is_finite() || maturity <= 0.0 {
-            return Err(Error::Validation(format!(
-                "PDE solve requires a strictly positive maturity, got {maturity:e}"
-            )));
-        }
-        let n_steps = self.stepper.n_steps();
-        if n_steps == 0 {
-            return Err(Error::Validation(
-                "PDE solve requires at least one time step, got n_steps = 0".into(),
-            ));
-        }
-
-        // American exercise grades the steps toward expiry, where the exercise
-        // boundary moves fastest; every other solve keeps equal steps, which
-        // Bermudan dates must align with.
-        let levels = if self
-            .exercise
-            .as_ref()
-            .is_some_and(EarlyExercise::is_american)
-        {
-            sqrt_graded_time_levels(maturity, n_steps)
-        } else {
-            self.stepper.time_levels(maturity)
-        };
-        for &t in &levels {
-            for (edge, bc) in [
-                ("lower", problem.lower_boundary(t)),
-                ("upper", problem.upper_boundary(t)),
-            ] {
-                if matches!(bc, BoundaryCondition::Degenerate) {
-                    return Err(Error::Validation(format!(
-                        "degenerate boundary condition rejected on the {edge} edge: \
-                         the 1D solver does not solve edge nodes"
-                    )));
-                }
-            }
-        }
-
+        let american = self.exercise.as_ref().filter(|e| e.is_american());
+        let levels = backward_time_levels(maturity, self.stepper.n_steps(), american.is_some())?;
         let mut u: Vec<f64> = self.grid.points()[1..self.grid.n() - 1]
             .iter()
             .map(|&x| problem.terminal_condition(x))
             .collect();
 
-        if let Some(EarlyExercise {
-            exercise_type: ExerciseType::Bermudan { exercise_times },
-            ..
-        }) = &self.exercise
-        {
-            for &time in exercise_times {
-                if !time.is_finite()
-                    || time < 0.0
-                    || time > maturity
-                    || !levels.iter().any(|&level| (level - time).abs() < 1e-10)
-                {
-                    return Err(Error::Validation(format!(
-                        "Bermudan exercise time {time} must be finite, within maturity, \
-                         and aligned with the PDE time grid"
-                    )));
-                }
-            }
-        }
+        validate_step_inputs(problem, &self.grid, &u, &levels)?;
 
-        match self.exercise.as_ref().filter(|e| e.is_american()) {
+        match american {
             Some(exercise) => self.march_american(problem, exercise, &levels, &mut u)?,
             None => self.march_theta(problem, &levels, &mut u)?,
         }
@@ -232,6 +180,9 @@ impl Solver1D {
         values.extend_from_slice(&u);
         values.push(boundary_value(bc_upper, &self.grid, false, |k| u[last - k]));
 
+        if values.iter().any(|value| !value.is_finite()) {
+            return Err(Error::Validation("non-finite PDE solution".into()));
+        }
         Ok(PdeSolution {
             grid: self.grid.clone(),
             values,
@@ -246,6 +197,11 @@ impl Solver1D {
         levels: &[f64],
         u: &mut [f64],
     ) -> Result<()> {
+        let exercise_steps = self
+            .exercise
+            .as_ref()
+            .map(|exercise| exercise.bermudan_steps(levels))
+            .transpose()?;
         let n = u.len();
         let mut rhs = vec![0.0; n];
 
@@ -299,8 +255,8 @@ impl Solver1D {
                     }
                 }
 
-                if let Some(exercise) = &self.exercise
-                    && exercise.is_exercise_time(t_to)
+                if let (Some(exercise), Some(steps)) = (&self.exercise, &exercise_steps)
+                    && steps[i]
                 {
                     exercise.project(u)?;
                 }
@@ -340,8 +296,8 @@ impl Solver1D {
                 std::mem::swap(&mut op_from, &mut op_to);
                 op_from_time_bits = Some(t_to.to_bits());
 
-                if let Some(exercise) = &self.exercise
-                    && exercise.is_exercise_time(t_to)
+                if let (Some(exercise), Some(steps)) = (&self.exercise, &exercise_steps)
+                    && steps[i]
                 {
                     exercise.project(u)?;
                 }
@@ -562,6 +518,55 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn bermudan_rights_are_unique_exact_receiving_knots_and_expiry_belongs_to_the_payoff() {
+        struct Stationary(bool);
+        impl PdeProblem1D for Stationary {
+            fn diffusion(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn convection(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn reaction(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn terminal_condition(&self, _: f64) -> f64 {
+                3.0
+            }
+            fn lower_boundary(&self, _: f64) -> BoundaryCondition {
+                BoundaryCondition::Dirichlet(0.0)
+            }
+            fn upper_boundary(&self, _: f64) -> BoundaryCondition {
+                BoundaryCondition::Dirichlet(0.0)
+            }
+            fn is_time_homogeneous(&self) -> bool {
+                self.0
+            }
+        }
+        for homogeneous in [true, false] {
+            let solve = |times, obstacle| {
+                Solver1D::builder()
+                    .grid(Grid1D::uniform(0.0, 1.0, 3).unwrap())
+                    .implicit(2)
+                    .bermudan(vec![obstacle], times)
+                    .build()?
+                    .solve(&Stationary(homogeneous), 1.0)
+            };
+            for rejected in [
+                vec![],
+                vec![1.0],
+                vec![0.5, 0.5],
+                vec![0.5_f64.next_up()],
+                vec![0.0, -0.0],
+            ] {
+                assert!(solve(rejected, 5.0).is_err());
+            }
+            assert_eq!(solve(vec![0.5], 1.0).unwrap().values[1], 3.0);
+            assert_eq!(solve(vec![0.0], 5.0).unwrap().values[1], 5.0);
+        }
     }
 
     #[test]
@@ -868,6 +873,24 @@ mod tests {
             ),
             "negative maturity must be rejected"
         );
+
+        let oversized = Solver1D::builder()
+            .grid(grid.clone())
+            .crank_nicolson(usize::MAX)
+            .build()
+            .expect("builder");
+        assert!(oversized.solve(&HeatSin, 1.0).is_err());
+
+        let graded = Solver1D::builder()
+            .grid(grid.clone())
+            .crank_nicolson(64_000_000)
+            .american(vec![0.0; grid.n_interior()])
+            .build()
+            .expect("builder");
+        assert!(matches!(
+            graded.solve(&HeatSin, 1.0),
+            Err(Error::Validation(_))
+        ));
 
         let zero_step_solver = Solver1D::builder()
             .grid(grid)

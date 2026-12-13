@@ -12,7 +12,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Rate
-from finstack_quant.models.credit import MertonModel
+from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
 from finstack_quant.valuations.instruments import (
     BarrierCrossing,
     Bond,
@@ -22,6 +22,31 @@ from finstack_quant.valuations.instruments import (
     PikSchedule,
     price_instrument,
 )
+
+
+def test_pik_inputs_validate_before_pricing_and_restoration() -> None:
+    for invalid in (-0.01, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="PIK rates"):
+            PikMode.toggle(0.1, invalid)
+    with pytest.raises(ValueError, match="fractions"):
+        PikMode.split(0.2, 0.3)
+    with pytest.raises(TypeError):
+        PikMode.toggle(False, 0.1)
+    with pytest.raises(ValueError, match="step times"):
+        PikSchedule.stepped([(1.0, PikMode.pik()), (0.5, PikMode.cash())])
+    with pytest.raises(ValueError, match="query time"):
+        PikSchedule.uniform(PikMode.cash()).mode_at(float("nan"))
+    config = json.loads(MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.4).to_json())
+    for invalid_schedule in (
+        {"uniform": {"toggle": {"cash_rate": -0.1, "pik_rate": 0.1}}},
+        {"uniform": {"split": {"cash_fraction": 0.2, "pik_fraction": 0.3}}},
+        {"stepped": [[1.0, "pik"], [0.5, "cash"]]},
+    ):
+        with pytest.raises(ValueError, match="PIK"):
+            PikSchedule.from_json(json.dumps(invalid_schedule))
+        config["pik_schedule"] = invalid_schedule
+        with pytest.raises(ValueError, match="PIK"):
+            MertonMcConfig.from_json(json.dumps(config))
 
 
 def test_merton_mc_config_requires_explicit_recovery() -> None:
@@ -78,8 +103,10 @@ def test_merton_mc_bond_price_smoke() -> None:
 
 def test_merton_mc_toggle_benchmark_diagnostics() -> None:
     as_of = datetime.date(2025, 1, 15)
-    toggle = MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.4).pik_schedule(
-        PikSchedule.uniform(PikMode.toggle())
+    toggle = (
+        MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.4)
+        .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
+        .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above"))
     )
     bond = _merton_bond_with_config(toggle, as_of)
     result = bond.price_merton_mc(toggle, 0.04, as_of)
@@ -90,9 +117,9 @@ def test_merton_mc_toggle_benchmark_diagnostics() -> None:
     with pytest.raises(ValueError, match="unexpected_loss"):
         MertonMcResult.from_json(json.dumps({**wire, "unexpected_loss": 0.0}))
     with pytest.raises(ValueError, match="benchmark"):
-        toggle.benchmark_pik_schedule(PikSchedule.uniform(PikMode.toggle()))
+        toggle.benchmark_pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
     malformed = json.loads(toggle.to_json())
-    malformed["benchmark_pik_schedule"] = {"uniform": "toggle"}
+    malformed["benchmark_pik_schedule"] = {"uniform": {"toggle": {"cash_rate": 0.08, "pik_rate": 0.10}}}
     with pytest.raises(ValueError, match="benchmark"):
         MertonMcConfig.from_json(json.dumps(malformed))
     elected = toggle.benchmark_pik_schedule(PikSchedule.uniform(PikMode.cash()))
