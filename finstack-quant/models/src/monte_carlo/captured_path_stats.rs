@@ -1,52 +1,55 @@
-//! Online statistics computed from paths captured during Monte Carlo execution.
+//! Descriptive statistics of the retained discounted path values.
 //!
-use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::paths::SimulatedPath;
+use crate::monte_carlo::results::MoneyEstimate;
 use finstack_quant_core::math::stats::quantile_sorted;
 
 pub(crate) fn apply_captured_path_statistics_from_values(
-    estimate: Estimate,
+    estimate: MoneyEstimate,
     values: &mut [f64],
-) -> finstack_quant_core::Result<Estimate> {
+) -> finstack_quant_core::Result<MoneyEstimate> {
     if values.is_empty() {
         return Ok(estimate);
     }
 
-    debug_assert!(
-        values.iter().all(|v| v.is_finite()),
-        "captured-path final_value should be finite by engine invariant; got non-finite"
-    );
-    values.sort_by(|a, b| a.total_cmp(b));
-
-    let median = quantile_sorted(values, 0.5)?.unwrap_or(f64::NAN);
-    let percentile_25 = quantile_sorted(values, 0.25)?.unwrap_or(f64::NAN);
-    let percentile_75 = quantile_sorted(values, 0.75)?.unwrap_or(f64::NAN);
-    let min = values[0];
-    let max = values[values.len() - 1];
-
-    Ok(estimate
-        .with_median(median)
-        .with_percentiles(percentile_25, percentile_75)
-        .with_range(min, max))
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(
+            "retained path values must be finite".into(),
+        ));
+    }
+    values.sort_unstable_by(f64::total_cmp);
+    Ok(MoneyEstimate {
+        median: quantile_sorted(values, 0.5)?,
+        percentile_25: quantile_sorted(values, 0.25)?,
+        percentile_75: quantile_sorted(values, 0.75)?,
+        min: values.first().copied(),
+        max: values.last().copied(),
+        ..estimate
+    })
 }
 
 pub(crate) fn apply_captured_path_statistics(
-    estimate: Estimate,
+    estimate: MoneyEstimate,
     paths: &[SimulatedPath],
-) -> finstack_quant_core::Result<Estimate> {
+) -> finstack_quant_core::Result<MoneyEstimate> {
     if paths.is_empty() {
         return Ok(estimate);
     }
 
-    let mut values: Vec<f64> = paths.iter().map(|path| path.final_value).collect();
+    let mut values = Vec::new();
+    values.try_reserve_exact(paths.len()).map_err(|_| {
+        finstack_quant_core::Error::Validation("cannot allocate retained path statistics".into())
+    })?;
+    values.extend(paths.iter().map(|path| path.final_value));
     apply_captured_path_statistics_from_values(estimate, &mut values)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::apply_captured_path_statistics;
+    use super::{MoneyEstimate, apply_captured_path_statistics};
     use crate::monte_carlo::estimate::Estimate;
     use crate::monte_carlo::paths::SimulatedPath;
+    use finstack_quant_core::currency::Currency;
 
     fn captured_path(path_id: usize, final_value: f64) -> SimulatedPath {
         let mut path = SimulatedPath::new(path_id);
@@ -65,8 +68,11 @@ mod tests {
             captured_path(4, 0.25),
         ];
 
-        let estimate =
-            apply_captured_path_statistics(estimate, &paths).expect("finite sorted path values");
+        let estimate = apply_captured_path_statistics(
+            MoneyEstimate::from_estimate(estimate, Currency::USD).unwrap(),
+            &paths,
+        )
+        .expect("finite sorted path values");
 
         assert_eq!(estimate.median, Some(0.375));
         assert_eq!(estimate.percentile_25, Some(0.25));
@@ -85,8 +91,11 @@ mod tests {
             captured_path(3, 2.0),
         ];
 
-        let estimate =
-            apply_captured_path_statistics(estimate, &paths).expect("finite sorted path values");
+        let estimate = apply_captured_path_statistics(
+            MoneyEstimate::from_estimate(estimate, Currency::USD).unwrap(),
+            &paths,
+        )
+        .expect("finite sorted path values");
 
         assert_eq!(estimate.median, Some(2.5));
         assert_eq!(estimate.percentile_25, Some(1.75));

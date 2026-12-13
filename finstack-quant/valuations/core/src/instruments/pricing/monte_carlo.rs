@@ -44,35 +44,61 @@ pub fn resolve_mc_paths(
     Ok(n)
 }
 
-/// Apply per-instrument path count and antithetic overrides to a base
+/// Apply per-instrument seed, path count and antithetic overrides to a base
 /// `PathDependentPricerConfig`, enforcing the workspace path-count cap.
 ///
 /// # Arguments
 ///
 /// * `base` - Default pricer configuration cloned as the starting point.
 /// * `overrides` - Instrument pricing overrides providing optional `mc_paths`
-///   and `mc_antithetic`.
+///   and `mc_antithetic`. Sobol requires a matching point budget, no antithetic
+///   pairing and no seed scenario override.
+/// * `instrument_id` - Identifier used to derive Philox streams with the scenario
+///   label. A Sobol profile always supplies its own effective seed.
 ///
 /// # Errors
 ///
-/// Returns `Validation` when the override is `0` or exceeds the workspace cap.
+/// Returns a validation error when the merged run is invalid or conflicts with a Sobol profile.
 #[inline]
 pub fn merged_path_config(
     base: &finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig,
     overrides: &crate::instruments::pricing_overrides::InstrumentPricingOverrides,
+    instrument_id: &finstack_quant_core::types::InstrumentId,
 ) -> finstack_quant_core::Result<
     finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig,
 > {
     let mut c = base.clone();
-    c.num_paths = resolve_mc_paths(overrides.model_config.mc_paths, c.num_paths)?;
+    if let Some(profile) = c.sobol {
+        if overrides.model_config.mc_seed_scenario.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Sobol uses an explicit root seed and cannot accept mc_seed_scenario".into(),
+            ));
+        }
+        let total = profile.total_points()?;
+        if overrides
+            .model_config
+            .mc_paths
+            .is_some_and(|paths| paths != total)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Sobol total conflicts with mc_paths".into(),
+            ));
+        }
+    } else {
+        c.seed = overrides.model_config.mc_seed(instrument_id);
+        c.num_paths = resolve_mc_paths(overrides.model_config.mc_paths, c.num_paths)?;
+    }
     if let Some(antithetic) = overrides.model_config.mc_antithetic {
         c.antithetic = antithetic;
     }
+    c.validate()?;
     Ok(c)
 }
 
 /// Publish a Monte Carlo estimate's standard error, 95% confidence bounds and
-/// path counts as `mc_*` custom measures on `result`.
+/// path counts as `mc_*` custom measures on `result`. Undefined relative
+/// errors are absent. Sobol adds the block size and descriptive standard
+/// deviation of replicate means and omits inferential error measures.
 ///
 /// # Arguments
 ///
@@ -82,24 +108,149 @@ pub fn attach_mc_diagnostics(
     result: &mut crate::results::ValuationResult,
     estimate: &finstack_quant_models::monte_carlo::results::MoneyEstimate,
 ) {
+    use finstack_quant_models::monte_carlo::results::Sampling;
+    let (spread, block_size) = match &estimate.sampling {
+        Sampling::Sobol {
+            profile,
+            replicate_std_dev,
+            ..
+        } => (
+            Some(*replicate_std_dev),
+            Some(profile.points_per_replicate as f64),
+        ),
+        _ => (None, None),
+    };
     for (id, value) in [
         ("mc_stderr", estimate.stderr),
-        ("mc_ci_95_low", estimate.ci_95.0.amount()),
-        ("mc_ci_95_high", estimate.ci_95.1.amount()),
-        ("mc_num_paths", estimate.num_paths as f64),
+        ("mc_ci_95_low", estimate.ci_95.map(|(lo, _)| lo.amount())),
+        ("mc_ci_95_high", estimate.ci_95.map(|(_, hi)| hi.amount())),
+        ("mc_num_paths", Some(estimate.num_paths as f64)),
         (
             "mc_num_simulated_paths",
-            estimate.num_simulated_paths as f64,
+            Some(estimate.num_simulated_paths as f64),
         ),
         ("mc_relative_stderr", estimate.relative_stderr()),
+        ("mc_replicate_std_dev", spread),
+        ("mc_points_per_replicate", block_size),
     ] {
-        result.measures.insert(MetricId::custom(id), value);
+        let key = MetricId::custom(id);
+        if let Some(value) = value.filter(|v| v.is_finite()) {
+            result.measures.insert(key, value);
+        } else {
+            result.measures.shift_remove(&key);
+        }
     }
+}
+
+/// Check the completed fixed-budget run against the owner's precision requirement.
+///
+/// # Arguments
+///
+/// * `estimate` - Full-run PV estimate and its 95% confidence bounds in the same currency.
+/// * `target` - Optional positive finite absolute half-width in that currency.
+///   An absent tolerance leaves the completed estimate unrestricted.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid tolerances, unavailable bounds, or a missed target.
+pub fn check_mc_precision(
+    estimate: &finstack_quant_models::monte_carlo::results::MoneyEstimate,
+    target: Option<f64>,
+) -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::Error;
+    let Some(target) = target else { return Ok(()) };
+    if !target.is_finite() || target <= 0.0 {
+        return Err(Error::Validation(
+            "mc_target_ci_half_width must be finite and positive".into(),
+        ));
+    }
+    let (lo, hi) = estimate.ci_95.ok_or_else(|| {
+        Error::Validation("precision requires a fixed-sample 95% confidence interval".into())
+    })?;
+    let actual = (hi.amount() - lo.amount()) * 0.5;
+    if !actual.is_finite() || actual < 0.0 || actual > target {
+        return Err(Error::Validation(format!(
+            "fixed budget of {} estimators yielded 95% CI half-width {actual}, target {target}",
+            estimate.num_paths
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_budget_precision_admits_equality_and_rejects_tighter_or_invalid_targets() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_models::monte_carlo::{estimate::Estimate, results::MoneyEstimate};
+        let estimate =
+            MoneyEstimate::from_estimate(Estimate::new(10.0, 0.2, (9.5, 10.5), 32), Currency::USD)
+                .unwrap();
+        assert!(check_mc_precision(&estimate, None).is_ok());
+        assert!(check_mc_precision(&estimate, Some(0.5)).is_ok());
+        for target in [0.5_f64.next_down(), 0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(check_mc_precision(&estimate, Some(target)).is_err());
+        }
+    }
+
+    #[test]
+    fn sobol_preserves_profile_seed_and_rejects_conflicting_overrides() {
+        use crate::instruments::pricing_overrides::InstrumentPricingOverrides;
+        use finstack_quant_models::monte_carlo::pricer::path_dependent::{
+            PathDependentPricerConfig, SobolConstruction, SobolProfile,
+        };
+        let profile = SobolProfile {
+            seed: 0,
+            replicates: 3,
+            points_per_replicate: 8,
+            construction: SobolConstruction::BrownianBridge,
+        };
+        let base = PathDependentPricerConfig::sobol(profile).unwrap();
+        let id = "MC".into();
+        let overrides = InstrumentPricingOverrides::default();
+        let merged = merged_path_config(&base, &overrides.clone().with_mc_paths(24), &id).unwrap();
+        assert_eq!((merged.seed, merged.num_paths), (0, 24));
+        assert!(merged_path_config(&base, &overrides.clone().with_mc_paths(17), &id).is_err());
+        assert!(
+            merged_path_config(&base, &overrides.with_mc_seed_scenario("stress"), &id).is_err()
+        );
+    }
+
+    #[test]
+    fn zero_mean_round_trips_without_relative_error() {
+        use crate::results::ValuationResult;
+        use finstack_quant_core::{currency::Currency, dates::Date};
+        use finstack_quant_models::monte_carlo::{estimate::Estimate, results::MoneyEstimate};
+        for mean in [0.0, 1e-12] {
+            let estimate = MoneyEstimate::from_estimate(
+                Estimate::new(mean, 1e-13, (mean - 2e-13, mean + 2e-13), 8),
+                Currency::USD,
+            )
+            .unwrap();
+            let mut result = ValuationResult::stamped(
+                "MC",
+                Date::from_ordinal_date(2026, 1).unwrap(),
+                estimate.mean,
+            );
+            attach_mc_diagnostics(&mut result, &estimate);
+            let restored: ValuationResult =
+                serde_json::from_str(&serde_json::to_string(&result).unwrap()).unwrap();
+            assert_eq!(
+                restored.measures.get(&MetricId::custom("mc_stderr")),
+                Some(&1e-13)
+            );
+            assert_eq!(
+                restored
+                    .measures
+                    .get(&MetricId::custom("mc_relative_stderr"))
+                    .copied(),
+                estimate.relative_stderr()
+            );
+            assert_eq!(estimate.relative_stderr().is_some(), mean != 0.0);
+        }
+    }
 
     #[test]
     fn resolve_mc_paths_uses_default_when_override_missing() {

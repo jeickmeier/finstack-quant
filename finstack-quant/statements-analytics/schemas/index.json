@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_row.schema.json",
-      "bytes": 25055,
+      "bytes": 25065,
       "kind": "output",
       "path": "schemas/statements_analytics/1/covenant_cushion_row.schema.json",
       "summary": "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_spec.schema.json",
-      "bytes": 33469,
+      "bytes": 33468,
       "kind": "input",
       "path": "schemas/statements_analytics/1/goal_seek_spec.schema.json",
       "summary": "Driver (single cell, forecast path, or parallel rate curve shift), target (cell or horizon min/max), tolerances, and search bounds of a `goal_seek` solve.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
-      "bytes": 3270,
+      "bytes": 3280,
       "kind": "output",
       "path": "schemas/statements_analytics/1/leveraged_tax_nodes.schema.json",
       "summary": "Generated node identifiers for a leveraged cash-tax schedule.",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/leveraged_tax_spec.schema.json",
-      "bytes": 24927,
+      "bytes": 24947,
       "kind": "input",
       "path": "schemas/statements_analytics/1/leveraged_tax_spec.schema.json",
       "summary": "IRC 163(j) interest-limitation and NOL carryforward cash-tax schedule configuration.",
@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/peer_set.schema.json",
-      "bytes": 11900,
+      "bytes": 11929,
       "kind": "component",
       "path": "schemas/statements_analytics/1/peer_set.schema.json",
       "summary": "A set of comparable companies with their metrics.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
-      "bytes": 37999,
+      "bytes": 38034,
       "kind": "output",
       "path": "schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
       "summary": "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
-      "bytes": 33792,
+      "bytes": 33802,
       "kind": "input",
       "path": "schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
       "summary": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scenario_diff.schema.json",
-      "bytes": 4276,
+      "bytes": 4154,
       "kind": "component",
       "path": "schemas/statements_analytics/1/scenario_diff.schema.json",
       "summary": "Variance-style diff between two evaluated scenarios.",
@@ -578,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/sensitivity_result.schema.json",
-      "bytes": 18028,
+      "bytes": 18168,
       "kind": "output",
       "path": "schemas/statements_analytics/1/sensitivity_result.schema.json",
       "summary": "Results of sensitivity analysis.",
@@ -605,7 +605,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 74762,
+      "bytes": 74796,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 78523,
+      "bytes": 78557,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",

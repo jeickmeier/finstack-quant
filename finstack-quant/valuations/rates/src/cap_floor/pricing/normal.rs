@@ -4,8 +4,8 @@
 //! (absolute rate units), which is common in low/negative-rate environments.
 
 use super::CapletFloorletInputs;
-use finstack_quant_models::closed_form::bachelier_price_with_annuity;
-use finstack_quant_models::closed_form::{bachelier_delta_call, bachelier_delta_put};
+use finstack_quant_models::closed_form::bachelier_price;
+
 use finstack_quant_models::types::OptionType;
 
 /// Price a caplet/floorlet using Bachelier's normal model.
@@ -50,20 +50,7 @@ pub(crate) fn price_caplet_floorlet_raw(
         OptionType::Put
     };
 
-    // For near-zero vol, return intrinsic to avoid unstable Bachelier numerics.
-    const MIN_NORMAL_VOL: f64 = 1e-8;
-    if sigma < MIN_NORMAL_VOL {
-        let intrinsic = if is_cap {
-            (forward - strike).max(0.0)
-        } else {
-            (strike - forward).max(0.0)
-        };
-        return Ok(intrinsic * annuity);
-    }
-
-    let pv =
-        bachelier_price_with_annuity(option_type, forward, strike, sigma, t_fix.max(0.0), annuity);
-
+    let pv = annuity * bachelier_price(forward, strike, sigma, t_fix.max(0.0), option_type)?;
     if !pv.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Normal cap/floor pricing produced non-finite PV: forward={}, strike={}, sigma={}, t={}",
@@ -72,28 +59,4 @@ pub(crate) fn price_caplet_floorlet_raw(
     }
 
     Ok(pv)
-}
-
-/// Bachelier forward delta (per unit forward).
-///
-/// Returns the sensitivity of the option price to changes in the forward rate.
-///
-/// # Sign Convention
-///
-/// - **Caplet**: Returns `N(d)`, positive in \[0, 1\].
-/// - **Floorlet**: Returns `N(d) - 1 = -N(-d)`, negative in \[-1, 0\].
-///
-/// At expiry or with zero volatility, returns the intrinsic delta:
-/// - Caplet: 1 if ITM (F > K), 0 if OTM
-/// - Floorlet: -1 if ITM (F < K), 0 if OTM
-///
-/// # References
-///
-/// - Brigo, D., & Mercurio, F. (2006). *Interest Rate Models*, Ch. 1. `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
-pub(crate) fn delta(is_cap: bool, strike: f64, forward: f64, sigma: f64, t_fix: f64) -> f64 {
-    if is_cap {
-        bachelier_delta_call(forward, strike, sigma, t_fix)
-    } else {
-        bachelier_delta_put(forward, strike, sigma, t_fix)
-    }
 }

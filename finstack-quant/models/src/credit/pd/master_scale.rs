@@ -46,7 +46,8 @@ impl TryFrom<MasterScaleWire> for MasterScale {
 }
 
 /// A single grade in a master scale.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct MasterScaleGrade {
     /// Grade label (e.g., "AAA", "Aaa", "1", etc.).
     pub label: String,
@@ -60,6 +61,20 @@ pub struct MasterScaleGrade {
     /// Typically the geometric mean of the grade's PD range.
     pub central_pd: f64,
 }
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "MasterScaleGrade", deny_unknown_fields)]
+struct MasterScaleGradeWire {
+    label: String,
+    upper_pd: f64,
+    central_pd: f64,
+}
+
+crate::credit::input::finite_credit_input!(
+    MasterScaleGrade,
+    MasterScaleGradeWire,
+    [upper_pd, central_pd]
+);
 
 /// Result of mapping a PD to a master scale grade.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]

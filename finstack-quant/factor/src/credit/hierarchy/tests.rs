@@ -605,6 +605,12 @@ fn validate_rejects_bucket_only_row_with_non_unit_betas() {
     // Folded levels (0.0) and unit betas are the legitimate shapes.
     let mut ok_row = issuer_row("ACME", IssuerBetaMode::BucketOnly);
     ok_row.betas.levels = vec![1.0, 0.0, 1.0];
+    model.vol_state.idiosyncratic.insert(
+        ok_row.issuer_id.clone(),
+        VolModel::Sample {
+            variance: ok_row.adder_vol_annualized.powi(2),
+        },
+    );
     model.issuer_betas = vec![ok_row];
     assert!(model.validate().is_ok(), "unit/folded betas must validate");
 }

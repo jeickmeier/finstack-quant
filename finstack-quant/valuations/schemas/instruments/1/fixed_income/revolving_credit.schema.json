@@ -163,19 +163,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -187,19 +186,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -270,6 +268,42 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
           ],
           "type": "object"
         },

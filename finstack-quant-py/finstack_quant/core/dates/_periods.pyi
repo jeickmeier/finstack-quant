@@ -196,6 +196,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* or *month* is boolean or lacks a valid integer index.
         ValueError
             If *month* is outside ``1`` through ``12``.
 
@@ -227,6 +229,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* or *quarter* is boolean or lacks a valid integer index.
         ValueError
             If *quarter* is outside ``1`` through ``4``.
 
@@ -256,6 +260,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* is boolean or lacks a valid integer index.
         ValueError
             If the year's start or exclusive end (January 1 of the next year)
             is outside the supported date range.
@@ -287,6 +293,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* or *half* is boolean or lacks a valid integer index.
         ValueError
             If *half* is not ``1`` or ``2``.
 
@@ -318,6 +326,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* or *week* is boolean or lacks a valid integer index.
         ValueError
             If *week* is not a valid ISO week number for *year*.
 
@@ -349,6 +359,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *year* or *ordinal* is boolean or lacks a valid integer index.
         ValueError
             If *ordinal* is not a valid day of *year*.
 
@@ -448,6 +460,8 @@ class PeriodId(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If *periods* is boolean or lacks a valid integer index.
         ValueError
             If ``calendar`` is malformed, the identifier's fiscal flag does
             not match ``calendar``, the identifier does not exist in that
@@ -856,6 +870,8 @@ class FiscalConfig:
 
         Raises
         ------
+        TypeError
+            If *start_month* or *start_day* is boolean or lacks a valid integer index.
         ValueError
             If the combination is invalid.
         """

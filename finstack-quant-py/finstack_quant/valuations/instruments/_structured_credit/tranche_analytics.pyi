@@ -271,8 +271,9 @@ class TrancheMetrics(_FactoryOnly):
     Per-tranche valuation, yield, spread and risk metrics
     (``tranche_metrics``'s return value).
 
-    Prices are quoted per the tranche's current balance; an impaired note
-    reports zero prices and spreads and ``ytm`` ``None``.
+    Prices are quoted per 100 of the tranche's current balance. Without
+    positive current face, quote fields are ``None`` and cash stays available.
+    A fully impaired note with positive face can have a zero dirty price.
 
     Examples
     --------
@@ -416,15 +417,15 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def clean_price_pct(self) -> float:
+    def clean_price_pct(self) -> float | None:
         """
         Model clean settlement price, as a percentage of the tranche's current
         balance (the factor-adjusted secondary-market quote basis).
 
         Returns
         -------
-        float
-            The model clean price.
+        float or None
+            The model clean price, or ``None`` when the note has no positive current face.
 
         Notes
         -----
@@ -433,15 +434,15 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def dirty_price_pct(self) -> float:
+    def dirty_price_pct(self) -> float | None:
         """
         Model dirty settlement price (clean plus accrued), as a percentage of
         the tranche's current balance.
 
         Returns
         -------
-        float
-            The model dirty price.
+        float or None
+            The model dirty price, or ``None`` when the note has no positive current face.
 
         Notes
         -----
@@ -620,15 +621,15 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def target_price_pct(self) -> float:
+    def target_price_pct(self) -> float | None:
         """
         Price the yield, z-spread and CS01 were solved against, as a
         percentage of current balance.
 
         Returns
         -------
-        float
-            The target price.
+        float or None
+            The target price, or ``None`` when no yield or spread solve is performed.
 
         Notes
         -----

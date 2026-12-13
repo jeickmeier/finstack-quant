@@ -33,7 +33,7 @@ fn parse_bump_config(value: Option<&JsValue>) -> Result<Option<BumpSizeConfig>, 
 /// @param factorsJson - `FactorDefinition` array (object or JSON text); every factor must map to market data, so credit hierarchy factors need `FactorModel.computeSensitivities`.
 /// @param market - `core.MarketContext` handle bumped per factor, including FX for cross-currency positions.
 /// @param asOf - ISO-8601 valuation date for pricing and spot FX.
-/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text); omit for 1 bp / 1 % per factor type.
+/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Defaults to 1 bp for rates and credit, 1% relative for equities, commodities and FX, and one absolute volatility point.
 /// @returns The `SensitivityMatrixJson` object.
 ///
 /// # Errors
@@ -86,7 +86,7 @@ pub fn compute_factor_sensitivities(
 /// @param factorsJson - `FactorDefinition` array (object or JSON text) to shock, in returned profile order.
 /// @param market - `core.MarketContext` handle reused by every scenario.
 /// @param asOf - ISO-8601 valuation date for pricing and spot FX.
-/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text); omit for 1 bp / 1 % per factor type.
+/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
 /// @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
 /// @returns The `FactorPnlProfile` array.
 ///

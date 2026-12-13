@@ -123,6 +123,7 @@ from finstack_quant._wire._common import (
     DynamicRecoverySpec as DynamicRecoverySpec,
     EligibleCollateralSchedule as EligibleCollateralSchedule,
     EndogenousHazardSpec as EndogenousHazardSpec,
+    EquityComparison as EquityComparison,
     FadeToTargetParams as FadeToTargetParams,
     FeeStep as FeeStep,
     FeeTier as FeeTier,
@@ -182,7 +183,6 @@ from finstack_quant._wire._common import (
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -293,23 +293,23 @@ class AdjustmentValueFixed(TypedDict):
     """
     type: Literal["fixed"]
 
-class AdjustmentValuePercentageOfNode(TypedDict):
+class AdjustmentValueFractionOfNode(TypedDict):
     """
-    Signed decimal percentage of a reference node's reported value in the
+    Signed decimal fraction of a reference node's reported value in the
     same period. The reference must share the target's units.
     """
 
+    fraction: float
+    """
+    Signed decimal fraction to apply (0.05 for 5%)
+    """
     node_id: str
     """
     Node ID to reference (e.g., "revenue")
     """
-    percentage: float
-    """
-    Signed decimal percentage to apply (0.05 for 5%)
-    """
-    type: Literal["percentage_of_node"]
+    type: Literal["fraction_of_node"]
 
-AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValuePercentageOfNode
+AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValueFractionOfNode
 """
 Defines how an adjustment value is derived.
 """
@@ -830,7 +830,7 @@ class EcfSweepTier(TypedDict):
     Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
     leverage). Tiers must be strictly ascending.
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of positive ECF to sweep when this tier matches: a decimal
     in `[0, 1]` (`0.25` for 25%).
@@ -1739,7 +1739,7 @@ class PrepaymentOutcome(TypedDict):
     requested: Money
     """
     Amount the priority requested: the mandatory or voluntary amount, or
-    the sweep percentage of positive excess cash flow.
+    the sweep fraction of positive excess cash flow.
     """
     unpaid: Money
     """
@@ -2033,7 +2033,7 @@ class StatementProceedsSweepSpec(TypedDict):
     Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
     of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
     (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
-    (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+    (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
     When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
     dated obligations due `close + window_days`, paid in the period containing
     their due date with unpaid arrears carried forward.
@@ -2055,7 +2055,7 @@ class StatementProceedsSweepSpec(TypedDict):
     """
     rule: ProceedsSweepRule
     """
-    Contractual proceeds sweep rule (source, sweep percentage, optional
+    Contractual proceeds sweep rule (source, sweep fraction, optional
     de-minimis threshold, optional reinvestment window, optional order).
     """
 
@@ -2361,7 +2361,7 @@ class CashTrapSpec(TypedDict):
     Cash-trap trigger attached to a waterfall reserve account.
     """
 
-    trap_percentage: NotRequired[float]
+    trap_fraction: NotRequired[float]
     """
     Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
     Defaults to `1.0`.
@@ -2417,8 +2417,8 @@ class EcfStepDownSpec(TypedDict):
     or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
     period and compared against `tiers` in ascending `max_threshold` order. The
     first tier satisfying `metric <= tier.max_threshold` supplies the effective
-    sweep percentage; values strictly above the highest tier use
-    [`EcfSweepSpec::sweep_percentage`].
+    sweep fraction; values strictly above the highest tier use
+    [`EcfSweepSpec::sweep_fraction`].
     """
 
     metric: NotRequired[str]
@@ -2447,7 +2447,7 @@ class EcfSweepSpecDict(TypedDict):
 
     ```text
     ECF     = cash_measure - Σ deductions + Σ credits
-    request = sweep_percentage × ECF   when ECF is positive, otherwise zero
+    request = sweep_fraction × ECF   when ECF is positive, otherwise zero
     ```
 
     The request is paid at par from the cash the earlier priorities left, up
@@ -2491,10 +2491,10 @@ class EcfSweepSpecDict(TypedDict):
     """
     Optional metric-driven step-down schedule (for example 50% sweep
     stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-    matching tier's percentage overrides `sweep_percentage`; values above
-    every tier keep `sweep_percentage`.
+    matching tier's fraction overrides `sweep_fraction`; values above
+    every tier keep `sweep_fraction`.
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
     """
@@ -2805,7 +2805,7 @@ class NormalizationResultDict(TypedDict):
     Per-period normalization outcome: base value, applied adjustments and final value.
     """
 
-    addbacks_pct_of_adjusted: NotRequired[float | None]
+    addbacks_share_of_adjusted: NotRequired[float | None]
     """
     Share of the adjusted metric attributable to applied adjustments
     (`total_applied_adjustments / final_value`) as a decimal fraction when
@@ -2851,7 +2851,7 @@ class NormalizationResultDict(TypedDict):
     """
     unavailable: NotRequired[UnavailableReason | None]
     """
-    Why the period has no adjusted value: the target, a percentage
+    Why the period has no adjusted value: the target, a fraction
     reference or a cap base is missing, masked or unavailable. Absent
     when the period has a value.
     """
@@ -3728,6 +3728,7 @@ __all__ = [
     "EcfTerm",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
+    "EquityComparison",
     "EvalWarning",
     "FacilitySelection",
     "FadeToTargetParams",
@@ -3821,7 +3822,6 @@ __all__ = [
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",

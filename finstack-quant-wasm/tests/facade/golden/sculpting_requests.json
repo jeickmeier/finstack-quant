@@ -1,0 +1,69 @@
+{
+  "lagged": {
+    "issue_date": "2025-01-15",
+    "maturity": "2026-01-15",
+    "currency": "USD",
+    "cfads": [
+      ["2025-04-15", { "amount": "40000", "currency": "USD" }],
+      ["2025-07-15", { "amount": "40000", "currency": "USD" }],
+      ["2025-10-15", { "amount": "40000", "currency": "USD" }],
+      ["2026-01-15", { "amount": "40000", "currency": "USD" }]
+    ],
+    "target_dscr": { "type": "constant", "dscr": 1.25 },
+    "rate": { "fixed": { "rate": 0.06 } },
+    "periodic_fee_bp": "35",
+    "schedule": {
+      "frequency": { "count": 3, "unit": "months" },
+      "day_count": "act_360",
+      "business_day_convention": "following",
+      "calendar_id": "weekends_only",
+      "stub": "none",
+      "end_of_month": false,
+      "payment_lag_days": 2
+    }
+  },
+  "tied": {
+    "issue_date": "2025-01-04",
+    "maturity": "2025-04-05",
+    "currency": "USD",
+    "cfads": [
+      ["2025-04-04", { "amount": "80000", "currency": "USD" }],
+      ["2025-04-05", { "amount": "20000", "currency": "USD" }]
+    ],
+    "target_dscr": { "type": "constant", "dscr": 1.25 },
+    "rate": { "fixed": { "rate": 0.06 } },
+    "periodic_fee_bp": "25",
+    "schedule": {
+      "frequency": { "count": 3, "unit": "months" },
+      "day_count": "act_360",
+      "business_day_convention": "preceding",
+      "calendar_id": "weekends_only",
+      "stub": "short_back",
+      "end_of_month": false,
+      "payment_lag_days": 0
+    }
+  },
+  "capitalizing": {
+    "issue_date": "2025-01-01",
+    "maturity": "2029-01-01",
+    "currency": "USD",
+    "cfads": [
+      ["2026-01-01", { "amount": "20", "currency": "USD" }],
+      ["2027-01-01", { "amount": "200", "currency": "USD" }],
+      ["2028-01-01", { "amount": "200", "currency": "USD" }],
+      ["2029-01-01", { "amount": "200", "currency": "USD" }]
+    ],
+    "target_dscr": { "type": "constant", "dscr": 1.3 },
+    "rate": { "fixed": { "rate": 0.07 } },
+    "constraints": { "non_negative_principal": false },
+    "schedule": {
+      "frequency": { "count": 12, "unit": "months" },
+      "day_count": "30_360",
+      "business_day_convention": "unadjusted",
+      "calendar_id": "weekends_only",
+      "stub": "none",
+      "end_of_month": false,
+      "payment_lag_days": 0
+    }
+  }
+}

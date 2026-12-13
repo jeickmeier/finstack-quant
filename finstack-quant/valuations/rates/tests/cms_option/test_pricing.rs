@@ -233,7 +233,8 @@ fn test_vanna_computable() {
         let (forward, _) = reference
             .forward_rate_and_annuity(&market, as_of, start, end)
             .unwrap();
-        let vol = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike);
+        let vol = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike)
+            .expect("valid volatility lookup");
         let delta = |sigma: f64| {
             let convexity = convexity_adjustment_with_frequency(
                 sigma,
@@ -674,9 +675,11 @@ fn vanna_oracle(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
             .forward_rate_and_annuity(market, as_of, start, end)
             .unwrap();
         let strike_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike);
+            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, strike)
+                .expect("valid volatility lookup");
         let atm_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, forward);
+            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, forward)
+                .expect("valid volatility lookup");
         let delta = |shift: f64| {
             let convexity = convexity_adjustment_with_frequency(
                 atm_vol + shift,

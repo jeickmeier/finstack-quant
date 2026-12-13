@@ -232,7 +232,7 @@ pub fn cds_quote_par_spread(
 ///   - `convention` (object): CDS convention key `{ currency, doc_clause }`; `currency` is an upper-case ISO-4217 code and `doc_clause` one of `"cr14"`, `"mr14"`, `"mm14"`, `"xr14"`, `"isda_na"`, `"isda_eu"`, `"isda_as"`, `"isda_au"`, `"isda_nz"` or `"custom"`.
 ///   - `pillar` (object): Maturity pillar in its serde form, a tenor `{ tenor: { count: 5, unit: "years" } }` (units `"days"`, `"weeks"`, `"months"`, `"years"`) or a date `{ date: "2029-06-20" }`.
 ///   - `coupon_bp` (number): Standard running coupon in basis points (for example `100.0`).
-///   - `upfront_pct` (number): Signed quote as a decimal fraction of notional (`0.01` is 1%).
+///   - `upfront_fraction` (number): Signed quote as a decimal fraction of notional (`0.01` is 1%).
 ///   - `upfront_basis` (string): `"clean"` before the accrued rebate, or `"actual_cash"` for booked buyer cash.
 ///   - `recovery_rate` (number): Assumed recovery rate as a decimal in `[0, 1)`.
 /// @returns A validated `CdsQuote` object with `type: "cds_upfront"`.
@@ -502,6 +502,8 @@ pub fn xccy_quote(
 }
 
 /// Build a validated CDS index tranche quote from its serde fields (checked with `CdsTrancheQuote::validate`).
+/// Quote strikes are original-pool fractions. A detachment of 0.07 maps to
+/// the 7.0 percent curve knot and the 700 bp scenario bucket.
 ///
 /// # Arguments
 ///
@@ -513,7 +515,8 @@ pub fn xccy_quote(
 ///
 /// Throws `TypeError` for non-JSON values including nonfinite numbers, or
 /// `FinstackError` with kind `validation` for malformed fields, invalid dates or
-/// conventions, or violated tranche, upfront, or coupon bounds.
+/// conventions, or violated tranche, upfront, or coupon bounds. Both shortest
+/// decimal strikes must fit Decimal and remain distinct in percentage points.
 /// @param fields - Quote fields including the index and series, ISO maturity date, decimal attachment and detachment in [0, 1] with attachment below detachment, decimal upfront in [-1, 1], positive running coupon in basis points and currency/documentation convention. Specify the published index_version, ISO settlement_date, upfront_basis (clean or actual_cash), dated credit_events with exited issuer IDs, and positive fit_tolerance in PV per original tranche notional.
 #[wasm_bindgen(js_name = cdsTrancheQuote, unchecked_return_type = "generated.calibration.CdsTrancheQuote")]
 pub fn cds_tranche_quote(

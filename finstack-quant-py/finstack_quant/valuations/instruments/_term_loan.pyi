@@ -470,7 +470,7 @@ class TermLoan(_FactoryOnly):
         Returns
         -------
         str | dict[str, object]
-            ``"none"``, ``{"percent_of_remaining_per_period": {"pct": 0.025}}``, ``{"linear_between": {...}}``, ...
+            ``"none"``, ``{"percent_of_remaining_per_period": {"fraction": "0.025"}}``, ``{"linear_between": {...}}``, ...
 
         Notes
         -----
@@ -741,7 +741,7 @@ class TermLoanBuilder(_FactoryOnly):
     ...     .day_count(DayCount.ACT_360)
     ...     .yield_basis("act_360")
     ...     .discount_curve_id("USD-OIS")
-    ...     .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+    ...     .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
     ...     .quote_compounding("quarterly")
     ...     .build()
     ... )
@@ -1073,7 +1073,11 @@ class TermLoanBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Rust ``AmortizationSpec`` in serde form (a ``dict`` or ``AmortizationSpec``), e.g. ``"none"``, ``{"linear_to": {"final_notional": ...}}``, ``{"step_remaining": {"schedule": [...]}}``, ``{"percent_of_remaining_per_period": {"pct": 0.025}}``, ``{"percent_of_original_per_period": {"pct": 0.01}}``, ``{"linear_between": {"start": "2025-01-01", "end": "2029-01-01"}}``, ``{"custom_principal": {"items": [...]}}``, ``{"level_payment": {...}}`` or ``{"weighted_schedule": {"weights": [...]}}``.
+            Amortization rule as a tag such as ``"none"`` or a tagged dictionary.
+            Per-period rules take an exact decimal string in ``[0, 1]``. For example,
+            ``{"percent_of_remaining_per_period": {"fraction": "0.025"}}``
+            repays 2.5% of the remaining balance at each coupon boundary.
+            Use ``percent_of_original_per_period`` for a share of original principal.
 
         Returns
         -------
@@ -1083,7 +1087,7 @@ class TermLoanBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``AmortizationSpec``.
+            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as an ``AmortizationSpec``.
         """
         ...
     def prepayment_application_order(self, value: str) -> TermLoanBuilder:

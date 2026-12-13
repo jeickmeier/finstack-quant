@@ -87,6 +87,8 @@ impl MetricGroup {
             Self::Pricing => &[
                 MetricId::DirtyPrice,
                 MetricId::CleanPrice,
+                MetricId::CleanPricePct,
+                MetricId::DirtyPricePct,
                 MetricId::ConversionFactor,
                 MetricId::Accrued,
                 MetricId::Ytm,
@@ -163,6 +165,7 @@ impl MetricGroup {
                 MetricId::DeltaPremiumAdjustedForward,
                 MetricId::Gamma,
                 MetricId::Vega,
+                MetricId::EmbeddedOptionVega,
                 MetricId::HwSigmaVega,
                 MetricId::BucketedVega,
                 MetricId::BucketedVegaResidual,

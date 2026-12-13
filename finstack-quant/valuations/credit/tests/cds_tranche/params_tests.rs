@@ -17,8 +17,8 @@ fn pricer_accepts_every_copula_family() {
     for spec in [
         CopulaSpec::Gaussian,
         CopulaSpec::student_t(6.0).expect("valid Student-t df"),
-        CopulaSpec::random_factor_loading(0.15),
-        CopulaSpec::multi_factor(),
+        CopulaSpec::random_factor_loading(0.15).expect("valid volatility"),
+        CopulaSpec::two_factor_gaussian(0.4).expect("valid share"),
     ] {
         CdsTranchePricer::with_copula(spec).expect("valid copula");
     }

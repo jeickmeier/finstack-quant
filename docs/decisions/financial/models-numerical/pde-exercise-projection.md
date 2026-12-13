@@ -1,7 +1,7 @@
 # MODELS-NUMERICAL-015: Grid-based PDE early-exercise projection
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
+- Implementation status: Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
 - Validation status: Independent projection, event, interpolation and Bermudan quadrature checks executed. Production American and Bermudan pricing, risk and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
@@ -137,6 +137,18 @@
     and a passing linear-solve residual do not certify continuous
     American convergence or accuracy near a payoff or exercise kink.
     [Exercise and price references](../../../REFERENCES.md#checked-grid-based-pde-exercise)
+
+## Implementation update on 2026-12-12
+
+A Bermudan schedule now requires a nonempty set of distinct exact
+receiving levels in `[0,T)`. The terminal condition owns the maturity
+right. The cached and time-dependent 1D marches share the selected steps
+and use an exact maximum at those levels. The American march uses an
+implicit penalty with variable-step BDF2. Both standalone 1D steps and
+full solves check the state length and supported boundary conditions
+before marching.
+
+The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed choice and algorithm
 

@@ -114,8 +114,10 @@ import type {
   LmeAnalysis,
   LvarBangiaScalar,
   MoneyEstimate,
+  IvControls,
   OptionCalculation,
   OptionCalculationResult,
+  OptionModel,
   PositionEsContribution,
   PositionFactorContribution,
   PositionRiskDecomposition,
@@ -394,8 +396,10 @@ export type {
   LmeAnalysis,
   LvarBangiaScalar,
   MoneyEstimate,
+  IvControls,
   OptionCalculation,
   OptionCalculationResult,
+  OptionModel,
   PositionEsContribution,
   PositionFactorContribution,
   PositionRiskDecomposition,
@@ -881,12 +885,7 @@ export interface WasmOwned {
 }
 
 /**
- * Discount-curve validation policy: market-standard or negative-rate-friendly.
- */
-export type DiscountCurveValidationMode = 'market_standard' | 'negative_rate_friendly';
-
-/**
- * Named options for constructing a `DiscountCurve`; unknown keys are rejected.
+ * Named options for constructing a `DiscountCurve`. Unknown keys are rejected.
  */
 export interface DiscountCurveOptions {
   /**
@@ -902,29 +901,21 @@ export interface DiscountCurveOptions {
    */
   knots: NumericArray;
   /**
-   * Interpolation style; the Rust builder default is `"monotone_convex"`.
+   * Interpolation style between curve knots, such as `"monotone_convex"`.
    */
-  interp?: string;
+  interp: string;
   /**
-   * Extrapolation policy; the Rust builder default is `"extend"`.
+   * Extrapolation policy outside the knot range, one of `"flat"`, `"extend"` or `"error"`.
    */
-  extrapolation?: string;
+  extrapolation: string;
   /**
-   * Day-count convention for the time axis; the Rust builder default is `"act_365f"`.
+   * Day-count convention used to convert dates to curve times, such as `"act_365f"`.
    */
-  dayCount?: string;
+  dayCount: string;
   /**
    * Registered holiday calendar of the time axis (e.g. `"brbd"`); required with `"bus_252"`.
    */
   calendarId?: string;
-  /**
-   * Validation preset; omitted means the Rust default `"market_standard"`.
-   */
-  validationMode?: DiscountCurveValidationMode;
-  /**
-   * Decimal minimum implied forward; required with `"negative_rate_friendly"`, rejected otherwise.
-   */
-  forwardFloor?: number | null;
 }
 
 /**
@@ -1062,6 +1053,12 @@ export interface InflationCurveOptions {
    * Required tail policy: `"flat"`, `"extend"` or `"error"`.
    */
   extrapolation: string;
+}
+
+/** Dated source levels with the same conventions as a numeric price curve. */
+export interface DatedPriceCurveOptions extends Omit<PriceCurveOptions, 'knots'> {
+  /** Ordered ISO date and native level pairs on or after the base date. */
+  points: readonly (readonly [string, number])[];
 }
 
 /**

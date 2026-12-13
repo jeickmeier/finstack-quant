@@ -5,6 +5,33 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::{Error, Result};
 
+/// Apply the payoff to each default state before averaging. A band is
+/// normalized on the live tranche so integration accuracy is independent of
+/// the distance between its strikes.
+#[derive(Clone, Copy)]
+pub(super) enum PoolPayoff {
+    Cap(f64),
+    Band { attach_pct: f64, width_pct: f64 },
+    RecoveryBand { detach_pct: f64, width_pct: f64 },
+}
+
+impl PoolPayoff {
+    pub(super) fn value(self, amount: f64) -> f64 {
+        match self {
+            Self::Cap(cap) => amount.min(cap),
+            Self::Band {
+                attach_pct,
+                width_pct,
+            } => (amount.mul_add(100.0, -attach_pct) / width_pct).clamp(0.0, 1.0),
+            Self::RecoveryBand {
+                detach_pct,
+                width_pct,
+            } => (crate::cds_tranche::basis::recovery_hit_pct(amount, detach_pct) / width_pct)
+                .clamp(0.0, 1.0),
+        }
+    }
+}
+
 pub(super) struct PreparedPool {
     kind: PoolKind,
     // Issuer pools historically integrate loss/recovery separately, including
@@ -16,15 +43,26 @@ enum PoolKind {
     Heterogeneous(PreparedHeterogeneousPool),
 }
 
+/// A live homogeneous pool must still contain a whole name. Rounding an
+/// unresolved positive survivor to zero would turn it into a write-off.
+pub(super) fn live_name_count(count: u16, live_fraction: f64) -> Result<usize> {
+    let live = (live_fraction * f64::from(count)).round() as usize;
+    if live == 0 {
+        return Err(Error::Validation(
+            "positive live pool notional requires a surviving homogeneous name".into(),
+        ));
+    }
+    Ok(live)
+}
+
 impl PreparedPool {
     pub(super) fn new(
         pricer: &CdsTranchePricer,
         index_data: &CreditIndexData,
         maturity: Date,
         events: &[crate::cds_tranche::TrancheCreditEvent],
+        live_fraction: f64,
     ) -> Result<Self> {
-        let gross_exit: f64 = events.iter().map(|e| e.loss + e.recovered).sum();
-        let live_fraction = 1.0 - gross_exit;
         if live_fraction <= 0.0 {
             return Err(Error::Validation(
                 "exhausted pool cannot generate projected defaults".into(),
@@ -37,7 +75,7 @@ impl PreparedPool {
                 ));
             }
             let count = f64::from(index_data.num_constituents());
-            let live = live_fraction * count;
+            let live = live_name_count(index_data.num_constituents(), live_fraction)?;
             if events.iter().any(|e| {
                 let exits = (e.loss + e.recovered) * count;
                 (exits.round() - exits).abs() > 1e-9
@@ -51,7 +89,7 @@ impl PreparedPool {
             return Ok(Self {
                 kind: PoolKind::Homogeneous(HomogeneousPool::new(
                     pricer,
-                    live.round() as usize,
+                    live,
                     pricer.get_default_probability(index_data, t)?,
                     index_data.recovery_rate(),
                 )?),
@@ -139,14 +177,14 @@ impl PreparedPool {
                 separate_pair: true,
             });
         }
-        let thresholds: Vec<_> = probabilities
+        let marginals: Vec<_> = probabilities
             .iter()
-            .map(|p| pricer.default_threshold_for_copula(*p))
+            .map(|p| pricer.copula_spec.prepare_marginal(*p))
             .collect::<Result<Vec<_>>>()?;
 
         Ok(Self {
             kind: PoolKind::Heterogeneous(PreparedHeterogeneousPool::new(
-                thresholds,
+                marginals,
                 probabilities,
                 weights,
                 recoveries,
@@ -155,16 +193,18 @@ impl PreparedPool {
         })
     }
 
-    pub(super) fn capped(
+    pub(super) fn expectation(
         &self,
         pricer: &CdsTranchePricer,
-        cap: f64,
+        payoff: PoolPayoff,
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
         match &self.kind {
-            PoolKind::Homogeneous(pool) => pool.capped(pricer, cap, correlation, exposure),
-            PoolKind::Heterogeneous(pool) => pool.capped(pricer, cap, correlation, exposure),
+            PoolKind::Homogeneous(pool) => pool.expectation(pricer, payoff, correlation, exposure),
+            PoolKind::Heterogeneous(pool) => {
+                pool.expectation(pricer, payoff, correlation, exposure)
+            }
         }
     }
 
@@ -181,17 +221,26 @@ impl PreparedPool {
             return pool.pair(pricer, loss_cap, recovery_cap, correlation);
         }
         Ok((
-            self.capped(pricer, loss_cap, correlation, PoolExposure::Loss)?,
-            self.capped(pricer, recovery_cap, correlation, PoolExposure::Recovery)?,
+            self.expectation(
+                pricer,
+                PoolPayoff::Cap(loss_cap),
+                correlation,
+                PoolExposure::Loss,
+            )?,
+            self.expectation(
+                pricer,
+                PoolPayoff::Cap(recovery_cap),
+                correlation,
+                PoolExposure::Recovery,
+            )?,
         ))
     }
 }
 
 pub(super) struct HomogeneousPool {
     count: usize,
-    default_prob: f64,
     recovery: f64,
-    threshold: f64,
+    marginal: finstack_quant_models::correlation::PreparedMarginal,
 }
 impl HomogeneousPool {
     pub(super) fn new(
@@ -202,29 +251,22 @@ impl HomogeneousPool {
     ) -> Result<Self> {
         Ok(Self {
             count,
-            default_prob,
             recovery,
-            threshold: pricer.default_threshold_for_copula(default_prob)?,
+            marginal: pricer.copula_spec.prepare_marginal(default_prob)?,
         })
     }
     fn conditional_pd<'a>(
         &'a self,
         pricer: &'a CdsTranchePricer,
         correlation: f64,
-    ) -> impl Fn(&[f64]) -> f64 + 'a {
-        move |factors| {
-            pricer.conditional_default_prob_copula(
-                pricer.copula(),
-                self.threshold,
-                factors,
-                correlation,
-            )
-        }
+    ) -> Result<impl Fn(&[f64]) -> Result<f64> + 'a> {
+        let law = pricer.copula_spec.prepare(correlation)?;
+        Ok(move |factors: &[f64]| pricer.conditional_pd(&law.condition(factors)?, self.marginal))
     }
-    pub(super) fn capped(
+    pub(super) fn expectation(
         &self,
         pricer: &CdsTranchePricer,
-        cap: f64,
+        payoff: PoolPayoff,
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
@@ -232,22 +274,40 @@ impl HomogeneousPool {
             PoolExposure::Loss => 1.0 - self.recovery,
             PoolExposure::Recovery => self.recovery,
         };
-        if let Some(expected) =
-            pricer.marginal_cap_identity(cap, self.count, self.default_prob, exposure, correlation)
-        {
-            return Ok(expected);
+        match payoff {
+            PoolPayoff::Cap(cap) => {
+                if let Some(expected) = pricer.marginal_cap_identity(
+                    cap,
+                    self.count,
+                    self.marginal.get_probability(),
+                    exposure,
+                    correlation,
+                ) {
+                    return Ok(expected);
+                }
+            }
+            PoolPayoff::Band { .. } | PoolPayoff::RecoveryBand { .. } => {
+                if payoff.value(exposure) == 0.0 || self.marginal.get_probability() == 0.0 {
+                    return Ok(0.0);
+                }
+                if self.count == 1
+                    || self.marginal.get_probability().to_bits() == 1.0_f64.to_bits()
+                    || (correlation.to_bits() == 1.0_f64.to_bits()
+                        && pricer.copula_spec.is_student_t())
+                {
+                    return Ok(payoff.value(exposure) * self.marginal.get_probability());
+                }
+            }
         }
-
-        let conditional_p = self.conditional_pd(pricer, correlation);
+        let conditional_p = self.conditional_pd(pricer, correlation)?;
         pricer.integrate_factors(
-            std::slice::from_ref(&self.threshold),
-            std::slice::from_ref(&self.default_prob),
+            std::slice::from_ref(&self.marginal),
             correlation,
             &|factors| {
-                pricer.conditional_equity_tranche_capped(
+                pricer.conditional_pool_expectation(
                     self.count,
-                    cap,
-                    conditional_p(factors),
+                    payoff,
+                    conditional_p(factors)?,
                     exposure,
                 )
             },
@@ -263,32 +323,31 @@ impl HomogeneousPool {
         let loss = pricer.marginal_cap_identity(
             loss_cap,
             self.count,
-            self.default_prob,
+            self.marginal.get_probability(),
             1.0 - self.recovery,
             correlation,
         );
         let recovery = pricer.marginal_cap_identity(
             recovery_cap,
             self.count,
-            self.default_prob,
+            self.marginal.get_probability(),
             self.recovery,
             correlation,
         );
-        let conditional_p = self.conditional_pd(pricer, correlation);
+        let conditional_p = self.conditional_pd(pricer, correlation)?;
         match (loss, recovery) {
             (Some(loss), Some(recovery)) => return Ok((loss, recovery)),
             (Some(loss), None) => {
                 return Ok((
                     loss,
                     pricer.integrate_factors(
-                        std::slice::from_ref(&self.threshold),
-                        std::slice::from_ref(&self.default_prob),
+                        std::slice::from_ref(&self.marginal),
                         correlation,
                         &|factors| {
-                            pricer.conditional_equity_tranche_capped(
+                            pricer.conditional_pool_expectation(
                                 self.count,
-                                recovery_cap,
-                                conditional_p(factors),
+                                PoolPayoff::Cap(recovery_cap),
+                                conditional_p(factors)?,
                                 self.recovery,
                             )
                         },
@@ -298,14 +357,13 @@ impl HomogeneousPool {
             (None, Some(recovery)) => {
                 return Ok((
                     pricer.integrate_factors(
-                        std::slice::from_ref(&self.threshold),
-                        std::slice::from_ref(&self.default_prob),
+                        std::slice::from_ref(&self.marginal),
                         correlation,
                         &|factors| {
-                            pricer.conditional_equity_tranche_capped(
+                            pricer.conditional_pool_expectation(
                                 self.count,
-                                loss_cap,
-                                conditional_p(factors),
+                                PoolPayoff::Cap(loss_cap),
+                                conditional_p(factors)?,
                                 1.0 - self.recovery,
                             )
                         },
@@ -317,15 +375,14 @@ impl HomogeneousPool {
         }
 
         pricer.integrate_factors_pair(
-            std::slice::from_ref(&self.threshold),
-            std::slice::from_ref(&self.default_prob),
+            std::slice::from_ref(&self.marginal),
             correlation,
             &|factors| {
                 pricer.conditional_equity_tranche_pair(
                     self.count,
                     loss_cap,
                     recovery_cap,
-                    conditional_p(factors),
+                    conditional_p(factors)?,
                     1.0 - self.recovery,
                     self.recovery,
                 )

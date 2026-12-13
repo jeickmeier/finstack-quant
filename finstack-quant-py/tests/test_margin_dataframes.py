@@ -287,14 +287,14 @@ def test_excess_collateral_to_dataframe() -> None:
         "collateral_value",
         "required_value",
         "excess",
-        "excess_percentage",
+        "excess_fraction",
         "has_excess",
         "has_shortfall",
         "currency",
     ]
     row = df.iloc[0]
     assert row["excess"] == pytest.approx(200_000.0)
-    assert row["excess_percentage"] == pytest.approx(0.2)
+    assert row["excess_fraction"] == pytest.approx(0.2)
     assert bool(row["has_excess"]) is True
     assert bool(row["has_shortfall"]) is False
 

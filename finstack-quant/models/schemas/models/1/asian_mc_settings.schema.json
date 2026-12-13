@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "AsianFixing": {
+      "additionalProperties": false,
+      "description": "One observation of the simulated spot on an Asian option's model grid.",
+      "properties": {
+        "multiplier": {
+          "description": "Finite, strictly positive level multiplier. Each row counts once in the average.",
+          "format": "double",
+          "type": "number"
+        },
+        "step": {
+          "description": "Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "multiplier"
+      ],
+      "type": "object"
+    },
+    "AveragingMethod": {
+      "description": "Asian averaging method.\n\nSerialized as `\"arithmetic\"` / `\"geometric\"`; this is the single definition\nshared by the Monte Carlo payoffs and the `averaging_method` wire field of\nthe Asian option instruments.",
+      "oneOf": [
+        {
+          "const": "arithmetic",
+          "description": "Arithmetic average: (1/n) Σ S_i",
+          "type": "string"
+        },
+        {
+          "const": "geometric",
+          "description": "Geometric average: (Π S_i)^(1/n)",
+          "type": "string"
+        }
+      ]
+    },
+    "TimeGridSpec": {
+      "description": "Simulation dates, as year fractions from the simulation start.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Equally spaced steps on `[0, expiry]`.",
+          "properties": {
+            "expiry": {
+              "description": "Finite positive horizon in years.",
+              "format": "double",
+              "type": "number"
+            },
+            "num_steps": {
+              "description": "Positive number of steps.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "uniform",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expiry",
+            "num_steps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit simulation times.",
+          "properties": {
+            "times": {
+              "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, with at least two entries.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "times",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "times"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/asian_mc_settings.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.",
+  "properties": {
+    "averaging": {
+      "$ref": "#/$defs/AveragingMethod",
+      "description": "Arithmetic or geometric average of the history and all scheduled observations."
+    },
+    "fixings": {
+      "description": "Nondecreasing grid indices. Tied rows observe the same spot with their own multipliers.",
+      "items": {
+        "$ref": "#/$defs/AsianFixing"
+      },
+      "type": "array"
+    },
+    "history": {
+      "description": "Already observed contractual levels in strike units. Supply an empty list for a new trade.\nArithmetic levels may be signed. Geometric levels must be nonnegative.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "time_grid": {
+      "$ref": "#/$defs/TimeGridSpec",
+      "description": "Model years from zero to the exact market expiry, including all future fixing times."
+    }
+  },
+  "required": [
+    "time_grid",
+    "averaging",
+    "fixings",
+    "history"
+  ],
+  "title": "AsianMcSettings",
+  "type": "object"
+}

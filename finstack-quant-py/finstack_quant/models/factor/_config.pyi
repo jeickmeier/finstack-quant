@@ -18,7 +18,8 @@ class FactorCovarianceMatrix:
     """
     Validated factor covariance matrix with deterministic row-major storage.
 
-    Entries are annualized covariances in the factors' native units.
+    Entries use each factor's canonical bump unit. Credit calibration returns
+    annual covariance. A forecast already covers the requested year fraction.
     The axes must be unique and the matrix exactly symmetric. A zero-variance
     factor must have zero covariance with every factor. The positive-variance
     block must be positive semidefinite when normalized to correlation units.
@@ -45,7 +46,7 @@ class FactorCovarianceMatrix:
         factor_ids : list[str]
             Ordered, unique factor identifiers defining both axes.
         data : list[float] | list[list[float]] | numpy.ndarray
-            Annualized covariances — a nested list or 2-D array of shape
+            Covariances for one horizon as a nested list or 2-D array of shape
             ``(n, n)``, or a flat row-major list of ``n * n`` values, in
             ``factor_ids`` order.
 
@@ -118,7 +119,7 @@ class FactorCovarianceMatrix:
         Parameters
         ----------
         df : pandas.DataFrame | polars.DataFrame | Any
-            Annualized covariances in the factors' native units. Pandas frames
+            Covariances for one horizon in canonical bump units. Pandas frames
             match row index and column labels; Polars and Arrow tables accept
             either a square all-numeric table whose column names give the factor
             order or an ``(n, n + 1)`` table whose first column gives the row
@@ -182,7 +183,7 @@ class FactorCovarianceMatrix:
 
     @property
     def data(self) -> list[float]:
-        """Return row-major annualized covariance values.
+        """Return row-major covariance values for the matrix horizon.
 
         Returns
         -------
@@ -197,7 +198,7 @@ class FactorCovarianceMatrix:
         ...
 
     def variance(self, factor_id: str) -> float:
-        """Return one factor's annualized variance.
+        """Return one factor's variance over the matrix horizon.
 
         Parameters
         ----------
@@ -217,7 +218,7 @@ class FactorCovarianceMatrix:
         ...
 
     def covariance(self, lhs: str, rhs: str) -> float:
-        """Return annualized covariance between two factors.
+        """Return covariance between two factors over the matrix horizon.
 
         Parameters
         ----------
@@ -354,6 +355,10 @@ class FactorCovarianceMatrix:
 class FactorModelConfig(_FactoryOnly):
     """
     Portfolio factor-model configuration assembled at a forecast horizon.
+
+    A credit hierarchy requires a finite nonnegative ``horizon_years``.
+    Its covariance covers that horizon. Portfolio risk multiplies annual
+    issuer variance by the same year fraction.
 
     Examples
     --------

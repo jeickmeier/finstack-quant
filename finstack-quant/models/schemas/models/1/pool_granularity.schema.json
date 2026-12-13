@@ -5,12 +5,12 @@
   "oneOf": [
     {
       "const": "per_name",
-      "description": "Simulate each name's default independently conditional on the\nsystematic factor (finite-pool copula). Captures name-level lumpiness;\nthe correct default for concentrated pools. This is the default.",
+      "description": "Realize a binary indicator per eligible name.",
       "type": "string"
     },
     {
-      "const": "large_homogeneous",
-      "description": "Apply the closed-form LHP conditional default probability uniformly to\nevery name. This is the `N → ∞` limit of [`Self::PerName`] — an\nacceptable, faster approximation only for genuinely granular pools.",
+      "const": "conditional_fraction",
+      "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
       "type": "string"
     }
   ],

@@ -75,8 +75,8 @@ pub struct AttributionRequest<'a> {
     /// result's reporting currency (`target_currency` when set); `None` keeps
     /// the method's default, translated with the result.
     pub tolerance_abs: Option<f64>,
-    /// Percentage residual tolerance stamped into `meta.tolerance_pct`;
-    /// `None` keeps the method's default.
+    /// Residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
+    /// `None` keeps the method's default in `meta.tolerance_pct`.
     pub tolerance_pct: Option<f64>,
     /// Metrics-based only: the metrics to price at T₀. `None` prices the
     /// default menu narrowed to what the instrument supports, and drops the

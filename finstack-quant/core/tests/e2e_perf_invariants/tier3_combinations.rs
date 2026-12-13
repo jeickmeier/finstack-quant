@@ -588,7 +588,7 @@ fn t3_fa4_fa7_parametric_curve_as_discounting_in_npv_and_context_bump() {
     let bumped_kr = ctx
         .bump([MarketBump::ParametricCurve {
             id: CurveId::new("USD-NSS"),
-            spec: BumpSpec::triangular_key_rate_bp(2.0, 5.0, 10.0, 10.0),
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(2.0), 5.0, Some(10.0), 10.0),
         }])
         .expect("bkr");
     let pc_kr = bumped_kr

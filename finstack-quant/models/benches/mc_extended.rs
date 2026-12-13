@@ -17,8 +17,8 @@ use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::closed_form::{
-    BarrierParams, BsGreeks, arithmetic_asian_tw_price, barrier_price, bs_greeks, bs_price,
-    fixed_strike_lookback_call, heston_price,
+    AsianPriceParams, AsianProjection, BarrierParams, BsGreeks, asian_option_price, barrier_price,
+    bs_greeks, bs_price, fixed_strike_lookback_call, heston_price,
 };
 use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughEuler;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
@@ -29,8 +29,10 @@ use finstack_quant_models::monte_carlo::engine::{
     simulate_path_fractional,
 };
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
-    FiniteDiffInputs, finite_diff_delta_from_inputs, finite_diff_gamma_from_inputs,
+    FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
+    finite_diff_gamma_from_inputs,
 };
+use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::payoff::autocallable::{
     AutocallableParams, AutocallablePayoff, FinalPayoffType,
 };
@@ -77,23 +79,25 @@ use fixtures::{
 use std::hint::black_box;
 
 fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usize) {
+    let ci = estimate.ci_95.expect("95% confidence interval");
+    let stderr = estimate.stderr.expect("standard error");
     assert_eq!(estimate.num_paths, estimators);
     assert_eq!(estimate.num_simulated_paths, physical);
     assert_eq!(estimate.mean.currency(), Currency::USD);
-    assert_eq!(estimate.ci_95.0.currency(), Currency::USD);
-    assert_eq!(estimate.ci_95.1.currency(), Currency::USD);
+    assert_eq!(ci.0.currency(), Currency::USD);
+    assert_eq!(ci.1.currency(), Currency::USD);
     assert!(estimate.mean.amount().is_finite() && estimate.mean.amount() >= 0.0);
-    assert!(estimate.stderr.is_finite() && estimate.stderr >= 0.0);
-    assert!(estimate.ci_95.0.amount().is_finite() && estimate.ci_95.1.amount().is_finite());
-    assert!(estimate.ci_95.0.amount() <= estimate.mean.amount());
-    assert!(estimate.mean.amount() <= estimate.ci_95.1.amount());
+    assert!(stderr.is_finite() && stderr >= 0.0);
+    assert!(ci.0.amount().is_finite() && ci.1.amount().is_finite());
+    assert!(ci.0.amount() <= estimate.mean.amount());
+    assert!(estimate.mean.amount() <= ci.1.amount());
     let std_dev = estimate.std_dev.expect("sample standard deviation");
     assert!(std_dev.is_finite() && std_dev >= 0.0);
     assert!(estimate.median.is_none());
 }
 
 fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute_bias: f64) {
-    let tolerance = 6.0 * estimate.stderr + absolute_bias;
+    let tolerance = 6.0 * estimate.stderr.expect("standard error") + absolute_bias;
     assert!(
         (estimate.mean.amount() - expected).abs() <= tolerance,
         "MC mean {} differs from reference {expected} by more than {tolerance}",
@@ -106,14 +110,37 @@ fn check_repeat(first: &MoneyEstimate, second: &MoneyEstimate) {
         first.mean.amount().to_bits(),
         second.mean.amount().to_bits()
     );
-    assert_eq!(first.stderr.to_bits(), second.stderr.to_bits());
     assert_eq!(
-        first.ci_95.0.amount().to_bits(),
-        second.ci_95.0.amount().to_bits()
+        first.stderr.map(f64::to_bits),
+        second.stderr.map(f64::to_bits)
     );
     assert_eq!(
-        first.ci_95.1.amount().to_bits(),
-        second.ci_95.1.amount().to_bits()
+        first
+            .ci_95
+            .expect("confidence interval")
+            .0
+            .amount()
+            .to_bits(),
+        second
+            .ci_95
+            .expect("confidence interval")
+            .0
+            .amount()
+            .to_bits()
+    );
+    assert_eq!(
+        first
+            .ci_95
+            .expect("confidence interval")
+            .1
+            .amount()
+            .to_bits(),
+        second
+            .ci_95
+            .expect("confidence interval")
+            .1
+            .amount()
+            .to_bits()
     );
     assert_eq!(
         first.std_dev.map(f64::to_bits),
@@ -304,7 +331,6 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                     option_type: OptionType::Call,
                 },
                 &process.params().model,
-                None,
             )
             .expect("Heston Fourier ref");
             check_against_reference(&primary, heston_ref, 0.05);
@@ -359,18 +385,23 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        let tw_ref = arithmetic_asian_tw_price(
-            &OptionMarketParams {
-                spot: SPOT,
-                strike: STRIKE,
-                rate: RATE,
-                dividend_yield: DIV,
-                volatility: VOL,
-                time_to_expiry: 1.0,
-                option_type: OptionType::Call,
-            },
-            52,
-        );
+        let tw_ref = asian_option_price(&AsianPriceParams {
+            strike: STRIKE,
+            option_type: OptionType::Call,
+            averaging: AveragingMethod::Arithmetic,
+            volatility: VOL,
+            payment_time: 1.0,
+            payment_df: df,
+            observed_fixings: vec![],
+            projected_fixings: engine.config().time_grid.times()[1..]
+                .iter()
+                .map(|&time| AsianProjection {
+                    time,
+                    forward: SPOT * ((RATE - DIV) * time).exp(),
+                })
+                .collect(),
+        })
+        .expect("valid arithmetic Asian reference");
         check_against_reference(&first, tw_ref, 0.15);
 
         b.iter(|| {
@@ -514,7 +545,6 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let engine = McEngine::new(McEngineConfig {
             num_paths: 5_000,
             time_grid: grid.clone(),
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -542,13 +572,12 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
         assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * (1.0 + 12.0 * 0.02));
-        assert!(first.stderr > 0.0);
+        assert!(first.stderr.expect("standard error") > 0.0);
         // Deterministic zero-vol control: S_t = 100 * exp(0.03 * t) crosses 1.05 * 100 = 105
         // at quarter 7 (t = 1.75), paying 2.0 coupons at q = 1..=7 plus 100 redemption at q = 7.
         let det_engine = McEngine::new(McEngineConfig {
             num_paths: 4,
             time_grid: grid,
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -572,7 +601,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                 .map(|&t_q| 100.0 * 0.02 * (-RATE * t_q).exp())
                 .sum::<f64>();
         assert!(
-            (det.mean.amount() - expected_det).abs() < 1e-10 && det.stderr < 1e-12,
+            (det.mean.amount() - expected_det).abs() < 1e-10
+                && det.stderr.expect("standard error") < 1e-12,
             "deterministic autocallable mismatch: {} vs {expected_det}",
             det.mean.amount()
         );
@@ -613,7 +643,6 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let engine = McEngine::new(McEngineConfig {
             num_paths: 5_000,
             time_grid: grid.clone(),
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -641,13 +670,12 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
         assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * 0.25 * df);
-        assert!(first.stderr > 0.0);
+        assert!(first.stderr.expect("standard error") > 0.0);
         // Deterministic zero-vol control: each monthly return is exp((r-q)/12) - 1, inside
         // [-0.03, 0.05], summing to 12 * (exp(0.03/12) - 1) inside [0.0, 0.25].
         let det_engine = McEngine::new(McEngineConfig {
             num_paths: 4,
             time_grid: grid,
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -667,7 +695,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             .expect("deterministic cliquet");
         let expected_det = 100.0 * 12.0 * ((RATE - DIV) / 12.0).exp_m1() * df;
         assert!(
-            (det.mean.amount() - expected_det).abs() < 1e-10 && det.stderr < 1e-12,
+            (det.mean.amount() - expected_det).abs() < 1e-10
+                && det.stderr.expect("standard error") < 1e-12,
             "deterministic cliquet mismatch: {} vs {expected_det}",
             det.mean.amount()
         );
@@ -699,7 +728,6 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let engine = McEngine::new(McEngineConfig {
             num_paths: 2_000,
             time_grid: grid,
-            target_ci_half_width: None,
             use_parallel: false,
             chunk_size: None,
             path_capture: PathCaptureConfig::new(),
@@ -727,7 +755,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         check_estimate(&first, 2_000, 2_000);
         check_repeat(&first, &second);
         assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * 0.08 * df);
-        assert!(first.stderr > 0.0);
+        assert!(first.stderr.expect("standard error") > 0.0);
         // Exact closed-form GBM expectation: df * cpn * N / M * sum_i P(85 <= S_{t_i} <= 115).
         let log_lo = (85.0_f64 / SPOT).ln();
         let log_hi = (115.0_f64 / SPOT).ln();
@@ -996,7 +1024,8 @@ fn bench_mc_processes(c: &mut Criterion) {
         let fwd_est = run(&European::new(OptionType::Call, 0.0, 1.0, 52));
         let expected_fwd = process.futures_price(1.0);
         assert!(
-            (fwd_est.mean.amount() / df - expected_fwd).abs() <= 6.0 * (fwd_est.stderr / df),
+            (fwd_est.mean.amount() / df - expected_fwd).abs()
+                <= 6.0 * (fwd_est.stderr.expect("standard error") / df),
             "Schwartz-Smith futures martingale mismatch"
         );
 
@@ -1046,7 +1075,10 @@ fn bench_mc_processes(c: &mut Criterion) {
         check_repeat(&first, &second);
         assert!(first.mean.amount() > 0.0 && first.mean.amount() < 0.04);
         let mean_v_est = run(&European::new(OptionType::Call, 0.0, 1.0, 52));
-        assert!((mean_v_est.mean.amount() / df - 0.04).abs() <= 6.0 * (mean_v_est.stderr / df));
+        assert!(
+            (mean_v_est.mean.amount() / df - 0.04).abs()
+                <= 6.0 * (mean_v_est.stderr.expect("standard error") / df)
+        );
 
         b.iter(|| {
             black_box(
@@ -1203,8 +1235,8 @@ fn bench_mc_greeks(c: &mut Criterion) {
         let r1 = run();
         let r2 = run();
         check_against_reference(&r1.price, bs_call_ref(), 1e-8);
-        assert!((r1.delta.mean - bs.delta).abs() <= 6.0 * r1.delta.stderr + 1e-6);
-        assert!((r1.vega.mean - bs.vega).abs() <= 6.0 * r1.vega.stderr + 1e-6);
+        assert!((r1.delta.mean - bs.get_delta()).abs() <= 6.0 * r1.delta.stderr + 1e-6);
+        assert!((r1.vega.mean - bs.get_vega()).abs() <= 6.0 * r1.vega.stderr + 1e-6);
         assert_eq!(
             r1.price.mean.amount().to_bits(),
             r2.price.mean.amount().to_bits()
@@ -1233,24 +1265,30 @@ fn bench_mc_greeks(c: &mut Criterion) {
     group.bench_function("finite_diff_delta_crn", |b| {
         let bs = bs_greeks_ref();
         let engine = serial_engine(5_000, 52);
-        let rng = philox();
         let process = gbm();
         let disc = exact_gbm();
         let payoff = european_call(52);
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: SEED,
             process: &process,
             disc: &disc,
             payoff: &payoff,
             currency: Currency::USD,
             discount_factor: discount(),
         };
-        let (d1, se1) = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta");
-        let (d2, se2) =
-            finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta repeat");
+        let FiniteDiffEstimate {
+            mean: d1,
+            stderr: se1,
+            ..
+        } = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta");
+        let FiniteDiffEstimate {
+            mean: d2,
+            stderr: se2,
+            ..
+        } = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta repeat");
         assert!(d1.is_finite() && se1.is_finite() && se1 > 0.0);
-        assert!((d1 - bs.delta).abs() <= 6.0 * se1 + 0.002);
+        assert!((d1 - bs.get_delta()).abs() <= 6.0 * se1 + 0.002);
         assert_eq!(d1.to_bits(), d2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
 
@@ -1266,24 +1304,30 @@ fn bench_mc_greeks(c: &mut Criterion) {
     group.bench_function("finite_diff_gamma_crn", |b| {
         let bs = bs_greeks_ref();
         let engine = serial_engine(5_000, 52);
-        let rng = philox();
         let process = gbm();
         let disc = exact_gbm();
         let payoff = european_call(52);
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: SEED,
             process: &process,
             disc: &disc,
             payoff: &payoff,
             currency: Currency::USD,
             discount_factor: discount(),
         };
-        let (g1, se1) = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma");
-        let (g2, se2) =
-            finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma repeat");
+        let FiniteDiffEstimate {
+            mean: g1,
+            stderr: se1,
+            ..
+        } = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma");
+        let FiniteDiffEstimate {
+            mean: g2,
+            stderr: se2,
+            ..
+        } = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma repeat");
         assert!(g1.is_finite() && se1.is_finite() && se1 > 0.0);
-        assert!((g1 - bs.gamma).abs() <= 6.0 * se1 + 0.005);
+        assert!((g1 - bs.get_gamma()).abs() <= 6.0 * se1 + 0.005);
         assert_eq!(g1.to_bits(), g2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
 
@@ -1423,14 +1467,17 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
         let ds1 = r1.paths.as_ref().expect("captured paths");
         let ds2 = r2.paths.as_ref().expect("captured paths repeat");
         assert_eq!(ds1.num_paths_total, 5_000);
-        assert!(ds1.paths.len() > 250 && ds1.paths.len() < 750);
+        assert_eq!(ds1.paths.len(), 500);
         assert_eq!(ds1.paths.len(), ds2.paths.len());
         check_against_reference(est, bs_call_ref(), 1e-8);
         assert_eq!(
             est.mean.amount().to_bits(),
             r2.estimate.mean.amount().to_bits()
         );
-        assert_eq!(est.stderr.to_bits(), r2.estimate.stderr.to_bits());
+        assert_eq!(
+            est.stderr.expect("standard error").to_bits(),
+            r2.estimate.stderr.expect("standard error").to_bits()
+        );
         assert_eq!(med.to_bits(), r2.estimate.median.expect("med2").to_bits());
 
         b.iter(|| {

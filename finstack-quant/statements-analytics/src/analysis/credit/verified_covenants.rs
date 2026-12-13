@@ -508,7 +508,7 @@ pub struct CovenantCushionRow {
     /// cure). Computed as `1 - actual / threshold` for max-leverage tests and
     /// `1 - threshold / actual` for min-coverage/DSCR tests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ebitda_cushion_pct: Option<f64>,
+    pub ebitda_cushion_fraction: Option<f64>,
     /// Signed monetary EBITDA cushion before breach (negative when in breach),
     /// derived from the bound component nodes in their currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -529,7 +529,7 @@ impl CovenantCushionRow {
     /// Export covenant cushion rows as a [`TableEnvelope`].
     ///
     /// Columns: `period`, `date`, `covenant_id`, `passed`, `actual_value`,
-    /// `threshold`, `ebitda_cushion_pct`, `denominator_cushion_amount`,
+    /// `threshold`, `ebitda_cushion_fraction`, `denominator_cushion_amount`,
     /// `equity_cure_required`, `debt_paydown_required`, and `currency`.
     ///
     /// # Arguments
@@ -567,9 +567,9 @@ impl CovenantCushionRow {
                     TableColumnData::NullableFloat64(rows.iter().map(|r| r.threshold).collect()),
                 ),
                 TableColumn::new(
-                    "ebitda_cushion_pct",
+                    "ebitda_cushion_fraction",
                     TableColumnData::NullableFloat64(
-                        rows.iter().map(|r| r.ebitda_cushion_pct).collect(),
+                        rows.iter().map(|r| r.ebitda_cushion_fraction).collect(),
                     ),
                 ),
                 TableColumn::new(
@@ -660,7 +660,7 @@ fn classify_ratio_covenant(
 ///   denominator nodes named in `bindings`.
 /// * `bindings` - Optional per-covenant component bindings supplying numerator
 ///   and/or denominator statement nodes for dollar cushion and cure sizing.
-///   Covenants without a binding still receive `ebitda_cushion_pct` when
+///   Covenants without a binding still receive `ebitda_cushion_fraction` when
 ///   assessed.
 ///
 /// # Returns
@@ -705,7 +705,7 @@ pub fn compute_covenant_cushions(
                 .then(|| classify_ratio_covenant(cov.terms.as_ref()))
                 .flatten();
 
-            let ebitda_cushion_pct = match (kind, actual, threshold) {
+            let ebitda_cushion_fraction = match (kind, actual, threshold) {
                 (Some(RatioCovenantKind::MaxLeverage), Some(act), Some(thr)) if thr > 0.0 => {
                     let c = 1.0 - act / thr;
                     c.is_finite().then_some(c)
@@ -757,7 +757,9 @@ pub fn compute_covenant_cushions(
                             if paydown_amt.is_finite() {
                                 debt_paydown_required = Some(Money::new(paydown_amt, ccy)?);
                             }
-                        } else if let (Some(ebitda), Some(pct)) = (den_money, ebitda_cushion_pct) {
+                        } else if let (Some(ebitda), Some(pct)) =
+                            (den_money, ebitda_cushion_fraction)
+                        {
                             let ccy = ebitda.currency();
                             let cushion_amt = ebitda.amount() * pct;
                             if cushion_amt.is_finite() {
@@ -776,7 +778,9 @@ pub fn compute_covenant_cushions(
                                 equity_cure_required =
                                     Some(Money::new((-cushion_amt).max(0.0), ccy)?);
                             }
-                        } else if let (Some(ebitda), Some(pct)) = (num_money, ebitda_cushion_pct) {
+                        } else if let (Some(ebitda), Some(pct)) =
+                            (num_money, ebitda_cushion_fraction)
+                        {
                             let ccy = ebitda.currency();
                             let cushion_amt = ebitda.amount() * pct;
                             if cushion_amt.is_finite() {
@@ -796,7 +800,7 @@ pub fn compute_covenant_cushions(
                 passed,
                 actual_value: actual,
                 threshold,
-                ebitda_cushion_pct,
+                ebitda_cushion_fraction,
                 denominator_cushion_amount,
                 equity_cure_required,
                 debt_paydown_required,
@@ -943,11 +947,11 @@ mod tests {
         let usd = |v: f64| Money::new(v, Currency::USD).unwrap();
 
         // Q1 (passing): Debt = 300, EBITDA = 100 (3.0x vs max 4.0x), Service = 25 (4.0x vs min 2.0x)
-        //   MaxLeverage: ebitda_cushion_pct = 1 - 3/4 = +25%, cushion = +25, cure = 0, paydown = 0.
-        //   MinCoverage: ebitda_cushion_pct = 1 - 2/4 = +50%, cushion = +50, cure = 0.
+        //   MaxLeverage: ebitda_cushion_fraction = 1 - 3/4 = +25%, cushion = +25, cure = 0, paydown = 0.
+        //   MinCoverage: ebitda_cushion_fraction = 1 - 2/4 = +50%, cushion = +50, cure = 0.
         // Q2 (breaching): Debt = 500, EBITDA = 100 (5.0x vs max 4.0x), Service = 60 (1.6667x vs min 2.0x)
-        //   MaxLeverage: ebitda_cushion_pct = 1 - 5/4 = -25%, cushion = -25, cure = 25, paydown = 100.
-        //   MinCoverage: ebitda_cushion_pct = 1 - 2/(100/60) = -20%, cushion = -20, cure = 20.
+        //   MaxLeverage: ebitda_cushion_fraction = 1 - 5/4 = -25%, cushion = -25, cure = 25, paydown = 100.
+        //   MinCoverage: ebitda_cushion_fraction = 1 - 2/(100/60) = -20%, cushion = -20, cure = 20.
         let mut b = ModelBuilder::new("cushions");
         b.periods("2025Q1..Q2", None).unwrap();
         b.source_snapshot("approved-forecast");
@@ -1020,25 +1024,25 @@ mod tests {
         assert_eq!(cushion_rows.len(), 4);
 
         // Q1 max_lev (passing)
-        assert!((cushion_rows[0].ebitda_cushion_pct.unwrap() - 0.25).abs() < 1e-12);
+        assert!((cushion_rows[0].ebitda_cushion_fraction.unwrap() - 0.25).abs() < 1e-12);
         assert_eq!(cushion_rows[0].denominator_cushion_amount, Some(usd(25.0)));
         assert_eq!(cushion_rows[0].equity_cure_required, Some(usd(0.0)));
         assert_eq!(cushion_rows[0].debt_paydown_required, Some(usd(0.0)));
 
         // Q1 min_dscr (passing)
-        assert!((cushion_rows[1].ebitda_cushion_pct.unwrap() - 0.50).abs() < 1e-12);
+        assert!((cushion_rows[1].ebitda_cushion_fraction.unwrap() - 0.50).abs() < 1e-12);
         assert_eq!(cushion_rows[1].denominator_cushion_amount, Some(usd(50.0)));
         assert_eq!(cushion_rows[1].equity_cure_required, Some(usd(0.0)));
         assert_eq!(cushion_rows[1].debt_paydown_required, None);
 
         // Q2 max_lev (breaching)
-        assert!((cushion_rows[2].ebitda_cushion_pct.unwrap() + 0.25).abs() < 1e-12);
+        assert!((cushion_rows[2].ebitda_cushion_fraction.unwrap() + 0.25).abs() < 1e-12);
         assert_eq!(cushion_rows[2].denominator_cushion_amount, Some(usd(-25.0)));
         assert_eq!(cushion_rows[2].equity_cure_required, Some(usd(25.0)));
         assert_eq!(cushion_rows[2].debt_paydown_required, Some(usd(100.0)));
 
         // Q2 min_dscr (breaching)
-        assert!((cushion_rows[3].ebitda_cushion_pct.unwrap() + 0.20).abs() < 1e-12);
+        assert!((cushion_rows[3].ebitda_cushion_fraction.unwrap() + 0.20).abs() < 1e-12);
         assert_eq!(cushion_rows[3].denominator_cushion_amount, Some(usd(-20.0)));
         assert_eq!(cushion_rows[3].equity_cure_required, Some(usd(20.0)));
         assert_eq!(cushion_rows[3].debt_paydown_required, None);

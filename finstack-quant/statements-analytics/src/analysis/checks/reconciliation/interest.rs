@@ -25,6 +25,7 @@ use finstack_quant_statements::types::NodeId;
 /// first period is not compared when debt was outstanding before it, because
 /// the interest accrued at the model's start is not on record.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InterestExpenseReconciliation {
     /// Interest expense node (income statement).
     pub interest_expense_node: NodeId,
@@ -33,7 +34,7 @@ pub struct InterestExpenseReconciliation {
     /// Optional capital-structure interest node for direct comparison.
     pub cs_interest_node: Option<NodeId>,
     /// Tolerance expressed as a fraction (default 0.05 = 5 %).
-    pub tolerance_pct: Option<f64>,
+    pub tolerance_fraction: Option<f64>,
 }
 
 impl Check for InterestExpenseReconciliation {
@@ -50,7 +51,7 @@ impl Check for InterestExpenseReconciliation {
     }
 
     fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
-        let tol = self.tolerance_pct.unwrap_or(0.05);
+        let tol = self.tolerance_fraction.unwrap_or(0.05);
         let mut findings = Vec::new();
         let periods = context.periods();
 

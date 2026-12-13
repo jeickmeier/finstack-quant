@@ -8,6 +8,15 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test]
+fn asian_signed_history_and_zero_payment_time() {
+    let request = r#"{"strike":5,"option_type":"put","averaging":"arithmetic","volatility":0.3,"payment_time":0,"payment_df":0.5,"observed_fixings":[-10,2],"projected_fixings":[]}"#;
+    let price = asian_option_price(JsValue::from_str(request)).expect("observed claim");
+    assert_eq!(price, 4.5);
+    let geometric = request.replace("arithmetic", "geometric");
+    assert!(asian_option_price(JsValue::from_str(&geometric)).is_err());
+}
+
+#[wasm_bindgen_test]
 fn barrier_put_dispatches() {
     let p = barrier_option_price(JsValue::from_str(
             r#"{"spot": 100.0, "strike": 100.0, "rate": 0.05, "volatility": 0.2, "time_to_expiry": 1.0, "dividend_yield": 0.0, "option_type": "put"}"#,
@@ -36,7 +45,6 @@ fn black76_and_bachelier_prices_are_positive() {
         black76_price(
             JsValue::from(100.0),
             JsValue::from(100.0),
-            JsValue::from(0.95),
             JsValue::from(0.2),
             JsValue::from(1.0),
             JsValue::from(true)
@@ -67,43 +75,16 @@ fn black76_and_bachelier_prices_are_positive() {
         .expect("price")
             > 0.0
     );
-    assert!(
-        black_shifted_vega(
-            JsValue::from(-0.005),
-            JsValue::from(-0.005),
-            JsValue::from(0.25),
-            JsValue::from(1.0),
-            JsValue::from(0.03)
-        )
-        .expect("vega")
-            > 0.0
-    );
-}
-
-#[wasm_bindgen_test]
-fn black76_price_rejects_non_positive_df() {
-    assert!(
-        black76_price(
-            JsValue::from(100.0),
-            JsValue::from(100.0),
-            JsValue::from(-0.95),
-            JsValue::from(0.2),
-            JsValue::from(1.0),
-            JsValue::from(true)
-        )
-        .is_err()
-    );
-    assert!(
-        black76_price(
-            JsValue::from(100.0),
-            JsValue::from(100.0),
-            JsValue::from(0.0),
-            JsValue::from(0.2),
-            JsValue::from(1.0),
-            JsValue::from(true)
-        )
-        .is_err()
-    );
+    let greeks = black_shifted_greeks(
+        JsValue::from(-0.005),
+        JsValue::from(-0.005),
+        JsValue::from(0.25),
+        JsValue::from(1.0),
+        JsValue::from(0.03),
+        JsValue::from(true),
+    )
+    .expect("greeks");
+    assert!(greeks.is_object());
 }
 
 #[wasm_bindgen_test]
@@ -144,18 +125,14 @@ fn vanilla_expiry_payoff_rejects_negative_spot() {
 }
 
 #[wasm_bindgen_test]
-fn bs_implied_vol_recovers_sigma() {
+fn spot_volatility_recovers_sigma() {
     let sigma = 0.25;
     let price = bs_price(JsValue::from_str(&serde_json::json!({"spot": 100.0, "strike": 110.0, "rate": 0.03, "dividend_yield": 0.01, "volatility": sigma, "time_to_expiry": 0.75, "option_type": "call"}).to_string()))
     .expect("finite price");
-    let iv = bs_implied_vol(
-        JsValue::from(100.0),
-        JsValue::from(110.0),
-        JsValue::from(0.03),
-        JsValue::from(0.01),
-        JsValue::from(0.75),
+    let iv = implied_vol(
+        JsValue::from_str(r#"{"kind":"black_scholes","spot":100,"strike":110,"rate":0.03,"div_yield":0.01,"expiry":0.75,"is_call":true}"#),
         JsValue::from(price),
-        JsValue::from(true),
+        JsValue::from_str(r#"{"max_vol":5,"vol_tol":1e-14,"max_iterations":150,"price_abs_tol":0,"price_rel_tol":1e-9}"#),
     )
     .expect("solver should converge");
     assert!((iv - sigma).abs() < 1e-6, "iv={iv} sigma={sigma}");
@@ -228,7 +205,6 @@ fn heston_price_call_atm_is_reasonable() {
         JsValue::from_str(
             r#"{"kappa": 2.0, "theta": 0.04, "vol_of_vol": 0.3, "rho": -0.7, "v0": 0.04}"#,
         ),
-        None,
     )
     .expect("finite price");
     assert!(p > 5.0 && p < 15.0, "price={p}");

@@ -3,7 +3,7 @@
 use crate::variance_swap::VarianceSwap;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_models::closed_form::bs_price_unchecked;
+use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::preceding_close;
@@ -440,12 +440,23 @@ fn spot_variance_to_date(
         let vol_fn = |t_exp: f64, k: f64| {
             finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t_exp, k)
         };
-        let bs_fn = |k: f64, v: f64, opt: OptionType| -> f64 {
-            bs_price_unchecked(spot, k, r, q, v, t, opt)
+        let bs_fn = |k: f64, v: f64, opt: OptionType| {
+            bs_price(&finstack_quant_models::types::OptionMarketParams {
+                spot,
+                strike: k,
+                rate: r,
+                dividend_yield: q,
+                volatility: v,
+                time_to_expiry: t,
+                option_type: opt,
+            })
         };
-        if let Some(variance) = carr_madan_forward_variance(strikes, fwd, r, t, vol_fn, bs_fn) {
-            return Ok(variance);
-        }
+        return carr_madan_forward_variance(strikes, fwd, r, t, vol_fn, bs_fn).map_err(|error| {
+            finstack_quant_core::Error::Validation(format!(
+                "variance-swap surface '{}' cannot support Carr-Madan replication: {error}",
+                inst.vol_surface_id
+            ))
+        });
     }
     Err(finstack_quant_core::Error::Validation(format!(
         "variance-swap surface '{}' cannot support Carr-Madan replication; \

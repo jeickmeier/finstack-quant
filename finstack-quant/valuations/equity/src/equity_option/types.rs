@@ -459,17 +459,31 @@ impl EquityOption {
             super::pricing::compute_pv(&trial, market, as_of).map(|pv| pv.amount() / quantity)
         };
         let target = target_price / quantity;
-        let lower = 1e-8;
-        let low = price(lower)?;
+        // A tiny positive volatility can have an unrepresentable tail.
+        // Evaluate the deterministic endpoint on its own pricing branch.
+        let low = price(0.0)?;
         let tolerance = 1e-10 * target.abs().max(1.0);
         if target <= low + tolerance {
             return Err(Error::Validation("equity implied vol target is below or indistinguishable from the deterministic price".into()));
         }
+        const VOL_TOL: f64 = 1e-12;
+        let mut lower = 0.0;
         let mut upper = 1.0;
-        while price(upper)? < target && upper < 8.0 {
+        while upper < 8.0 && price(upper)? < target {
+            lower = upper;
             upper *= 2.0;
         }
-        let sigma = BrentSolver::new(1e-12, 100)?.solve_in_bracket(
+        // Keep the first secant inside a factor-of-two bracket. For a deep
+        // OTM quote a secant from zero can probe a premium below f64 range.
+        while lower == 0.0 && upper > VOL_TOL {
+            let mid = upper * 0.5;
+            if price(mid)? <= target {
+                lower = mid;
+            } else {
+                upper = mid;
+            }
+        }
+        let sigma = BrentSolver::new(VOL_TOL, 100)?.solve_in_bracket(
             |sigma| price(sigma).map(|pv| pv - target),
             lower,
             upper,
@@ -750,7 +764,7 @@ mod tests {
         money::Money,
         types::{CurveId, InstrumentId},
     };
-    use finstack_quant_models::closed_form::bs_price_unchecked;
+    use finstack_quant_models::closed_form::bs_price;
     use finstack_quant_models::types::{ExerciseStyle, OptionType};
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::instruments::SettlementType;
@@ -920,8 +934,16 @@ mod tests {
             ..
         } = pricing::collect_inputs(&option, &curves, as_of)
             .expect("Input collection should succeed in test");
-        let expected_unit =
-            bs_price_unchecked(spot, option.strike, r, q, sigma, t, option.option_type);
+        let expected_unit = bs_price(&finstack_quant_models::types::OptionMarketParams {
+            spot,
+            strike: option.strike,
+            rate: r,
+            dividend_yield: q,
+            volatility: sigma,
+            time_to_expiry: t,
+            option_type: option.option_type,
+        })
+        .expect("valid option fixture");
         // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
         approx_eq(price.amount(), expected_unit * option.quantity, 5e-3);
 
@@ -1069,6 +1091,24 @@ mod tests {
     }
 
     #[test]
+    fn implied_vol_uses_zero_volatility_for_the_deterministic_tree_endpoint() {
+        let as_of = date(2025, 1, 3);
+        let curves = build_market_context(as_of, 100.0, 0.20, 0.05, 0.02);
+        let mut option = base_option(date(2026, 1, 3));
+        option.option_type = OptionType::Put;
+        option.exercise_style = ExerciseStyle::American;
+        option.instrument_pricing_overrides.model_config.tree_steps = Some(51);
+        // At zero volatility the forward stays above strike. At 1e-8 the
+        // positive put tail is too small to represent, even though the
+        // market premium has a well-resolved implied volatility.
+        let price = option.value(&curves, as_of).expect("market premium");
+        let iv = option
+            .implied_vol(&curves, as_of, price.amount())
+            .expect("invert put");
+        assert!((iv - 0.20).abs() < 1e-9, "volatility {iv}");
+    }
+
+    #[test]
     fn m13_implied_vol_rejects_invalid_inputs() {
         let as_of = date(2025, 1, 3);
         let curves = build_market_context(as_of, 100.0, 0.30, 0.02, 0.01);
@@ -1106,15 +1146,17 @@ mod tests {
             t_vol: t,
             ..
         } = pricing::collect_inputs(&override_option, &curves, as_of).expect("should succeed");
-        let expected = bs_price_unchecked(
+        let expected = bs_price(&finstack_quant_models::types::OptionMarketParams {
             spot,
-            override_option.strike,
-            r,
-            q,
-            0.45,
-            t,
-            override_option.option_type,
-        ) * override_option.quantity;
+            strike: override_option.strike,
+            rate: r,
+            dividend_yield: q,
+            volatility: 0.45,
+            time_to_expiry: t,
+            option_type: override_option.option_type,
+        })
+        .expect("valid option fixture")
+            * override_option.quantity;
         // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
         approx_eq(override_price.amount(), expected, 5e-3);
     }
@@ -1238,15 +1280,17 @@ mod tests {
 
         // Verify price is within Black-Scholes tolerance
         // Using the inputs directly in the BS formula
-        let expected_bs = bs_price_unchecked(
-            inputs.spot,
-            option.strike,
-            inputs.r,
-            inputs.q,
-            inputs.sigma,
-            inputs.t_vol,
-            option.option_type,
-        ) * option.quantity;
+        let expected_bs = bs_price(&finstack_quant_models::types::OptionMarketParams {
+            spot: inputs.spot,
+            strike: option.strike,
+            rate: inputs.r,
+            dividend_yield: inputs.q,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t_vol,
+            option_type: option.option_type,
+        })
+        .expect("valid option fixture")
+            * option.quantity;
 
         // Slightly wider tolerance due to MonotoneConvex interpolation (vs Linear)
         // Same tolerance as other tests in this file

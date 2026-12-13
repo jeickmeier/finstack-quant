@@ -8,17 +8,18 @@
 //! - Hull-White 1-factor short rate simulation with exact discretization
 //! - Longstaff-Schwartz backward induction with optimal exercise decisions
 //! - Variance reduction via antithetic variates
-//! - Polynomial and Laguerre basis functions for regression
+//! - Regression on the supplied swap-rate basis
 
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::pricer::basis::BasisFunctions;
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
-use finstack_quant_models::rates::hw1f::FittedHullWhite;
+use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep};
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, money_estimate_from_pairs};
 
 /// Contiguous row-major storage for simulated short-rate paths, replacing
@@ -204,12 +205,26 @@ impl SwaptionLsmcPricer {
     /// If antithetic variates are enabled, generates paired paths (Z, -Z)
     /// which reduces variance through negative correlation.
     fn generate_rate_paths_with_grid(&self, time_grid: &TimeGrid) -> Result<FlatRatePaths> {
+        if self.config.num_paths > finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS {
+            return Err(finstack_quant_core::Error::Validation(
+                "Swaption path count exceeds the simulation limit".into(),
+            ));
+        }
+        let stride = time_grid.times().len();
+        let num_paths = self.config.simulated_path_count();
+        let bytes = num_paths as u128 * stride as u128 * (2 * size_of::<f64>()) as u128
+            + time_grid.num_steps() as u128
+                * (size_of::<FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
+        if bytes > MAX_WORKSPACE_BYTES as u128 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Swaption path storage exceeds {MAX_WORKSPACE_BYTES} bytes"
+            )));
+        }
         let intervals = self.model.prepare_grid(time_grid)?;
-        let stride = intervals.len() + 1;
         let r0 = self.model.get_initial_rate()?;
         let rng = PhiloxRng::new(self.config.seed);
         let multiplicity = self.config.split().multiplicity;
-        let mut paths = FlatRatePaths::new(self.config.simulated_path_count(), stride);
+        let mut paths = FlatRatePaths::new(num_paths, stride);
         let mut draws = vec![0.0; 2 * intervals.len()];
         for group in 0..self.config.num_paths {
             let mut stream = rng.substream(group as u64);
@@ -416,6 +431,18 @@ mod tests {
         .expect("fitted")
     }
 
+    #[test]
+    fn path_storage_is_checked_before_allocating_antithetic_legs() {
+        let grid = TimeGrid::uniform(1.0, 20).expect("grid");
+        for count in [1_000_000, usize::MAX] {
+            assert!(
+                pricer(count, true, false)
+                    .generate_rate_paths_with_grid(&grid)
+                    .is_err()
+            );
+        }
+    }
+
     fn pricer(num_paths: usize, antithetic: bool, oos_lsmc: bool) -> SwaptionLsmcPricer {
         SwaptionLsmcPricer::with_config(
             Hw1fMcConfig {
@@ -516,10 +543,16 @@ mod tests {
                 )
                 .expect("paired estimate");
             assert!((estimate.mean.amount() - mean).abs() < 1e-12);
-            assert!((estimate.stderr - stderr).abs() < 1e-12);
+            assert!((estimate.stderr.expect("sampled estimate") - stderr).abs() < 1e-12);
             assert!((estimate.std_dev.expect("stddev") - std_dev).abs() < 1e-12);
-            assert!((estimate.ci_95.0.amount() - (mean - width)).abs() < 1e-12);
-            assert!((estimate.ci_95.1.amount() - (mean + width)).abs() < 1e-12);
+            assert!(
+                (estimate.ci_95.expect("sampled estimate").0.amount() - (mean - width)).abs()
+                    < 1e-12
+            );
+            assert!(
+                (estimate.ci_95.expect("sampled estimate").1.amount() - (mean + width)).abs()
+                    < 1e-12
+            );
             assert_eq!(estimate.num_paths, if oos { 32 } else { 64 });
             assert_eq!(estimate.num_simulated_paths, estimate.num_paths * 2);
         }
@@ -551,7 +584,7 @@ mod tests {
                 < 1e-12
         );
         assert!(
-            (estimate.stderr
+            (estimate.stderr.expect("sampled estimate")
                 - stats
                     .get_stderr()
                     .expect("finite stderr")

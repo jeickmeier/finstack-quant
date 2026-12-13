@@ -371,39 +371,6 @@ class AmortizationEventExcessSpread(TypedDict):
     Excess-spread floor as an annual decimal (`0.01` = 1%).
     """
 
-class PercentOfOriginalPerPeriod(TypedDict):
-    pct: float
-    """
-    Fraction of original notional paid per period (e.g., 0.05 = 5%).
-    """
-
-class AmortizationSpecPercentOfOriginalPerPeriod(TypedDict):
-    """
-    Fixed percentage of **original** notional paid each period (capped by remaining outstanding).
-
-    This is a sinking-fund style amortization where the payment amount is constant
-    across periods: `initial_notional * pct`. It does **not** compound (i.e., it is
-    NOT percentage-of-remaining / declining-balance / mortgage-style).
-    """
-
-    percent_of_original_per_period: PercentOfOriginalPerPeriod
-
-class PercentOfRemainingPerPeriod(TypedDict):
-    pct: float
-    """
-    Fraction of the outstanding principal paid per period (e.g.,
-    0.025 = 2.5%), in `[0, 1]`.
-    """
-
-class AmortizationSpecPercentOfRemainingPerPeriod(TypedDict):
-    """
-    Fixed percentage of the **remaining** outstanding paid each period
-    (declining balance): the payment is `outstanding * pct`, so it falls
-    geometrically from period to period.
-    """
-
-    percent_of_remaining_per_period: PercentOfRemainingPerPeriod
-
 AntiDilutionPolicy: TypeAlias = Literal["none", "full_ratchet", "weighted_average"]
 """
 Anti-dilution protection applied to conversion terms.
@@ -1264,11 +1231,11 @@ class BumpSizeConfig(TypedDict):
     """
     equity_pct: NotRequired[float]
     """
-    Default equity spot bump in percent.
+    Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
     """
     fx_pct: NotRequired[float]
     """
-    Default FX spot bump in percent.
+    Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
     """
     overrides: NotRequired[dict[str, float]]
     """
@@ -1842,7 +1809,7 @@ Dimension a concentration limit is measured on.
 
 class CopulaSpecGaussian(TypedDict):
     """
-    One-factor Gaussian copula (market standard default).
+    One-factor Gaussian copula.
 
     Simple and fast, but lacks tail dependence.
     """
@@ -1874,25 +1841,32 @@ class CopulaSpecRandomFactorLoading(TypedDict):
     """
     Random Factor Loading copula (stochastic correlation).
 
-    Models correlation itself as random, capturing the empirical
-    observation that correlation increases during market stress.
+    One shared clipped-normal loading draw independent of the market factor.
     """
 
     loading_volatility: float
     """
-    Volatility of the factor loading (correlation vol proxy)
+    Standard deviation of the loading before clipping.
     """
     type: Literal["random_factor_loading"]
 
-class CopulaSpecMultiFactor(TypedDict):
+class CopulaSpecTwoFactorGaussian(TypedDict):
     """
     Two-factor Gaussian copula with one global and one shared sector factor.
     """
 
-    type: Literal["multi_factor"]
+    sector_share: float
+    """
+    Fraction of shared variance assigned to the sector, in [0, 1].
+    """
+    type: Literal["two_factor_gaussian"]
 
 CopulaSpec: TypeAlias = (
-    _host_CopulaSpec | CopulaSpecGaussian | CopulaSpecStudentT | CopulaSpecRandomFactorLoading | CopulaSpecMultiFactor
+    _host_CopulaSpec
+    | CopulaSpecGaussian
+    | CopulaSpecStudentT
+    | CopulaSpecRandomFactorLoading
+    | CopulaSpecTwoFactorGaussian
 )
 """
 Copula model specification for configuration and serialization.
@@ -1965,9 +1939,9 @@ class CovenantConsequenceRateIncrease(TypedDict):
     rate_increase: RateIncrease
 
 class CashSweep(TypedDict):
-    sweep_percentage: float
+    sweep_fraction: float
     """
-    Percentage of cash flow to sweep
+    Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
     """
 
 class CovenantConsequenceCashSweep(TypedDict):
@@ -2000,7 +1974,7 @@ class CashTrap(TypedDict):
     """
     Optional reserve account id in a waterfall; falls back to retained cash when omitted.
     """
-    trap_percentage: NotRequired[float]
+    trap_fraction: NotRequired[float]
     """
     Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
     """
@@ -2374,7 +2348,7 @@ class CreditSpreadProcessSpecConstant(TypedDict):
 
 CreditStateVariable: TypeAlias = Literal["hazard_rate", "distance_to_default", "leverage"]
 """
-Which credit metric drives the toggle decision.
+Observable feature selected by a threshold or logistic rule.
 """
 
 Currency: TypeAlias = (
@@ -5275,7 +5249,8 @@ class CurveParallel(TypedDict):
     """
     units: BumpUnits
     """
-    Units used for the bump magnitude.
+    Rate and credit factors use additive basis points. Commodity price
+    curves use relative percent (`5` moves a price of `80` to `84`).
     """
 
 class MarketMappingCurveParallel(TypedDict):
@@ -5335,7 +5310,8 @@ class MarketMappingFxRate(TypedDict):
 class VolShift(TypedDict):
     units: BumpUnits
     """
-    Units used for the bump magnitude.
+    Volatility factors use `Percent` as absolute percentage points
+    (`1` shifts decimal volatility from `0.20` to `0.21`).
     """
     vol_surface_ids: list[str]
     """
@@ -5622,6 +5598,26 @@ MetricAggregation: TypeAlias = Literal["native_money", "theta_period_money", "fa
 Linear measure basis declared by the instrument's metric owner.
 """
 
+MetricDenominator: TypeAlias = Literal[
+    "current_face",
+    "contract_face",
+    "rate_index",
+    "equity_underlying",
+    "total_return_index",
+    "base_currency",
+    "commodity_unit",
+    "pool_balance",
+    "collateral_value",
+    "short_rate_sigma",
+    "market_volatility",
+    "annualized_variance",
+    "no_default_pv",
+    "initial_face",
+]
+"""
+Quantity or reference level underlying a normalized metric.
+"""
+
 MetricId: TypeAlias = str
 """
 Strongly-typed metric identifier.
@@ -5630,6 +5626,36 @@ Provides compile-time validation, autocomplete support, and safe refactoring
 when metric names change. Covers bond, IRS, deposit, and risk metrics.
 
 See unit tests and `examples/` for usage.
+"""
+
+MetricNormalization: TypeAlias = Literal[
+    "amount", "fraction", "per_hundred", "per_unit", "per_vol_point", "index_level"
+]
+"""
+Scale of the value relative to its denominator. A quote or fraction
+remains unchanged when a portfolio sizes the holding.
+"""
+
+MetricUnit: TypeAlias = Literal[
+    "currency",
+    "decimal",
+    "basis_points",
+    "years",
+    "percent",
+    "price_points",
+    "index_points",
+    "fx_rate",
+    "currency_per_unit",
+    "dimensionless",
+    "unknown",
+]
+"""
+Unit family of a metric value.
+
+The classification follows the unit documented on each `MetricId`
+constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
+reported as [`MetricUnit::Currency`]: the value is a currency amount and
+the bump is part of the metric's definition, not of its unit.
 """
 
 class ModificationSpec(TypedDict):
@@ -5677,70 +5703,6 @@ class MoneyDict(TypedDict):
     """
     ISO 4217 currency of `amount`. Arithmetic between two `Money` values
     requires this to match; there is no implicit conversion.
-    """
-
-class MoneyEstimateDict(TypedDict):
-    """
-    Discounted Monte Carlo estimate tagged with a currency.
-
-    The engine computes these values from discounted path outcomes. `mean` and
-    `ci_95` are stored as [`Money`], while the auxiliary statistics remain raw
-    `f64` values in the same currency unit as `mean.amount()`.
-    """
-
-    ci_95: tuple[Money, Money] | list[Money]
-    """
-    95% confidence interval for the discounted mean present value.
-    """
-    max: NotRequired[float | None]
-    """
-    Optional maximum of captured discounted path values.
-    """
-    mean: Money
-    """
-    Discounted mean present value.
-    """
-    median: NotRequired[float | None]
-    """
-    Optional median of captured discounted path values.
-
-    This is populated only when captured-path diagnostics are available.
-    """
-    min: NotRequired[float | None]
-    """
-    Optional minimum of captured discounted path values.
-    """
-    num_paths: int
-    """
-    Number of independent path estimators contributing to the estimate.
-
-    See [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,
-    including how antithetic variates split simulated work across
-    estimators.
-    """
-    num_simulated_paths: int
-    """
-    Total number of simulated sample paths driving the estimator.
-
-    See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
-    `num_paths` without variance reduction, or `2 * num_paths` with
-    antithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.
-    """
-    percentile_25: NotRequired[float | None]
-    """
-    Optional 25th percentile of captured discounted path values.
-    """
-    percentile_75: NotRequired[float | None]
-    """
-    Optional 75th percentile of captured discounted path values.
-    """
-    std_dev: NotRequired[float | None]
-    """
-    Optional sample standard deviation of discounted path values.
-    """
-    stderr: float
-    """
-    Standard error of the discounted mean, in `mean.amount()` units.
     """
 
 class MonitoringContinuous(TypedDict):
@@ -6031,42 +5993,6 @@ OpenUnitIntervalF64Wire: TypeAlias = float
 """
 Finite JSON number in the open interval `(0, 1)`.
 """
-
-class OptimalToggle(TypedDict):
-    """
-    Optimal toggle configuration using nested Monte Carlo simulation.
-
-    At each coupon date the toggle runs a small nested MC to estimate the
-    equity value (call-option payoff on the firm's assets) under two
-    scenarios:
-
-    1. **Cash** – the firm pays out the coupon, reducing asset value by
-       the coupon amount while notional stays unchanged.
-    2. **PIK** – the coupon accretes to notional (no cash outflow), so
-       asset value is preserved but the default barrier rises.
-
-    PIK is elected when the estimated equity value under PIK exceeds
-    that under cash.  The nested simulation uses a simple GBM forward
-    evolution of asset value with a first-passage barrier check.
-    """
-
-    asset_vol: float
-    """
-    Annualised asset volatility for the nested GBM simulation.
-    """
-    horizon: float
-    """
-    Forward-looking horizon in years for the nested simulation (e.g. 1.0).
-    """
-    nested_paths: int
-    """
-    Number of nested Monte Carlo paths for continuation value estimation.
-    Recommended range: 100–500.
-    """
-    risk_free_rate: float
-    """
-    Risk-free rate (continuous) used as drift in the nested simulation.
-    """
 
 OptionType: TypeAlias = Literal["call", "put"]
 """
@@ -6499,7 +6425,25 @@ class PikModeSplit(TypedDict):
 
     split: Split1
 
-PikMode: TypeAlias = _host_PikMode | Literal["cash"] | Literal["pik"] | PikModeSplit | Literal["toggle"]
+class Toggle(TypedDict):
+    cash_rate: float
+    """
+    Nonnegative annual decimal rate if paid in cash.
+    """
+    pik_rate: float
+    """
+    Nonnegative annual decimal rate if capitalized.
+    """
+
+class PikModeToggle(TypedDict):
+    """
+    Two eligible alternatives. The selected annual decimal rate replaces
+    the scheduled coupon rate for this payment only.
+    """
+
+    toggle: Toggle
+
+PikMode: TypeAlias = _host_PikMode | Literal["cash"] | Literal["pik"] | PikModeSplit | PikModeToggle
 """
 Per-coupon PIK behavior for the MC engine.
 
@@ -6548,13 +6492,9 @@ class PikToggle(TypedDict):
     True to enable PIK, false to disable
     """
 
-PoolGranularity: TypeAlias = Literal["per_name", "large_homogeneous"]
+PoolGranularity: TypeAlias = Literal["per_name", "conditional_fraction"]
 """
-AssetPool-granularity policy for the structured-credit default engine.
-
-Selects whether each scenario realizes defaults name-by-name (finite-pool
-copula simulation) or applies the closed-form LHP conditional default
-probability uniformly to the pool.
+Explicit resolution of each name's period default.
 """
 
 PoolType: TypeAlias = Literal["generic", "specified"]
@@ -6822,7 +6762,7 @@ class ProceedsSweepRule(TypedDict):
     Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
     When `de_minimis_threshold` is configured, only the net excess strictly
     above the basket is swept:
-    `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+    `sweep = (eligible - threshold).max(0) * sweep_fraction`.
     """
 
     application_order: NotRequired[PrepaymentApplicationOrder | None]
@@ -6847,7 +6787,7 @@ class ProceedsSweepRule(TypedDict):
     """
     Triggering proceeds source category (unique per rule list).
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of eligible excess net proceeds swept to mandatory prepayment,
     as a decimal in `[0, 1]` (for example `1.0` for 100%).
@@ -8326,6 +8266,27 @@ class SabrParametersDict(TypedDict):
     Optional finite displacement applied to forward and strike.
     """
 
+class SamplingIndependent(TypedDict):
+    """
+    Independent pseudorandom trajectories.
+    """
+
+    type: Literal["independent"]
+
+class SamplingAntithetic(TypedDict):
+    """
+    Each independent observation averages an antithetic pair.
+    """
+
+    type: Literal["antithetic"]
+
+class SamplingDeterministic(TypedDict):
+    """
+    Known value with no pricing observations or sampling uncertainty.
+    """
+
+    type: Literal["deterministic"]
+
 class ScenarioMarketTargetCurve(TypedDict):
     """
     A discount, forward, credit, inflation, or commodity curve.
@@ -8866,6 +8827,33 @@ SnowballVariant: TypeAlias = Literal["snowball", "inverse_floater"]
 Snowball note variant.
 """
 
+SobolConstruction: TypeAlias = Literal["chronological", "brownian_bridge"]
+"""
+Assignment of a Sobol point to exact GBM increments.
+"""
+
+class SobolProfile(TypedDict):
+    """
+    Serial, unpaired Sobol integration with complete equal-size blocks.
+    """
+
+    construction: SobolConstruction
+    """
+    Chronological increments or a terminal-first Brownian bridge.
+    """
+    points_per_replicate: int
+    """
+    Number of points starting at zero in each block. Must be a power of two.
+    """
+    replicates: int
+    """
+    Number of separately permuted blocks, between 2 and 16 inclusive.
+    """
+    seed: SeedWire
+    """
+    Root seed, a decimal u64 string on the wire, including zero.
+    """
+
 class SourceLine(TypedDict):
     """
     One source-line of carry, optionally split into rates / credit components.
@@ -9056,17 +9044,17 @@ class StochasticDefaultSpecCopula(TypedDict):
     Uses Li (2000) framework with specified copula.
     """
 
-    base_cdr: float
+    base_cdr: ClosedUnitIntervalF64Wire
     """
-    Base annual CDR
+    Unconditional annual default probability in [0, 1].
     """
     copula_spec: CopulaSpec
     """
     Copula specification
     """
-    correlation: float
+    correlation: ClosedUnitIntervalF64Wire
     """
-    Asset correlation
+    Latent asset correlation in [0, 1].
     """
     model: Literal["copula"]
 
@@ -9319,21 +9307,12 @@ constructing the full model, enabling serialization and deferred construction.
 
 class StochasticToggle(TypedDict):
     """
-    Stochastic (sigmoid) toggle configuration.
+    Logistic toggle configuration.
     """
 
     intercept: float
-    """
-    Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.
-    """
     sensitivity: float
-    """
-    Sensitivity (slope) of the logistic function with respect to the state variable.
-    """
     state_variable: CreditStateVariable
-    """
-    Credit metric to observe.
-    """
 
 StubKind: TypeAlias = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
 """
@@ -9703,7 +9682,7 @@ FxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.
 
 ThresholdDirection: TypeAlias = Literal["above", "below"]
 """
-Direction for threshold comparison.
+Strict threshold direction. Equality elects cash.
 """
 
 ThresholdSchedule: TypeAlias = _host_ThresholdSchedule | list[tuple[DateWire, float] | list[DateWire | float]]
@@ -9740,17 +9719,8 @@ class ThresholdToggle(TypedDict):
     """
 
     direction: ThresholdDirection
-    """
-    Direction for comparison.
-    """
     state_variable: CreditStateVariable
-    """
-    Credit metric to observe.
-    """
     threshold: float
-    """
-    Threshold value.
-    """
 
 class TimeGridSpecUniform(TypedDict):
     """
@@ -9826,34 +9796,17 @@ class TimeSeriesParams(TypedDict):
 
 class ToggleExerciseModelThreshold(TypedDict):
     """
-    Hard threshold: PIK when credit metric crosses boundary.
+    Strict feature trigger.
     """
 
     threshold: ThresholdToggle
 
 class ToggleExerciseModelStochastic(TypedDict):
     """
-    Stochastic: PIK probability is smooth sigmoid of credit state.
+    Conditional logistic probability.
     """
 
     stochastic: StochasticToggle
-
-class ToggleExerciseModelOptimalExercise(TypedDict):
-    """
-    Optimal exercise via nested Monte Carlo simulation.
-    """
-
-    optimal_exercise: OptimalToggle
-
-ToggleExerciseModel: TypeAlias = (
-    _host_ToggleExerciseModel
-    | ToggleExerciseModelThreshold
-    | ToggleExerciseModelStochastic
-    | ToggleExerciseModelOptimalExercise
-)
-"""
-Toggle exercise model for PIK/cash decision.
-"""
 
 class ToleranceConfigDict(TypedDict):
     """
@@ -10968,6 +10921,36 @@ class AmortizationSpecStepRemaining(TypedDict):
 
     step_remaining: StepRemaining
 
+class PercentOfOriginalPerPeriod(TypedDict):
+    fraction: DecimalWire
+    """
+    Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+    5% of original principal per boundary, with no annualization.
+    """
+
+class AmortizationSpecPercentOfOriginalPerPeriod(TypedDict):
+    """
+    Pay a fixed share of original principal at each coupon accrual boundary,
+    capped by remaining outstanding principal.
+    """
+
+    percent_of_original_per_period: PercentOfOriginalPerPeriod
+
+class PercentOfRemainingPerPeriod(TypedDict):
+    fraction: DecimalWire
+    """
+    Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+    5% of the remaining balance per boundary, with no annualization.
+    """
+
+class AmortizationSpecPercentOfRemainingPerPeriod(TypedDict):
+    """
+    Pay a fixed share of outstanding principal at each coupon accrual boundary.
+    Payments decline geometrically when there are no other principal movements.
+    """
+
+    percent_of_remaining_per_period: PercentOfRemainingPerPeriod
+
 class LinearBetween(TypedDict):
     end: DateWire
     """
@@ -11008,6 +10991,21 @@ class AmortizationSpecCustomPrincipal(TypedDict):
     """
 
     custom_principal: CustomPrincipal
+
+class Sculpted(TypedDict):
+    items: list[tuple[DateWire, Money] | list[DateWire | Money]]
+    """
+    Strictly increasing economic dates and signed amounts in the loan currency.
+    """
+
+class AmortizationSpecSculpted(TypedDict):
+    """
+    Signed debt-service installments at coupon accrual boundaries.
+    A positive installment repays principal in cash. A negative installment
+    converts that much of the current cash coupon into capitalized interest.
+    """
+
+    sculpted: Sculpted
 
 class LevelPayment(TypedDict):
     amortization_periods: NotRequired[int | None]
@@ -11101,6 +11099,7 @@ AmortizationSpec: TypeAlias = (
     | AmortizationSpecPercentOfRemainingPerPeriod
     | AmortizationSpecLinearBetween
     | AmortizationSpecCustomPrincipal
+    | AmortizationSpecSculpted
     | AmortizationSpecLevelPayment
     | AmortizationSpecWeightedSchedule
 )
@@ -13276,6 +13275,44 @@ class EndogenousHazardSpecDict(TypedDict):
     Mapping function from leverage to hazard rate.
     """
 
+class EquityComparison(TypedDict):
+    """
+    Validated comparison of two actions under a common discretely monitored GBM.
+    """
+
+    asset_vol: float
+    """
+    Nonnegative annual decimal volatility of assets.
+    """
+    horizon: float
+    """
+    Positive horizon in model years.
+    """
+    paths: int
+    """
+    Positive number of paired paths.
+    """
+    risk_free_rate: float
+    """
+    Finite continuously compounded annual decimal risk-free rate.
+    """
+    seed: SeedWire
+    """
+    Exact PCG seed, serialized as a decimal string.
+    """
+    steps: int
+    """
+    Positive number of discrete observation intervals including maturity.
+    """
+    stream: SeedWire
+    """
+    Exact PCG stream, serialized as a decimal string.
+    """
+    work_budget: int
+    """
+    Maximum admitted path-step pairs per decision, a positive safe integer.
+    """
+
 class EquityUnderlyingParams(TypedDict):
     """
     Equity underlying parameters for options and equity-linked swaps.
@@ -13412,12 +13449,15 @@ class FactorCovarianceMatrixDict(TypedDict):
 
     # Units contract
 
-    Entries are **annualized (co)variances of factor moves expressed in each
+    Entries are **(co)variances of factor moves expressed in each
     factor's canonical bump unit** — the same unit the sensitivity engines use
     for deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):
     basis points for rates/credit/inflation, percent for equity/commodity/FX,
     vol points for volatility. With sensitivities `s` in P&L-per-canonical-unit
-    and `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.
+    and `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.
+    Credit calibration produces annual covariance. A forecast matrix already
+    covers the requested year fraction. The credit matching config carries
+    that fraction in `horizon_years` for the residual risk calculation.
     Mixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)
     against per-bp sensitivities — mis-scales portfolio variance by `1e8`.
     The credit calibrator produces matrices in this convention from the spread
@@ -13426,7 +13466,7 @@ class FactorCovarianceMatrixDict(TypedDict):
 
     data: list[float]
     """
-    Annualized (co)variances in row-major order, `n * n` entries, each in
+    Horizon (co)variances in row-major order, `n * n` entries, each in
     its factors' canonical bump units squared. The matrix is symmetric, so
     `data[i * n + j]` equals `data[j * n + i]`.
     """
@@ -14657,75 +14697,6 @@ class MertonMcCalibrationSpecDict(TypedDict):
     Absolute tolerance on the **PV residual** (currency units at `as_of`).
     """
 
-class MertonMcConfigDict(TypedDict):
-    """
-    Configuration for Monte Carlo PIK bond pricing.
-    """
-
-    barrier_crossing: BarrierCrossing
-    """
-    Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.
-
-    Default: `BrownianBridge` when the Merton model uses `FirstPassage`,
-    otherwise `Discrete`.
-    """
-    calibration: NotRequired[MertonMcCalibrationSpec | None]
-    """
-    Optional market-calibration specification.
-
-    When set, the pricer first calibrates a structural parameter
-    (barrier or asset vol) to match a market quote using low-path MC
-    with common random numbers, then re-prices with full paths.
-    """
-    cashflow_dfs: NotRequired[list[tuple[float, float] | list[float]] | None]
-    """
-    Pre-computed discount factors for term-structure cashflow discounting.
-
-    Each entry is `(year_fraction, discount_factor)`, sorted by time.
-    When set, cashflows are discounted using log-linear interpolation of
-    these factors instead of the flat `discount_rate`. The flat rate is
-    still used for the Merton risk-neutral drift.
-    """
-    dynamic_recovery: NotRequired[DynamicRecoverySpec | None]
-    """
-    Optional dynamic (notional-dependent) recovery rate model.
-
-    Recovery on default is evaluated pathwise as
-    `DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps
-    the result to `[0, base_recovery]`. The clamp introduces a small kink
-    in recovery as a function of the accreted notional; paths far into
-    the clamped region all contribute the same (floored/capped) recovery.
-    No smoothed (e.g. logistic) recovery rule is applied.
-    """
-    endogenous_hazard: NotRequired[EndogenousHazardSpec | None]
-    """
-    Optional endogenous (leverage-dependent) hazard rate model.
-    """
-    merton: MertonModel
-    """
-    Merton structural credit model.
-    """
-    pik_schedule: PikSchedule
-    """
-    PIK schedule controlling per-coupon cash/PIK/toggle behavior.
-    """
-    recovery_rate: float
-    """
-    Recovery on default as a decimal fraction in `[0, 1]`.
-
-    `dynamic_recovery`, when set, takes precedence over this flat rate.
-    """
-    steps_per_year: int
-    """
-    Time steps per year for the simulation grid.
-    """
-    toggle_model: NotRequired[ToggleExerciseModel | None]
-    """
-    Optional toggle exercise model for PIK/cash coupon decisions.
-    Active only for coupon dates where [`PikSchedule`] resolves to
-    [`PikMode::Toggle`].
-    """
-
 class MetricBasis(TypedDict):
     """
     Unit and shock declaration for one emitted metric key. The key carries
@@ -14739,6 +14710,25 @@ class MetricBasis(TypedDict):
     shock: ShockBasis
     """
     Financial experiment that must agree before amounts can be combined.
+    """
+
+class MetricConvention(TypedDict):
+    """
+    Economic interpretation owned by a metric calculator, independent of
+    whether its output can be sized or aggregated in a portfolio.
+    """
+
+    denominator: NotRequired[MetricDenominator | None]
+    """
+    Economic base used in normalization, if applicable.
+    """
+    normalization: NotRequired[MetricNormalization | None]
+    """
+    Scale of a declared amount, quote or normalized ratio.
+    """
+    unit: MetricUnit
+    """
+    Native unit before any reporting conversion.
     """
 
 class MetricFailure(TypedDict):
@@ -14975,10 +14965,9 @@ class ModelConfig(TypedDict):
     Optional absolute target for the Monte Carlo confidence-interval
     half-width in instrument currency.
 
-    Engines that support adaptive sampling may stop before `mc_paths` after
-    their minimum sample count when this positive finite target is reached.
-    The rates-credit bond engine always consumes its fixed estimator budget
-    and validates this target against the final 95% confidence interval.
+    The Heston, piecewise GBM and rates-credit bond engines consume
+    their full budgets. They reject the completed estimate if its
+    95% confidence interval exceeds this positive finite half-width.
     """
     oas_quote_compounding: NotRequired[Compounding]
     """
@@ -15009,12 +14998,9 @@ class ModelConfig(TypedDict):
     """
     Pool-granularity policy for structured-credit copula default models.
 
-    When set, overrides the default
-    [`PoolGranularity::PerName`]
-    finite-pool simulation. Pass
-    `PoolGranularity::LargeHomogeneous` to opt into the closed-form LHP
-    fast-path for genuinely granular pools. Ignored by non-copula default
-    models and by non-structured-credit instruments.
+    Required for copula defaults. `PerName` realizes finite-pool indicators
+    and `ConditionalFraction` applies each name's conditional probability.
+    Ignored for other default models.
     """
     tree_discount_curve_id: NotRequired[Id | None]
     """
@@ -15132,7 +15118,7 @@ class OvernightCouponConvention(TypedDict):
 class RandomSample(TypedDict):
     count: int
     """
-    Target number of paths to capture on average.
+    Number of retained paths.
     """
     seed: SeedWire
     """
@@ -15141,10 +15127,7 @@ class RandomSample(TypedDict):
 
 class PathSamplingMethodRandomSample(TypedDict):
     """
-    Deterministic sample with target size `count`.
-
-    The engine uses deterministic Bernoulli sampling, so `count` is the
-    target number of captured paths on average rather than a strict promise.
+    Exactly the first count physical IDs ranked by seeded integer score.
     """
 
     random_sample: RandomSample
@@ -16037,17 +16020,20 @@ class RunMetadata(TypedDict):
     chunk_size)` reproduces the run bit-for-bit regardless of thread count on
     the same build target; cross-target bit identity is not promised (see the
     determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
+
+    A run record must include `use_parallel`, `antithetic`, `chunk_size` and
+    `num_steps`. Only the seed may be unknown.
     """
 
-    antithetic: NotRequired[bool]
+    antithetic: bool
     """
     Whether antithetic variates were enabled.
     """
-    chunk_size: NotRequired[int]
+    chunk_size: int
     """
     Effective chunk size of the deterministic reduction tree.
     """
-    num_steps: NotRequired[int]
+    num_steps: int
     """
     Number of time-grid steps.
     """
@@ -16058,7 +16044,7 @@ class RunMetadata(TypedDict):
     `None` when the engine was driven by an externally constructed
     [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
     """
-    use_parallel: NotRequired[bool]
+    use_parallel: bool
     """
     Whether the run used the parallel execution path.
     """
@@ -16108,6 +16094,34 @@ class RunProvenance(TypedDict):
     Valuation date the capital structure was priced at, when the run used
     a market.
     """
+
+class SamplingSobol(TypedDict):
+    """
+    Deterministically permuted Sobol blocks, without inferential error bars.
+    """
+
+    profile: SobolProfile
+    """
+    Complete replay profile with root seed and block shape.
+    """
+    replicate_std_dev: float
+    """
+    Sample standard deviation across equal block means in price units.
+    """
+    times: list[float]
+    """
+    Actual grid knots in years from time zero to maturity.
+    """
+    type: Literal["sobol"]
+    use_parallel: Literal[False]
+    """
+    Whether evaluation used worker threads. Always false for Sobol.
+    """
+
+Sampling: TypeAlias = SamplingIndependent | SamplingAntithetic | SamplingDeterministic | SamplingSobol
+"""
+Statistical unit of a monetary Monte Carlo estimate.
+"""
 
 class ScalarTimeSeriesDict(TypedDict):
     """
@@ -16621,6 +16635,23 @@ class TermLoanCovenantEvents(TypedDict):
     (asset sales, debt/equity issuances, insurance/condemnation recoveries,
     extraordinary receipts). Each `ProceedsSource` may appear at most once.
     """
+
+class ToggleExerciseModelEquityComparison(TypedDict):
+    """
+    Single-coupon paired simulation of cash and PIK equity.
+    """
+
+    equity_comparison: EquityComparison
+
+ToggleExerciseModel: TypeAlias = (
+    _host_ToggleExerciseModel
+    | ToggleExerciseModelThreshold
+    | ToggleExerciseModelStochastic
+    | ToggleExerciseModelEquityComparison
+)
+"""
+Election rule for one eligible coupon.
+"""
 
 class ValidationReport(TypedDict):
     """
@@ -17493,6 +17524,11 @@ class CreditHierarchicalConfig(TypedDict):
     """
     Hierarchy specification (level ordering and dimension keys).
     """
+    horizon_years: NonNegativeF64Wire
+    """
+    Finite nonnegative year fraction already applied to the systematic
+    covariance. Portfolio risk applies it once to annual issuer variance.
+    """
     issuer_betas: NotRequired[list[IssuerBetaRow]]
     """
     Issuer beta rows, sorted by `issuer_id`.
@@ -18185,6 +18221,84 @@ class MatchingConfigCreditHierarchical(TypedDict):
 
     credit_hierarchical: CreditHierarchicalConfig
 
+class MertonMcConfigDict(TypedDict):
+    """
+    Configuration for Monte Carlo PIK bond pricing.
+    """
+
+    barrier_crossing: BarrierCrossing
+    """
+    Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.
+
+    Default: `BrownianBridge` when the Merton model uses `FirstPassage`,
+    otherwise `Discrete`.
+    """
+    benchmark_pik_schedule: NotRequired[PikSchedule | None]
+    """
+    Deterministic cash or PIK elections for toggle dates in the no-default
+    benchmark only. Fixed cash, PIK and split dates keep their contract.
+    Without these elections a live toggle leaves loss and spread unavailable.
+    """
+    calibration: NotRequired[MertonMcCalibrationSpec | None]
+    """
+    Optional market-calibration specification.
+
+    When set, the pricer first calibrates a structural parameter
+    (barrier or asset vol) to match a market quote using low-path MC
+    with common random numbers, then re-prices with full paths.
+    """
+    cashflow_dfs: NotRequired[list[tuple[float, float] | list[float]] | None]
+    """
+    Pre-computed discount factors for term-structure cashflow discounting.
+
+    Each entry is `(year_fraction, discount_factor)`, sorted by time.
+    When set, cashflows are discounted using log-linear interpolation of
+    these factors instead of the flat `discount_rate`. The model's own
+    risk-free rate drives asset drift on either discount basis.
+    """
+    dynamic_recovery: NotRequired[DynamicRecoverySpec | None]
+    """
+    Optional dynamic (notional-dependent) recovery rate model.
+
+    Recovery on default is evaluated pathwise as
+    `DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps
+    the result to `[0, base_recovery]`. The clamp introduces a small kink
+    in recovery as a function of the accreted notional; paths far into
+    the clamped region all contribute the same (floored/capped) recovery.
+    No smoothed (e.g. logistic) recovery rule is applied.
+    """
+    endogenous_hazard: NotRequired[EndogenousHazardSpec | None]
+    """
+    Explicit annual leverage-intensity map required by a hazard toggle.
+    This map does not drive structural default.
+    """
+    merton: MertonModel
+    """
+    Merton structural credit model.
+    """
+    pik_schedule: PikSchedule
+    """
+    PIK schedule controlling per-coupon cash/PIK/toggle behavior.
+    """
+    recovery_rate: float
+    """
+    Recovery on default as a decimal fraction in `[0, 1]`.
+
+    `dynamic_recovery`, when set, takes precedence over this flat rate.
+    """
+    steps_per_year: int
+    """
+    Time steps per year for the simulation grid.
+    """
+    toggle_model: NotRequired[ToggleExerciseModel | None]
+    """
+    Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].
+    Each equity comparison advances the configured PCG stream by
+    `(path * leg_count + leg) * coupon_count + coupon`, all zero-based.
+    Nonzero volatility requires streams disjoint from the outer simulation
+    when seeds match. A distance trigger requires positive remaining maturity.
+    """
+
 class MetricPricingOverridesDict(TypedDict):
     """
     Metric-time overrides derived from an instrument's pricing metadata.
@@ -18217,6 +18331,75 @@ class MetricPricingOverridesDict(TypedDict):
     var_config: NotRequired[VarConfig | None]
     """
     Historical VaR / Expected Shortfall configuration override.
+    """
+
+class MoneyEstimateDict(TypedDict):
+    """
+    Discounted Monte Carlo estimate tagged with a currency.
+
+    The engine computes these values from discounted path outcomes. `mean` and
+    `ci_95` are stored as [`Money`], while the auxiliary statistics remain raw
+    `f64` values in the same currency unit as `mean.amount()`.
+    """
+
+    ci_95: tuple[Money, Money] | list[Money] | None
+    """
+    95% confidence interval, absent for deterministic or Sobol pricing.
+    """
+    max: NotRequired[float | None]
+    """
+    Optional maximum of captured discounted path values.
+    """
+    mean: Money
+    """
+    Discounted mean present value.
+    """
+    median: NotRequired[float | None]
+    """
+    Optional median of captured discounted path values.
+
+    This is populated only when captured-path diagnostics are available.
+    """
+    min: NotRequired[float | None]
+    """
+    Optional minimum of captured discounted path values.
+    """
+    num_paths: int
+    """
+    Independent estimator groups, or the number of equally sized Sobol blocks.
+
+    See [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,
+    including how antithetic variates split simulated work across
+    estimators.
+    """
+    num_simulated_paths: int
+    """
+    Total number of simulated sample paths driving the estimator.
+
+    See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
+    `num_paths` without variance reduction, or `2 * num_paths` with
+    antithetic variates. Sobol counts all points. Policy training is separate.
+    """
+    percentile_25: NotRequired[float | None]
+    """
+    Optional 25th percentile of captured discounted path values.
+    """
+    percentile_75: NotRequired[float | None]
+    """
+    Optional 75th percentile of captured discounted path values.
+    """
+    sampling: Sampling
+    """
+    Sampling design governing counts and uncertainty availability.
+    """
+    std_dev: NotRequired[float | None]
+    """
+    Optional sample standard deviation of independent discounted estimates
+    (pair averages when antithetic sampling is enabled).
+    """
+    stderr: float | None
+    """
+    Standard error of the discounted mean in price units, when inferable.
     """
 
 class NdfDict(TypedDict):
@@ -20670,7 +20853,7 @@ class VarianceSwapDict(TypedDict):
     """
     notional: Money
     """
-    Variance notional (in variance units)
+    Amount in settlement currency per 1.0 of annualized decimal variance.
     """
     observation_business_day_convention: NotRequired[BusinessDayConvention]
     """
@@ -20724,7 +20907,7 @@ class VarianceSwapDict(TypedDict):
     """
     strike_variance: float
     """
-    Strike variance (annualized)
+    Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
     trading_days_per_year: NotRequired[float]
     """
@@ -21319,7 +21502,7 @@ class AsianOptionDict(TypedDict):
     | Averaging | Model | Accuracy |
     |-----------|-------|----------|
     | Geometric | Kemna-Vorst (1990) | Exact closed-form |
-    | Arithmetic | Turnbull-Wakeman (1991) | ~1% vs Monte Carlo |
+    | Arithmetic | Turnbull-Wakeman two-moment lognormal fit | Approximate for distinct stochastic times |
     | Either | Monte Carlo | Configurable accuracy |
     """
 
@@ -21426,7 +21609,8 @@ class AutocallableDict(TypedDict):
     """
     cap_level: float
     """
-    Cap level for final payoff (maximum return)
+    Positive cap on the final spot divided by the initial spot, applied before
+    participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
     """
     coupon_barriers: list[float]
     """
@@ -22923,21 +23107,19 @@ class CommodityAsianOptionDict(TypedDict):
     typically computed over commodity forward/futures prices for specific
     delivery periods.
 
-    # Pricing Models
+    # Pricing model
 
-    | Averaging | Model | Accuracy |
-    |-----------|-------|----------|
-    | Geometric | Kemna-Vorst (1990) with forwards | Exact closed-form |
-    | Arithmetic | Turnbull-Wakeman (1991) with forwards | ~1% vs Monte Carlo |
+    The registered `AsianTurnbullWakeman` family uses the averaging method
+    selected on the contract. Arithmetic pricing fits a lognormal distribution
+    to the first two moments of the projected contribution, with the realized
+    contribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric
+    pricing uses the exact discrete Kemna–Vorst law. Both assume a single
+    Brownian factor with constant annual volatility and a separate dated
+    forward for each pending fixing.
 
-    # Forward-Based Averaging
-
-    For each future fixing date `t_i`, the forward price `F(t_i)` is read from
-    the price curve. The average forward is:
-    ```text
-    F_avg = (Σ_realized + Σ F(t_i)) / n
-    ```
-    where the sum includes both realized fixings and projected forwards.
+    The contractual average gives every scheduled date equal weight. Realized
+    arithmetic observations may be signed or zero. Geometric observations
+    and projected forward levels must be positive.
     """
 
     attributes: NotRequired[Attributes]
@@ -22997,7 +23179,9 @@ class CommodityAsianOptionDict(TypedDict):
     """
     past_fixings: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]]]
     """
-    Already observed fixings for seasoned options (ex-date, price pairs).
+    Observed (fixing date, price per unit) pairs, including the valuation
+    date when scheduled. Arithmetic prices may be signed or zero.
+    Geometric prices must be strictly positive.
     """
     quantity: PositiveF64Wire
     """
@@ -25231,39 +25415,39 @@ class FxDeltaVolSurfaceDict(TypedDict):
 
     atm_vols: list[float]
     """
-    ATM delta-neutral straddle vols per expiry.
+    Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
     """
     bf_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta arithmetic smile butterfly per expiry.
+    Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
     """
     bf_25d: list[float]
     """
-    25-delta arithmetic smile butterfly per expiry.
+    25-delta arithmetic smile butterflies per expiry (decimal).
     """
     expiries: list[float]
     """
-    Expiry times in years.
+    Strictly increasing positive expiry times in years.
     """
     expiry_clock: NotRequired[VolatilityClock | None]
     """
-    Optional volatility clock translating calendar expiry dates to `expiries`.
+    Optional volatility clock translating calendar expiry dates into numeric expiry times.
     """
     id: Id
     """
-    Surface identifier.
+    Unique non-empty surface identifier.
     """
     pair: CurrencyPair
     """
-    Currency pair (`base/quote`) matching quoted FX forward orientation.
+    Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
     """
     rr_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta risk reversal per expiry.
+    Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
     """
     rr_25d: list[float]
     """
-    25-delta risk reversal per expiry.
+    25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
     """
 
 class FxDigitalOptionDict(TypedDict):
@@ -25979,7 +26163,7 @@ class FxVarianceSwapDict(TypedDict):
     """
     notional: Money
     """
-    Variance notional (in quote currency units)
+    Amount in quote currency per 1.0 of annualized decimal variance.
     """
     observation_business_day_convention: NotRequired[BusinessDayConvention]
     """
@@ -26037,7 +26221,7 @@ class FxVarianceSwapDict(TypedDict):
     """
     strike_variance: float
     """
-    Strike variance (annualized)
+    Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
     trading_days_per_year: NotRequired[float]
     """
@@ -28753,7 +28937,7 @@ class FactorModelConfigDict(TypedDict):
     """
     Optional finite-difference bump overrides for sensitivity engines;
     `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    equity/FX, one vol point).
+    equity/commodity/FX, one vol point).
     """
     covariance: FactorCovarianceMatrix
     """
@@ -30248,6 +30432,7 @@ __all__ = [
     "EndogenousHazardSpec",
     "Equity",
     "EquityBridge",
+    "EquityComparison",
     "EquityFuture",
     "EquityFutureOption",
     "EquityOption",
@@ -30434,9 +30619,13 @@ __all__ = [
     "Metadata",
     "MetricAggregation",
     "MetricBasis",
+    "MetricConvention",
+    "MetricDenominator",
     "MetricFailure",
     "MetricId",
+    "MetricNormalization",
     "MetricPricingOverrides",
+    "MetricUnit",
     "MissingValueCheck",
     "ModelConfig",
     "ModificationSpec",
@@ -30462,7 +30651,6 @@ __all__ = [
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -30580,6 +30768,7 @@ __all__ = [
     "RunProvenance",
     "SabrParameterData",
     "SabrParameters",
+    "Sampling",
     "ScalarTimeSeries",
     "ScenarioChangeManifest",
     "ScenarioMarketTarget",
@@ -30617,6 +30806,8 @@ __all__ = [
     "SimulatedPath",
     "Snowball",
     "SnowballVariant",
+    "SobolConstruction",
+    "SobolProfile",
     "SourceLine",
     "SpecialServicingSpec",
     "SpringingCondition",

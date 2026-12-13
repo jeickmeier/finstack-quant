@@ -724,7 +724,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
             config.mc_seed_scenario = Some(seed.into());
             let result = facility.price_with_paths(&market, start).unwrap();
             let estimate = result.mc_result.estimate;
-            let half_width = 2.5758293035489004 * estimate.stderr;
+            let half_width = 2.5758293035489004 * estimate.stderr.expect("standard error");
             assert!(
                 half_width < budget,
                 "99% OU coupon half-width {half_width} exceeds {budget}"
@@ -733,7 +733,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                 (estimate.mean.amount() - reference).abs() < budget,
                 "frequency={frequency:?}, seed={seed}: PV={}, reference={reference}, stderr={}",
                 estimate.mean.amount(),
-                estimate.stderr
+                estimate.stderr.expect("standard error")
             );
             values.push(estimate.mean.amount());
         }

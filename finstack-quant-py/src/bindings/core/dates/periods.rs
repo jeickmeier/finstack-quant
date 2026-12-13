@@ -1,5 +1,6 @@
 //! Python bindings for period types from [`finstack_quant_core::dates`].
 
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
     label_enum, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -93,7 +94,11 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.month")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year, month)")]
-    fn month(_cls: &Bound<'_, PyType>, year: i32, month: u8) -> PyResult<Self> {
+    fn month(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] month: u8,
+    ) -> PyResult<Self> {
         PeriodId::month(year, month)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -102,7 +107,11 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.quarter")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year, quarter)")]
-    fn quarter(_cls: &Bound<'_, PyType>, year: i32, quarter: u8) -> PyResult<Self> {
+    fn quarter(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] quarter: u8,
+    ) -> PyResult<Self> {
         PeriodId::quarter(year, quarter)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -111,7 +120,10 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.annual")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year)")]
-    fn annual(_cls: &Bound<'_, PyType>, year: i32) -> PyResult<Self> {
+    fn annual(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+    ) -> PyResult<Self> {
         PeriodId::annual(year)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -120,7 +132,11 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.half")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year, half)")]
-    fn half(_cls: &Bound<'_, PyType>, year: i32, half: u8) -> PyResult<Self> {
+    fn half(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] half: u8,
+    ) -> PyResult<Self> {
         PeriodId::half(year, half)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -129,7 +145,11 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.week")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year, week)")]
-    fn week(_cls: &Bound<'_, PyType>, year: i32, week: u8) -> PyResult<Self> {
+    fn week(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] week: u8,
+    ) -> PyResult<Self> {
         PeriodId::week(year, week)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -138,7 +158,11 @@ impl PyPeriodId {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.day")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, year, ordinal)")]
-    fn day(_cls: &Bound<'_, PyType>, year: i32, ordinal: u16) -> PyResult<Self> {
+    fn day(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] ordinal: u16,
+    ) -> PyResult<Self> {
         PeriodId::day(year, ordinal)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -146,7 +170,12 @@ impl PyPeriodId {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.shift")]
     #[pyo3(text_signature = "($self, periods, calendar)")]
-    fn shift(&self, py: Python<'_>, periods: i32, calendar: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn shift(
+        &self,
+        py: Python<'_>,
+        #[pyo3(from_py_with = integer)] periods: i32,
+        calendar: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         let calendar = if let Ok(config) = calendar.cast::<PyFiscalConfig>() {
             PeriodCalendar::Fiscal(config.get().inner)
         } else {
@@ -328,7 +357,10 @@ impl PyFiscalConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.__init__")]
     #[new]
     #[pyo3(text_signature = "(start_month, start_day)")]
-    fn new(start_month: u8, start_day: u8) -> PyResult<Self> {
+    fn new(
+        #[pyo3(from_py_with = integer)] start_month: u8,
+        #[pyo3(from_py_with = integer)] start_day: u8,
+    ) -> PyResult<Self> {
         FiscalConfig::new(start_month, start_day)
             .map(Self::from_inner)
             .map_err(core_to_py)

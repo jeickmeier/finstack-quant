@@ -41,6 +41,7 @@ export type {
   MarketDataTarget,
   MarketScalar,
   NelsonSiegelModel,
+  OpenUnitIntervalF64Wire,
   OvernightProjection,
   PiecewiseConstantCurve,
   PiecewiseLinearAdjustment,
@@ -287,13 +288,13 @@ export type MarketDatum =
           /**
            * Signed upfront fraction of notional (0.01 is 1%).
            */
-          upfront_pct: number;
+          upfront_fraction: number;
           [k: string]: unknown;
         }
     )
   | {
       /**
-       * Attachment point (decimal, e.g. 0.03).
+       * Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
        */
       attachment: number;
       /**
@@ -309,7 +310,8 @@ export type MarketDatum =
        */
       credit_events: _common.TrancheCreditEvent[];
       /**
-       * Detachment point (decimal, e.g. 0.07).
+       * Original-pool detachment as a decimal fraction above attachment and at most 1,
+       * e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
        */
       detachment: number;
       /**
@@ -348,7 +350,7 @@ export type MarketDatum =
       /**
        * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
        */
-      upfront_pct: number;
+      upfront_fraction: number;
     }
   | (
       | {
@@ -665,40 +667,40 @@ export type MarketDatum =
     }
   | {
       /**
-       * ATM delta-neutral straddle vols per expiry.
+       * Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
        */
       atm_vols: number[];
       /**
-       * Optional 10-delta arithmetic smile butterfly per expiry.
+       * Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
        */
       bf_10d?: number[] | null;
       /**
-       * 25-delta arithmetic smile butterfly per expiry.
+       * 25-delta arithmetic smile butterflies per expiry (decimal).
        */
       bf_25d: number[];
       /**
-       * Expiry times in years.
+       * Strictly increasing positive expiry times in years.
        */
       expiries: number[];
       /**
-       * Optional volatility clock translating calendar expiry dates to `expiries`.
+       * Optional volatility clock translating calendar expiry dates into numeric expiry times.
        */
       expiry_clock?: _common.VolatilityClock | null;
       /**
-       * Surface identifier.
+       * Unique non-empty surface identifier.
        */
       id: _common.Id;
       kind: "fx_vol_surface";
       /**
-       * Currency pair (`base/quote`) matching quoted FX forward orientation.
+       * Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
        */
       pair: _common.CurrencyPair;
       /**
-       * Optional 10-delta risk reversal per expiry.
+       * Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
        */
       rr_10d?: number[] | null;
       /**
-       * 25-delta risk reversal per expiry.
+       * 25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
        */
       rr_25d: number[];
     }
@@ -1219,11 +1221,12 @@ export type CalibrationStep =
        */
       day_count?: _common.DayCount | null;
       /**
-       * Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-       * for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-       * every quote must match one point and every point must be quoted.
+       * Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+       * `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+       * every quote must match one point and every point must be quoted. Distinct
+       * fractions must also resolve to distinct percentage-point curve knots.
        */
-      detachment_points?: number[];
+      detachment_points?: _common.OpenUnitIntervalF64Wire[];
       /**
        * Discount curve identifier for pricing.
        */
@@ -1246,10 +1249,8 @@ export type CalibrationStep =
        */
       maturity: _common.DateWire;
       /**
-       * Notional used to price synthetic tranches during calibration.
-       *
-       * Calibration can be expressed in upfront % terms, so this is typically left
-       * as unit-notional unless you have a specific reason to change it.
+       * Positive original pool notional in the pool currency, defaulting to one.
+       * Each tranche receives the pool amount times its exact fractional width.
        */
       notional?: number;
       /**
@@ -2311,7 +2312,7 @@ export type CdsQuote =
       /**
        * Signed upfront fraction of notional (0.01 is 1%).
        */
-      upfront_pct: number;
+      upfront_fraction: number;
     };
 /**
  * Zero-coupon or year-on-year inflation swap quote.
@@ -2551,13 +2552,13 @@ export type MarketQuote =
           /**
            * Signed upfront fraction of notional (0.01 is 1%).
            */
-          upfront_pct: number;
+          upfront_fraction: number;
           [k: string]: unknown;
         }
     )
   | {
       /**
-       * Attachment point (decimal, e.g. 0.03).
+       * Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
        */
       attachment: number;
       class: "cds_tranche";
@@ -2574,7 +2575,8 @@ export type MarketQuote =
        */
       credit_events: _common.TrancheCreditEvent[];
       /**
-       * Detachment point (decimal, e.g. 0.07).
+       * Original-pool detachment as a decimal fraction above attachment and at most 1,
+       * e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
        */
       detachment: number;
       /**
@@ -2612,7 +2614,7 @@ export type MarketQuote =
       /**
        * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
        */
-      upfront_pct: number;
+      upfront_fraction: number;
     }
   | (
       | {
@@ -3275,11 +3277,12 @@ export type StepParams =
        */
       day_count?: _common.DayCount | null;
       /**
-       * Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-       * for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-       * every quote must match one point and every point must be quoted.
+       * Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+       * `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+       * every quote must match one point and every point must be quoted. Distinct
+       * fractions must also resolve to distinct percentage-point curve knots.
        */
-      detachment_points?: number[];
+      detachment_points?: _common.OpenUnitIntervalF64Wire[];
       /**
        * Discount curve identifier for pricing.
        */
@@ -3302,10 +3305,8 @@ export type StepParams =
        */
       maturity: _common.DateWire;
       /**
-       * Notional used to price synthetic tranches during calibration.
-       *
-       * Calibration can be expressed in upfront % terms, so this is typically left
-       * as unit-notional unless you have a specific reason to change it.
+       * Positive original pool notional in the pool currency, defaulting to one.
+       * Each tranche receives the pool amount times its exact fractional width.
        */
       notional?: number;
       /**
@@ -4688,7 +4689,7 @@ export interface CapFloorQuote {
  */
 export interface CdsTrancheQuote {
   /**
-   * Attachment point (decimal, e.g. 0.03).
+   * Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
    */
   attachment: number;
   /**
@@ -4704,7 +4705,8 @@ export interface CdsTrancheQuote {
    */
   credit_events: _common.TrancheCreditEvent[];
   /**
-   * Detachment point (decimal, e.g. 0.07).
+   * Original-pool detachment as a decimal fraction above attachment and at most 1,
+   * e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
    */
   detachment: number;
   /**
@@ -4742,7 +4744,7 @@ export interface CdsTrancheQuote {
   /**
    * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
    */
-  upfront_pct: number;
+  upfront_fraction: number;
 }
 /**
  * Typed authoring inputs for a single-name CDS quote with a standard running coupon and upfront amount.
@@ -4779,7 +4781,7 @@ export interface CdsUpfrontParams {
   /**
    * Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
    */
-  upfront_pct: number;
+  upfront_fraction: number;
 }
 /**
  * Settings of the piecewise-constant Hull-White sigma bootstrap to cap/floor quotes.

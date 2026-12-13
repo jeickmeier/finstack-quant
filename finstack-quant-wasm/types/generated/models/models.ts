@@ -36,6 +36,7 @@ export type {
   DynamicRecoveryModel,
   DynamicRecoverySpec,
   EndogenousHazardSpec,
+  EquityComparison,
   ExerciseStyle,
   FactorContribution,
   FactorCorrelationMatrix,
@@ -81,7 +82,6 @@ export type {
   NonFiniteF64Wire,
   NonFiniteSentinel,
   NonNegativeF64Wire,
-  OptimalToggle,
   OptionType,
   PanelFrequency,
   PanelSpace,
@@ -103,9 +103,12 @@ export type {
   RoughHestonControls,
   RunMetadata,
   SabrParameters,
+  Sampling,
   SchemeSpec,
   SeedWire,
   SimulatedPath,
+  SobolConstruction,
+  SobolProfile,
   StochasticDefaultSpec,
   StochasticPrepaySpec,
   StochasticToggle,
@@ -122,10 +125,6 @@ export type {
 } from '../_common.js';
 
 /**
- * Strike probes used for the fixed-forward-moneyness calendar check.
- */
-export type CalendarProbeScope = "earlier_clamped" | "common_overlap";
-/**
  * Verdict for a selected check or for a whole surface.
  */
 export type ArbitrageStatus = "failed" | "incomplete" | "passed";
@@ -134,10 +133,6 @@ export type ArbitrageStatus = "failed" | "incomplete" | "passed";
  */
 export type ArbitrageType =
   "butterfly" | "vertical_spread" | "volatility_bounds" | "premium_bounds" | "calendar_spread" | "local_vol_density";
-/**
- * Supported regression basis families for LSMC pricers.
- */
-export type BasisKind = "laguerre" | "polynomial" | "normalized_polynomial";
 /**
  * OLS β shrinkage rule.
  */
@@ -239,6 +234,44 @@ export type CreditScoreRequest =
       model: "zmijewski_score";
     };
 /**
+ * Observable credit state at a point in time.
+ */
+export type CreditState =
+  | {
+      /**
+       * Nonempty source and definition, including measure and horizon when relevant.
+       */
+      basis: string;
+      type: "feature";
+      /**
+       * Signed distance or nonnegative annual intensity or leverage ratio.
+       */
+      value: number;
+      /**
+       * Metric supplied to the exercise rule.
+       */
+      variable: _common.CreditStateVariable;
+    }
+  | {
+      /**
+       * Positive firm asset value immediately before the coupon.
+       */
+      asset_value: number;
+      /**
+       * Cash outflow under the cash election.
+       */
+      cash_outflow: number;
+      /**
+       * Positive outstanding modeled debt before either action.
+       */
+      debt: number;
+      /**
+       * Principal capitalized under the PIK election.
+       */
+      pik_addition: number;
+      type: "equity_comparison";
+    };
+/**
  * Method used for position-level VaR/ES decomposition.
  */
 export type DecompositionMethod = "parametric" | "historical";
@@ -254,6 +287,10 @@ export type ExchangeType = "par_for_par" | "discount" | "uptier" | "downtier";
  * Exact schema marker accepted by [`FactorModelConfigEnvelope`].
  */
 export type FactorModelConfigSchema = "finstack_quant.factor_model_config/1";
+/**
+ * Denominator of a finite spot sensitivity in the specified PV currency.
+ */
+export type FiniteDiffUnit = "currency_per_spot" | "currency_per_spot_squared";
 /**
  * Factor model specification for configuration and serialization.
  */
@@ -300,30 +337,111 @@ export type LatentFactorSpec =
       volatilities: _common.NonNegativeF64Wire[];
     };
 /**
- * How [`LiquidityProfile::spread_volatility`] should be interpreted.
- *
- * Bangia et al. (1999) phrase the LVaR add-on in terms of the volatility of the
- * **relative** (proportional) spread. Some data providers quote spread
- * volatility in absolute price units instead. This enum selects the convention;
- * the LVaR calculator normalizes absolute spread volatilities to relative
- * before combining with `z_alpha` and position value.
- *
- * The default is [`SpreadVolatilityKind::Relative`] to match the original
- * Bangia convention.
+ * Finite liquidation time in trading days or no capacity.
  */
-export type SpreadVolatilityKind = "relative" | "absolute";
+export type LiquidationHorizon =
+  | {
+      /**
+       * Fractional trading days.
+       */
+      days: number;
+      kind: "finite";
+    }
+  | {
+      kind: "no_capacity";
+    };
+/**
+ * Observed standard deviation of the **full** spread, including its scale.
+ */
+export type SpreadVolatility =
+  | {
+      kind: "relative";
+      value: number;
+    }
+  | {
+      kind: "absolute";
+      value: number;
+    };
 /**
  * Liquidity tier classification based on days-to-liquidate.
  */
 export type LiquidityTier = "tier1" | "tier2" | "tier3" | "tier4" | "tier5";
 /**
- * Structure of a liability management exercise.
- *
- * Each variant reinterprets the `repurchase_price_pct` field of
- * [`LmeTerms`]; see that function's documentation for the per-variant
- * meaning and admissible range.
+ * Structure of a liability management exercise, retained in the issuer result.
  */
 export type LmeType = "open_market_repurchase" | "tender_offer" | "amend_and_extend" | "dropdown";
+/**
+ * Terms of a liability management exercise, from the issuer's side.
+ */
+export type LmeTerms =
+  | {
+      /**
+       * Positive EBITDA in the same currency for optional target leverage.
+       */
+      ebitda?: number | null;
+      lme_type: "open_market_repurchase";
+      /**
+       * Positive face amount in the caller’s currency.
+       */
+      notional: number;
+      /**
+       * Fraction of target principal participating after proration, in [0, 1].
+       */
+      participation_fraction: number;
+      /**
+       * Positive cash price per unit of participating par, including premiums.
+       */
+      purchase_price_fraction: number;
+    }
+  | {
+      /**
+       * Positive EBITDA in the same currency for optional target leverage.
+       */
+      ebitda?: number | null;
+      lme_type: "tender_offer";
+      /**
+       * Positive face amount in the caller’s currency.
+       */
+      notional: number;
+      /**
+       * Fraction of target principal participating after proration, in [0, 1].
+       */
+      participation_fraction: number;
+      /**
+       * Positive cash price per unit of participating par, including premiums.
+       */
+      purchase_price_fraction: number;
+    }
+  | {
+      /**
+       * Positive EBITDA in the same currency for optional target leverage.
+       */
+      ebitda?: number | null;
+      /**
+       * Nonnegative fee per unit of participating par.
+       */
+      fee_fraction: number;
+      lme_type: "amend_and_extend";
+      /**
+       * Positive face amount in the caller’s currency.
+       */
+      notional: number;
+      /**
+       * Fraction of target principal participating after proration, in [0, 1].
+       */
+      participation_fraction: number;
+    }
+  | {
+      /**
+       * Description of the assets forming the denominator of the transfer.
+       */
+      asset_basis: string;
+      lme_type: "dropdown";
+      /**
+       * Share of the named asset basis transferred, in [0, 1].
+       */
+      transfer_fraction: number;
+    };
 /**
  * Where a [`merton_report`] takes its model from.
  */
@@ -405,10 +523,6 @@ export type OptionModel =
     }
   | {
       /**
-       * Discount factor from valuation to payment, positive.
-       */
-      df: number;
-      /**
        * Time to expiry in years.
        */
       expiry: number;
@@ -423,6 +537,29 @@ export type OptionModel =
       kind: "black76";
       /**
        * Exercise price in the forward's units, positive.
+       */
+      strike: number;
+    }
+  | {
+      /**
+       * Time to expiry in model years.
+       */
+      expiry: number;
+      /**
+       * Original forward in price or rate units.
+       */
+      forward: number;
+      /**
+       * True selects a call, false a put.
+       */
+      is_call: boolean;
+      kind: "shifted_black";
+      /**
+       * Common signed displacement making both coordinates positive.
+       */
+      shift: number;
+      /**
+       * Strike in the forward's units.
        */
       strike: number;
     }
@@ -459,10 +596,13 @@ export type OptionSolve =
       vol: number;
     }
   | {
+      /**
+       * Explicit annual volatility search and premium acceptance controls.
+       */
+      controls: IvControls;
       kind: "implied_vol";
       /**
-       * Option price per unit in the model's convention: discounted for
-       * Black-Scholes and Black-76, undiscounted for Bachelier.
+       * Spot premium for Black-Scholes, unit forward premium for every other model.
        */
       price: number;
     };
@@ -481,11 +621,11 @@ export type OptionGreeks =
       gamma: number;
       kind: "black_scholes";
       /**
-       * Rho to the foreign/dividend yield per 1%.
+       * Rho per percentage point (0.01) of foreign rate or dividend yield.
        */
       rho_q: number;
       /**
-       * Rho to the domestic/risk-free rate per 1%.
+       * Rho per percentage point (0.01) of domestic risk-free rate.
        */
       rho_r: number;
       /**
@@ -493,7 +633,7 @@ export type OptionGreeks =
        */
       theta: number;
       /**
-       * Vega per 1% volatility move.
+       * Vega per percentage point (0.01) of volatility.
        */
       vega: number;
     }
@@ -587,7 +727,6 @@ export interface AlmgrenChrissModel {
    * Permanent impact coefficient (gamma).
    */
   gamma: number;
-  [k: string]: unknown;
 }
 /**
  * Input ratios for the Altman Z''-Score (non-manufacturing firms).
@@ -665,42 +804,30 @@ export interface AltmanZScoreInput {
  */
 export interface ArbitrageCheckConfig {
   /**
-   * Select the forward-moneyness probes for calendar checks.
-   */
-  calendar_probe_scope?: CalendarProbeScope;
-  /**
-   * Run butterfly (strike convexity) check.
+   * Check interior Durrleman density at the observed strike knots.
    */
   check_butterfly?: boolean;
   /**
-   * Run calendar spread (expiry monotonicity) check.
-   */
-  check_calendar_spread?: boolean;
-  /**
-   * Check undiscounted Black call convexity and vertical-spread payoff bounds.
-   */
-  check_call_price_spreads?: boolean;
-  /**
-   * Run Dupire local vol density check.
+   * Check the signs of Dupire density and time slope on strict matched support.
    */
   check_local_vol_density?: boolean;
   /**
-   * Optional per-expiry forward prices used by butterfly, calendar, and
-   * local-vol density checks.
-   *
-   * Required for forward-dependent checks. Use one positive finite forward
-   * per expiry for call-price or overlap calendar checks. Other checks may
-   * broadcast one forward to every expiry.
+   * One finite positive forward per expiry in surface order, in the strike's units.
+   * May be omitted only when checking volatility bounds alone.
    */
   forward_prices?: number[] | null;
   /**
-   * When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
+   * When supplied, require each grid volatility to lie in (0, cap] in its native annualized quote units.
    */
   max_volatility?: number | null;
   /**
-   * Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
+   * Maximum nonnegative excess of unit call premiums above sampled price constraints.
    */
-  tolerance?: number;
+  price_abs_tol?: number | null;
+  /**
+   * Maximum nonnegative fall in total variance at matched forward moneyness.
+   */
+  total_variance_abs_tol?: number | null;
 }
 /**
  * Aggregated arbitrage report for a volatility surface.
@@ -784,6 +911,91 @@ export interface ViolationLocation {
   strike: number;
 }
 /**
+ * One observation of the simulated spot on an Asian option's model grid.
+ */
+export interface AsianFixing {
+  /**
+   * Finite, strictly positive level multiplier. Each row counts once in the average.
+   */
+  multiplier: number;
+  /**
+   * Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.
+   */
+  step: number;
+}
+/**
+ * Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.
+ */
+export interface AsianMcSettings {
+  /**
+   * Arithmetic or geometric average of the history and all scheduled observations.
+   */
+  averaging: _common.AveragingMethod;
+  /**
+   * Nondecreasing grid indices. Tied rows observe the same spot with their own multipliers.
+   */
+  fixings: AsianFixing[];
+  /**
+   * Already observed contractual levels in strike units. Supply an empty list for a new trade.
+   * Arithmetic levels may be signed. Geometric levels must be nonnegative.
+   */
+  history: number[];
+  /**
+   * Model years from zero to the exact market expiry, including all future fixing times.
+   */
+  time_grid: _common.TimeGridSpec;
+}
+/**
+ * Observed levels, projected forwards and payment terms for a discrete Asian option.
+ */
+export interface AsianPriceParams {
+  /**
+   * Arithmetic or geometric average, with equal weight for every supplied slot.
+   */
+  averaging: _common.AveragingMethod;
+  /**
+   * Realized levels, finite for arithmetic averaging and strictly positive for geometric.
+   */
+  observed_fixings: number[];
+  /**
+   * Call on the average or put on the average.
+   */
+  option_type: _common.OptionType;
+  /**
+   * Positive deterministic discount factor from payment to valuation. May exceed one.
+   */
+  payment_df: number;
+  /**
+   * Nonnegative payment horizon from valuation in the same model years as fixing times.
+   */
+  payment_time: number;
+  /**
+   * Future observations in nondecreasing time order. Tied times share a Brownian shock.
+   */
+  projected_fixings: AsianProjection[];
+  /**
+   * Positive strike in the same units as the observed and projected levels.
+   */
+  strike: number;
+  /**
+   * Annualized relative volatility as a nonnegative decimal, common to all future levels.
+   */
+  volatility: number;
+}
+/**
+ * One future observation under the pricing measure of the payment.
+ */
+export interface AsianProjection {
+  /**
+   * Positive expected fixing level, including carry and contractual scaling.
+   */
+  forward: number;
+  /**
+   * Strictly positive time from valuation in model years, no later than payment.
+   */
+  time: number;
+}
+/**
  * Beta distribution parameterization for recovery rates.
  *
  * The Beta distribution is defined on \[0,1\] and parameterized here by
@@ -834,11 +1046,11 @@ export interface BsGreeks {
    */
   gamma: number;
   /**
-   * Rho to the foreign/dividend yield per 1%.
+   * Rho per percentage point (0.01) of foreign rate or dividend yield.
    */
   rho_q: number;
   /**
-   * Rho to the domestic/risk-free rate per 1%.
+   * Rho per percentage point (0.01) of domestic risk-free rate.
    */
   rho_r: number;
   /**
@@ -846,7 +1058,7 @@ export interface BsGreeks {
    */
   theta: number;
   /**
-   * Vega per 1% volatility move.
+   * Vega per percentage point (0.01) of volatility.
    */
   vega: number;
 }
@@ -1073,7 +1285,7 @@ export interface CreditExposure {
    */
   factor_loadings: number[];
   /**
-   * Stable exposure identifier.
+   * Unique, nonempty literal UTF-8 identifier without leading or trailing whitespace.
    */
   id: string;
   /**
@@ -1084,7 +1296,6 @@ export interface CreditExposure {
    * Non-negative exposure notional in one caller-defined unit.
    */
   notional: number;
-  [k: string]: unknown;
 }
 /**
  * A scoring model's result and the default master-scale grade of its implied PD.
@@ -1254,39 +1465,35 @@ export interface ZmijewskiInput {
   total_liabilities_to_total_assets: number;
 }
 /**
- * Observable credit state at a point in time.
- */
-export interface CreditState {
-  /**
-   * Accreted (PIK-augmented) notional outstanding.
-   */
-  accreted_notional: number;
-  /**
-   * Fair value of the firm's assets, if available.
-   */
-  asset_value?: number | null;
-  /**
-   * Cash coupon amount due at this decision date.
-   */
-  coupon_due?: number;
-  /**
-   * Distance-to-default (number of standard deviations from the default point).
-   */
-  distance_to_default?: number | null;
-  /**
-   * Current hazard rate (annualised instantaneous default intensity).
-   */
-  hazard_rate: number;
-  /**
-   * Leverage ratio (debt / assets).
-   */
-  leverage: number;
-  [k: string]: unknown;
-}
-/**
  * Diebold-Li (2006) dynamic Nelson-Siegel model.
  */
 export interface DieboldLi {
+  /**
+   * Stable affine VAR dynamics, available after fitting the factor history.
+   */
+  dynamics?: {
+    /**
+     * Lower-triangular innovation root G in decimal yield units, with covariance G Gᵀ.
+     *
+     * @minItems 3
+     * @maxItems 3
+     */
+    innovation_root: [number[], number, number];
+    /**
+     * One-step affine intercept in decimal yield units, ordered level, slope, curvature.
+     *
+     * @minItems 3
+     * @maxItems 3
+     */
+    intercept: [number[], number, null];
+    /**
+     * Strictly stable three-by-three transition matrix in factor order.
+     *
+     * @minItems 3
+     * @maxItems 3
+     */
+    phi: [number[], number, number];
+  } | null;
   /**
    * Extracted factor time series.
    */
@@ -1295,27 +1502,6 @@ export interface DieboldLi {
    * Decay parameter lambda.
    */
   lambda: number;
-  /**
-   * VAR(1) intercept vector mu.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  mu?: [number[], number, null] | null;
-  /**
-   * VAR(1) coefficient matrix Phi.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  phi?: [number[], number, number] | null;
-  /**
-   * VAR(1) residual covariance Q.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  q_cov?: [number[], number, number] | null;
   /**
    * Tenor grid from the input panel.
    */
@@ -1339,13 +1525,13 @@ export interface FactorTimeSeries {
    */
   factors: [number[], number, number];
   /**
-   * R-squared per tenor (length N).
+   * Time-series R-squared per tenor. A constant observed tenor has no score.
    */
-  r_squared: number[];
+  r_squared: (number | null)[];
   /**
-   * Overall cross-sectional R-squared (average across tenors).
+   * Unweighted mean when every tenor has a defined score.
    */
-  r_squared_avg: number;
+  r_squared_avg: number | null;
   /**
    * Residuals from OLS factor extraction: T x N.
    *
@@ -1362,6 +1548,68 @@ export interface EadCalculator {
   ccf: CreditConversionFactor;
   drawn: _common.NonNegativeF64Wire;
   undrawn: _common.NonNegativeF64Wire;
+}
+/**
+ * Explicit path, monitoring, work and replay controls for one PIK election.
+ */
+export interface EquityComparisonParams {
+  /**
+   * Nonnegative annual decimal volatility of assets.
+   */
+  asset_vol: number;
+  /**
+   * Positive horizon in model years.
+   */
+  horizon: number;
+  /**
+   * Positive number of paired paths.
+   */
+  paths: number;
+  /**
+   * Finite continuously compounded annual decimal risk-free rate.
+   */
+  risk_free_rate: number;
+  /**
+   * Exact PCG seed, serialized as a decimal string.
+   */
+  seed: _common.SeedWire;
+  /**
+   * Positive number of discrete observation intervals including maturity.
+   */
+  steps: number;
+  /**
+   * Exact PCG stream, serialized as a decimal string.
+   */
+  stream: _common.SeedWire;
+  /**
+   * Maximum admitted path-step pairs per decision, a positive safe integer.
+   */
+  work_budget: number;
+}
+/**
+ * Paired cash and PIK action comparison at one eligible coupon.
+ */
+export interface EquityDecision {
+  /**
+   * Whether the cash action touched or breached its barrier at origin.
+   */
+  cash_breached: boolean;
+  /**
+   * Supplied model assumptions, work limit and actual PCG replay identity.
+   */
+  controls: EquityComparisonParams;
+  /**
+   * Mean undiscounted PIK equity minus cash equity.
+   */
+  mean_difference: number;
+  /**
+   * Whether the PIK action touched or breached its barrier at origin.
+   */
+  pik_breached: boolean;
+  /**
+   * True only for a strictly positive paired mean.
+   */
+  should_pik: boolean;
 }
 /**
  * Numeric Monte Carlo estimate for discounted path values.
@@ -1419,7 +1667,8 @@ export interface Estimate {
    */
   percentile_75?: number | null;
   /**
-   * Optional sample standard deviation of discounted path values.
+   * Optional sample standard deviation of independent discounted estimates
+   * (pair averages when antithetic sampling is enabled).
    */
   std_dev?: number | null;
   /**
@@ -1432,127 +1681,142 @@ export interface Estimate {
  */
 export interface ExchangeOffer {
   /**
-   * Cash consent or early-tender fee paid to participating holders;
-   * non-negative.
+   * Nonnegative PV of equity or warrants delivered on tender.
    */
-  consent_fee: number;
+  equity_pv: _common.Money;
   /**
-   * Estimated value of equity or warrants attached to the new instrument;
-   * non-negative.
-   */
-  equity_sweetener_value: number;
-  /**
-   * Structure of the offer, echoed onto the result.
+   * Structure of the exchange, retained for provenance.
    */
   exchange_type: ExchangeType;
   /**
-   * Present value of the new instrument received on tendering;
-   * non-negative.
+   * Nonnegative holdout PV including proceeds retained by the holder.
    */
-  new_pv: number;
+  holdout_pv: _common.Money;
   /**
-   * Present value of the existing claim if it is not tendered;
-   * non-negative.
+   * Nonnegative minimum gain in the same currency. Equality does not clear it.
    */
-  old_pv: number;
+  minimum_gain: _common.Money;
+  /**
+   * Positive old face for the same position, when a per-par ratio is requested.
+   */
+  old_par?: _common.Money | null;
+  /**
+   * Nonblank identifier for the old holder position.
+   */
+  position_id: string;
+  /**
+   * Nonnegative PV of replacement claims, including note-form premiums.
+   */
+  replacement_claims_pv: _common.Money;
+  /**
+   * Nonnegative PV of separate tender cash including eligible fees or accrued interest.
+   */
+  tender_cash_pv: _common.Money;
+  /**
+   * Common present-value date for both choices.
+   */
+  valuation_date: _common.DateWire;
 }
 /**
  * Hold-versus-tender economics of a distressed exchange offer.
  */
 export interface ExchangeOfferAnalysis {
   /**
-   * Hold-out recovery, as a fraction of the existing claim's present value,
-   * at which tendering and holding out break even. Capped at `1.0`.
+   * Holdout PV that would equal the tender PV before applying the hurdle.
    */
-  breakeven_recovery: number;
+  breakeven_holdout_pv: _common.Money;
   /**
-   * Cash consent or early-tender fee.
+   * True exactly when the signed gain exceeds the caller's minimum gain.
    */
-  consent_fee: number;
+  clears_hurdle: boolean;
   /**
-   * Tender consideration less the hold-out present value.
+   * Resolved inputs and common valuation basis.
    */
-  delta_npv: number;
+  offer: ExchangeOffer;
   /**
-   * Estimated value of attached equity or warrants.
+   * Signed tender PV less holdout PV.
    */
-  equity_sweetener_value: number;
+  pv_gain: _common.Money;
   /**
-   * Structure of the offer, echoed back in canonical form.
+   * Total PV of the replacement claims, separate cash and equity.
    */
-  exchange_type: ExchangeType;
+  tender_pv: _common.Money;
   /**
-   * Present value of the new instrument received on tendering.
+   * Uncapped tender PV per unit of old par, absent without old par.
    */
-  new_npv: number;
-  /**
-   * Present value of the existing claim if the holder does not tender.
-   */
-  old_npv: number;
-  /**
-   * Whether the tender consideration clears the
-   * [`TENDER_RECOMMENDATION_HURDLE`] cushion over the hold-out value.
-   */
-  tender_recommended: boolean;
-  /**
-   * Total tender consideration: new instrument plus fee plus sweetener.
-   */
-  tender_total: number;
-  [k: string]: unknown;
+  tender_pv_per_old_par?: number | null;
 }
 /**
- * Optimal execution schedule for a trade.
+ * Bucketed inventory, execution costs and variance.
  */
 export interface ExecutionTrajectory {
   /**
-   * Variance of the cost under the optimal trajectory.
+   * Variance of execution cost in currency squared.
    */
   cost_variance: number;
   /**
-   * Expected cost of the optimal trajectory.
+   * Expected execution cost in currency.
    */
   expected_cost: number;
   /**
-   * Quantity to trade in each time bucket.
+   * Signed trade quantity in each bucket.
    */
   quantities: number[];
   /**
-   * Remaining position after each bucket.
+   * Signed inventory at each knot, ending at zero.
    */
   remaining: number[];
   /**
-   * Time points (in trading days) for each bucket boundary.
+   * Trading-day boundaries, including origin and horizon.
    */
   time_points: number[];
 }
 /**
- * Continuation-regression diagnostics for one interior exercise date.
+ * Training diagnostics for one interior exercise date.
  */
 export interface ExerciseBoundaryPoint {
   /**
-   * Fitted weights in basis order, empty when the regression was skipped.
+   * Training maximum absolute column values in coefficient order.
+   */
+  column_scales: number[];
+  /**
+   * Coefficients on scaled strike-centered powers in ascending order, empty for continue-only.
    */
   continuation_coeffs: number[];
   /**
-   * Strike-adjacent exercise boundary within the observed in-the-money spots.
-   * Absent if a crossing cannot be established or the fit was skipped.
+   * True when eligible groups could not support the requested fit.
+   */
+  continue_only: boolean;
+  /**
+   * Strike-adjacent crossing within observed in-the-money training spots, when found.
    */
   critical_spot?: number | null;
   /**
-   * Number of those paths selected for immediate exercise at this step by
-   * the backward regression, before any decision at an earlier step.
+   * Training legs selected for immediate exercise before earlier decisions.
    */
   exercised_paths: number;
   /**
-   * Number of training paths in the money before this regression.
+   * Distinct training groups contributing eligible legs.
+   */
+  itm_groups: number;
+  /**
+   * Eligible training legs, including antithetic partners.
    */
   itm_paths: number;
   /**
-   * Index on the uniform simulation grid, excluding inception and expiry.
+   * Minimum to maximum singular-value ratio for a dense fit.
+   */
+  rank_ratio?: number | null;
+  /**
+   * Training response scale, one for the unscaled intercept and absent for sparse dates.
+   */
+  response_scale?: number | null;
+  /**
+   * Exact grid index, excluding inception and expiry.
    */
   step: number;
   /**
-   * Years from simulation inception.
+   * Model years from inception.
    */
   time: number;
 }
@@ -1568,6 +1832,94 @@ export interface FactorModelConfigEnvelope {
    * Exact factor-model configuration contract marker.
    */
   schema: FactorModelConfigSchema;
+}
+/**
+ * Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.
+ */
+export interface FiniteDiffEstimate {
+  /**
+   * Whether every primary path was paired with a reflected path.
+   */
+  antithetic: boolean;
+  /**
+   * Requested decimal relative bump.
+   */
+  bump_fraction: number;
+  /**
+   * Effective number of independent groups per reduction chunk.
+   */
+  chunk_size: number;
+  /**
+   * Two-sided 95% Student-t bounds using N − 1 degrees of freedom.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  ci_95: [number, number];
+  /**
+   * PV currency of all payoff legs.
+   */
+  currency: _common.Currency;
+  /**
+   * Lower represented spot.
+   */
+  down_spot: number;
+  /**
+   * Actual distance from the lower node to the original spot.
+   */
+  down_width: number;
+  /**
+   * Exact time grid in year fractions, including zero and the horizon.
+   */
+  grid: number[];
+  /**
+   * Original unbumped spot.
+   */
+  initial_spot: number;
+  /**
+   * Mean of complete leg stencils, averaging paired legs within each group.
+   */
+  mean: number;
+  /**
+   * Count of independent Philox groups.
+   */
+  num_paths: number;
+  /**
+   * Physical paths per spot scenario, including reflected trajectories.
+   */
+  num_simulated_paths: number;
+  /**
+   * Physical trajectories across all two or three spot scenarios.
+   */
+  num_valuations: number;
+  /**
+   * Root Philox key as an unsigned decimal string on the wire.
+   */
+  seed: _common.SeedWire;
+  /**
+   * Sample standard deviation of the independent groups, divisor N − 1.
+   */
+  std_dev: number;
+  /**
+   * Standard error of the group mean.
+   */
+  stderr: number;
+  /**
+   * Sensitivity units, including the spot denominator.
+   */
+  unit: FiniteDiffUnit;
+  /**
+   * Upper represented spot.
+   */
+  up_spot: number;
+  /**
+   * Actual distance from the original spot to the upper node.
+   */
+  up_width: number;
+  /**
+   * Whether deterministic chunks were scheduled in native parallel mode.
+   */
+  use_parallel: boolean;
 }
 /**
  * Undiscounted forward Greeks of a European option on a forward.
@@ -1591,54 +1943,55 @@ export interface ForwardGreeks {
  */
 export interface GbmEuropeanFdSpec {
   /**
-   * Relative spot bump used as an MC finite-difference shock; `None` uses
-   * the registry binding default (a 1% of spot MC shock, not a local
-   * closed-form step).
+   * Average two reflected leg stencils per independent observation.
    */
-  bump_size?: number | null;
+  antithetic: boolean;
   /**
-   * Currency stamped on simulated payoffs; `None` uses the registry default.
+   * Relative spot fraction strictly between zero and one.
    */
-  currency?: _common.Currency | null;
+  bump_fraction: number;
   /**
-   * Continuous dividend yield (decimal, annualized).
+   * Present-value currency for all scenarios.
+   */
+  currency: _common.Currency;
+  /**
+   * Continuous dividend yield as a signed annual decimal.
    */
   dividend_yield: number;
   /**
-   * Independent estimators; `None` uses the registry binding default.
-   * Each estimator uses two physical paths when the registry enables antithetics.
+   * Count of independent Philox groups, from two through ten million.
    */
-  num_paths?: number | null;
+  num_paths: number;
   /**
-   * Time steps per path; `None` uses the registry binding default.
-   */
-  num_steps?: number | null;
-  /**
-   * Call or put payoff. Required; there is no default option type.
+   * Direction of the unit cash-settled payoff.
    */
   option_type: _common.OptionType;
   /**
-   * Continuously compounded risk-free rate (decimal, annualized).
+   * Continuously compounded risk-free rate as a signed annual decimal.
    */
   rate: number;
   /**
-   * RNG seed; `None` uses the registry binding default.
+   * Exact Philox key, transported as an unsigned decimal string.
    */
-  seed?: _common.SeedWire | null;
+  seed: _common.SeedWire;
   /**
-   * Spot level at time `0`.
+   * Positive initial spot in payoff price units.
    */
   spot: number;
   /**
-   * Exercise price in the same units as `spot`.
+   * Positive exercise price in the same units as spot.
    */
   strike: number;
   /**
-   * Time to expiry in years; also the uniform-grid horizon.
+   * Positive expiry in years.
    */
   time_to_expiry: number;
   /**
-   * Annualized GBM volatility (decimal); must be strictly positive.
+   * Request native parallel execution. Must be false on WebAssembly.
+   */
+  use_parallel: boolean;
+  /**
+   * Annualized GBM volatility as a nonnegative decimal.
    */
   volatility: number;
 }
@@ -1687,23 +2040,6 @@ export interface RatingScale {
   labels: string[];
 }
 /**
- * Numerical settings for Heston Fourier integration.
- */
-export interface HestonFourierSettings {
-  /**
-   * Gauss-Legendre order per panel (default: 16)
-   */
-  gl_order: number;
-  /**
-   * Number of panels for composite Gauss-Legendre (default: 100)
-   */
-  panels: number;
-  /**
-   * Upper limit for Fourier integral (default: 100)
-   */
-  u_max: number;
-}
-/**
  * Monte Carlo run settings of the Heston European pricer.
  */
 export interface HestonMcSettings {
@@ -1717,14 +2053,14 @@ export interface HestonMcSettings {
    */
   num_paths?: number | null;
   /**
-   * Uniform time steps per path between `0` and expiry.
-   */
-  num_steps?: number | null;
-  /**
    * Root seed of the Philox path streams, a canonical decimal string in
    * JSON.
    */
   seed?: _common.SeedWire | null;
+  /**
+   * Uniform or explicit year fractions starting at zero and ending at contract expiry.
+   */
+  time_grid: _common.TimeGridSpec;
 }
 /**
  * Heston stochastic volatility model parameters.
@@ -1763,30 +2099,50 @@ export interface HullWhiteParams {
  */
 export interface ImpactEstimate {
   /**
-   * Cost as basis points of notional value.
+   * Basis points of traded notional, null for a zero trade.
    */
-  cost_bp: number;
+  cost_bp: number | null;
   /**
-   * Execution risk (standard deviation of cost).
+   * Standard deviation of timing cost in currency.
    */
   execution_risk: number;
   /**
-   * Permanent-impact component of the expected execution cost, in
-   * currency units (information leakage, irreversible). Despite the
-   * name, this is a cost, not a price displacement.
+   * Integrated permanent impact in currency.
    */
   permanent_impact: number;
   /**
-   * Temporary-impact component of the expected execution cost, in
-   * currency units (order-flow pressure, mean-reverts). Despite the
-   * name, this is a cost, not a price displacement.
+   * Integrated temporary impact in currency.
    */
   temporary_impact: number;
   /**
-   * Total expected execution cost (permanent + temporary), in currency
-   * units.
+   * Total expected impact in currency.
    */
   total_cost: number;
+}
+/**
+ * Search interval and paired premium replay tolerances. No defaults are inferred.
+ */
+export interface IvControls {
+  /**
+   * Positive budget of Brent updates after endpoint evaluation.
+   */
+  max_iterations: number;
+  /**
+   * Inclusive upper bound on annual volatility in model units.
+   */
+  max_vol: number;
+  /**
+   * Absolute premium tolerance in the original price units.
+   */
+  price_abs_tol: number;
+  /**
+   * Relative tolerance as a fraction of each target premium.
+   */
+  price_rel_tol: number;
+  /**
+   * Positive absolute stopping tolerance in annual volatility units.
+   */
+  vol_tol: number;
 }
 /**
  * Kyle (1985) price impact model.
@@ -1796,7 +2152,6 @@ export interface KyleLambdaModel {
    * Price impact per unit of order flow.
    */
   lambda: number;
-  [k: string]: unknown;
 }
 /**
  * Per-level bucket values produced by a single decomposition.
@@ -1896,59 +2251,33 @@ export interface LeverageImpact {
   [k: string]: unknown;
 }
 /**
- * Market microstructure data for a single instrument.
- *
- * Users supply this data from their market data systems; the module does not
- * fetch it.
- *
- * # Units
- *
- * - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
- * - `avg_daily_volume` is in shares/contracts per day.
- * - `spread_volatility` is the standard deviation of the relative spread
- *   (spread / mid) by default; see [`SpreadVolatilityKind`].
- *
- * # References
- *
- * - Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`
+ * Bid, ask and observed volume and spread statistics.
  */
 export interface LiquidityProfile {
   /**
-   * Best ask price.
+   * Quoted ask in currency per unit.
    */
   ask: number;
   /**
-   * Average daily trading volume in shares/contracts.
+   * Average daily volume in units per trading day.
    */
   avg_daily_volume: number;
   /**
-   * Best bid price.
+   * Quoted bid in currency per unit.
    */
   bid: number;
   /**
-   * Instrument identifier (must match `Position::instrument_id`).
+   * Trimmed case-sensitive instrument identifier.
    */
   instrument_id: string;
   /**
-   * Mid-price (average of bid and ask).
+   * Observation window in trading days.
    */
-  mid: number;
+  observation_days: number;
   /**
-   * Standard deviation of the bid-ask spread.
-   *
-   * Used in the Bangia et al. (1999) LVaR formula. Set to 0.0 if
-   * spread volatility data is unavailable (degrades to exogenous LVaR).
-   *
-   * The interpretation (relative vs. absolute) is controlled by
-   * [`Self::spread_volatility_kind`], which defaults to
-   * [`SpreadVolatilityKind::Relative`] (the original Bangia convention).
+   * Full-spread standard deviation, null if unavailable.
    */
-  spread_volatility: number;
-  /**
-   * Interpretation of [`Self::spread_volatility`]: relative or absolute
-   * (`relative` when omitted from the wire form).
-   */
-  spread_volatility_kind?: SpreadVolatilityKind;
+  spread_volatility: SpreadVolatility | null;
 }
 /**
  * Issuer-side economics of a liability management exercise.
@@ -1963,12 +2292,11 @@ export interface LmeAnalysis {
    */
   discount_capture: number;
   /**
-   * Discount captured as a fraction of par retired; zero when no par is
-   * retired.
+   * Signed price discount per unit of retired par. Unavailable without retirement.
    */
-  discount_capture_pct: number;
+  discount_capture_fraction?: number | null;
   /**
-   * Gross-leverage impact, present only when a positive EBITDA is supplied.
+   * Target debt over EBITDA, present only when positive EBITDA is supplied.
    */
   leverage_impact?: LeverageImpact | null;
   /**
@@ -1980,38 +2308,10 @@ export interface LmeAnalysis {
    */
   notional_reduction: number;
   /**
-   * Fraction of value diverted away from non-participating holders; nonzero
-   * only for a [`LmeType::Dropdown`].
+   * Share of the named assets transferred on a dropdown, zero otherwise.
+   * This is the exposure transferred, with no separate valuation of impairment.
    */
-  remaining_holder_impact_pct: number;
-  [k: string]: unknown;
-}
-/**
- * Terms of a liability management exercise, from the issuer's side.
- */
-export interface LmeTerms {
-  /**
-   * Optional EBITDA in the same unit as `notional`; a positive value
-   * produces the leverage-impact block.
-   */
-  ebitda?: number | null;
-  /**
-   * Structure of the exercise, which selects how `repurchase_price_pct` is
-   * interpreted (see [`analyze_lme`]).
-   */
-  lme_type: LmeType;
-  /**
-   * Outstanding face amount of the target instrument; strictly positive.
-   */
-  notional: number;
-  /**
-   * Fraction of holders participating, in `[0, 1]`.
-   */
-  opt_acceptance_pct: number;
-  /**
-   * Price, extension fee, or transferred-asset fraction, by `lme_type`.
-   */
-  repurchase_price_pct: number;
+  remaining_holder_impact_fraction: number;
 }
 /**
  * Parameters for the LMM/BGM model.
@@ -2096,32 +2396,109 @@ export interface LrmGreeks {
  */
 export interface LsmcResult {
   /**
-   * Price in the specified currency, with sampling error and confidence interval.
+   * Highest power requested by the holder.
+   */
+  basis_degree: number;
+  /**
+   * Known exercise step for a deterministic path or frozen origin exercise.
+   */
+  deterministic_step?: number | null;
+  /**
+   * Price with sampling error conditional on the policy. Counts cover pricing only.
    */
   estimate: _common.MoneyEstimate;
   /**
-   * Diagnostics from the training paths, ordered by ascending step.
+   * Training dates in chronological order, including sparse continue-only rules.
    */
   exercise_boundary: ExerciseBoundaryPoint[];
+  /**
+   * Whether the frozen decision exercises at the opening spot.
+   */
+  exercised_at_start: boolean;
+  /**
+   * First held-out Philox stream, absent when pricing requires no simulation.
+   */
+  pricing_start?: _common.SeedWire | null;
+  /**
+   * Strict minimum scaled singular-value ratio selected for training.
+   */
+  rank_tolerance: number;
+  /**
+   * Independent groups actually used to determine the policy.
+   */
+  training_groups: number;
+  /**
+   * Actual training trajectories including antithetic partners.
+   */
+  training_simulated_paths: number;
 }
 /**
- * Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known.
+ * Explicit GBM exercise, fitting, sampling and reporting controls.
+ */
+export interface LsmcSettings {
+  /**
+   * Pair each trajectory with the trajectory driven by the reflected normals.
+   */
+  antithetic: boolean;
+  /**
+   * Highest power of (spot minus strike) divided by strike, from 0 to 4.
+   */
+  basis_degree: number;
+  /**
+   * Currency of spot, strike and discounted unit payoff.
+   */
+  currency: _common.Currency;
+  /**
+   * Whether the holder may exercise at the opening spot.
+   */
+  exercise_at_start: boolean;
+  /**
+   * Positive iteration budget for the singular value decomposition.
+   */
+  max_iterations: number;
+  /**
+   * Independent Philox groups reserved for pricing, 2 through 10 million.
+   */
+  num_paths: number;
+  /**
+   * Strict lower bound on the scaled singular-value ratio, in (0, 1).
+   */
+  rank_tolerance: number;
+  /**
+   * Root seed shared by disjoint training and pricing stream ranges.
+   */
+  seed: _common.SeedWire;
+  /**
+   * Exact model-year grid beginning at zero and ending at the market expiry.
+   */
+  time_grid: _common.TimeGridSpec;
+  /**
+   * Independent Philox groups reserved for training, 2 through 10 million.
+   */
+  training_paths: number;
+  /**
+   * Generate path rows in parallel on native targets. WASM requires false.
+   */
+  use_parallel: boolean;
+}
+/**
+ * Single-position VaR adjusted for a supplied stressed full spread.
  */
 export interface LvarBangiaScalar {
   /**
-   * Bangia-adjusted LVaR (non-positive loss number, `lvar <= var <= 0`).
+   * Adjusted VaR in currency.
    */
   lvar: number;
   /**
-   * Ratio `lvar / var`. `NaN` when `var == 0`.
+   * Unrounded adjusted-to-base ratio, null at zero VaR.
    */
-  lvar_ratio: number;
+  lvar_ratio: number | null;
   /**
-   * Non-negative magnitude of the Bangia spread-cost add-on.
+   * One-way spread cost in currency.
    */
   spread_cost: number;
   /**
-   * Input VaR (non-positive loss number), echoed back for convenience.
+   * Base VaR in currency, with losses negative.
    */
   var: number;
 }
@@ -2152,7 +2529,6 @@ export interface MasterScaleGrade {
    * exactly on the boundary maps to the better grade.
    */
   upper_pd: number;
-  [k: string]: unknown;
 }
 /**
  * Implied equity of a Merton model at the report's maturity.
@@ -2297,19 +2673,17 @@ export interface OptionCalculation {
  */
 export interface OptionCalculationResult {
   /**
-   * Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
+   * Whole Greek bundle, null at zero volatility or zero time.
    */
   greeks: OptionGreeks | null;
   /**
-   * Volatility the price and Greeks are at: the supplied vol for a price
-   * solve, the solved implied volatility otherwise.
-   */
-  implied_vol: number;
-  /**
-   * Option price per unit: computed for a price solve, the supplied price
-   * for an implied-volatility solve.
+   * Price per unit, equal to the supplied premium for an inverse.
    */
   price: number;
+  /**
+   * Supplied or solved annual model volatility.
+   */
+  vol: number;
 }
 /**
  * Spot, strike, carry, expiry and direction shared by option pricing models.
@@ -2481,7 +2855,6 @@ export interface PortfolioLossConfig {
    * Root seed for path-indexed Philox streams.
    */
   seed: _common.SeedWire;
-  [k: string]: unknown;
 }
 /**
  * Portfolio credit-loss distribution and tail statistics.
@@ -2596,10 +2969,9 @@ export interface PositionRiskBudget {
    */
   targets: number[];
   /**
-   * Actual-to-target ratio above which a breach is flagged; omitted uses
-   * [`super::DEFAULT_UTILIZATION_THRESHOLD`].
+   * Explicit positive actual-to-target ratio above which a breach is flagged.
    */
-  utilization_threshold?: number | null;
+  utilization_threshold: number;
 }
 /**
  * Complete position-level risk decomposition of a portfolio.
@@ -2729,7 +3101,6 @@ export interface PositionRiskReport {
    * parametric source.
    */
   stress?: StressAttribution | null;
-  [k: string]: unknown;
 }
 /**
  * Result of comparing actual risk decomposition against a risk budget.
@@ -2746,7 +3117,7 @@ export interface RiskBudgetResult {
    */
   has_breach: boolean;
   /**
-   * Per-position budget comparison.
+   * Per-position budget comparison in source order, with unique nonblank IDs.
    */
   positions: PositionBudgetEntry[];
   /**
@@ -2785,6 +3156,10 @@ export interface StressAttribution {
    */
   position_ids: string[];
   /**
+   * Sum of the scenario weights, in observation equivalents.
+   */
+  tail_mass: number;
+  /**
    * Individual tail scenario breakdowns.
    *
    * Contains `n_tail_scenarios` entries, each with per-position P&L
@@ -2809,13 +3184,13 @@ export interface StressPositionEntry {
    */
   avg_tail_pnl: number;
   /**
-   * Fraction of total portfolio tail loss attributable to this position.
-   */
-  pct_of_tail_loss: number;
-  /**
    * Position identifier.
    */
   position_id: string;
+  /**
+   * Fraction of total portfolio tail loss attributable to this position.
+   */
+  tail_loss_share: number;
   /**
    * Worst single-scenario P&L for this position.
    */
@@ -2844,6 +3219,10 @@ export interface TailScenarioBreakdown {
    * Scenario index in the original history.
    */
   scenario_index: number;
+  /**
+   * Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
+   */
+  weight: number;
 }
 /**
  * One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.
@@ -2854,12 +3233,11 @@ export interface PositionRiskRequest {
    */
   budget?: PositionRiskBudget | null;
   /**
-   * Tail confidence as a decimal strictly inside `(0.5, 1)`; omitted is
-   * `0.95`.
+   * Required tail confidence as a decimal strictly inside `(0.5, 1)`.
    */
-  confidence?: number | null;
+  confidence: number;
   /**
-   * Position identifiers, in the order of the source's rows.
+   * Unique nonblank position identifiers in the order of the source's rows.
    */
   position_ids: string[];
   /**
@@ -3212,7 +3590,7 @@ export interface SimulatedPaths {
  */
 export interface TradeParams {
   /**
-   * Daily return volatility of the instrument.
+   * Daily return standard deviation as a decimal.
    */
   daily_volatility: number;
   /**
@@ -3220,25 +3598,13 @@ export interface TradeParams {
    */
   horizon_days: number;
   /**
-   * Liquidity profile for the instrument.
-   */
-  profile: LiquidityProfile;
-  /**
-   * Total quantity to execute (positive = buy, negative = sell).
+   * Signed units to execute, positive for purchases.
    */
   quantity: number;
   /**
-   * Finite, strictly positive reference price used to convert the return-space volatility
-   * `daily_volatility` into a currency-space risk term (execution risk,
-   * variance, etc.).
-   *
-   * `None` means fall back to `profile.mid`, which matches the
-   * historical default. Set explicitly when the arrival price or
-   * decision-time price differs materially from the profile mid (e.g.
-   * when the profile was calibrated from a snapshot stale relative to
-   * the order).
+   * Arrival price in currency per unit.
    */
-  reference_price?: number | null;
+  reference_price: number;
 }
 /**
  * Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.
@@ -3269,15 +3635,15 @@ export interface TrancheLossStatistics {
    */
   expected_shortfall_fraction: number;
   /**
-   * Share of paths whose pool loss fraction strictly exceeds `attachment`.
+   * Share of paths whose loss strictly exceeds the exact attachment amount.
    */
   prob_attachment_breached: number;
   /**
-   * Share of paths whose pool loss fraction reaches or exceeds `detachment`.
+   * Share of paths whose loss reaches or exceeds the exact detachment amount.
    */
   prob_full_writedown: number;
   /**
-   * Tranche notional `(detachment - attachment) * pool_notional`.
+   * Original pool amount times the exact percentage-point width divided by 100.
    */
   tranche_notional: number;
   /**
@@ -3417,14 +3783,6 @@ export interface YieldPanel {
  */
 export interface YieldPca {
   /**
-   * Cumulative fraction of variance explained.
-   */
-  cumulative_variance: number[];
-  /**
-   * Eigenvalues in descending order (one per tenor, including zero-variance components).
-   */
-  eigenvalues: number[];
-  /**
    * Loadings matrix: N tenors x K components (columns are eigenvectors).
    *
    * @minItems 3
@@ -3449,10 +3807,6 @@ export interface YieldPca {
    * Tenor grid (length N).
    */
   tenors: number[];
-  /**
-   * Fraction of total variance explained by each component.
-   */
-  variance_explained: number[];
   [k: string]: unknown;
 }
 /**
@@ -3487,5 +3841,9 @@ export interface YieldPcaView {
    * Tenor grid in years, in loading-row order.
    */
   tenors: number[];
+  /**
+   * Variance of the complete decomposition, including omitted components.
+   */
+  total_variance: number;
   [k: string]: unknown;
 }

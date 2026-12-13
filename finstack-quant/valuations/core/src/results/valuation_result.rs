@@ -182,6 +182,11 @@ pub struct ValuationResult {
     /// Always interpret a measure together with its [`MetricId`] contract.
     pub measures: IndexMap<MetricId, f64>,
 
+    /// Owner-declared normalization and denominator for quotes, amounts and
+    /// ratios. Other measures take their unit directly from the metric key.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub metric_conventions: IndexMap<MetricId, crate::metrics::MetricConvention>,
+
     /// Failure of a requested risk batch when best effort retained the admitted
     /// base valuation. Absent for successful batches and PV-only requests.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -320,6 +325,7 @@ impl ValuationResult {
             as_of,
             value,
             measures: IndexMap::new(),
+            metric_conventions: IndexMap::new(),
             metric_failure: None,
             details: None,
             meta,
@@ -440,6 +446,7 @@ impl ValuationResult {
     /// # }
     /// ```
     pub fn with_measures(mut self, measures: IndexMap<MetricId, f64>) -> Self {
+        self.metric_conventions.clear();
         self.measures = measures;
         self
     }
@@ -505,13 +512,20 @@ impl ValuationResult {
 
     /// Unit family of every measure, keyed by wire metric key.
     ///
-    /// Composite keys inherit their base metric's unit; custom metrics report
+    /// Producer declarations take precedence for contract quotes. Other
+    /// composite keys inherit their base unit. Undeclared custom metrics report
     /// [`MetricUnit::Unknown`](crate::metrics::MetricUnit::Unknown). Order
     /// follows `measures` insertion order.
     pub fn metric_units(&self) -> IndexMap<String, crate::metrics::MetricUnit> {
         self.measures
             .keys()
-            .map(|key| (key.to_string(), key.unit()))
+            .map(|key| {
+                let unit = self
+                    .metric_conventions
+                    .get(key)
+                    .map_or_else(|| key.unit(), |c| c.unit);
+                (key.to_string(), unit)
+            })
             .collect()
     }
 }

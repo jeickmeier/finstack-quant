@@ -1,6 +1,7 @@
 //! Tranche measures on `CdsTranchePricer` — par spread, spread
 //! DV01, expected loss, correlation delta, jump-to-default — and their helpers.
 
+use super::pool::PoolPayoff;
 use super::pricer::{
     CORR_BOUNDARY_WIDTH, CdsTranchePricer, MAX_CORRELATION, MIN_CORRELATION, NUMERICAL_TOLERANCE,
     PAR_SPREAD_TOLERANCE,
@@ -67,20 +68,11 @@ impl CdsTranchePricer {
         }
     }
 
-    /// Conditional expected capped pool quantity `E[min(Σᵢ eᵢ·Bᵢ, cap) | Z]`
-    /// for a homogeneous pool, where `eᵢ = exposure / n` per name.
-    ///
-    /// With `exposure = 1 − R` (loss given default) this is the conditional
-    /// equity-tranche LOSS `E[min(L, K) | Z]`; with `exposure = R` it is the
-    /// conditional capped RECOVERED notional `E[min(G, cap) | Z]` used for
-    /// senior-side recovery amortization (see
-    /// `calculate_equity_tranche_capped` with `PoolExposure::Recovery`).
-    ///
-    /// Uses the binomial distribution to sum over all possible numbers of defaults.
-    pub(super) fn conditional_equity_tranche_capped(
+    /// Average a cap or normalized band over the conditional default count.
+    pub(super) fn conditional_pool_expectation(
         &self,
         num_constituents: usize,
-        cap_notional: f64,
+        payoff: PoolPayoff,
         conditional_default_prob: f64,
         exposure: f64,
     ) -> Result<f64> {
@@ -94,10 +86,7 @@ impl CdsTranchePricer {
                 // Pool quantity (loss or recovered notional) given k defaults
                 let pool_amount = k as f64 * individual_notional * exposure;
 
-                // Capped at the strike (equity tranche [0, cap_notional])
-                let capped = pool_amount.min(cap_notional);
-
-                expected += prob_k_defaults * capped;
+                expected += prob_k_defaults * payoff.value(pool_amount);
             }
 
             expected
@@ -150,54 +139,6 @@ impl CdsTranchePricer {
             date,
             finstack_quant_core::dates::DayCountContext::default(),
         )
-    }
-
-    /// Calculate prior realized loss on the tranche as a fraction of original tranche notional.
-    pub(super) fn calculate_prior_tranche_loss(&self, tranche: &CdsTranche) -> f64 {
-        let l = tranche.recognized_loss();
-        let attach = tranche.attach_pct / 100.0;
-        let detach = tranche.detach_pct / 100.0;
-        let width = detach - attach;
-
-        if width <= 1e-9 {
-            return 0.0;
-        }
-
-        // Fraction of tranche already wiped out
-        let loss_in_tranche = (l - attach).clamp(0.0, width);
-        loss_in_tranche / width
-    }
-
-    /// Realized gross default and recovery fractions, in original pool units.
-    pub(super) fn realized_default_state(&self, tranche: &CdsTranche) -> (f64, f64) {
-        let recovered: f64 = tranche.credit_events.iter().map(|e| e.recovered).sum();
-        (tranche.recognized_loss() + recovered, recovered)
-    }
-
-    /// Fraction of the tranche notional already WRITTEN DOWN from the top by
-    /// realized recoveries (senior-side amortization).
-    ///
-    /// Recovered notional `G` erodes the pool from `1.0` downward, so the
-    /// tranche `[A, D]` loses `(G − (1−D))⁺ − (G − (1−A))⁺` of notional from
-    /// the top. Returned as a fraction of tranche width, clamped so the sum
-    /// with `calculate_prior_tranche_loss` never exceeds `1`.
-    pub(super) fn calculate_prior_tranche_writedown(&self, tranche: &CdsTranche) -> f64 {
-        let attach = tranche.attach_pct / 100.0;
-        let detach = tranche.detach_pct / 100.0;
-        let width = detach - attach;
-
-        if width <= 1e-9 {
-            return 0.0;
-        }
-
-        let (_, recovered) = self.realized_default_state(tranche);
-        let wd_top = (recovered - (1.0 - detach)).max(0.0) - (recovered - (1.0 - attach)).max(0.0);
-        let wd_fraction = (wd_top / width).clamp(0.0, 1.0);
-
-        // Joint cap: realized loss (bottom-up) + writedown (top-down) cannot
-        // exceed the whole tranche.
-        let loss_fraction = self.calculate_prior_tranche_loss(tranche);
-        wd_fraction.min(1.0 - loss_fraction)
     }
 
     /// Generate payment schedule for the tranche using canonical schedule builder.
@@ -405,7 +346,7 @@ impl CdsTranchePricer {
         let points = self
             .prepare_el_wd_curve(tranche, index_data_arc.as_ref(), &[tranche.maturity])?
             .evaluate(self, index_data_arc.base_correlation_curve())?;
-        let prior_loss = self.calculate_prior_tranche_loss(tranche);
+        let prior_loss = tranche.erosion()?.prior_loss;
         Ok((points[0].el_fraction - prior_loss).max(0.0) * tranche.notional.amount())
     }
 
@@ -495,41 +436,18 @@ impl CdsTranchePricer {
                 "tranche event follows the valuation close".into(),
             ));
         }
-        if tranche.fully_eroded() {
+        let erosion = tranche.erosion()?;
+        if erosion.exhausted() {
             return Ok(0.0);
         }
         let index_data = market.get_credit_index(&tranche.credit_index_id)?;
-
-        let attach_frac = tranche.attach_pct / 100.0;
-        let detach_frac = tranche.detach_pct / 100.0;
-        let width = detach_frac - attach_frac;
-        let tranche_notional = tranche.notional.amount();
-
-        // Handle zero-width tranche edge case
-        if width <= NUMERICAL_TOLERANCE {
-            return Ok(0.0);
-        }
-
         let num_constituents = index_data.num_constituents() as usize;
         let base_weight = 1.0 / (num_constituents as f64);
         let base_recovery = index_data.recovery_rate();
-        let current_loss = tranche.recognized_loss();
-        let recovered: f64 = tranche
-            .credit_events
-            .iter()
-            .map(|event| event.recovered)
-            .sum();
-        let available = (detach_frac.min(1.0 - recovered) - attach_frac).max(0.0);
-        let loss_in_tranche_before = (current_loss - attach_frac).clamp(0.0, available);
+        let width_pct = erosion.interval.detachment_pct() - erosion.interval.attachment_pct();
         let impact_of = |individual_loss: f64| {
-            let loss_in_tranche_after =
-                (current_loss + individual_loss - attach_frac).clamp(0.0, available);
-            let incremental = (loss_in_tranche_after - loss_in_tranche_before).max(0.0);
-            if incremental > 0.0 {
-                tranche_notional * (incremental / width)
-            } else {
-                0.0
-            }
+            let hit = individual_loss.mul_add(100.0, -erosion.remaining_attach_pct);
+            tranche.notional.amount() * (hit / width_pct).clamp(0.0, erosion.outstanding)
         };
 
         // Collect JTD impacts for all names
@@ -547,11 +465,14 @@ impl CdsTranchePricer {
                 impacts.push(impact_of(individual_weight * (1.0 - recovery)));
             }
         } else {
+            super::pool::live_name_count(index_data.num_constituents(), erosion.pool_factor)?;
             return Ok(impact_of(base_weight * (1.0 - base_recovery)));
         }
 
         if impacts.is_empty() {
-            return Ok(0.0);
+            return Err(Error::Validation(
+                "positive live pool notional requires a surviving issuer".into(),
+            ));
         }
         Ok(impacts.iter().sum::<f64>() / (impacts.len() as f64))
     }
@@ -623,11 +544,11 @@ mod tests {
     fn conditional_equity_tranche_loss_finite_for_full_index() {
         let pricer = CdsTranchePricer::new();
         let el = pricer
-            .conditional_equity_tranche_capped(
-                125,        // num_constituents
-                0.03,       // cap_notional (3% equity tranche)
-                0.10,       // conditional default probability
-                1.0 - 0.40, // exposure = LGD at 40% recovery
+            .conditional_pool_expectation(
+                125,                   // num_constituents
+                PoolPayoff::Cap(0.03), // 3% equity tranche
+                0.10,                  // conditional default probability
+                1.0 - 0.40,            // exposure = LGD at 40% recovery
             )
             .expect("valid probability should produce an expected loss");
         assert!(
@@ -661,7 +582,7 @@ mod tests {
     #[test]
     fn index_sized_homogeneous_pool_uses_finite_binomial() {
         let binomial = CdsTranchePricer::new()
-            .conditional_equity_tranche_capped(125, 0.08, 0.20, 0.60)
+            .conditional_pool_expectation(125, PoolPayoff::Cap(0.08), 0.20, 0.60)
             .expect("binomial");
         let lhp = (0.20_f64 * 0.60).min(0.08);
         assert!(
@@ -676,7 +597,7 @@ mod tests {
         let pricer = CdsTranchePricer::new();
         for probability in [f64::NAN, -0.01, 1.01, f64::INFINITY] {
             let error = pricer
-                .conditional_equity_tranche_capped(125, 0.03, probability, 0.60)
+                .conditional_pool_expectation(125, PoolPayoff::Cap(0.03), probability, 0.60)
                 .expect_err("invalid conditional probability must fail before integration");
             assert!(matches!(error, finstack_quant_core::Error::Validation(_)));
         }

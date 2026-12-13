@@ -9,7 +9,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
-from finstack_quant._wire.models import HestonFourierSettings, OptionCalculation
+from finstack_quant._wire.models import AsianPriceParams, IvControls, OptionCalculation, OptionModel
 
 class OptionMarketParams:
     """Immutable market inputs for a vanilla option or option model.
@@ -609,7 +609,7 @@ class BsGreeks(_FactoryOnly):
 
     def is_valid(self) -> bool:
         """
-        Return ``True`` when every Greek is finite and ``gamma`` / ``vega`` are non-negative.
+        Check finite Greeks, positive gamma and vega, and consistent call or put sensitivity signs.
 
         Returns
         -------
@@ -737,7 +737,7 @@ class BsGreeks(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field is missing or unknown.
+            If a field is missing, unknown or non-finite, gamma or vega is nonpositive, or sensitivity signs conflict.
 
         Examples
         --------
@@ -962,7 +962,7 @@ class ForwardGreeks(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field is missing or unknown.
+            If a field is missing, unknown or non-finite, gamma or vega is nonpositive, or delta is zero or exceeds unit magnitude.
 
         Examples
         --------
@@ -994,17 +994,17 @@ class OptionCalculationResult(_FactoryOnly):
     """
     Price, volatility and Greeks of one :func:`option_calculation`.
 
-    ``price`` and ``implied_vol`` are both present whichever way the request
+    ``price`` and ``vol`` are both present whichever way the request
     solved: a price solve returns the supplied volatility, an implied-vol
-    solve the supplied price. ``greeks`` are at ``implied_vol``. Immutable,
+    solve the supplied price. ``greeks`` are at ``vol``. Immutable,
     compares by value, picklable.
 
     Examples
     --------
     >>> from finstack_quant.models import option_calculation
-    >>> model = {"kind": "black76", "forward": 100.0, "strike": 100.0, "df": 0.98, "expiry": 1.0, "is_call": True}
+    >>> model = {"kind": "black76", "forward": 100.0, "strike": 100.0, "expiry": 1.0, "is_call": True}
     >>> result = option_calculation({"model": model, "solve": {"kind": "price", "vol": 0.2}})
-    >>> result.implied_vol
+    >>> result.vol
     0.2
     >>> type(result.greeks).__name__
     'ForwardGreeks'
@@ -1018,8 +1018,8 @@ class OptionCalculationResult(_FactoryOnly):
         Returns
         -------
         float
-            Discounted price for Black-Scholes and Black-76, undiscounted for
-            Bachelier: computed for a price solve, the supplied price
+            Discounted price for Black-Scholes and undiscounted forward price for
+            Black-76, shifted Black and Bachelier: computed for a price solve, the supplied price
             otherwise.
 
         Notes
@@ -1029,7 +1029,7 @@ class OptionCalculationResult(_FactoryOnly):
         ...
 
     @property
-    def implied_vol(self) -> float:
+    def vol(self) -> float:
         """
         Volatility the price and Greeks are at.
 
@@ -1037,7 +1037,7 @@ class OptionCalculationResult(_FactoryOnly):
         -------
         float
             The supplied vol for a price solve, the solved implied volatility
-            otherwise: a decimal Black vol for Black-Scholes and Black-76, an
+            otherwise: a decimal Black vol for Black-Scholes, Black-76 and shifted Black, an
             absolute normal vol in the forward's units for Bachelier.
 
         Notes
@@ -1049,14 +1049,14 @@ class OptionCalculationResult(_FactoryOnly):
     @property
     def greeks(self) -> BsGreeks | ForwardGreeks | None:
         """
-        Greeks at :attr:`implied_vol`.
+        Greeks at :attr:`vol`.
 
         Returns
         -------
         BsGreeks | ForwardGreeks | None
             The bundle is unavailable (None) at zero volatility or expiry.
             :class:`BsGreeks` for Black-Scholes, :class:`ForwardGreeks` for
-            Black-76 and Bachelier.
+            Black-76, shifted Black and Bachelier.
 
         Notes
         -----
@@ -1071,7 +1071,7 @@ class OptionCalculationResult(_FactoryOnly):
         Returns
         -------
         str
-            JSON object with ``price``, ``implied_vol`` and ``greeks`` (tagged
+            JSON object with ``price``, ``vol`` and ``greeks`` (tagged
             by ``kind``: ``"black_scholes"`` or ``"forward"``). Does not raise.
         """
         ...
@@ -1084,7 +1084,7 @@ class OptionCalculationResult(_FactoryOnly):
         Parameters
         ----------
         json : str
-            JSON object with ``price``, ``implied_vol`` and tagged ``greeks``.
+            JSON object with ``price``, ``vol`` and tagged ``greeks``.
 
         Returns
         -------
@@ -1094,7 +1094,7 @@ class OptionCalculationResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field is missing or unknown.
+            If a field is missing, unknown or non-finite, price or volatility is negative, or the Greeks violate model constraints.
 
         Examples
         --------
@@ -1127,37 +1127,31 @@ def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
     """
     Price a closed-form option or invert its price, with Greeks at the resulting volatility.
 
-    One call replaces choosing and sequencing the scalar kernels
-    (:func:`bs_price`, :func:`black76_price`, :func:`bachelier_price`, their
-    implied-volatility inverses and Greeks), which stay available.
-
     Parameters
     ----------
     request : OptionCalculation
-        ``OptionCalculation`` as a dict with ``model`` and
-        ``solve``. ``model`` is tagged by ``kind``: ``"black_scholes"``
-        (``spot``, ``strike``, ``rate``, ``div_yield`` as continuously
-        compounded decimals, ``expiry`` in years, ``is_call``, optional
-        ``theta_days_per_year`` defaulting to 365), ``"black76"``
-        (``forward``, ``strike``, discount factor ``df``, ``expiry``,
-        ``is_call``) or ``"bachelier"`` (``forward``, ``strike``, ``expiry``,
-        ``is_call``). ``solve`` is ``{"kind": "price", "vol": v}`` (decimal
-        Black vol, or absolute normal vol for Bachelier) or
-        ``{"kind": "implied_vol", "price": p}`` (discounted for Black-Scholes
-        and Black-76, undiscounted for Bachelier).
+        A dictionary with ``model`` and ``solve``. Set model ``kind`` to
+        ``"black_scholes"`` with spot and continuously compounded decimal
+        ``rate`` and ``div_yield``, or use a forward with ``"black76"``,
+        ``"bachelier"`` or ``"shifted_black"`` (also supply ``shift``).
+        Supply strike, expiry in years and ``is_call``. Spot theta uses
+        ``theta_days_per_year``, default 365. Solve with
+        ``{"kind": "price", "vol": v}`` or
+        ``{"kind": "implied_vol", "price": p, "controls": controls}``.
+        See :func:`implied_vol` for premium units and solver controls.
 
     Returns
     -------
     OptionCalculationResult
-        Price, volatility and the model's Greeks at that volatility.
+        Price, annual volatility and Greeks at that volatility, or no Greeks
+        at zero time or volatility.
 
     Raises
     ------
     ValueError
-        If the request is malformed or has an unknown field or kind, an input
-        is outside the model's domain, or an implied-volatility price cannot
-        be inverted (at or below intrinsic value, or the solver does not
-        converge).
+        If the request is malformed or inputs violate the model or quote domain.
+    RuntimeError
+        If pricing or inversion cannot meet the numerical requirements.
 
     Examples
     --------
@@ -1182,8 +1176,12 @@ def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
     ...         option_type="call",
     ...     )
     ... )
-    >>> solved = option_calculation({"model": model, "solve": {"kind": "implied_vol", "price": price}})
-    >>> round(solved.implied_vol, 8)
+    >>> controls = dict(max_vol=5.0, vol_tol=1e-13, max_iterations=100, price_abs_tol=0.0, price_rel_tol=1e-9)
+    >>> solved = option_calculation({
+    ...     "model": model,
+    ...     "solve": {"kind": "implied_vol", "price": price, "controls": controls},
+    ... })
+    >>> round(solved.vol, 8)
     0.2
     """
     ...
@@ -1256,7 +1254,8 @@ def bs_greeks_many(
     -------
     list[BsGreeks | None]
         The bundle is unavailable (None) at zero volatility or expiry.
-        One result per pair in the supplied order, in the scalar bs_greeks units.
+        One result per pair in the supplied order. Vega and both rhos are per
+        percentage point (0.01 absolute change). Theta is per day.
 
     Raises
     ------
@@ -1399,7 +1398,8 @@ def bs_greeks(
     """
     Black-Scholes / Garman-Kohlhagen Greeks as a typed :class:`BsGreeks`.
 
-    ``vega``, ``rho_r`` and ``rho_q`` are per 1% move; ``theta`` is per-day
+    ``vega``, ``rho_r`` and ``rho_q`` are per percentage point (0.01 absolute
+    change in volatility or rate). ``theta`` is per day
     using the ``theta_days_per_year`` day-count denominator (ACT/365 by default).
 
     Parameters
@@ -1454,124 +1454,83 @@ def bs_greeks(
     """
     ...
 
-def bs_implied_vol(
-    spot: float,
-    strike: float,
-    rate: float,
-    div_yield: float,
-    expiry: float,
-    price: float,
-    is_call: bool,
-) -> float:
-    """
-    Solve for Black-Scholes implied volatility given a target price.
+def implied_vol(model: OptionModel, price: float, controls: IvControls) -> float:
+    """Infer annualized volatility and verify the fitted premium.
 
     Parameters
     ----------
-    spot : float
-        Spot price of the underlying.
-    strike : float
-        Option strike.
-    rate : float
-        Continuously compounded risk-free rate (decimal).
-    div_yield : float
-        Continuous dividend/borrow yield (decimal).
-    expiry : float
-        Time to expiry in years; must be strictly positive (an expired option
-        has no implied volatility).
+    model : OptionModel
+        Model terms as a dictionary tagged by ``kind``. For ``"black_scholes"``
+        supply ``spot``, ``rate`` and ``div_yield`` as continuous decimal rates.
+        For ``"black76"``, ``"shifted_black"`` and ``"bachelier"`` supply
+        ``forward``. Shifted Black also takes a ``shift`` in forward units.
+        All models need ``strike``, positive ``expiry`` in years and ``is_call``.
     price : float
-        Observed option price in the same units as spot.
-    is_call : bool
-        ``True`` for a call, ``False`` for a put.
+        Nonnegative premium per unit, discounted for Black-Scholes and
+        undiscounted for all forward models.
+    controls : IvControls
+        Supply the positive upper volatility bound ``max_vol``, positive
+        volatility tolerance ``vol_tol`` and positive integer ``max_iterations``.
+        Premium tolerances ``price_abs_tol`` (premium units) and ``price_rel_tol``
+        (fraction) must be nonnegative with at least one positive.
 
     Returns
     -------
     float
-        Implied volatility as a decimal.
+        Annualized volatility in absolute forward units for Bachelier and
+        decimal units for the Black models.
 
     Raises
     ------
     ValueError
-        If an input is non-finite; ``expiry``, ``spot``, ``strike`` or
-        ``price`` is non-positive; ``price`` is at or below intrinsic value or
-        cannot be bracketed; or the solver does not converge.
+        If the model, premium or controls are invalid.
+    RuntimeError
+        If the solver cannot resolve the premium within the requested tolerances.
 
     Examples
     --------
-    >>> from finstack_quant.models import bs_implied_vol, bs_price
-    >>> price = bs_price(
-    ...     dict(
-    ...         spot=100.0,
-    ...         strike=100.0,
-    ...         rate=0.05,
-    ...         dividend_yield=0.0,
-    ...         volatility=0.2,
-    ...         time_to_expiry=1.0,
-    ...         option_type="call",
-    ...     )
-    ... )
-    >>> round(bs_implied_vol(100.0, 100.0, 0.05, 0.0, 1.0, price, True), 6)
+    >>> from finstack_quant.models import implied_vol
+    >>> model = dict(kind="black76", forward=100.0, strike=100.0, expiry=1.0, is_call=True)
+    >>> controls = dict(max_vol=5.0, vol_tol=1e-13, max_iterations=100, price_abs_tol=0.0, price_rel_tol=1e-9)
+    >>> round(implied_vol(model, 7.9655674554058, controls), 6)
     0.2
-
-    Sources
-    -------
-    - Black-Scholes (1973): see docs/REFERENCES.md#black-scholes-1973
-    - Merton (1973): see docs/REFERENCES.md#merton-1973
-
     """
     ...
 
-def black76_price(
-    forward: float,
-    strike: float,
-    df: float,
-    vol: float,
-    expiry: float,
-    is_call: bool,
-) -> float:
-    """
-    Black-76 per-unit price of a European option on a forward.
-
-    ``df * Black(forward, strike, vol, expiry)``: the undiscounted Black
-    premium scaled by the supplied discount factor.
+def black76_price(forward: float, strike: float, vol: float, expiry: float, is_call: bool) -> float:
+    """Price a European option on a forward under Black-76.
 
     Parameters
     ----------
     forward : float
-        Forward price or rate at expiry; positive.
+        Positive finite forward price or rate at expiry.
     strike : float
-        Strike in the same units as ``forward``; positive.
-    df : float
-        Discount factor from valuation date to expiry; a finite decimal
-        strictly greater than zero.
+        Positive strike expressed in forward units.
     vol : float
-        Annualized lognormal (Black) volatility, decimal; non-negative.
+        Nonnegative annual lognormal volatility as a decimal.
     expiry : float
-        Time to expiry in years; non-negative.
+        Finite nonnegative time to expiry in years.
     is_call : bool
-        ``True`` for a call, ``False`` for a put.
+        True for a call, False for a put.
 
     Returns
     -------
     float
-        Discounted per-unit option price in the units of ``forward``.
+        Undiscounted premium in forward units, equal to intrinsic value
+        at zero expiry or volatility.
 
     Raises
     ------
     ValueError
-        If an input is non-finite, ``forward``, ``strike`` or ``df`` is not
-        positive, ``vol`` or ``expiry`` is negative, or the price is
-        non-finite.
+        If input values are non-finite or outside their model domains.
+    RuntimeError
+        If the premium cannot be represented.
 
     Examples
     --------
     >>> from finstack_quant.models import black76_price
-    >>> round(black76_price(100.0, 100.0, 0.95, 0.2, 1.0, True), 4)
-    7.5673
-
-    Sources
-    -------
-    - Black (1976): see docs/REFERENCES.md#black-1976
+    >>> round(black76_price(100.0, 100.0, 0.2, 1.0, True), 6)
+    7.965567
     """
     ...
 
@@ -1772,45 +1731,44 @@ def black_shifted_price(
     """
     ...
 
-def black_shifted_vega(
-    forward: float,
-    strike: float,
-    vol: float,
-    expiry: float,
-    shift: float,
-) -> float:
-    """
-    Shifted (displaced) Black vega per unit (1.0) change in ``vol``, undiscounted.
+def black_shifted_greeks(
+    forward: float, strike: float, vol: float, expiry: float, shift: float, is_call: bool
+) -> ForwardGreeks | None:
+    """Evaluate undiscounted forward sensitivities under shifted Black.
 
     Parameters
     ----------
     forward : float
-        Forward rate at expiry (decimal; may be negative).
+        Forward rate or price. The shifted forward must be positive.
     strike : float
-        Strike (decimal, same units as ``forward``).
+        Strike in forward units. The shifted strike must be positive.
     vol : float
-        Annualized shifted-lognormal volatility, decimal.
+        Nonnegative annualized shifted-lognormal volatility in decimal units.
     expiry : float
-        Time to expiry in years.
+        Nonnegative time to expiry in years.
     shift : float
-        Displacement added to forward and strike, in rate units.
+        Finite displacement added to both forward and strike in forward units.
+    is_call : bool
+        True for a call, False for a put.
 
     Returns
     -------
-    float
-        Undiscounted vega in the units of ``forward`` per unit vol.
+    ForwardGreeks or None
+        Forward delta and gamma plus vega per unit volatility. Zero expiry
+        or volatility gives None.
 
     Raises
     ------
     ValueError
-        If an input is non-finite, ``forward + shift`` or ``strike + shift`` is
-        not positive, ``vol`` or ``expiry`` is negative, or the vega is
-        non-finite.
+        If an input is non-finite or outside the shifted model domain.
+    RuntimeError
+        If the Greek bundle cannot be represented.
 
     Examples
     --------
-    >>> from finstack_quant.models import black_shifted_vega
-    >>> black_shifted_vega(-0.005, -0.005, 0.25, 1.0, 0.03) > 0
+    >>> from finstack_quant.models import black_shifted_greeks
+    >>> greeks = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, True)
+    >>> greeks.vega > 0
     True
     """
     ...
@@ -1989,7 +1947,6 @@ class HestonParams:
 def heston_price(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
-    settings: HestonFourierSettings | None = None,
 ) -> float:
     """Price a European option by Heston Fourier inversion.
 
@@ -1998,13 +1955,9 @@ def heston_price(
     contract : OptionContractParams or dict
         Option payoff, with positive spot and strike, finite annual continuously
         compounded rates, and nonnegative expiry in years. At expiry, the price
-        equals the intrinsic payoff.
+        equals the intrinsic payoff. The option_type field must be "call" or "put".
     heston : HestonParams or dict
         Validated variance parameters or their canonical structured form.
-    settings : HestonFourierSettings | None, optional
-        Fourier quadrature with positive upper frequency u_max, positive
-        composite panel count panels, and Gauss-Legendre order gl_order in
-        {2, 4, 8, 16}. Omission selects a grid from maturity and variance.
 
     Returns
     -------
@@ -2014,9 +1967,11 @@ def heston_price(
     Raises
     ------
     ValueError
-        If any structured input is malformed or an input or discount factor is invalid.
+        If a structured input is malformed or a model or contract term is invalid.
     RuntimeError
-        If integration or put-call parity cannot resolve a finite price.
+        If the price is unrepresentable, or Fourier inversion cannot resolve
+        positive time value within the cumulative 1,048,576-node budget.
+        This can occur for deep in-the-money and out-of-the-money options.
 
     Examples
     --------
@@ -2095,61 +2050,61 @@ def barrier_option_price(
     """
     ...
 
-def asian_option_price(
-    market: OptionMarketParams | dict[str, Any],
-    num_fixings: int,
-    averaging: str | None = None,
-) -> float:
-    """
-    Arithmetic (Turnbull-Wakeman) or geometric (Kemna-Vorst) Asian option price.
+def asian_option_price(params: AsianPriceParams | str) -> float:
+    """Price a European call or put on an equally weighted discrete average.
+
+    Geometric averaging uses the exact lognormal law. Arithmetic averaging
+    keeps observed levels fixed and matches the first two moments of the
+    remaining contribution to a lognormal law. This is an approximation
+    when stochastic fixings span distinct times.
 
     Parameters
     ----------
-    market : dict
-        Typed option market or its dictionary.
-        Every key is required: ``spot`` and ``strike`` (float, the same price
-        units); ``rate`` (continuously compounded risk-free rate, decimal);
-        ``dividend_yield`` (continuous dividend, borrow or foreign yield,
-        decimal); ``volatility`` (annualized lognormal volatility, decimal);
-        ``time_to_expiry`` (years); ``option_type`` (``"call"`` or ``"put"``).
-    num_fixings : int
-        Positive number of equally spaced averaging fixings.
-    averaging : str or None, default None
-        ``"arithmetic"`` (Turnbull-Wakeman) or ``"geometric"`` (Kemna-Vorst);
-        ``None`` selects arithmetic.
+    params : AsianPriceParams | str
+        Dictionary or JSON object text with all eight keys required. Use a positive ``strike``,
+        ``option_type`` of ``"call"`` or ``"put"``, ``averaging`` of ``"arithmetic"``
+        or ``"geometric"``, and nonnegative annual decimal ``volatility``.
+        Supply a nonnegative ``payment_time`` in years and an independent
+        positive ``payment_df`` for that payment, which can exceed one.
+
+        ``observed_fixings`` lists realized levels, which may be signed or zero for
+        arithmetic averaging and must be positive for geometric averaging.
+        ``projected_fixings`` lists dictionaries with a positive model-year
+        ``time`` and a positive ``forward`` under the same pricing measure.
+        Times must be nondecreasing and no later than payment. Equal times
+        retain their separate weights and share one Brownian shock. Either
+        list may be empty if the other contains a fixing. All numbers must
+        be finite. Strike, observed levels and forwards share price units.
 
     Returns
     -------
     float
-        Per-unit Asian option price.
+        Present value per unit in the strike currency, discounted once by
+        ``payment_df``.
 
     Raises
     ------
     ValueError
-        If ``market`` has an unknown or missing key or a wrongly typed value, ``num_fixings`` is zero, ``averaging`` is not
-        ``"arithmetic"`` or ``"geometric"``, or the formula produces a
-        non-finite price.
+        If JSON is malformed, a field is duplicated, missing, unknown or has an
+        invalid type or value, or the fixing schedule violates the time or level
+        constraints. Positional arrays cannot replace the request or a fixing row.
+    RuntimeError
+        If the price cannot be resolved in floating-point arithmetic.
 
     Examples
     --------
     >>> from finstack_quant.models import asian_option_price
-    >>> market = {
-    ...     "spot": 100.0,
+    >>> asian_option_price({
     ...     "strike": 100.0,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
-    ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
     ...     "option_type": "call",
-    ... }
-    >>> round(asian_option_price(market, 12), 4)
-    6.1742
-
-    Sources
-    -------
-    - Kemna-Vorst (1990): see docs/REFERENCES.md#kemna-vorst-1990
-    - Turnbull-Wakeman (1991): see docs/REFERENCES.md#turnbull-wakeman-1991
-
+    ...     "averaging": "arithmetic",
+    ...     "volatility": 0.0,
+    ...     "payment_time": 1.5,
+    ...     "payment_df": 0.875,
+    ...     "observed_fixings": [90.0],
+    ...     "projected_fixings": [{"time": 1.0, "forward": 126.0}],
+    ... })
+    7.0
     """
     ...
 
@@ -2174,8 +2129,8 @@ def lookback_option_price(
         decimal); ``volatility`` (annualized lognormal volatility, decimal);
         ``time_to_expiry`` (years); ``option_type`` (``"call"`` or ``"put"``).
     extremum : float
-        Observed extremum (min for call, max for put) to date, in the units
-        of ``spot``.
+        Observed maximum for fixed calls or floating puts, minimum for fixed puts
+        or floating calls, including current spot and in the same price units.
     strike_type : str, default "fixed"
         ``"fixed"`` or ``"floating"``.
 
@@ -2219,35 +2174,38 @@ def quanto_option_price(
     correlation: float,
 ) -> float:
     """
-    Quanto option (FX-adjusted cross-currency) price in domestic currency.
+    Price a quanto option per unit of the underlying at unit fixed conversion.
 
     Parameters
     ----------
-    market : dict
-        Serde form of the Rust ``OptionMarketParams`` for the foreign asset,
-        as a dict. Every key is required: ``spot`` and
-        ``strike`` (float, foreign currency); ``rate`` (the **domestic**
-        continuously compounded risk-free rate, decimal); ``dividend_yield``
-        (the asset's continuous dividend yield, decimal); ``volatility`` (the
-        annualized asset volatility, decimal); ``time_to_expiry`` (years);
-        ``option_type`` (``"call"`` or ``"put"``).
+    market : OptionMarketParams or dict
+        Foreign asset inputs. Supply positive ``spot`` and ``strike`` in the
+        same foreign currency units, ``rate`` (domestic continuously compounded
+        decimal rate), ``dividend_yield`` (foreign continuous decimal yield),
+        ``volatility`` (annual asset volatility as a decimal), ``time_to_expiry``
+        in years and ``option_type`` (``"call"`` or ``"put"``).
     rate_foreign : float
-        Foreign risk-free rate (decimal, continuously compounded).
+        Foreign risk-free rate as a continuously compounded decimal.
     vol_fx : float
-        Volatility of the FX rate (decimal).
+        Annual FX volatility as a nonnegative decimal.
     correlation : float
-        Correlation between asset and FX returns, in ``[-1, 1]``.
+        Correlation of asset returns with returns on the FX quote in domestic
+        currency per foreign unit, in ``[-1, 1]``.
 
     Returns
     -------
     float
-        Per-unit quanto option price in domestic currency.
+        Foreign payoff per underlying unit, discounted at the domestic rate.
+        Multiply once by the contractual fixed FX conversion and quantity for
+        the position value in domestic currency.
 
     Raises
     ------
     ValueError
-        If ``market`` has an unknown or missing key or a wrongly typed value, or the supplied inputs produce a non-finite quanto
-        price.
+        If market fields are unknown, missing or invalid, FX inputs are
+        outside their domains or the resulting premium is nonfinite.
+    RuntimeError
+        If the drift, strike comparison or positive premium cannot be resolved.
 
     Examples
     --------

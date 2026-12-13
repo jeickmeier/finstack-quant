@@ -1,0 +1,43 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/models/1/liquidation_horizon.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Finite liquidation time in trading days or no capacity.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "A finite horizon including the zero quantity case.",
+      "properties": {
+        "days": {
+          "description": "Fractional trading days.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "finite",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "days"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "A nonzero quantity cannot trade at the given ADV and participation.",
+      "properties": {
+        "kind": {
+          "const": "no_capacity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "LiquidationHorizon"
+}

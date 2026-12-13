@@ -36,15 +36,15 @@ pub(super) enum PreparedDefault {
 
 impl PreparedDefault {
     pub(super) fn new(spec: &StochasticDefaultSpec) -> Result<Self> {
-        if let StochasticDefaultSpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build()?.map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticDefaultSpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic default specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 
@@ -56,15 +56,15 @@ pub(super) enum PreparedPrepayment {
 
 impl PreparedPrepayment {
     pub(super) fn new(spec: &StochasticPrepaySpec) -> Result<Self> {
-        if let StochasticPrepaySpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build().map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticPrepaySpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic prepayment specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 
@@ -144,6 +144,17 @@ impl StochasticPricer {
             })?;
         let prepay_model = PreparedPrepayment::new(&self.config.tree_config.prepay_spec)?;
         let copula_rho = self.copula_rho();
+        if copula_rho.is_some() && instrument.pool.instruments.is_none() {
+            let mut ids = std::collections::HashSet::with_capacity(instrument.pool.assets.len());
+            for asset in &instrument.pool.assets {
+                let id = asset.id.as_str();
+                if id.trim().is_empty() || !ids.insert(id) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "copula pool requires unique nonempty asset IDs, got '{id}'"
+                    )));
+                }
+            }
+        }
         let factor_kappa = self.factor_mean_reversion();
         let instrument_schedules = if instrument.pool.instruments.is_some() {
             Some(PreparedInstrumentSchedules::prepare(

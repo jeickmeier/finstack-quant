@@ -13,8 +13,8 @@ use finstack_quant_core::{
         surfaces::{VolQuoteType, VolSurfaceAxis},
     },
 };
-use finstack_quant_models::closed_form::bs_price_unchecked;
-use finstack_quant_models::types::OptionType;
+use finstack_quant_models::closed_form::bs_price;
+use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
 use std::sync::Arc;
@@ -196,13 +196,21 @@ fn replicated_variance_with_ctx(
     let vol_fn = |t_exp: f64, k: f64| {
         finstack_quant_models::volatility::get_surface_vol_clamped(&ctx.surface, t_exp, k)
     };
-    let bs_fn = |k: f64, v: f64, opt: OptionType| -> f64 {
-        bs_price_unchecked(ctx.spot, k, r_d, r_f, v, t, opt)
+    let bs_fn = |strike: f64, volatility: f64, option_type: OptionType| {
+        bs_price(&OptionMarketParams {
+            spot: ctx.spot,
+            strike,
+            rate: r_d,
+            dividend_yield: r_f,
+            volatility,
+            time_to_expiry: t,
+            option_type,
+        })
     };
-    carr_madan_forward_variance(strikes, fwd, r_d, t, vol_fn, bs_fn).ok_or_else(|| {
+    carr_madan_forward_variance(strikes, fwd, r_d, t, vol_fn, bs_fn).map_err(|error| {
         finstack_quant_core::Error::Calibration {
             message: format!(
-                "FX variance swap '{}': Carr-Madan replication failed. The supplied vol surface \
+                "FX variance swap '{}': Carr-Madan replication failed. {error}. The supplied vol surface \
              must contain valid OTM put and call wings around forward {fwd} at maturity {t:.4}y \
              (received {} strikes); ATM-vol² fallback is disabled because it discards smile risk.",
                 inst.id(),

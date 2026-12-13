@@ -103,7 +103,7 @@ borrower_loan = (
     .yield_basis("act_360")
     .quote_compounding("quarterly")
     .stub("none")
-    .amortization({"percent_of_original_per_period": {"pct": 0.025}})
+    .amortization({"percent_of_original_per_period": {"fraction": "0.025"}})
     .discount_curve_id("USD-OIS")
     .attributes({"tags": ["leveraged-loan"], "meta": {"sector": "corporate", "borrower": "ACME"}})
     .build()

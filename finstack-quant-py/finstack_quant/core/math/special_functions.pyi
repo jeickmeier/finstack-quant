@@ -42,6 +42,8 @@ def norm_cdf_with_params(x: float, mean: float, std_dev: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If *std_dev* is not finite and strictly positive, *mean* is non-finite,
         or *x* is ``nan``.
@@ -75,6 +77,8 @@ def norm_pdf_with_params(x: float, mean: float, std_dev: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If *std_dev* is not finite and strictly positive, *mean* is non-finite,
         or *x* is ``nan``.
@@ -110,6 +114,8 @@ def norm_cdf(x: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is NaN.
 
@@ -137,6 +143,8 @@ def log_norm_cdf(x: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is NaN.
     RuntimeError
@@ -167,6 +175,8 @@ def norm_pdf(x: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is NaN.
 
@@ -196,6 +206,8 @@ def standard_normal_inv_cdf(p: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If the probability is NaN or outside ``[0, 1]``.
     RuntimeError
@@ -224,6 +236,8 @@ def erf(x: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is NaN.
 
@@ -250,6 +264,8 @@ def ln_gamma(x: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is non-finite or nonpositive.
     RuntimeError
@@ -282,6 +298,8 @@ def student_t_cdf(x: float, df: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``x`` is NaN or ``df`` is non-finite or nonpositive.
     RuntimeError
@@ -314,6 +332,8 @@ def student_t_inv_cdf(p: float, df: float) -> float:
 
     Raises
     ------
+    TypeError
+        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
     ValueError
         If ``df`` is non-finite or not positive, or ``p`` is non-finite or
         outside ``[0, 1]``.

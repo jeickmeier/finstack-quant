@@ -66,20 +66,19 @@ pub struct HestonMcRequest<'a> {
 /// honors `mc_paths`, `mc_antithetic`, `mc_target_ci_half_width`, and `mc_seed`
 /// overrides on `req.model_config`, and runs the
 /// [QE Heston discretization](finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston)
-/// with the
+/// for the entire path budget, checking any precision target after the run, with the
 /// [Philox random-number generator](finstack_quant_models::monte_carlo::rng::philox::PhiloxRng).
 ///
 /// # Arguments
 ///
 /// * `market` - Market context supplying the required `HESTON_*` unitless scalars.
 /// * `req` - Prepared grid, carry, spot, currency, and override inputs.
-/// * `build_payoff` - Factory constructing the path payoff from the resolved grid and Heston parameters.
+/// * `build_payoff` - Factory constructing the path payoff on the resolved simulation grid.
 pub fn price_heston_mc<P>(
     market: &MarketContext,
     req: HestonMcRequest<'_>,
     build_payoff: impl FnOnce(
         &finstack_quant_core::math::time_grid::TimeGrid,
-        &HestonParams,
     ) -> finstack_quant_core::Result<P>,
 ) -> finstack_quant_core::Result<(finstack_quant_core::money::Money, f64)>
 where
@@ -92,7 +91,7 @@ where
     use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 
     let heston_params = heston_params_from_market_strict(market)?;
-    let payoff = build_payoff(&req.time_grid, &heston_params)?;
+    let payoff = build_payoff(&req.time_grid)?;
     let mut process = HestonProcess::new(HestonProcessParams {
         r: req.r,
         q: req.q,
@@ -107,12 +106,6 @@ where
     if let Some(antithetic) = req.model_config.mc_antithetic {
         engine_config.antithetic = antithetic;
     }
-    if let Some(target_ci) = req.model_config.mc_target_ci_half_width {
-        engine_config.target_ci_half_width = Some(target_ci);
-        // `target_ci_half_width` auto-stopping requires serial execution.
-        engine_config.use_parallel = false;
-    }
-
     let engine = McEngine::new(engine_config);
     let rng = PhiloxRng::new(req.model_config.mc_seed(req.instrument_id));
     let discretization = QeHeston::new();
@@ -128,7 +121,13 @@ where
         discount_factor: req.discount_factor,
     })?;
 
-    Ok((result.mean, result.stderr))
+    super::monte_carlo::check_mc_precision(&result, req.model_config.mc_target_ci_half_width)?;
+    let stderr = result.stderr.ok_or_else(|| {
+        finstack_quant_core::Error::Internal(
+            "fixed-budget Heston estimate missing standard error".into(),
+        )
+    })?;
+    Ok((result.mean, stderr))
 }
 
 #[cfg(test)]

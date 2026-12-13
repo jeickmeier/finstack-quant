@@ -57,6 +57,7 @@ mod buckets;
 pub(crate) mod finite_difference;
 pub(crate) mod ids;
 pub(crate) mod period_cash;
+mod price_pct;
 pub(crate) mod registration_macro;
 pub(crate) mod registry;
 pub mod returns;
@@ -76,8 +77,10 @@ pub use ids::group::MetricGroup;
 pub use ids::metric_id::MetricId;
 #[doc(hidden)]
 pub use ids::suggest::closest_metric_names;
-pub use ids::unit::MetricUnit;
+pub use ids::unit::{MetricConvention, MetricDenominator, MetricNormalization, MetricUnit};
 pub use period_cash::{PeriodCash, collect_period_cash};
+#[doc(hidden)]
+pub use price_pct::{PricePctCalculator, price_per_100};
 pub use registry::engine::{
     DuplicateMetricRegistration, MetricAggregation, MetricBasis, MetricRegistry, ShockBasis,
 };

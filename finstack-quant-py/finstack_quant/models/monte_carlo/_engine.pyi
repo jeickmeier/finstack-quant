@@ -168,7 +168,7 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
 def price_heston(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
-    settings: HestonMcSettings | None = None,
+    settings: HestonMcSettings,
 ) -> MoneyEstimate:
     """Price a European Heston option using quadratic-exponential Monte Carlo.
 
@@ -180,10 +180,11 @@ def price_heston(
     heston : HestonParams or dict
         Validated opening variance and stochastic variance dynamics or their
         canonical structured form.
-    settings : HestonMcSettings | None, optional
-        Optional independent estimator count num_paths, Philox seed, uniform
-        step count num_steps, and ISO result currency. Omitted keys use the
-        registry defaults.
+    settings : HestonMcSettings
+        Required ``time_grid`` from zero to expiry in years. Supply a uniform
+        grid with positive ``num_steps`` or explicit increasing ``times``.
+        Optional independent estimator count ``num_paths`` from 2 to 10,000,000,
+        decimal string Philox ``seed`` and ISO ``currency`` use registry defaults.
 
     Returns
     -------
@@ -195,6 +196,10 @@ def price_heston(
     ValueError
         If a structured input, model parameter, simulation setting, or computed payoff is invalid.
 
+    Sources
+    -------
+    - docs/REFERENCES.md#andersen-2008-heston-qe
+
     Examples
     --------
     >>> from finstack_quant.models import HestonParams, OptionContractParams
@@ -203,7 +208,8 @@ def price_heston(
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, time_to_expiry=1, option_type="put"
     ... )
     >>> heston = HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7)
-    >>> estimate = price_heston(contract, heston, {"num_paths": 5000})
+    >>> grid = {"type": "uniform", "expiry": 1.0, "num_steps": 52}
+    >>> estimate = price_heston(contract, heston, {"time_grid": grid, "num_paths": 5000})
     >>> estimate.num_paths
     5000
     >>> estimate.mean.amount > 0

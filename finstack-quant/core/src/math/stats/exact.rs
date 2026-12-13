@@ -2,13 +2,76 @@
 //!
 //! Ordinary kernels use shifted, power-of-two scaled floating-point arithmetic.
 //! These helpers retain binary64 observations as exact `BigRational` values
-//! when reconstructing near-cancelled covariances, quantiles, or quotients
+//! when reconstructing near-cancelled means, covariances, quantiles, or quotients
 //! before a single final rounding back to `f64`.
 
 use super::{ldexp, normalize_zero};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+
+/// Sum finite binary64 amounts exactly, retaining cancellation and subnormal
+/// residuals until the caller has applied any further weights or divisors.
+///
+/// # Arguments
+///
+/// * `values` - Observations in a common unit, each with weight one. An empty
+///   slice has sum zero. No rounding or range restriction applies to the total.
+///
+/// # Errors
+///
+/// Rejects non-finite observations or counts above the statistics limit of 2^53.
+pub fn sum(values: &[f64]) -> crate::Result<BigRational> {
+    super::validate_finite_slice(values)?;
+    if values.is_empty() {
+        return Ok(BigRational::zero());
+    }
+    Ok(dyadic_mean(values, None) * BigInt::from(values.len()))
+}
+
+/// Exact mean with one integer accumulation and no per-observation GCDs.
+///
+/// # Arguments
+///
+/// * `whole` - Nonempty, validated finite observations of equal unit weight.
+/// * `boundary` - Optional additional observation and the numerator and binary
+///   shift of its fractional weight, `(value, numerator, shift)` for a weight
+///   of `numerator / 2^shift`.
+#[cold]
+pub(super) fn dyadic_mean(whole: &[f64], boundary: Option<(f64, u128, u32)>) -> BigRational {
+    use num_traits::Float;
+
+    let (extra, frac_num, frac_shift) = boundary.unwrap_or_default();
+    let Some(base_exp) = whole
+        .iter()
+        .copied()
+        .chain([extra])
+        .filter(|&x| x != 0.0)
+        .map(|x| Float::integer_decode(x).1)
+        .min()
+    else {
+        return BigRational::zero();
+    };
+
+    // Express all observations in units of 2^base_exp. Binary64 significands
+    // fit in 53 bits, but their products with a tail weight can exceed u128.
+    let units = |x: f64| {
+        if x == 0.0 {
+            return BigInt::zero();
+        }
+        let (mant, exp, sign) = Float::integer_decode(x);
+        BigInt::from((mant as i64) * i64::from(sign)) << ((exp - base_exp) as usize)
+    };
+    let sum: BigInt = whole.iter().copied().map(units).sum();
+    let fraction = BigInt::from(frac_num);
+    let numerator = (sum << frac_shift) + units(extra) * &fraction;
+    let denominator = (BigInt::from(whole.len()) << frac_shift) + fraction;
+    if base_exp >= 0 {
+        BigRational::new(numerator << (base_exp as usize), denominator)
+    } else {
+        BigRational::new(numerator, denominator << ((-base_exp) as usize))
+    }
+}
 
 /// Exact centered first and second moments of two equal-length series `(x, y)`.
 #[derive(Debug, Clone)]
@@ -306,6 +369,16 @@ pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_sum_retains_tiny_residuals_and_accepts_empty_slices() {
+        assert_eq!(sum(&[]).expect("empty sum"), BigRational::zero());
+        let u = f64::from_bits(1);
+        let xs = [f64::MAX, u, f64::MAX, -f64::MAX, -f64::MAX];
+        assert_eq!(sum(&xs).expect("exact sum"), rational(u).expect("finite"));
+        assert!(sum(&[1.0, f64::NAN]).is_err());
+        assert!(sum(&[f64::INFINITY]).is_err());
+    }
 
     #[test]
     fn covariance_cancellation_keeps_a_representable_subnormal_correlation() {

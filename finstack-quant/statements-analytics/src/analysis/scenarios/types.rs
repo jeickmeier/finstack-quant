@@ -32,9 +32,9 @@ impl std::fmt::Display for RateShockCurveKind {
 pub enum PathShockMode {
     /// Replace every forecast period with the shock value directly.
     Absolute,
-    /// Add the shock value to every forecast period's baseline value (`base + shock`).
+    /// Add in node units. On a decimal rate, `0.01` adds one percentage point.
     Additive,
-    /// Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).
+    /// Relative percent per period (`base * (1 + shock / 100)`). A shock of `10` moves `100` to `110`.
     MultiplicativePct,
 }
 
@@ -106,9 +106,9 @@ impl TornadoEntry {
 /// Parameter to vary in sensitivity analysis.
 ///
 /// The wire form carries `target` plus exactly one of `perturbations` (direct
-/// shock values in the target's units) or `pct_range` (percentage moves of
-/// `base_value`, converted on deserialization as by [`Self::with_percentages`]);
-/// it always serializes `perturbations`.
+/// shock values in the target's units) or `pct_range` (relative percent moves
+/// of a single cell's nonzero `base_value`). Serialization preserves the choice
+/// so every run can check the base against the evaluated model.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "ParameterSpecWire")]
 pub struct ParameterSpec {
@@ -120,9 +120,15 @@ pub struct ParameterSpec {
     /// shifts and curve parallel bumps).
     pub base_value: f64,
 
-    /// Direct shock values applied to `target`; use [`Self::with_percentages`]
-    /// to build single-cell shocks from percentage moves of `base_value`.
-    pub perturbations: Vec<f64>,
+    #[serde(flatten)]
+    shocks: ParameterShocks,
+}
+
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum ParameterShocks {
+    Direct { perturbations: Vec<f64> },
+    Percentages { pct_range: Vec<f64> },
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -130,16 +136,17 @@ pub struct ParameterSpec {
 struct ParameterSpecWire {
     /// Target varied by this parameter.
     target: SensitivityTarget,
-    /// Base value in target units (`0.0` default for relative shifts and curve bumps).
+    /// Cell level in node units. Required, finite, nonzero and checked against
+    /// the evaluated cell for `pct_range`. Defaults to zero for direct shocks.
     #[serde(default)]
     base_value: f64,
-    /// Direct shock values applied to `target`; give exactly one of
+    /// Absolute cell levels, forecast shifts in the selected mode's units,
+    /// or parallel curve shifts in basis points. Give exactly one of
     /// `perturbations` and `pct_range`.
     #[serde(default)]
     perturbations: Option<Vec<f64>>,
-    /// Percentage moves of `base_value` (`10.0` is a 10% increase), each
-    /// converted as `base_value * (1 + pct / 100)`; give exactly one of
-    /// `perturbations` and `pct_range`.
+    /// Single-cell relative moves (`10.0` is a 10% increase), each converted
+    /// as `base_value * (1 + pct / 100)`. Mutually exclusive with `perturbations`.
     #[serde(default)]
     pct_range: Option<Vec<f64>>,
 }
@@ -153,33 +160,15 @@ impl TryFrom<ParameterSpecWire> for ParameterSpec {
             (Some(perturbations), None) => Ok(Self {
                 target: wire.target,
                 base_value: wire.base_value,
-                perturbations,
+                shocks: ParameterShocks::Direct { perturbations },
             }),
             (None, Some(pct_range)) => {
-                if !wire.base_value.is_finite() {
+                let SensitivityTarget::Cell { node_id, period_id } = wire.target else {
                     return Err(finstack_quant_statements::Error::invalid_input(format!(
-                        "Sensitivity base value for '{key}' must be finite, got {}",
-                        wire.base_value
+                        "Sensitivity parameter '{key}' requires direct `perturbations`; `pct_range` is only valid for a single cell"
                     )));
-                }
-                let perturbations = pct_range
-                    .into_iter()
-                    .map(|pct| {
-                        let value = wire.base_value * (1.0 + pct / 100.0);
-                        if value.is_finite() {
-                            Ok(value)
-                        } else {
-                            Err(finstack_quant_statements::Error::invalid_input(format!(
-                                "Sensitivity shock {pct}% of '{key}' must be finite"
-                            )))
-                        }
-                    })
-                    .collect::<finstack_quant_statements::Result<_>>()?;
-                Ok(Self {
-                    target: wire.target,
-                    base_value: wire.base_value,
-                    perturbations,
-                })
+                };
+                Self::with_percentages(node_id, period_id, wire.base_value, pct_range)
             }
             _ => Err(finstack_quant_statements::Error::invalid_input(format!(
                 "Sensitivity parameter '{key}' takes exactly one of `perturbations` or `pct_range`"
@@ -195,6 +184,50 @@ impl ParameterSpec {
         self.target.parameter_key()
     }
 
+    /// Effective shocks in scenario order. Cell ranges yield absolute levels,
+    /// forecast paths retain their mode's units and curve shifts retain basis points.
+    pub fn perturbations(&self) -> impl ExactSizeIterator<Item = f64> + '_ {
+        let (values, base) = match &self.shocks {
+            ParameterShocks::Direct { perturbations } => (perturbations, None),
+            ParameterShocks::Percentages { pct_range } => (pct_range, Some(self.base_value)),
+        };
+        values.iter().map(move |&value| match base {
+            Some(base) => base * (1.0 + value / 100.0),
+            None => value,
+        })
+    }
+
+    pub(super) fn validate_base(
+        &self,
+        baseline: &StatementResult,
+    ) -> finstack_quant_statements::Result<()> {
+        use finstack_quant_statements::Error;
+
+        if matches!(self.shocks, ParameterShocks::Direct { .. }) {
+            return Ok(());
+        }
+        let SensitivityTarget::Cell { node_id, period_id } = &self.target else {
+            return Err(Error::invalid_input(
+                "`pct_range` requires a single forecast cell",
+            ));
+        };
+        let actual = crate::cell_float(baseline, node_id, period_id)
+            .filter(|value| value.is_finite() && *value != 0.0)
+            .ok_or_else(|| Error::invalid_input(format!(
+                "Sensitivity `pct_range` for '{node_id}@{period_id}' requires a finite, nonzero evaluated cell"
+            )))?;
+        // Allow floating-point roundoff in the model, including decimal growth forecasts.
+        if self.base_value == 0.0
+            || (self.base_value - actual).abs() > 8.0 * f64::EPSILON * actual.abs()
+        {
+            return Err(Error::invalid_input(format!(
+                "Sensitivity base_value {} for '{node_id}@{period_id}' does not match evaluated value {actual}",
+                self.base_value
+            )));
+        }
+        Ok(())
+    }
+
     /// Create a single-cell parameter specification.
     ///
     /// # Arguments
@@ -203,8 +236,8 @@ impl ParameterSpec {
     /// * `period_id` - Forecast period whose node input is replaced. The
     ///   replacement is a point override: it does not re-anchor the node's
     ///   forecast in later periods (see [`crate::analysis::run_sensitivity`]).
-    /// * `base_value` - Finite reference value in the node's units used when
-    ///   constructing percentage shocks; the model supplies the chart baseline.
+    /// * `base_value` - Finite reference in the node's units for reporting.
+    ///   The absolute overrides are independent of this value.
     /// * `perturbations` - Non-empty finite absolute input values in the node's
     ///   units (decimal rates for rate nodes, currency amounts for monetary nodes).
     pub fn new(
@@ -219,7 +252,7 @@ impl ParameterSpec {
                 period_id,
             },
             base_value,
-            perturbations,
+            shocks: ParameterShocks::Direct { perturbations },
         }
     }
 
@@ -232,18 +265,14 @@ impl ParameterSpec {
     ///   replaced; execution rejects actual periods. The replacement is a
     ///   point override that does not re-anchor the node's forecast in later
     ///   periods (see [`crate::analysis::run_sensitivity`]).
-    /// * `base_value` - Finite reference input in the node's units, such as a
-    ///   decimal rate or monetary currency amount; each shock multiplies this
-    ///   value by `1 + pct / 100`. The model supplies the chart baseline.
-    /// * `pct_range` - Finite percentage figures, with `10.0` meaning a 10%
-    ///   increase and `-10.0` a 10% decrease; a sensitivity run needs at least
-    ///   one.
+    /// * `base_value` - Finite, nonzero level in the node's units. Each run
+    ///   verifies this against the evaluated cell before applying any shocks.
+    /// * `pct_range` - Nonempty relative percentage moves. A `10.0` shock scales
+    ///   a decimal rate of `0.05` to `0.055` and an amount of `100` to `110`.
     ///
     /// # Errors
     ///
-    /// Returns an invalid-input error when `base_value` or a percentage is
-    /// not finite (`NaN` or infinite), or when a converted shock overflows to
-    /// a non-finite value.
+    /// Rejects a zero base, empty range, non-finite input or overflow.
     pub fn with_percentages(
         node_id: impl Into<String>,
         period_id: PeriodId,
@@ -251,30 +280,23 @@ impl ParameterSpec {
         pct_range: Vec<f64>,
     ) -> finstack_quant_statements::Result<Self> {
         let node_id = node_id.into();
-        if !base_value.is_finite() {
+        if !base_value.is_finite() || base_value == 0.0 {
             return Err(finstack_quant_statements::Error::invalid_input(format!(
-                "Sensitivity base value for '{node_id}@{period_id}' must be finite, got {base_value}"
+                "Sensitivity base value for '{node_id}@{period_id}' must be finite and nonzero, got {base_value}"
             )));
         }
-        let perturbations = pct_range
-            .into_iter()
-            .map(|pct| {
-                let value = base_value * (1.0 + pct / 100.0);
-                if value.is_finite() {
-                    Ok(value)
-                } else {
-                    Err(finstack_quant_statements::Error::invalid_input(format!(
-                        "Sensitivity shock {pct}% of '{node_id}@{period_id}' must be finite"
-                    )))
-                }
-            })
-            .collect::<finstack_quant_statements::Result<_>>()?;
-
-        Ok(Self {
+        let spec = Self {
             target: SensitivityTarget::Cell { node_id, period_id },
             base_value,
-            perturbations,
-        })
+            shocks: ParameterShocks::Percentages { pct_range },
+        };
+        if spec.perturbations().len() == 0 || spec.perturbations().any(|value| !value.is_finite()) {
+            return Err(finstack_quant_statements::Error::invalid_input(format!(
+                "Sensitivity pct_range for '{}' must contain at least one shock and produce finite values",
+                spec.parameter_key()
+            )));
+        }
+        Ok(spec)
     }
 
     /// Create a forecast-path parameter spec applying uniform shocks across all
@@ -299,7 +321,7 @@ impl ParameterSpec {
                 mode,
             },
             base_value: 0.0,
-            perturbations,
+            shocks: ParameterShocks::Direct { perturbations },
         }
     }
 
@@ -311,7 +333,7 @@ impl ParameterSpec {
     ///   (e.g., `"USD-SOFR-3M"` or `"USD-OIS"`).
     /// * `curve_kind` - Whether `curve_id` is a `Forward` or `Discount` curve.
     /// * `shifts_bp` - Non-empty finite parallel shifts in basis points
-    ///   (`100.0` = +100 bp = +1.00%).
+    ///   (`100.0` = +100 bp = one percentage point = +0.01 in decimal rates).
     #[must_use]
     pub fn curve_parallel_bp(
         curve_id: impl Into<String>,
@@ -324,7 +346,9 @@ impl ParameterSpec {
                 curve_kind,
             },
             base_value: 0.0,
-            perturbations: shifts_bp,
+            shocks: ParameterShocks::Direct {
+                perturbations: shifts_bp,
+            },
         }
     }
 }
@@ -650,7 +674,7 @@ mod tests {
             "perturbations": [90.0, 110.0],
         }))
         .expect("absolute");
-        assert_eq!(absolute.perturbations, vec![90.0, 110.0]);
+        assert!(absolute.perturbations().eq([90.0, 110.0]));
         let percent: ParameterSpec = serde_json::from_value(serde_json::json!({
             "target": {"kind": "cell", "node_id": "revenue", "period_id": "2025Q2"},
             "base_value": 100.0,
@@ -664,13 +688,10 @@ mod tests {
             vec![-10.0, 10.0],
         )
         .expect("direct");
-        assert_eq!(percent.perturbations, direct.perturbations);
+        assert!(percent.perturbations().eq(direct.perturbations()));
         let written = serde_json::to_value(&percent).expect("serialize");
-        assert_eq!(
-            written["perturbations"],
-            serde_json::json!(direct.perturbations)
-        );
-        assert!(written.get("pct_range").is_none());
+        assert_eq!(written["pct_range"], serde_json::json!([-10.0, 10.0]));
+        assert!(written.get("perturbations").is_none());
 
         // ForecastPath and CurveParallelBp wire round-trips.
         let path: ParameterSpec = serde_json::from_value(serde_json::json!({
@@ -706,5 +727,17 @@ mod tests {
         assert!(with(serde_json::json!({"perturbations": [1.0], "pct_range": [1.0]})).is_err());
         assert!(with(serde_json::json!({"perturbations": [1.0], "extra": 1})).is_err());
         assert!(with(serde_json::json!({"pct_range": [-10.0]})).is_ok());
+        assert!(with(serde_json::json!({"base_value": 0.0, "pct_range": [10.0]})).is_err());
+        assert!(with(serde_json::json!({"pct_range": []})).is_err());
+        for target in [
+            serde_json::json!({"kind": "forecast_path", "node_id": "revenue", "mode": "multiplicative_pct"}),
+            serde_json::json!({"kind": "curve_parallel_bp", "curve_id": "USD-OIS", "curve_kind": "discount"}),
+        ] {
+            assert!(with(serde_json::json!({"target": target, "pct_range": [10.0]})).is_err());
+        }
+        let mut missing = base;
+        missing.as_object_mut().unwrap().remove("base_value");
+        missing["pct_range"] = serde_json::json!([10.0]);
+        assert!(serde_json::from_value::<ParameterSpec>(missing).is_err());
     }
 }

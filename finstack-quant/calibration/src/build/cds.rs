@@ -177,7 +177,7 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
             entity,
             convention,
             pillar,
-            upfront_pct,
+            upfront_fraction,
             upfront_basis,
             recovery_rate,
             ..
@@ -187,7 +187,7 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
             entity,
             pillar,
             *recovery_rate,
-            Some((*upfront_pct, *upfront_basis)),
+            Some((*upfront_fraction, *upfront_basis)),
         ),
     };
 

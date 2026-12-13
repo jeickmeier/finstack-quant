@@ -7,7 +7,7 @@ use finstack_quant_cashflows::builder::{AmortizationSpec, LevelPaymentResetPolic
 use pyo3::prelude::*;
 
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::money::PyMoney;
+use crate::bindings::core::money::{PyMoney, decimal_to_py, extract_exact_decimal};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::parse_label;
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
@@ -34,6 +34,13 @@ wire_methods!(
     "AmortizationSpec",
     module = "finstack_quant.cashflows.builder._specs.amortization"
 );
+
+fn exact_fraction(value: &Bound<'_, PyAny>) -> PyResult<rust_decimal::Decimal> {
+    extract_exact_decimal(
+        value,
+        "fraction must be a decimal.Decimal, int or decimal string",
+    )
+}
 
 #[pymethods]
 impl PyAmortizationSpec {
@@ -66,20 +73,22 @@ impl PyAmortizationSpec {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.percent_of_original_per_period")]
     #[staticmethod]
-    #[pyo3(text_signature = "(pct)")]
-    fn percent_of_original_per_period(pct: f64) -> Self {
-        Self {
-            inner: AmortizationSpec::PercentOfOriginalPerPeriod { pct },
-        }
+    #[pyo3(text_signature = "(fraction)")]
+    fn percent_of_original_per_period(fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::percent_of_original_per_period(exact_fraction(fraction)?)
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.percent_of_remaining_per_period")]
     #[staticmethod]
-    #[pyo3(text_signature = "(pct)")]
-    fn percent_of_remaining_per_period(pct: f64) -> Self {
-        Self {
-            inner: AmortizationSpec::PercentOfRemainingPerPeriod { pct },
-        }
+    #[pyo3(text_signature = "(fraction)")]
+    fn percent_of_remaining_per_period(fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::percent_of_remaining_per_period(exact_fraction(fraction)?)
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.linear_between")]
@@ -100,6 +109,17 @@ impl PyAmortizationSpec {
     fn custom_principal(items: DateMoneyRows<'_>) -> PyResult<Self> {
         Ok(Self {
             inner: AmortizationSpec::CustomPrincipal {
+                items: extract_dated_flows(items)?,
+            },
+        })
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "AmortizationSpec.sculpted")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(items)")]
+    fn sculpted(items: DateMoneyRows<'_>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AmortizationSpec::Sculpted {
                 items: extract_dated_flows(items)?,
             },
         })
@@ -150,6 +170,11 @@ impl PyAmortizationSpec {
 serde_repr!(PyAmortizationSpec, "AmortizationSpec", enum_fields);
 
 py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cashflows.builder._specs.amortization") |s, py, 'py| {
+    fraction -> PyResult<Option<Bound<'py, PyAny>>> = match s.inner {
+        AmortizationSpec::PercentOfOriginalPerPeriod { fraction }
+        | AmortizationSpec::PercentOfRemainingPerPeriod { fraction } => decimal_to_py(py, fraction).map(Some),
+        _ => Ok(None),
+    };
     schedule -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
         AmortizationSpec::StepRemaining { schedule } => date_money_to_py(py, schedule).map(Some),
         _ => Ok(None),
@@ -161,7 +186,8 @@ py_py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.c
         _ => Ok(None),
     };
     items -> PyResult<Option<DateMoneyRows<'py>>> = match &s.inner {
-        AmortizationSpec::CustomPrincipal { items } => date_money_to_py(py, items).map(Some),
+        AmortizationSpec::CustomPrincipal { items }
+        | AmortizationSpec::Sculpted { items } => date_money_to_py(py, items).map(Some),
         _ => Ok(None),
     };
 });
@@ -175,12 +201,6 @@ py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cash
         | AmortizationSpec::WeightedSchedule { final_notional, .. } => {
             final_notional.map(PyMoney::from_inner)
         }
-        _ => None,
-    };
-
-    pct -> Option<f64> = match s.inner {
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct }
-        | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => Some(pct),
         _ => None,
     };
 
@@ -226,8 +246,7 @@ wire_methods!(
     PyNotional,
     Notional,
     "Notional",
-    module = "finstack_quant.cashflows.builder._specs.amortization",
-    validate
+    module = "finstack_quant.cashflows.builder._specs.amortization"
 );
 
 #[pymethods]
@@ -236,22 +255,21 @@ impl PyNotional {
     #[new]
     #[pyo3(signature = (initial, amort=None), text_signature = "(initial, amort=None)")]
     fn new(initial: PyMoney, amort: Option<PyRef<'_, PyAmortizationSpec>>) -> PyResult<Self> {
-        let inner = Notional {
-            initial: initial.inner,
-            amort: amort.map(|a| a.inner.clone()).unwrap_or_default(),
-        };
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+        Notional::new(
+            initial.inner,
+            amort.map(|a| a.inner.clone()).unwrap_or_default(),
+        )
+        .map(Self::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.par")]
     #[staticmethod]
     #[pyo3(text_signature = "(amount, currency)")]
     fn par(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let inner = Notional::par(amount, extract_currency(currency)?)
-            .map_err(crate::errors::core_to_py)?;
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+        Notional::par(amount, extract_currency(currency)?)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.currency")]

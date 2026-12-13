@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 
 /// Upper bound on stored scalars: every path's states plus the shared time
 /// grids. Checked before the time grid or any path buffer is allocated.
-pub(crate) const MAX_STORED_VALUES: usize = 64_000_000;
+pub(crate) const MAX_STORED_VALUES: usize =
+    finstack_quant_core::math::MAX_WORKSPACE_BYTES / size_of::<f64>();
 
 /// Stochastic process to simulate, with its parameters.
 ///
@@ -231,14 +232,14 @@ pub enum TimeGridSpec {
 }
 
 impl TimeGridSpec {
-    pub(super) fn num_steps(&self) -> usize {
+    pub(in crate::monte_carlo) fn num_steps(&self) -> usize {
         match self {
             Self::Uniform { num_steps, .. } => *num_steps,
             Self::Times { times } => times.len().saturating_sub(1),
         }
     }
 
-    pub(super) fn build(&self) -> Result<TimeGrid> {
+    pub(in crate::monte_carlo) fn build(&self) -> Result<TimeGrid> {
         match self {
             Self::Uniform { expiry, num_steps } => TimeGrid::uniform(*expiry, *num_steps),
             Self::Times { times } => TimeGrid::from_times(times.clone()),

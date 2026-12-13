@@ -108,7 +108,9 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.025 }) // 2.5% per quarter
+        .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(25, 3),
+        }) // 2.5% per quarter
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(None)

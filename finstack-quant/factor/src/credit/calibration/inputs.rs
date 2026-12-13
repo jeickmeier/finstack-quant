@@ -50,6 +50,46 @@ pub struct GenericFactorSeries {
     pub values: Vec<f64>,
 }
 
+impl GenericFactorSeries {
+    /// Align dated generic spreads to the history panel without interpolating or dropping dates.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - Generic factor reference to persist in the calibration.
+    /// * `panel_dates` - Unique spread observation dates in panel order.
+    /// * `observations` - Generic observations in any order, one decimal spread
+    ///   per calendar date (`0.01` represents 100 bp).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if dates are repeated, missing or extra.
+    pub fn from_dated(
+        spec: GenericFactorSpec,
+        panel_dates: &[Date],
+        observations: impl IntoIterator<Item = (Date, f64)>,
+    ) -> finstack_quant_core::Result<Self> {
+        use finstack_quant_core::Error;
+        let mut by_date = BTreeMap::new();
+        for (date, value) in observations {
+            if by_date.insert(date, value).is_some() {
+                return Err(Error::Validation(format!("duplicate generic date {date}")));
+            }
+        }
+        let mut values = Vec::with_capacity(panel_dates.len());
+        for date in panel_dates {
+            values.push(by_date.remove(date).ok_or_else(|| {
+                Error::Validation(format!("generic observation missing for panel date {date}"))
+            })?);
+        }
+        if let Some(date) = by_date.keys().next() {
+            return Err(Error::Validation(format!(
+                "extra generic date {date} outside spread panel"
+            )));
+        }
+        Ok(Self { spec, values })
+    }
+}
+
 /// All inputs the calibrator needs for a single calibration run.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

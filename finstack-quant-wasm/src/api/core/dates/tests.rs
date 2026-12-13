@@ -156,18 +156,11 @@ fn day_count_context_getters_read_the_rust_state() {
         Some("6M")
     );
     assert_eq!(ctx.bus_basis(), Some(252));
-    assert_eq!(
-        ctx.coupon_period().as_deref(),
-        Some(
-            &[
-                finstack_quant_core::dates::days_since_epoch(start),
-                finstack_quant_core::dates::days_since_epoch(end)
-            ][..]
-        )
-    );
     assert_eq!(ctx.end_is_termination_date(), Some(true));
     let back: DayCountContextState =
         serde_json::from_str(&ctx.to_json().expect("json")).expect("parse");
+    // The JS array getter is exercised by the Node round-trip test.
+    assert_eq!(back.get_coupon_period(), Some((start, end)));
     assert_eq!(back, ctx.inner);
 }
 

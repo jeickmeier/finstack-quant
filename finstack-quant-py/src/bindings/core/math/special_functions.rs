@@ -1,5 +1,6 @@
 //! Python bindings for `finstack_quant_core::math::special_functions`.
 
+use crate::bindings::dataframe_utils::real;
 use finstack_quant_core::math::special_functions;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
@@ -9,70 +10,84 @@ use crate::errors::core_to_py;
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "norm_cdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(x)")]
-fn norm_cdf(x: f64) -> PyResult<f64> {
+fn norm_cdf(#[pyo3(from_py_with = real)] x: f64) -> PyResult<f64> {
     special_functions::norm_cdf(x).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "log_norm_cdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(x)")]
-fn log_norm_cdf(x: f64) -> PyResult<f64> {
+fn log_norm_cdf(#[pyo3(from_py_with = real)] x: f64) -> PyResult<f64> {
     special_functions::log_norm_cdf(x).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "norm_pdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(x)")]
-fn norm_pdf(x: f64) -> PyResult<f64> {
+fn norm_pdf(#[pyo3(from_py_with = real)] x: f64) -> PyResult<f64> {
     special_functions::norm_pdf(x).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "norm_cdf_with_params")]
 #[pyfunction]
 #[pyo3(text_signature = "(x, mean, std_dev)")]
-fn norm_cdf_with_params(x: f64, mean: f64, std_dev: f64) -> PyResult<f64> {
+fn norm_cdf_with_params(
+    #[pyo3(from_py_with = real)] x: f64,
+    #[pyo3(from_py_with = real)] mean: f64,
+    #[pyo3(from_py_with = real)] std_dev: f64,
+) -> PyResult<f64> {
     special_functions::norm_cdf_with_params(x, mean, std_dev).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "norm_pdf_with_params")]
 #[pyfunction]
 #[pyo3(text_signature = "(x, mean, std_dev)")]
-fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> PyResult<f64> {
+fn norm_pdf_with_params(
+    #[pyo3(from_py_with = real)] x: f64,
+    #[pyo3(from_py_with = real)] mean: f64,
+    #[pyo3(from_py_with = real)] std_dev: f64,
+) -> PyResult<f64> {
     special_functions::norm_pdf_with_params(x, mean, std_dev).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "standard_normal_inv_cdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(p)")]
-fn standard_normal_inv_cdf(p: f64) -> PyResult<f64> {
+fn standard_normal_inv_cdf(#[pyo3(from_py_with = real)] p: f64) -> PyResult<f64> {
     special_functions::standard_normal_inv_cdf(p).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "erf")]
 #[pyfunction]
 #[pyo3(text_signature = "(x)")]
-fn erf(x: f64) -> PyResult<f64> {
+fn erf(#[pyo3(from_py_with = real)] x: f64) -> PyResult<f64> {
     special_functions::erf(x).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "ln_gamma")]
 #[pyfunction]
 #[pyo3(text_signature = "(x)")]
-fn ln_gamma(x: f64) -> PyResult<f64> {
+fn ln_gamma(#[pyo3(from_py_with = real)] x: f64) -> PyResult<f64> {
     special_functions::ln_gamma(x).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "student_t_cdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(x, df)")]
-fn student_t_cdf(x: f64, df: f64) -> PyResult<f64> {
+fn student_t_cdf(
+    #[pyo3(from_py_with = real)] x: f64,
+    #[pyo3(from_py_with = real)] df: f64,
+) -> PyResult<f64> {
     special_functions::student_t_cdf(x, df).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.special_functions", "student_t_inv_cdf")]
 #[pyfunction]
 #[pyo3(text_signature = "(p, df)")]
-fn student_t_inv_cdf(p: f64, df: f64) -> PyResult<f64> {
+fn student_t_inv_cdf(
+    #[pyo3(from_py_with = real)] p: f64,
+    #[pyo3(from_py_with = real)] df: f64,
+) -> PyResult<f64> {
     special_functions::student_t_inv_cdf(p, df).map_err(core_to_py)
 }
 

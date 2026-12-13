@@ -75,6 +75,24 @@ The crate defines no root `Error`; fallible entry points return
 core cannot express: `matching::FactorMatchError` and
 `credit::decomposition::DecompositionError`.
 
+## Position risk and historical stress
+
+Supply unique position identifiers in source order and a decimal confidence
+strictly between 0.5 and 1. A budget also requires an explicit positive
+utilization threshold. For example, 1.2 flags consumption above 120% of the
+target. Parametric inputs and historical P&Ls must be finite before serialization.
+An exactly zero total has no relative contributions. A nonzero total retains
+its contributions even when quoted in very large currency units. Joined VaR and
+ES tables reject duplicate position IDs on either side of the join.
+
+For a nonempty historical book, both the report and standalone stress require
+at least two observations of tail mass. At 99% confidence with 250 scenarios,
+the worst 2.5 observations contribute. If the third and fourth worst scenarios
+tie at the boundary, their weights are 0.25 each. The report publishes
+`tail_mass = 2.5`, `n_tail_scenarios = 4` and each scenario's `weight`.
+Hosts supply one row per position. The low-level Rust stress kernel accepts
+a flat scenario-major buffer.
+
 ## Credit model
 
 Each issuer spread `S_i` decomposes linearly over a hierarchy of factors:
@@ -226,9 +244,13 @@ in `finstack-quant-portfolio`'s `sensitivity` module
 ## Conventions
 
 - `FactorId` is string-backed and case-sensitive.
-- Covariance entries are annualized (co)variances in each factor's canonical
+- Calibrated covariance entries are annualized (co)variances in each factor's canonical
   bump unit: bp for rates and credit, % for equity/commodity/FX, vol points for
   volatility. `FactorCovarianceMatrix` documents the units contract.
+- A restored `CreditFactorModel` must retain its annual horizon. For a portfolio
+  forecast over a year fraction `t`, `factor_model_at` supplies covariance `t Σ`
+  and records `horizon_years = t` on the matching config. Annual issuer
+  volatilities stay unchanged. The portfolio engine scales their variances by `t` once.
 - Credit callers pass decimal spreads; internals and `Σ` are bp. DTS weights
   bucket factors; position exposure is `β × CS01`.
 - `decompose_period` is algebraic differencing; it does not enforce `1e-10`.

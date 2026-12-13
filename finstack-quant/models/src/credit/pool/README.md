@@ -15,6 +15,12 @@ The serializable spec tags are unchanged. Deal-type presets are intentionally
 absent: valuations reads the v1 structured-credit assumptions registry and
 constructs explicit specs with the constructors in this module.
 
+Both specs validate the underlying curve in `build()`. A deterministic curve
+returns `Ok(None)` and a stochastic model returns `Ok(Some(model))`. Propagate
+errors from `conditional_mdr`, `conditional_smm` and `sample_smm` when a curve
+cannot supply a rate for the requested month. Factor-correlated curves start at
+month one. A zero rate remains a valid observation.
+
 ```rust
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_models::credit::pool::{
@@ -32,6 +38,12 @@ let default = StochasticDefaultSpec::factor_correlated(
     0.3,
 );
 let correlation = CorrelationStructure::flat(0.20, -0.15)?;
-# let _ = (prepay, default, correlation);
+if let Some(model) = prepay.build()? {
+    assert!(model.conditional_smm(1, &[0.0], 0.05, 1.0)? > 0.0);
+}
+if let Some(model) = default.build()? {
+    assert!(model.conditional_mdr(1, &[0.0])? > 0.0);
+}
+# let _ = correlation;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

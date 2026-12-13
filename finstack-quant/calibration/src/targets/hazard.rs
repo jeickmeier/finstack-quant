@@ -517,7 +517,9 @@ impl BootstrapTarget for HazardCurveTarget {
     fn quote_value(&self, quote: &Self::Quote) -> Option<f64> {
         Some(match quote.source.quote.as_ref() {
             CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
-            CdsQuote::CdsUpfront { upfront_pct, .. } => *upfront_pct,
+            CdsQuote::CdsUpfront {
+                upfront_fraction, ..
+            } => *upfront_fraction,
         })
     }
 
@@ -703,7 +705,9 @@ impl GlobalSolveTarget for HazardCurveTarget {
     fn quote_value(&self, quote: &Self::Quote) -> Option<f64> {
         Some(match quote.source.quote.as_ref() {
             CdsQuote::CdsParSpread { spread_bp, .. } => *spread_bp,
-            CdsQuote::CdsUpfront { upfront_pct, .. } => *upfront_pct,
+            CdsQuote::CdsUpfront {
+                upfront_fraction, ..
+            } => *upfront_fraction,
         })
     }
 

@@ -100,7 +100,7 @@ impl CliquetOptionMcPricer {
         // else the strike-set level, else (fresh trade) the current spot.
         let sim_anchor = anchor.or(inst.initial_level).unwrap_or(initial_spot);
 
-        let future_resets: Vec<Date> = inst.reset_dates[n_past..].to_vec();
+        let future_resets = &inst.reset_dates[n_past..];
 
         // All periods observed: the payoff is fully determined; discount the
         // known cashflow from the contract expiry.
@@ -127,47 +127,23 @@ impl CliquetOptionMcPricer {
             ));
         }
 
-        // Safe: future_resets is non-empty (checked above).
-        let final_date = *future_resets.last().unwrap_or(&inst.expiry);
-        let t = inst
-            .day_count
-            .year_fraction(as_of, final_date, DayCountContext::default())?;
-        if t <= 0.0 {
-            return Ok((Money::from((0_i64, inst.notional.currency())), None));
-        }
-
         let div_yield = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
             curves,
             inst.div_yield_id.as_ref(),
         )?;
 
-        // Period boundaries for the forward-vol/rate bootstrap: the remaining
-        // reset dates plus the final maturity so the process covers the whole
-        // horizon. Pairs carry (model_time, date) so the bootstrap can sample
-        // the vol surface on the instrument clock while taking discount
-        // factors from exact curve dates (two-clock convention).
-        let mut check_points: Vec<(f64, Date)> = future_resets
+        // Bootstrap, simulation and payoff use the same ordered reset knots.
+        // A future date mapped onto zero or an earlier knot fails admission.
+        let check_points = future_resets
             .iter()
-            .map(|&d| {
-                Ok((
-                    inst.day_count
-                        .year_fraction(as_of, d, DayCountContext::default())?,
-                    d,
-                ))
+            .map(|&date| {
+                let t = inst
+                    .day_count
+                    .year_fraction(as_of, date, DayCountContext::default())?;
+                Ok((t, date))
             })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|&(t, _)| t > 0.0)
-            .collect();
-        check_points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        check_points.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-10);
-        if let Some(&(last, _)) = check_points.last() {
-            if last < t - 1e-6 {
-                check_points.push((t, final_date));
-            }
-        } else {
-            check_points.push((t, final_date));
-        }
+            .collect::<Result<Vec<_>>>()?;
+        let reset_times: Vec<_> = check_points.iter().map(|&(t, _)| t).collect();
 
         let process = crate::piecewise_gbm::bootstrap_forward_gbm(
             disc_curve.as_ref(),
@@ -183,44 +159,20 @@ impl CliquetOptionMcPricer {
             &format!("CliquetOption {}", inst.id),
         )?;
 
-        // Payoff reset times: the remaining (future) reset dates only.
-        //
-        // Past reset dates (including a strike-set reset at the contract
-        // start, W-36) were already consumed by the deterministic seasoned
-        // evaluation above; the payoff anchors its first simulated period to
-        // `sim_anchor`. The `t > 0` filter is kept as a guard so the payoff
-        // schedule stays consistent with `check_points` and the grid.
-        let reset_times: Vec<f64> = future_resets
-            .iter()
-            .map(|&date| {
-                inst.day_count
-                    .year_fraction(as_of, date, DayCountContext::default())
-            })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|&t| t > 0.0)
-            .collect();
-
         let merged_cfg =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
 
         // PiecewiseExactGbm is exact across each constant-parameter checkpoint
         // interval and CliquetCallPayoff observes only at reset_times, so
         // stepping directly across `[0, check_points...]` reproduces the exact
         // joint reset distribution without unobserved daily sub-steps.
-        let mut grid_times = Vec::with_capacity(check_points.len() + 1);
-        grid_times.push(0.0);
-        grid_times.extend(check_points.iter().map(|&(cp_t, _)| cp_t));
-        for &rt in &reset_times {
-            if !grid_times.iter().any(|&gt| gt.to_bits() == rt.to_bits()) {
-                grid_times.push(rt);
-            }
-        }
-        grid_times.sort_by(f64::total_cmp);
-        grid_times.dedup_by(|a, b| a.to_bits() == b.to_bits());
+        let grid_times = std::iter::once(0.0)
+            .chain(reset_times.iter().copied())
+            .collect();
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
 
         // Build payoff (consumes reset_times via move). The first simulated
@@ -248,7 +200,6 @@ impl CliquetOptionMcPricer {
         let result = crate::piecewise_gbm::PiecewiseGbmMc {
             config: &merged_cfg,
             overrides: &inst.instrument_pricing_overrides,
-            instrument_id: &inst.id,
             time_grid,
             process: &process,
             initial_spot,
@@ -406,6 +357,31 @@ mod tests {
         assert!(
             err.to_string().contains("global_floor"),
             "error must name the field: {err}"
+        );
+    }
+
+    #[test]
+    fn live_zero_cap_preserves_absolute_uncertainty_on_json_round_trip() {
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let as_of = date(2024, 1, 1);
+        let mut option = live_option();
+        option.global_cap = 0.0;
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+        let result = CliquetOptionMcPricer::new()
+            .price_dyn(&option, &market(as_of), as_of)
+            .expect("live cliquet with zero cap and floor");
+        let wire = serde_json::to_string(&result).expect("serialize zero price");
+        let restored: ValuationResult =
+            serde_json::from_str(&wire).expect("restore numeric diagnostics");
+        assert_eq!(restored.value.amount(), 0.0);
+        for id in ["mc_stderr", "mc_ci_95_low", "mc_ci_95_high"] {
+            assert_eq!(restored.measures.get(&MetricId::custom(id)), Some(&0.0));
+        }
+        assert!(
+            !restored
+                .measures
+                .contains_key(&MetricId::custom("mc_relative_stderr"))
         );
     }
 
@@ -779,6 +755,48 @@ mod tests {
             pv_without.amount()
         );
     }
+    #[test]
+    fn future_resets_must_bind_to_distinct_positive_model_times() {
+        let as_of = date(2024, 1, 30);
+        let market = market(as_of);
+        let mut option = live_option();
+        option.day_count = finstack_quant_core::dates::DayCount::ThirtyE360;
+        for dates in [
+            vec![date(2024, 1, 31), option.expiry],
+            vec![date(2024, 3, 30), date(2024, 3, 31), option.expiry],
+        ] {
+            option.reset_dates = dates;
+            assert!(
+                CliquetOptionMcPricer::default()
+                    .price_internal(&option, &market, as_of)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_run_checks_precision_only_after_using_the_entire_budget() {
+        let as_of = date(2024, 1, 1);
+        let market = market(as_of);
+        let mut option = live_option();
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(5_100);
+        let pricer = CliquetOptionMcPricer::default();
+        let baseline = pricer.price_internal(&option, &market, as_of).unwrap();
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_target_ci_half_width = Some(f64::MAX);
+        let (pv, estimate) = pricer.price_internal(&option, &market, as_of).unwrap();
+        assert_eq!(pv, baseline.0);
+        assert_eq!(estimate.unwrap().num_paths, 5_100);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_target_ci_half_width = Some(f64::MIN_POSITIVE);
+        let err = pricer.price_internal(&option, &market, as_of).unwrap_err();
+        assert!(err.to_string().contains("fixed budget of 5100"));
+    }
+
     #[test]
     fn registry_result_reports_monte_carlo_uncertainty() {
         let as_of = date(2024, 1, 1);

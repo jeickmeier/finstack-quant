@@ -203,14 +203,14 @@ class EnhancedMonteCarloResult(_FactoryOnly):
         """
         ...
     @property
-    def pv_std_error(self) -> float:
+    def pv_std_error(self) -> float | None:
         """
         Standard error of the mean present value, in currency units.
 
         Returns
         -------
-        float
-            The standard error.
+        float or None
+            Standard error in the estimate currency, or None when unavailable.
 
         Notes
         -----
@@ -218,14 +218,14 @@ class EnhancedMonteCarloResult(_FactoryOnly):
         """
         ...
     @property
-    def pv_ci_95(self) -> tuple[Money, Money]:
+    def pv_ci_95(self) -> tuple[Money, Money] | None:
         """
         95% confidence interval of the mean present value.
 
         Returns
         -------
-        tuple[Money, Money]
-            Lower and upper bounds.
+        tuple[Money, Money] or None
+            Lower and upper bounds, or None when no confidence interval is available.
 
         Notes
         -----
@@ -278,14 +278,14 @@ class EnhancedMonteCarloResult(_FactoryOnly):
         """
         ...
     @property
-    def draw_option_cost_std_error(self) -> float:
+    def draw_option_cost_std_error(self) -> float | None:
         """
         Standard error of the mean draw option cost, in currency units.
 
         Returns
         -------
-        float
-            The standard error.
+        float or None
+            Standard error in the estimate currency, or None when unavailable.
 
         Notes
         -----
@@ -293,14 +293,14 @@ class EnhancedMonteCarloResult(_FactoryOnly):
         """
         ...
     @property
-    def draw_option_cost_ci_95(self) -> tuple[Money, Money]:
+    def draw_option_cost_ci_95(self) -> tuple[Money, Money] | None:
         """
         95% confidence interval of the mean draw option cost.
 
         Returns
         -------
-        tuple[Money, Money]
-            Lower and upper bounds.
+        tuple[Money, Money] or None
+            Lower and upper bounds, or None when no confidence interval is available.
 
         Notes
         -----

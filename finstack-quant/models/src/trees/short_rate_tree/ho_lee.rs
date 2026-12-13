@@ -3,7 +3,6 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 
 use super::{ShortRateTree, TreeCalibrationResult};
-use crate::trees::tree_framework::{tree_df, tree_rate_from_df};
 
 impl ShortRateTree {
     /// Calibrate Ho-Lee model parameters.
@@ -44,7 +43,7 @@ impl ShortRateTree {
         let step_move = sigma * dt.sqrt();
 
         let t1 = self.time_steps[1];
-        let r0 = tree_rate_from_df(comp, target_dfs[1], t1);
+        let r0 = comp.rate_from_df(target_dfs[1], t1)?;
         rates[0] = vec![r0];
 
         let mut curr_q = vec![0.0_f64; steps + 2];
@@ -61,7 +60,7 @@ impl ShortRateTree {
 
             for (i, &current_rate) in rates[step].iter().enumerate() {
                 let q = curr_q[i];
-                let df = tree_df(comp, current_rate, dt);
+                let df = comp.df_from_rate(current_rate, dt)?;
                 if !(MIN_NODE_DISCOUNT_FACTOR..=MAX_NODE_DISCOUNT_FACTOR).contains(&df) {
                     return Err(Error::Validation(format!(
                         "Ho-Lee calibration produced a pathologically extreme \
@@ -98,7 +97,7 @@ impl ShortRateTree {
                 let (p_model_base, p_model_base_cont) = if comp == Compounding::Continuous {
                     let mut acc = 0.0;
                     for (j, &q_next) in next_slice.iter().enumerate() {
-                        acc += q_next * (-next_rates[j] * dt).exp();
+                        acc += q_next * comp.df_from_rate(next_rates[j], dt)?;
                     }
                     (acc, acc)
                 } else {
@@ -106,8 +105,8 @@ impl ShortRateTree {
                     let mut p_cont = 0.0;
                     for (j, &q_next) in next_slice.iter().enumerate() {
                         let r_base = next_rates[j];
-                        p_base += q_next * tree_df(comp, r_base, dt);
-                        p_cont += q_next * (-r_base * dt).exp();
+                        p_base += q_next * comp.df_from_rate(r_base, dt)?;
+                        p_cont += q_next * Compounding::Continuous.df_from_rate(r_base, dt)?;
                     }
                     (p_base, p_cont)
                 };
@@ -123,24 +122,17 @@ impl ShortRateTree {
                     if comp == Compounding::Continuous {
                         theta_cont
                     } else {
-                        let objective = |theta: f64| -> f64 {
+                        let objective = |theta: f64| -> Result<f64> {
                             let mut p_model = 0.0;
                             for (j, &q_next) in next_slice.iter().enumerate() {
-                                p_model += q_next * tree_df(comp, next_rates[j] + theta, dt);
+                                p_model += q_next * comp.df_from_rate(next_rates[j] + theta, dt)?;
                             }
-                            p_model - p_target
+                            Ok(p_model - p_target)
                         };
                         let bound = 10.0_f64.max(theta_cont.abs() * 10.0);
                         let half_width = (0.1 * theta_cont.abs()).max(0.01);
                         match BrentSolver::new(1e-12, 100).and_then(|solver| {
-                            solver.solve(
-                                |t| Ok(objective(t)),
-                                theta_cont,
-                                -bound,
-                                bound,
-                                half_width,
-                                20,
-                            )
+                            solver.solve(objective, theta_cont, -bound, bound, half_width, 20)
                         }) {
                             Ok(t) => t,
                             Err(e) => {
@@ -172,7 +164,7 @@ impl ShortRateTree {
 
         // Check terminal row discount factors against the pathological window.
         for (node, &rate) in rates[steps].iter().enumerate() {
-            let node_df = tree_df(comp, rate, dt);
+            let node_df = comp.df_from_rate(rate, dt)?;
             if !(MIN_NODE_DISCOUNT_FACTOR..=MAX_NODE_DISCOUNT_FACTOR).contains(&node_df) {
                 return Err(Error::Validation(format!(
                     "Ho-Lee calibration produced a pathologically extreme \

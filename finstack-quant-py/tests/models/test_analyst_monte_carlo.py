@@ -38,6 +38,18 @@ def _gbm_spot_paths(num_steps: int, num_paths: int, seed: int) -> np.ndarray:
     return np.asarray(summary.values).reshape(summary.num_simulated_paths, len(summary.times))
 
 
+def test_simulation_integer_controls_reject_boolean_counts_and_seeds() -> None:
+    for factory in (EuropeanPricer, PathDependentPricer):
+        for flag in (True, False, np.bool_(True), np.bool_(False)):
+            with pytest.raises(TypeError, match="integer"):
+                factory(num_paths=flag)
+            with pytest.raises(TypeError, match="integer"):
+                factory(seed=flag)
+        assert factory(num_paths=None, seed=None).seed == factory().seed
+        pricer = factory(num_paths=np.int64(16), seed=np.uint64(7))
+        assert (pricer.num_paths, pricer.seed) == (16, 7)
+
+
 def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
     """Both runtime paths return the same estimate, interval, and sample counts."""
     estimates = [
@@ -51,7 +63,7 @@ def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
                 "time_to_expiry": 1.0,
                 "option_type": "call",
             },
-            num_steps=1,
+            time_grid={"type": "uniform", "expiry": 1.0, "num_steps": 1},
         )
         for parallel in (False, True, False)
     ]
@@ -100,7 +112,19 @@ def test_maturity_only_lsmc_counts_pairs_and_uses_pair_mean_standard_error() -> 
     results = []
     for antithetic, count, payoffs in ((True, pairs, paired_payoffs), (False, 2 * pairs, plain_payoffs)):
         result = (
-            LsmcPricer(num_paths=count, seed=seed, use_parallel=False, num_steps=1, antithetic=antithetic)
+            LsmcPricer({
+                "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 1},
+                "exercise_at_start": False,
+                "training_paths": 2,
+                "num_paths": count,
+                "seed": str(seed),
+                "antithetic": antithetic,
+                "use_parallel": False,
+                "basis_degree": 2,
+                "rank_tolerance": 1e-10,
+                "max_iterations": 100,
+                "currency": "USD",
+            })
             .price_american({
                 "spot": spot,
                 "strike": strike,
@@ -206,7 +230,7 @@ def test_nested_barrier_monitoring_on_identical_paths_has_pathwise_order() -> No
 
 
 def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
-    """Arithmetic TW is approximate; one terminal fixing reduces exactly to BS."""
+    """One terminal fixing reduces to Black–Scholes under either averaging law."""
     call = {
         "spot": 100.0,
         "strike": 100.0,
@@ -217,10 +241,32 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
         "option_type": "call",
     }
     vanilla = bs_price(call)
+
+    def analytic(times: list[float], averaging: str) -> float:
+        return asian_option_price({
+            "strike": 100.0,
+            "option_type": "call",
+            "averaging": averaging,
+            "volatility": 0.2,
+            "payment_time": 1.0,
+            "payment_df": math.exp(-0.05),
+            "observed_fixings": [],
+            "projected_fixings": [{"time": t, "forward": 100 * math.exp(0.05 * t)} for t in times],
+        })
+
     for convention in ("arithmetic", "geometric"):
-        assert asian_option_price(call, 1, convention) == pytest.approx(vanilla, abs=1e-12)
-    european = EuropeanPricer(4096, 17, False).price_gbm(call, num_steps=1)
-    asian = PathDependentPricer(4096, 17, False, False).price_asian(call, num_steps=1)
+        assert analytic([1.0], convention) == pytest.approx(vanilla, abs=1e-12)
+    time_grid = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
+    european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid)
+    asian = PathDependentPricer(4096, 17, False, False).price_asian(
+        call,
+        {
+            "time_grid": time_grid,
+            "averaging": "arithmetic",
+            "fixings": [{"step": 1, "multiplier": 1.0}],
+            "history": [],
+        },
+    )
     # The two payoff reducers sum in different orders, so their sample mean and
     # variance may differ by a few ulps; Money keeps each mean's shortest
     # round-trip text instead of rounding both to 15 significant digits.
@@ -232,12 +278,12 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
     arithmetic = math.exp(-0.05) * np.maximum(fixings.mean(axis=1) - 100, 0)
     geometric = math.exp(-0.05) * np.maximum(np.exp(np.log(fixings).mean(axis=1)) - 100, 0)
     assert np.all(arithmetic + 1e-12 >= geometric)
-    exact_geometric = asian_option_price(call, 12, "geometric")
+    exact_geometric = analytic([i / 12 for i in range(1, 13)], "geometric")
     geometric_se = geometric.std(ddof=1) / math.sqrt(len(paths))
     assert abs(geometric.mean() - exact_geometric) < 4 * geometric_se
 
 
-def test_lsmc_holdout_seed_is_independent_and_replayable() -> None:
+def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     """Two-pass pricing rejects reuse of training shocks and replays held-out runs."""
     put = {
         "spot": 100.0,
@@ -248,12 +294,31 @@ def test_lsmc_holdout_seed_is_independent_and_replayable() -> None:
         "time_to_expiry": 1.0,
         "option_type": "put",
     }
-    pricer = LsmcPricer(2048, 17, False, 20, "polynomial", 3, True)
-    with pytest.raises(ValueError, match="pricing_seed"):
-        pricer.price_american_unbiased(put, pricing_seed=17)
-    result = pricer.price_american_unbiased(put, pricing_seed=1017)
+    pricer = LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 20},
+        "exercise_at_start": True,
+        "training_paths": 2048,
+        "num_paths": 2048,
+        "seed": "17",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": 3,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    })
+    for flag in (True, np.bool_(False)):
+        with pytest.raises(TypeError, match="integer"):
+            pricer.price_american_unbiased(put, pricing_start=flag)
+    with pytest.raises(ValueError, match="pricing_start"):
+        pricer.price_american_unbiased(put, pricing_start=17)
+    result = pricer.price_american_unbiased(put, pricing_start=4096)
+    assert result.training_groups == 2048
+    assert result.training_simulated_paths == 4096
+    assert result.pricing_start == 4096
+    assert pricer.price_american(put).pricing_start == 2048
     first = result.estimate
-    second = pricer.price_american_unbiased(put, pricing_seed=1017).estimate
+    second = pricer.price_american_unbiased(put, pricing_start=4096).estimate
     assert first.mean.amount == second.mean.amount
     assert first.stderr == second.stderr
     assert first.num_paths == 2048
@@ -261,15 +326,43 @@ def test_lsmc_holdout_seed_is_independent_and_replayable() -> None:
     points = result.exercise_boundary
     assert type(result).from_json(result.to_json()).to_json() == result.to_json()
     point = points[0]
+    assert not point.continue_only
+    assert point.itm_groups <= point.itm_paths <= 2 * point.itm_groups
+    assert len(point.column_scales) == len(point.continuation_coeffs) == result.basis_degree + 1
+    assert point.rank_ratio is not None
+    assert point.rank_ratio > result.rank_tolerance
     assert type(point).from_json(point.to_json()).to_json() == point.to_json()
+    malformed = json.loads(result.to_json())
+    invalid_point = malformed["exercise_boundary"][0]
+    invalid_point["continuation_coeffs"] = []
+    with pytest.raises(ValueError, match="LSMC"):
+        type(point).from_json(json.dumps(invalid_point))
+    with pytest.raises(ValueError, match="LSMC"):
+        type(result).from_json(json.dumps(malformed))
+    malformed = json.loads(result.to_json())
+    malformed["exercise_boundary"][0]["rank_ratio"] = result.rank_tolerance
+    with pytest.raises(ValueError, match="LSMC"):
+        type(result).from_json(json.dumps(malformed))
+    for key, value in (("std_dev", 0.0), ("stderr", 1e-200)):
+        malformed = json.loads(result.to_json())
+        malformed["estimate"][key] = value
+        with pytest.raises(ValueError, match="standard error"):
+            type(result).from_json(json.dumps(malformed))
     assert [point.step for point in points] == list(range(1, 20))
     assert all(point.itm_paths >= point.exercised_paths for point in points)
     assert all(point.critical_spot is None or 0 < point.critical_spot < put["strike"] for point in points)
     # The independent pricing sample cannot alter the training diagnostics.
-    same_policy = pricer.price_american_unbiased(put, pricing_seed=2017).exercise_boundary
+    same_policy = pricer.price_american_unbiased(put, pricing_start=8192).exercise_boundary
     assert [point.critical_spot for point in same_policy] == [point.critical_spot for point in points]
     assert 0 < first.mean.amount < 100
     assert math.isfinite(first.stderr)
     assert first.stderr > 0
-    # No requirement that a fitted policy's finite-sample price exceeds BS,
-    # or that a held-out realization is below its in-sample realization.
+
+    deterministic = pricer.price_american({**put, "volatility": 0.0, "rate": 0.0, "spot": 80.0})
+    assert deterministic.deterministic_step == 20
+    assert not deterministic.exercised_at_start
+    assert deterministic.training_groups == deterministic.estimate.num_paths == 0
+    assert deterministic.pricing_start is None
+    assert deterministic.estimate.stderr is None
+    restored = type(deterministic).from_json(deterministic.to_json())
+    assert restored.deterministic_step == 20

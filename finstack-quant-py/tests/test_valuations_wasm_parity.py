@@ -17,6 +17,7 @@ Regenerate the golden after an intended change with::
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal, localcontext
 import json
 import math
 import os
@@ -451,7 +452,7 @@ def build_cases() -> dict[str, Any]:
     deal = sc_cases._clo()
     sc_market = sc_cases._market()
     close = sc_cases.CLOSE.isoformat()
-    stochastic = deal.enable_stochastic()
+    stochastic = deal.enable_stochastic("per_name")
     # The stochastic pricer reads the capital structure junior-first.
     junior_first = json.loads(stochastic.to_json())
     junior_first["instrument"]["spec"]["tranches"]["tranches"].reverse()
@@ -524,6 +525,8 @@ def build_cases() -> dict[str, Any]:
         "config": _json(config),
         "clean_price_pct": merton_result.clean_price_pct,
         "expected_loss": merton_result.expected_loss,
+        "expected_shortfall_95": merton_result.expected_shortfall_95,
+        "path_pv_dispersion_fraction": merton_result.path_pv_dispersion_fraction,
         "num_paths": merton_result.num_paths,
         "default_rate": merton_result.path_statistics.default_rate,
         "calibrated_config": json.loads(
@@ -580,7 +583,7 @@ def build_cases() -> dict[str, Any]:
             _json(ins.PikMode.cash()),
             _json(ins.PikMode.pik()),
             _json(ins.PikMode.split(0.6, 0.4)),
-            _json(ins.PikMode.toggle()),
+            _json(ins.PikMode.toggle(0.08, 0.10)),
         ],
         "pik_schedule_uniform": _json(ins.PikSchedule.uniform(ins.PikMode.pik())),
         "pik_schedule_stepped": _json(stepped),
@@ -708,7 +711,11 @@ def _assert_close(actual: Any, expected: Any, path: str) -> None:
         for index, value in enumerate(expected):
             _assert_close(actual[index], value, f"{path}[{index}]")
     elif isinstance(expected, float) and isinstance(actual, (int, float)) and not isinstance(actual, bool):
-        assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=1e-12), f"{path}: {actual} != {expected}"
+        # Recovery01 subtracts two repriced PVs. Allow a few ULPs of those
+        # multimillion-dollar PVs, not just of their much smaller difference.
+        recovery01 = path.startswith("golden.default_risk.cases.") and path.endswith(".recovery01")
+        abs_tol = 1e-8 if recovery01 else 1e-12
+        assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=abs_tol), f"{path}: {actual} != {expected}"
     else:
         assert actual == expected, path
 
@@ -718,6 +725,17 @@ def test_cross_host_comparison_accepts_roundoff_inside_json() -> None:
     expected = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570502]]}'
     actual = '{"id":"USD-OIS","knot_points":[[5.016438356164383,0.8002608829570532]]}'
     _assert_close(actual, expected, "golden.credit.market")
+
+
+def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
+    # Linux CI and the macOS golden differ by one ULP of the $1m bond notional.
+    actual, expected = 116.27898572722904, 116.27898572711263
+    path = "golden.default_risk.cases.Bond.recovery01"
+    _assert_close(actual, expected, path)
+    with pytest.raises(AssertionError, match="recovery01"):
+        _assert_close(expected + 1e-6, expected, path)
+    with pytest.raises(AssertionError, match="jump_to_default"):
+        _assert_close(actual, expected, "golden.default_risk.cases.Bond.jump_to_default")
 
 
 @pytest.mark.parametrize(
@@ -736,8 +754,47 @@ def test_cross_host_comparison_rejects_json_mismatches(actual: str) -> None:
         _assert_close(actual, expected, "golden.credit.market")
 
 
+def test_quarterly_pool_cashflows_match_decimal_survival() -> None:
+    """Check the interest-only pool independently of the shared host fixture."""
+    simulation = sc_cases._clo().run_simulation(sc_cases._market(), sc_cases.CLOSE)
+    periods = _json(simulation.diagnostics)["periods"]
+    assert len(periods) == 16
+    with localcontext() as ctx:
+        ctx.prec = 60
+        # Annual CDR 2%, CPR 10%. Prepayments apply only to surviving balances.
+        credit_survival = Decimal("0.98") ** Decimal("0.25")
+        prepay_survival = Decimal("0.90") ** Decimal("0.25")
+        balance = Decimal("100000000")
+        for period in periods:
+            surviving = balance * credit_survival
+            defaults = balance - surviving
+            balance = surviving * prepay_survival
+            prepaid = surviving - balance
+            assert abs(Decimal(period["defaults"]["amount"]) - defaults) < Decimal("1e-9")
+            assert abs(Decimal(period["principal_collections"]["amount"]) - prepaid) < Decimal("5e-8")
+            assert abs(Decimal(period["pool_balance"]["amount"]) - balance) < Decimal("1e-7")
+
+
 def test_python_matches_the_cross_host_golden() -> None:
     cases = build_cases()
+
+    # Independent two-outcome calculation for the terminal-default PIK fixture.
+    # The USNY holiday rolls redemption to Jan 16, but coupons accrue on 30/360.
+    merton = cases["merton"]
+    days = (datetime.date(2029, 1, 16) - datetime.date(2024, 1, 15)).days
+    discount = math.exp(-0.04 * days / 365)
+    survivor = 1.04**10 * discount
+    recovery = 0.40 * 1.04**9 * discount
+    loss = survivor - recovery
+    default_rate = merton["default_rate"]
+    legs = 2 * merton["num_paths"]
+    assert default_rate > 0.05  # The entire 5% tail consists of defaults.
+    assert merton["clean_price_pct"] == pytest.approx(100 * (survivor - default_rate * loss), abs=1e-12)
+    assert merton["expected_loss"] == pytest.approx(default_rate * loss / survivor, abs=1e-14)
+    assert merton["expected_shortfall_95"] == pytest.approx(loss, abs=1e-14)
+    spread = loss * math.sqrt(default_rate * (1 - default_rate) * legs / (legs - 1))
+    assert merton["path_pv_dispersion_fraction"] == pytest.approx(spread, abs=1e-14)
+
     if os.environ.get("UPDATE_VALUATIONS_PARITY_GOLDEN") == "1":
         GOLDEN.write_text(json.dumps(cases, indent=2) + "\n")
     _assert_close(cases, json.loads(GOLDEN.read_text()), "golden")

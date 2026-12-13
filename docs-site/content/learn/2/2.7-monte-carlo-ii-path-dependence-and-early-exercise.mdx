@@ -22,7 +22,7 @@ Your deliverable is an exotic-pricing comparison with one contract identity, one
 
 For positive observed prices $S_{t_1},\ldots,S_{t_m}$, define the arithmetic average $A=m^{-1}\sum S_{t_i}$ and geometric average $G=(\prod S_{t_i})^{1/m}$. An Asian call pays $(A-K)^+$ or $(G-K)^+$. Specify whether $t_0$ is included. Since $A\geq G$, the arithmetic call dominates the geometric call on each matched path. It need not dominate a terminal vanilla call path by path.
 
-Under GBM, the geometric average has an analytical distribution, giving the [Kemna–Vorst benchmark](/references.html#kemna-vorst-1990). The arithmetic `asian_option_price` route uses [Turnbull–Wakeman](/references.html#turnbull-wakeman-1991), an approximation. Treating that value as an exact arithmetic benchmark confuses approximation error with sampling noise. With one terminal fixing, both averages become the same terminal price, so both reduce exactly to the corresponding vanilla contract.
+Under GBM, the geometric average has an analytical distribution, giving the [Kemna–Vorst benchmark](/references.html#kemna-vorst-1990). The arithmetic `asian_option_price` route uses the two-moment lognormal approximation in [Turnbull–Wakeman](/references.html#turnbull-wakeman-1991). Treating that value as an exact arithmetic benchmark confuses approximation error with sampling noise. With one terminal fixing, both averages become the same terminal price, so both reduce exactly to the corresponding vanilla contract.
 
 A geometric Asian can be a control variate for an arithmetic Asian: subtract a fitted multiple of its simulated deviation from its known expectation. This works because the two payoffs are strongly related. The displayed Python workflow does not expose an automatic injectable control-variate engine; the exact geometric value is used to audit captured-path arithmetic.
 
@@ -50,7 +50,9 @@ For a Bermudan swaption, the state process is an interest-rate model and exercis
 
 ### 1. Reconcile Asian contracts before comparing methods
 
-The visible setup supports the independent lesson run. The proof then checks the one-fixing identity, matches monthly observation dates excluding time zero, verifies arithmetic-versus-geometric dominance and compares the geometric sample mean with its analytical value within four SE. It prints the arithmetic approximation separately.
+Use the simulation grid’s exact fixing times $t_i$ in years, excluding time zero. There are no prior observations. Under flat carry each projected fixing has forward $F_i=S_0 e^{(r-q)t_i}$. The payment factor $D=e^{-rT}$ discounts the payoff once at maturity.
+
+Check both one-fixing formulas against the European price. Then compare twelve monthly observations on the same paths, verify arithmetic-call dominance and check the geometric mean price against its exact formula within four standard errors.
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="path-payoff-imports" role="build" */}
 ```python exec id=path-payoff-imports role=build
@@ -70,19 +72,6 @@ import numpy as np
 from finstack_quant.models import asian_option_price
 from finstack_quant.models.monte_carlo import simulate_paths
 
-
-def gbm_spot_paths(num_steps, num_paths, seed):
-    """Exact GBM spot paths (S0=100, r=5%, q=0, vol=20%, T=1) as a paths-by-times array."""
-    summary = simulate_paths({
-        "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.20},
-        "initial_state": [100.0],
-        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
-        "num_paths": num_paths,
-        "seed": str(seed),
-    })
-    return summary.to_numpy()[:, :, 0]
-
-
 call = {
     "spot": 100.0,
     "strike": 100.0,
@@ -92,36 +81,89 @@ call = {
     "time_to_expiry": 1.0,
     "option_type": "call",
 }
+payment_time = call["time_to_expiry"]
+payment_df = math.exp(-call["rate"] * payment_time)
+carry = call["rate"] - call["dividend_yield"]
+
+
+def asian_terms(times, averaging):
+    return {
+        "strike": call["strike"],
+        "option_type": call["option_type"],
+        "averaging": averaging,
+        "volatility": call["volatility"],
+        "payment_time": payment_time,
+        "payment_df": payment_df,
+        "observed_fixings": [],
+        "projected_fixings": [
+            {"time": t, "forward": call["spot"] * math.exp(carry * t)} for t in times
+        ],
+    }
+
+
+def gbm_spot_paths(num_steps, num_paths, seed):
+    """Return paths including spot and the exact future observation times in years."""
+    summary = simulate_paths({
+        "process": {
+            "type": "gbm",
+            "r": call["rate"],
+            "q": call["dividend_yield"],
+            "sigma": call["volatility"],
+        },
+        "initial_state": [call["spot"]],
+        "time_grid": {"type": "uniform", "expiry": payment_time, "num_steps": num_steps},
+        "num_paths": num_paths,
+        "seed": str(seed),
+    })
+    return summary.to_numpy()[:, :, 0], summary.times[1:]
+
 
 # One fixing: the Asian call is the vanilla call, by formula and by simulation.
 vanilla = bs_price(call)
-one_fixing = asian_option_price(call, 1, "arithmetic")
-eu_one = EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, num_steps=1)
+one_fixing = asian_option_price(asian_terms([payment_time], "arithmetic"))
+one_geometric = asian_option_price(asian_terms([payment_time], "geometric"))
+
+one_step = {"type": "times", "times": [0.0, payment_time]}
+one_observation = {
+    "time_grid": one_step,
+    "averaging": "arithmetic",
+    "fixings": [{"step": 1, "multiplier": 1.0}],
+    "history": [],
+}
+eu_one = EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, one_step)
 asian_one = PathDependentPricer(
     num_paths=4096, seed=17, use_parallel=False, antithetic=False
-).price_asian(call, num_steps=1)
-print(f"One-fixing analytical Asian={one_fixing:.8f}; BS={vanilla:.8f}")
+).price_asian(call, one_observation)
+print(f"One-fixing arithmetic={one_fixing:.8f}, geometric={one_geometric:.8f}, BS={vanilla:.8f}")
 print(f"One-fixing MC Asian={asian_one.mean.amount:.8f}; European MC={eu_one.mean.amount:.8f}")
 
 # Twelve monthly fixings on one set of paths, averaged both ways.
-paths = gbm_spot_paths(12, 8192, seed=17)
+paths, monthly_times = gbm_spot_paths(12, 8192, seed=17)
 fixings = paths[:, 1:]
-arithmetic_payoffs = math.exp(-0.05) * np.maximum(fixings.mean(axis=1) - 100, 0)
-geometric_payoffs = math.exp(-0.05) * np.maximum(np.exp(np.log(fixings).mean(axis=1)) - 100, 0)
-for convention, payoffs in [("arithmetic", arithmetic_payoffs), ("geometric", geometric_payoffs)]:
-    reference = asian_option_price(call, 12, convention)
+arithmetic_payoffs = payment_df * np.maximum(fixings.mean(axis=1) - call["strike"], 0)
+geometric_average = np.exp(np.log(fixings).mean(axis=1))
+geometric_payoffs = payment_df * np.maximum(geometric_average - call["strike"], 0)
+
+
+def compare_asian(convention, payoffs):
+    reference = asian_option_price(asian_terms(monthly_times, convention))
     standard_error = payoffs.std(ddof=1) / math.sqrt(len(payoffs))
-    label = "TW approximation" if convention == "arithmetic" else "exact geometric formula"
+    label = "two-moment approximation" if convention == "arithmetic" else "exact geometric formula"
     print(
         f"{convention}: MC={payoffs.mean():.6f}; SE={standard_error:.6f}; "
         f"{label}={reference:.6f}; difference={payoffs.mean() - reference:.6f}"
     )
+    return reference, standard_error
+
+
+compare_asian("arithmetic", arithmetic_payoffs)
+geometric_price, geometric_se = compare_asian("geometric", geometric_payoffs)
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="2.7" block="asian-contract-benchmarks" />
 
-A discrepancy between arithmetic MC and Turnbull–Wakeman is not automatically a Monte Carlo defect. First reconcile averaging, fixing count, dividend yield and discounting; then separate sampling uncertainty from approximation error.
+Reconcile the fixing times, weights, forwards and payment discount before interpreting the gap between the arithmetic MC estimate and the two-moment approximation. Both sampling uncertainty and approximation error contribute to that gap.
 
 ### 2. Observe the same barrier paths more often
 
@@ -131,7 +173,7 @@ The experiment captures 252-step GBM paths once and selects nested quarterly, mo
 ```python exec id=nested-barrier-monitoring role=build
 from finstack_quant.models import barrier_option_price
 
-fine_paths = gbm_spot_paths(252, 4096, seed=17)
+fine_paths, _ = gbm_spot_paths(252, 4096, seed=17)
 terminal_payoffs = math.exp(-0.05) * np.maximum(fine_paths[:, -1] - 100, 0)
 
 # The same call with a 120 up-and-out barrier watched continuously.
@@ -160,7 +202,7 @@ For an up-and-in claim with complementary payoff conventions, the monitoring eff
 
 ### 3. Separate fitting from pricing
 
-Compare polynomial degrees on the same training setup and two independent pricing seeds. The acceptance check requires a pricing seed different from the training seed. Read the pair and physical-path counts from the result rather than assuming `num_paths` means the same thing in every API.
+Compare strike-centered polynomial degrees on the same training setup and two independent pricing ranges. Reusing a training stream for pricing fails validation. Read the pair and physical-path counts from the result rather than assuming `num_paths` means the same thing in every API.
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lsmc-held-out-policy" role="build" */}
 ```python exec id=lsmc-held-out-policy role=build
@@ -175,34 +217,40 @@ put = {
 }
 european_put = bs_price(put)
 
-# Fit the exercise rule on seed 17, then value that rule on two seeds it has not seen.
-print("basis degree | in-sample | held-out seed | policy value | SE | gap to BS European")
-for degree in (1, 3, 6):
-    trained = LsmcPricer(
-        num_paths=2048,
-        seed=17,
-        use_parallel=False,
-        num_steps=20,
-        basis="polynomial",
-        basis_degree=degree,
-        antithetic=True,
+# Fit the exercise rule with seed 17 and value it on two disjoint stream ranges.
+print(
+    "basis degree | first value | first SE | next stream | second value | second SE | gap to BS European"
+)
+for degree in (1, 3, 4):
+    trained = LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 20},
+        "exercise_at_start": True,
+        "training_paths": 2048,
+        "num_paths": 2048,
+        "seed": "17",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": degree,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    })
+    first = trained.price_american(put).estimate
+    pricing_start = 4096
+    held_out = trained.price_american_unbiased(put, pricing_start=pricing_start).estimate
+    print(
+        f"{degree:12d} | {first.mean.amount:.6f} | {first.stderr:.6f} | {pricing_start:11d} | "
+        f"{held_out.mean.amount:.6f} | {held_out.stderr:.6f} | "
+        f"{held_out.mean.amount - european_put:.6f}"
     )
-    in_sample = trained.price_american(put).estimate
-    for pricing_seed in (1017, 2017):
-        held_out = trained.price_american_unbiased(put, pricing_seed=pricing_seed).estimate
-        print(
-            f"{degree:12d} | {in_sample.mean.amount:.6f} | {pricing_seed:13d} | "
-            f"{held_out.mean.amount:.6f} | {held_out.stderr:.6f} | "
-            f"{held_out.mean.amount - european_put:.6f}"
-        )
 
-# Valuing the rule on its own training seed is refused.
-seed_reuse_error = None
+# Reusing a training stream for pricing fails validation.
+overlap_error = None
 try:
-    trained.price_american_unbiased(put, pricing_seed=17).estimate
+    trained.price_american_unbiased(put, pricing_start=17).estimate
 except ValueError as error:
-    seed_reuse_error = str(error)
-print("Training-seed reuse rejected:", seed_reuse_error)
+    overlap_error = str(error)
+print("Training stream overlap rejected:", overlap_error)
 ```
 {/* /notebook-block */}
 
@@ -218,27 +266,35 @@ from IPython import get_ipython
 from IPython.display import Image, display
 import matplotlib.pyplot as plt
 
-# Each spot is a separately fitted policy with an independent pricing seed.
+# Each spot is a separately fitted policy with independent pricing streams.
 # A narrow interval estimates that policy's value; it is not an optimal-boundary certificate.
 spot_grid = np.linspace(60.0, 140.0, 9)
 price_rows = []
 for spot in spot_grid:
     put_at_spot = {**put, "spot": float(spot)}
-    pricer = LsmcPricer(
-        num_paths=4096,
-        seed=17,
-        use_parallel=False,
-        num_steps=40,
-        basis="polynomial",
-        basis_degree=3,
-        antithetic=True,
-    )
-    estimate = pricer.price_american_unbiased(put_at_spot, pricing_seed=1017).estimate
+    pricer = LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
+        "exercise_at_start": True,
+        "training_paths": 4096,
+        "num_paths": 4096,
+        "seed": "17",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": 3,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    })
+    estimate = pricer.price_american_unbiased(put_at_spot, pricing_start=4096).estimate
     european = bs_price(put_at_spot)
     intrinsic = max(100.0 - float(spot), 0.0)
-    # Zero sampling error occurs only when the trained policy exercises at time zero.
+    if estimate.stderr is None:
+        pass
+    else:
+        pass
+    # Immediate exercise has no pricing sample. Draw no error bar there.
     price_rows.append((spot, estimate.mean.amount, estimate.stderr, european, intrinsic))
-price_grid = np.asarray(price_rows)
+price_grid = np.asarray(price_rows, dtype=float)
 
 fig, ax = plt.subplots(figsize=(9, 5.2))
 
@@ -262,7 +318,7 @@ ax.plot(
 ax.errorbar(
     price_grid[:, 0],
     price_grid[:, 1],
-    yerr=1.96 * price_grid[:, 2],
+    yerr=1.96 * np.nan_to_num(price_grid[:, 2]),
     color="#0f766e",
     fmt="o-",
     capsize=4,
@@ -295,7 +351,7 @@ if get_ipython() is not None:
 
 print("spot | held-out policy value | SE | exact European | intrinsic")
 for row in price_rows:
-    print(" | ".join(f"{value:.6f}" for value in row))
+    print(" | ".join("n/a" if value is None else f"{value:.6f}" for value in row))
 ```
 {/* /notebook-block */}
 
@@ -309,16 +365,20 @@ The fitted put policy compares immediate exercise with continuation on each grid
 ```python exec id=lsmc-policy-schematic role=build
 import pandas as pd
 
-# The put of the hold-out check, fitted on 40 exercise dates with a normalized cubic basis.
-result = LsmcPricer(
-    num_paths=4096,
-    seed=17,
-    use_parallel=False,
-    num_steps=40,
-    basis="normalized_polynomial",
-    basis_degree=3,
-    antithetic=True,
-).price_american_unbiased(put, pricing_seed=1017)
+# The put of the hold-out check, fitted on 40 exercise dates with a strike-centered cubic basis.
+result = LsmcPricer({
+    "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
+    "exercise_at_start": True,
+    "training_paths": 4096,
+    "num_paths": 4096,
+    "seed": "17",
+    "antithetic": True,
+    "use_parallel": False,
+    "basis_degree": 3,
+    "rank_tolerance": 1e-10,
+    "max_iterations": 100,
+    "currency": "USD",
+}).price_american_unbiased(put, pricing_start=4096)
 
 # One row per exercise date: the spot below which the fitted rule exercises.
 boundary = pd.DataFrame(
@@ -360,7 +420,7 @@ print(boundary.tail().to_string(index=False))
 
 ### Required path-count experiment
 
-Increase the number of antithetic pairs from 256 to 1,024 to 4,096 while holding the 40-date grid, degree-three regression and training seed fixed. Price each policy using two independent seeds. Each pair is one independent sampling unit and produces two physical paths. Inspect interval widths and changes in level without demanding monotone estimates or claiming the intervals include policy error.
+Increase the number of antithetic pairs from 256 to 1,024 to 4,096 while holding the 40-date grid, degree-three regression and training seed fixed. Price each policy using two disjoint stream ranges. Each pair is one independent sampling unit and produces two physical paths. Inspect interval widths and changes in level without demanding monotone estimates or claiming the intervals include policy error.
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lsmc-path-count-study" role="build" */}
 ```python exec id=lsmc-path-count-study role=build
@@ -368,20 +428,24 @@ Increase the number of antithetic pairs from 256 to 1,024 to 4,096 while holding
 # Different path counts can change both the learned rule and its sampling error.
 path_count_rows = []
 for pairs in (256, 1024, 4096):
-    pricer = LsmcPricer(
-        num_paths=pairs,
-        seed=17,
-        use_parallel=False,
-        num_steps=40,
-        basis="polynomial",
-        basis_degree=3,
-        antithetic=True,
-    )
-    for pricing_seed in (1017, 2017):
-        estimate = pricer.price_american_unbiased(put, pricing_seed=pricing_seed).estimate
+    pricer = LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
+        "exercise_at_start": True,
+        "training_paths": pairs,
+        "num_paths": pairs,
+        "seed": "17",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": 3,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    })
+    for pricing_start in (4096, 8192):
+        estimate = pricer.price_american_unbiased(put, pricing_start=pricing_start).estimate
         path_count_rows.append((
             pairs,
-            pricing_seed,
+            pricing_start,
             estimate.mean.amount,
             estimate.stderr,
             estimate.num_simulated_paths,
@@ -389,8 +453,8 @@ for pairs in (256, 1024, 4096):
 
 fig, ax = plt.subplots(figsize=(9, 5.2))
 
-for pricing_seed, color in [(1017, "#0f766e"), (2017, "#c2410c")]:
-    rows = np.asarray([row for row in path_count_rows if row[1] == pricing_seed])
+for pricing_start, color in [(4096, "#0f766e"), (8192, "#c2410c")]:
+    rows = np.asarray([row for row in path_count_rows if row[1] == pricing_start])
     ax.errorbar(
         rows[:, 0],
         rows[:, 2],
@@ -398,7 +462,7 @@ for pricing_seed, color in [(1017, "#0f766e"), (2017, "#c2410c")]:
         fmt="o-",
         capsize=4,
         color=color,
-        label=f"Independent pricing seed {pricing_seed}: ±1.96 SE",
+        label=f"Pricing stream start {pricing_start}: ±1.96 SE",
     )
 
 ax.axhline(
@@ -433,11 +497,11 @@ plt.close(fig)
 if get_ipython() is not None:
     display(Image(filename="lsmc-path-count-study.png"))
 
-print("pairs | pricing seed | held-out value | SE | physical pricing paths")
+print("pairs | pricing start | held-out value | SE | physical pricing paths")
 for row in path_count_rows:
     print(f"{row[0]:5d} | {row[1]:12d} | {row[2]:.6f} | {row[3]:.6f} | {row[4]:5d}")
 print(
-    "The experiment changes sample size, not exercise rights or the 40-date grid. Separate pricing seeds diagnose sampling variability; larger training samples can also improve or change the fitted policy. No finite-sample monotonicity is asserted."
+    "The experiment changes sample size, not exercise rights or the 40-date grid. Disjoint stream ranges diagnose sampling variability; larger training samples can also improve or change the fitted policy. No finite-sample monotonicity is asserted."
 )
 ```
 {/* /notebook-block */}
@@ -445,7 +509,7 @@ print(
 <ExecutedOutput lesson="2.7" block="lsmc-path-count-study" />
 
 
-A sensible diagnostic records training price, both held-out prices, SE, basis degree, training count and exercise grid. Increasing basis flexibility can lower approximation bias yet increase estimation error. No single monotone basis-degree ordering is a correctness requirement.
+A sensible diagnostic records both held-out prices, SE, basis degree, training count and exercise grid. Increasing basis flexibility can lower approximation bias yet increase estimation error. No single monotone basis-degree ordering is a correctness requirement.
 
 ### 4. Carry the idea into rates
 
@@ -534,7 +598,7 @@ for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsm
 
 <ExecutedOutput lesson="2.7" block="bermudan-hw1f-pricing" />
 
-The fixture produces values around USD 205 thousand, with the MC result within four reported SE of the tree result. This is a cross-method diagnostic, not proof that either grid is converged. The registered rates wrapper does not expose the independent `pricing_seed` available on the standalone GBM helper, so its reported LSMC uncertainty is not a held-out policy-error bound.
+The fixture produces values around USD 205 thousand, with the MC result within four reported SE of the tree result. This is a cross-method diagnostic, not proof that either grid is converged. The registered rates wrapper does not expose the independent `pricing_start` available on the standalone GBM helper, so its reported LSMC uncertainty is not a held-out policy-error bound.
 
 <LabCard notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" title="Path-dependent payoffs and learned exercise" description="Matched contracts, nested monitoring and independent-policy diagnostics." />
 <LabCard notebook="02_pricing/instruments/exotic_rates.ipynb" title="Bermudan rates" description="Inspect the explicit swaption specification and registered Hull–White models." />
@@ -548,7 +612,7 @@ The running maximum includes the terminal observation, so $(\max_j S_{t_j}-K)^+\
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lookback-matched-payoffs" role="exercise" */}
 ```python exec id=lookback-matched-payoffs role=exercise
 # Daily paths of the process the Asian section simulated, on a new seed.
-lookback_paths = gbm_spot_paths(252, 8192, seed=31)
+lookback_paths, _ = gbm_spot_paths(252, 8192, seed=31)
 vanilla_path_value = math.exp(-0.05) * np.maximum(lookback_paths[:, -1] - 100, 0)
 lookback_path_value = math.exp(-0.05) * np.maximum(lookback_paths.max(axis=1) - 100, 0)
 
@@ -566,40 +630,40 @@ The continuous fixed-strike lookback helper is excluded from this lesson: the cu
 
 </Exercise>
 
-<Exercise title="2. Too many basis terms, too few paths" question="Use a fixed eight-seed panel with 96 training paths and compare degree-one and degree-six polynomials. Measure the difference between training and independently priced policy values.">
+<Exercise title="2. Too many basis terms, too few paths" question="Use a fixed eight-seed panel with 96 training paths and compare degree-one and degree-four polynomials. Measure the dispersion of independently priced policy values.">
 
-Both degrees show training optimism in this deliberately small sample; degree six shows more on the selected panel. The acceptance check documents this reproducible experiment, rather than a theorem about every seed. A high training price can reflect fitted noise rather than a superior exercise policy. Increase training observations, validate on independent paths and test grid/basis stability before trusting it.
+The two disjoint samples measure pricing variability for each fitted policy. Comparing their averages across training seeds also captures variability in the fitted rules. A higher degree admits more flexibility but can fit noise in a small sample.
 
 {/* notebook-block notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" cell="lsmc-overfit-panel" role="exercise" */}
 ```python exec id=lsmc-overfit-panel role=exercise
 import statistics
 
-# Eight small training samples per basis degree, each valued in sample and on a fresh seed.
-optimism = {}
-for degree in (1, 6):
+# Fit eight small training samples per degree and use two disjoint pricing ranges.
+for degree in (1, 4):
     observations = []
     for seed in range(8):
-        fitted = LsmcPricer(
-            num_paths=96,
-            seed=seed,
-            use_parallel=False,
-            num_steps=20,
-            basis="polynomial",
-            basis_degree=degree,
-            antithetic=False,
-        )
-        training = fitted.price_american(put).estimate
-        testing = fitted.price_american_unbiased(put, pricing_seed=1000 + seed).estimate
-        observations.append((training.mean.amount, testing.mean.amount))
-    train_mean = statistics.mean(a for a, b in observations)
-    test_mean = statistics.mean(b for a, b in observations)
-    optimism[degree] = train_mean - test_mean
+        fitted = LsmcPricer({
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 20},
+            "exercise_at_start": True,
+            "training_paths": 96,
+            "num_paths": 96,
+            "seed": str(seed),
+            "antithetic": False,
+            "use_parallel": False,
+            "basis_degree": degree,
+            "rank_tolerance": 1e-10,
+            "max_iterations": 100,
+            "currency": "USD",
+        })
+        first = fitted.price_american(put)
+        second = fitted.price_american_unbiased(put, pricing_start=192)
+        observations.append((first.estimate.mean.amount, second.estimate.mean.amount))
+    policy_means = [statistics.mean(pair) for pair in observations]
+    mean_gap = statistics.mean(abs(a - b) for a, b in observations)
     print(
-        f"Degree {degree}: training={train_mean:.6f}, held-out={test_mean:.6f}, gap={optimism[degree]:.6f}"
+        f"Degree {degree}: mean value={statistics.mean(policy_means):.6f}, "
+        f"across-seed SD={statistics.stdev(policy_means):.6f}, mean absolute pricing gap={mean_gap:.6f}"
     )
-print(
-    "The fixed panel demonstrates training optimism. Its ordering is not a theorem for every sample or basis."
-)
 ```
 {/* /notebook-block */}
 

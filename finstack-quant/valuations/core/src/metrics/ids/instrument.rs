@@ -5,11 +5,19 @@ use std::borrow::Cow;
 impl MetricId {
     // Bond Metrics
 
-    /// Dirty price (includes accrued interest)
+    /// Settlement amount in native currency including accrued interest.
     pub const DirtyPrice: Self = Self(Cow::Borrowed("dirty_price"));
 
-    /// Clean price (excludes accrued interest)
+    /// Settlement amount in native currency excluding accrued interest.
     pub const CleanPrice: Self = Self(Cow::Borrowed("clean_price"));
+
+    /// Clean quote excluding accrued interest, per 100 of bond issue face
+    /// or current structured-credit face.
+    pub const CleanPricePct: Self = Self(Cow::Borrowed("clean_price_pct"));
+
+    /// Dirty quote including accrued interest, per 100 of bond issue face
+    /// or current structured-credit face.
+    pub const DirtyPricePct: Self = Self(Cow::Borrowed("dirty_price_pct"));
 
     /// Delivery conversion factor for futures with deliverable baskets.
     pub const ConversionFactor: Self = Self(Cow::Borrowed("conversion_factor"));

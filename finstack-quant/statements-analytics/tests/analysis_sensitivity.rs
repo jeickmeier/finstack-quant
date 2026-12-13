@@ -5,7 +5,8 @@ use finstack_quant_statements::{
     types::{AmountOrScalar, FinancialModelSpec, ForecastMethod, ForecastSpec},
 };
 use finstack_quant_statements_analytics::analysis::{
-    ParameterSpec, SensitivityConfig, SensitivityMode, generate_tornado_entries, run_sensitivity,
+    ParameterSpec, PathShockMode, SensitivityConfig, SensitivityMode, generate_tornado_entries,
+    run_sensitivity,
 };
 
 fn quarter(q: u8) -> PeriodId {
@@ -95,5 +96,50 @@ fn percentage_parameter_rejects_non_finite_inputs() {
     assert!(ParameterSpec::with_percentages("revenue", quarter(2), f64::MAX, vec![100.0]).is_err());
     let spec =
         ParameterSpec::with_percentages("revenue", quarter(2), 100.0, vec![-10.0, 10.0]).unwrap();
-    assert_eq!(spec.perturbations.len(), 2);
+    assert_eq!(spec.perturbations().len(), 2);
+}
+
+#[test]
+fn percentage_ranges_require_the_evaluated_cell_base_even_after_round_trip() {
+    let model = growth_model();
+    for mode in [
+        SensitivityMode::Diagonal,
+        SensitivityMode::FullGrid,
+        SensitivityMode::Tornado,
+    ] {
+        let mut config = SensitivityConfig::new(mode);
+        config.add_target_metric("revenue");
+        config.add_parameter(
+            ParameterSpec::with_percentages("revenue", quarter(2), 100.0, vec![10.0]).unwrap(),
+        );
+        let config = serde_json::from_value(serde_json::to_value(config).unwrap()).unwrap();
+        let error = run_sensitivity(&model, &config, None, None, None).unwrap_err();
+        assert!(error.to_string().contains("revenue@2025Q2"), "{error}");
+        assert!(error.to_string().contains("105"), "{error}");
+    }
+}
+
+#[test]
+fn path_percentages_and_cell_ranges_apply_a_relative_move_once() {
+    let mut builder = ModelBuilder::new("flat");
+    builder.periods("2025Q1..Q2", Some("2025Q1")).unwrap();
+    builder.value(
+        "revenue",
+        &[
+            (quarter(1), AmountOrScalar::scalar(100.0)),
+            (quarter(2), AmountOrScalar::scalar(100.0)),
+        ],
+    );
+    let model = builder.build().unwrap();
+    for spec in [
+        ParameterSpec::forecast_path("revenue", PathShockMode::MultiplicativePct, vec![10.0]),
+        ParameterSpec::with_percentages("revenue", quarter(2), 100.0, vec![10.0]).unwrap(),
+    ] {
+        let mut config = SensitivityConfig::new(SensitivityMode::Diagonal);
+        config.add_parameter(spec);
+        let result = run_sensitivity(&model, &config, None, None, None).unwrap();
+        let shocked = &result.scenarios[0].results;
+        assert_eq!(shocked.get("revenue", &quarter(1)), Some(100.0));
+        assert!((shocked.get("revenue", &quarter(2)).unwrap() - 110.0).abs() < 1e-9);
+    }
 }

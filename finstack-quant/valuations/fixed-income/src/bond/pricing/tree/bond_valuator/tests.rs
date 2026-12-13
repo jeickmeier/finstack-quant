@@ -276,8 +276,10 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
             {
                 let cash = money(-1_000.0);
                 CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                    .with_principal_date(issue)
+                    .with_principal(
+                        finstack_quant_core::money::Money::zero(cash.currency()),
+                        issue,
+                    )
                     .build()
                     .expect("valid cashflow")
             },
@@ -291,8 +293,7 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(date!(2024 - 06 - 01))
+                .with_principal(cash.checked_neg(), date!(2024 - 06 - 01))
                 .build()
                 .expect("valid cashflow")
             },
@@ -304,15 +305,13 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money(50.0))
-            .with_principal_date(date!(2024 - 12 - 01))
+            .with_principal(money(50.0), date!(2024 - 12 - 01))
             .build()
             .expect("valid cashflow"),
             {
                 let cash = money(850.0);
                 CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(maturity)
+                    .with_principal(cash.checked_neg(), maturity)
                     .build()
                     .expect("valid cashflow")
             },
@@ -377,8 +376,10 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             {
                 let cash = money(-1_000.0);
                 CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                    .with_principal_date(issue)
+                    .with_principal(
+                        finstack_quant_core::money::Money::zero(cash.currency()),
+                        issue,
+                    )
                     .build()
                     .expect("valid cashflow")
             },
@@ -398,16 +399,14 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             {
                 let cash = money(200.0);
                 CashFlowParams::new(as_of, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(as_of)
+                    .with_principal(cash.checked_neg(), as_of)
                     .build()
                     .expect("valid cashflow")
             },
             {
                 let cash = money(800.0);
                 CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(maturity)
+                    .with_principal(cash.checked_neg(), maturity)
                     .build()
                     .expect("valid cashflow")
             },

@@ -19,12 +19,12 @@ use wasm_bindgen::prelude::*;
 /// methods, then pass the handle to `FrtbSbaEngine.calculate` to compute the
 /// capital charge under one or more correlation scenarios per BCBS d457.
 ///
-/// Units: GIRR deltas are base-currency P&L per 1 percentage point of curve
-/// shift (`100 * DV01`); CSR deltas are per 1 percentage point of spread;
-/// equity, commodity and FX deltas are per 1 percentage point of the
-/// underlying; vegas are volatility-scaled; curvature pairs are the up/down
-/// shocked P&L positions; DRC amounts are signed JTD notionals before LGD;
-/// RRAO amounts are gross notionals. Bucket numbers are 1-based FRTB buckets.
+/// GIRR and CSR deltas are base-currency P&L for an absolute one percentage
+/// point increase in the curve rate or credit spread (100 bp). Equity,
+/// commodity and FX deltas use a relative 1% price increase. Vega is
+/// volatility-scaled (sigma * dV/dsigma). Curvature pairs give up and
+/// down shocked P&L. DRC amounts are signed JTD notionals before LGD.
+/// RRAO amounts are gross notionals. Bucket numbers are 1-based.
 ///
 /// @example
 /// ```javascript
@@ -201,7 +201,7 @@ frtb_wasm_adders!(
         /// @param bucket - 1-based commodity bucket (MAR21.82).
         /// @param tenor - Commodity tenor label such as `"1Y"`.
         /// @param basis - Spread curve identifier (bond or CDS) or commodity delivery location; equal labels identify the same basis for correlation.
-        /// @param amount - Base-currency P&L per 1 percentage point move in the commodity price.
+        /// @param amount - Base-currency P&L per a relative 1% move in the commodity price.
         ///
         /// # Errors
         ///
@@ -316,7 +316,7 @@ frtb_wasm_adders!(
         /// Add an equity delta sensitivity.
         /// @param underlier - Equity underlier or index identifier.
         /// @param bucket - 1-based equity bucket (MAR21.72).
-        /// @param amount - Base-currency P&L per 1 percentage point move in the underlier.
+        /// @param amount - Base-currency P&L per a relative 1% move in the underlier.
         ///
         /// # Errors
         ///
@@ -393,7 +393,7 @@ impl JsFrtbSensitivities {
     /// Add an FX delta sensitivity for a currency pair.
     /// @param ccy1 - First ISO-4217 currency of the FX pair.
     /// @param ccy2 - Second ISO-4217 currency of the FX pair.
-    /// @param amount - Base-currency P&L per 1 percentage point move in the exchange rate.
+    /// @param amount - Base-currency P&L per a relative 1% move in the exchange rate.
     ///
     /// # Errors
     ///

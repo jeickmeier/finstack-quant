@@ -152,10 +152,10 @@ fn validation_rejects_invalid_triggers_consequences_and_overlapping_waivers() {
         },
         CovenantConsequence::RateIncrease { bp_increase: -1.0 },
         CovenantConsequence::CashSweep {
-            sweep_percentage: 1.5,
+            sweep_fraction: 1.5,
         },
         CovenantConsequence::CashSweep {
-            sweep_percentage: f64::NAN,
+            sweep_fraction: f64::NAN,
         },
     ] {
         let mut spec = leverage();

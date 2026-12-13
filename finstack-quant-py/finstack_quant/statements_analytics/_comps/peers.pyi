@@ -29,6 +29,8 @@ class CompanyMetrics:
         ``book_value``, ``tangible_book_value``, ``dividends_per_share``,
         ``leverage``, ``interest_coverage``, ``revenue_growth``,
         ``ebitda_margin``) fill their fields; other names go to ``custom``.
+        Supply ``yield_pct`` in percent (``5.0`` means 5%) and ``oas_bp``
+        in basis points (``100`` means one percentage point).
         ``None`` values are treated as missing.
     tags : list[str] | None
         Attribute tags used by ``PeerFilter.required_tags`` / ``excluded_tags``.

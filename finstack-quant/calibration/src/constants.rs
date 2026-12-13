@@ -10,8 +10,7 @@
 
 /// Tolerance for detecting duplicate knot times or unsorted knots.
 ///
-/// Used to ensure numerical stability in spline interpolation and sequential bootstrapping.
-/// Knots closer than this value are treated as occurring at the same time.
+/// Used by time-grid preparation. Generic bootstrapping compares exact target coordinates.
 pub(crate) const TOLERANCE_DUP_KNOTS: f64 = 1e-10;
 
 /// Relative tolerance for deduping grid points in scan grids.

@@ -171,6 +171,12 @@ impl StochasticPricer {
         path: (usize, bool),
         prepared: &PreparedRun,
     ) -> Result<Vec<PeriodPoolShock>> {
+        let expected = self.month_count(instrument);
+        if factors.len() != expected || factors.iter().any(|z| !z.is_finite()) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "stochastic path requires {expected} finite monthly factors"
+            )));
+        }
         // AR(1)/OU persistence: monthly draws are innovations. Applied
         // unconditionally — persistence is a property of the factor, not of
         // which channels are simulated.
@@ -189,23 +195,14 @@ impl StochasticPricer {
         let mut prepayment = self.prepayment_path(prepared, path);
         let mut shocks = Vec::with_capacity(payment_periods);
 
-        for period in 0..payment_periods {
+        for (period, month_slice) in factors.chunks_exact(months_per_period).enumerate() {
             let start = period * months_per_period;
-            let end = (start + months_per_period).min(factors.len());
-            let month_slice = if start < end {
-                &factors[start..end]
-            } else {
-                &[][..]
-            };
-            let mut shock = self.aggregate_monthly_shocks(
+            shocks.push(self.aggregate_monthly_shocks(
                 prepared,
                 start as u32,
                 month_slice,
                 &mut prepayment,
-            )?;
-            shock.systematic_z = self.period_systematic_z(prepared, month_slice);
-            shock.per_name = self.copula_period_input(prepared, start as u32, month_slice)?;
-            shocks.push(shock);
+            )?);
         }
 
         Ok(shocks)
@@ -237,52 +234,6 @@ impl StochasticPricer {
         prepayment
     }
 
-    /// Build the per-name copula plan for one payment period.
-    ///
-    /// Returns the period systematic factor `Z` and the *unconditional*
-    /// period marginal default probability `PDₜ`. The period systematic
-    /// factor aggregates all `M` of the period's monthly `N(0,1)` factors as
-    /// `(Σ Zₘ)/√M`, the period-representative systematic shock — itself
-    /// `N(0,1)` — so the copula channel conditions on the same months the
-    /// LHP/MDR channel integrates (item 10). A monthly-pay deal recovers a
-    /// single fresh `N(0,1)` per period. The marginal PD compounds the
-    /// model's unconditional monthly MDR (`expected_mdr`) over the period's
-    /// months.
-    pub(super) fn copula_period_input(
-        &self,
-        prepared: &PreparedRun,
-        start_month: u32,
-        factors: &[f64],
-    ) -> Result<Option<PerNamePeriodInput>> {
-        // Per-name simulation applies only to copula default models; other
-        // stochastic specs keep the pool-wide MDR path even though they also
-        // carry a built default model.
-        let (Some(_), PreparedDefault::Model(model)) =
-            (prepared.copula_rho, &prepared.default_model)
-        else {
-            return Ok(None);
-        };
-        let months = factors.len().max(1) as u32;
-
-        // Unconditional period marginal PD: 1 − ∏(1 − monthly_unconditional_MDR).
-        let mut survival = 1.0;
-        for offset in 0..months {
-            let seasoning = self
-                .config
-                .tree_config
-                .seasoning_months
-                .saturating_add(start_month)
-                .saturating_add(offset + 1);
-            survival *= 1.0 - model.expected_mdr(seasoning)?.clamp(0.0, 1.0);
-        }
-        let marginal_pd = (1.0 - survival).clamp(0.0, 1.0);
-
-        Ok(Some(PerNamePeriodInput {
-            systematic_z: self.period_systematic_z(prepared, factors),
-            marginal_pd,
-        }))
-    }
-
     /// Period systematic factor (item 10).
     ///
     /// Multi-month periods use `Z_period = (Σ Zₘ)/s` so the copula
@@ -307,10 +258,12 @@ impl StochasticPricer {
         prepayment: &mut PrepaymentPath,
     ) -> Result<PeriodPoolShock> {
         if factors.is_empty() {
-            return self.monthly_shock(prepared, start_month.saturating_add(1), 0.0, prepayment);
+            return Err(finstack_quant_core::Error::Validation(
+                "a payment period requires at least one monthly factor".into(),
+            ));
         }
 
-        let mut prepay_survival = 1.0;
+        let mut log_prepay_survival = 0.0;
         let mut log_default_survival = 0.0;
         let mut recovery_factor_sum = 0.0;
         for (offset, factor) in factors.iter().enumerate() {
@@ -320,7 +273,7 @@ impl StochasticPricer {
                 *factor,
                 prepayment,
             )?;
-            prepay_survival *= 1.0 - smm;
+            log_prepay_survival += (-smm).ln_1p();
             log_default_survival += (-mdr).ln_1p();
             recovery_factor_sum += factor;
         }
@@ -328,16 +281,29 @@ impl StochasticPricer {
         let months = factors.len() as f64;
         let recovery_factor = recovery_factor_sum / months;
         let mut shock = PeriodPoolShock::pool_wide(
-            1.0 - prepay_survival.powf(1.0 / months),
+            -(log_prepay_survival / months).exp_m1(),
             -(log_default_survival / months).exp_m1(),
             prepared
                 .recovery_model
                 .conditional_recovery(recovery_factor)?,
         );
         shock.recovery_factor = recovery_factor;
+        shock.systematic_z = self.period_systematic_z(prepared, factors);
+        if !shock.systematic_z.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "nonfinite systematic period factor".into(),
+            ));
+        }
+        // Keep the exact compounded marginal from this pass. No scalar
+        // conditional is evaluated before the period's mixing draw.
+        shock.per_name = prepared.copula_rho.map(|_| PerNamePeriodInput {
+            systematic_z: shock.systematic_z,
+            marginal_pd: -log_default_survival.exp_m1(),
+        });
         Ok(shock)
     }
 
+    #[cfg(test)]
     pub(super) fn monthly_shock(
         &self,
         prepared: &PreparedRun,
@@ -345,14 +311,7 @@ impl StochasticPricer {
         z: f64,
         prepayment: &mut PrepaymentPath,
     ) -> Result<PeriodPoolShock> {
-        let (smm, mdr, factor) = self.monthly_rates(prepared, month_offset, z, prepayment)?;
-        let mut shock = PeriodPoolShock::pool_wide(
-            smm,
-            mdr,
-            prepared.recovery_model.conditional_recovery(factor)?,
-        );
-        shock.recovery_factor = factor;
-        Ok(shock)
+        self.aggregate_monthly_shocks(prepared, month_offset - 1, &[z], prepayment)
     }
 
     fn monthly_rates(
@@ -407,7 +366,7 @@ impl StochasticPricer {
                         prepayment.burnout,
                         &mut prepayment.model_state,
                         uniform,
-                    )
+                    )?
                     .clamp(0.0, 0.50);
                 if model.has_burnout() {
                     let expected = model.expected_smm(seasoning)?;
@@ -429,7 +388,12 @@ impl StochasticPricer {
         factors: &[f64],
     ) -> Result<f64> {
         let rate = match &prepared.default_model {
-            PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors),
+            // The copula plan owns the period's common factors and mixing.
+            // Monthly aggregation supplies only the unconditional marginal.
+            PreparedDefault::Model(model) if prepared.copula_rho.is_some() => {
+                model.expected_mdr(seasoning)?
+            }
+            PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors)?,
             PreparedDefault::Deterministic(spec) => spec.mdr(seasoning)?,
         };
         if !(0.0..=1.0).contains(&rate) {

@@ -5,14 +5,102 @@
 //! Exposed through the `models.factor.risk` facade namespace.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_string, js_string_seq,
+    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_bool, js_string, js_string_seq,
 };
 use crate::utils::{to_js_err, to_js_value};
 
-use finstack_quant_factor::risk::PositionRiskDecomposition;
+use finstack_quant_factor::risk::{
+    PositionRiskBudget, PositionRiskDecomposition, PositionRiskRequest, PositionRiskSource,
+};
 use wasm_bindgen::prelude::*;
 
 // Position-level VaR / ES decomposition and risk budgeting
+
+/// Prepare parametric position risk inputs. The report validates dimensions and covariance.
+/// @param weights - Signed weights or reporting-currency exposures in position order.
+/// @param covariance - Square matrix of return covariances, one row per position.
+/// @param computeIncremental - Whether to calculate leave-one-out VaR. Omission means false.
+/// @returns A finite parametric source for a position risk request.
+/// @throws TypeError for malformed arrays or a non-Boolean switch and FinstackError for invalid numeric inputs.
+#[wasm_bindgen(js_name = positionRiskSourceParametric, unchecked_return_type = "generated.models.PositionRiskSource")]
+pub fn position_risk_source_parametric(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] weights: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] covariance: JsValue,
+    #[wasm_bindgen(
+        js_name = "computeIncremental",
+        unchecked_optional_param_type = "boolean"
+    )]
+    compute_incremental: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let source = PositionRiskSource::parametric(
+        js_f64_seq(&weights, "weights")?,
+        js_f64_matrix(&covariance, "covariance")?,
+        js_opt_bool(compute_incremental.as_ref(), "computeIncremental")?.unwrap_or_default(),
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&source)
+}
+
+/// Prepare a historical source. The report checks matrix dimensions and tail coverage.
+/// @param pnls - Signed reporting-currency scenario P&Ls, one row per position.
+/// @returns The historical position risk source with finite observations.
+/// @throws TypeError for malformed inputs and FinstackError for invalid numeric observations.
+#[wasm_bindgen(js_name = positionRiskSourceHistorical, unchecked_return_type = "generated.models.PositionRiskSource")]
+pub fn position_risk_source_historical(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] pnls: JsValue,
+) -> Result<JsValue, JsValue> {
+    let source =
+        PositionRiskSource::historical(js_f64_matrix(&pnls, "pnls")?).map_err(to_js_err)?;
+    to_js_value(&source)
+}
+
+/// Set target shares and the breach ratio for a risk report.
+/// @param targets - Fractions of portfolio VaR in position order, summing to one for a nonempty book.
+/// @param utilizationThreshold - Positive actual-to-target ratio above which to flag a breach.
+/// @returns A finite risk budget. The report checks the economic constraints.
+/// @throws TypeError for malformed inputs and FinstackError for invalid numeric values.
+#[wasm_bindgen(js_name = positionRiskBudget, unchecked_return_type = "generated.models.PositionRiskBudget")]
+pub fn position_risk_budget(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] targets: JsValue,
+    #[wasm_bindgen(js_name = "utilizationThreshold", unchecked_param_type = "number")]
+    utilization_threshold: JsValue,
+) -> Result<JsValue, JsValue> {
+    let budget = PositionRiskBudget::new(
+        js_f64_seq(&targets, "targets")?,
+        js_f64(&utilization_threshold, "utilizationThreshold")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&budget)
+}
+
+/// Prepare an explicit position allocation request for positionRiskReport.
+/// @param positionIds - Unique nonblank position identifiers in source row order.
+/// @param source - Parametric covariance or historical scenario P&Ls in the same order.
+/// @param confidence - One-sided loss confidence as a decimal strictly between 0.5 and 1.
+/// @param budget - Optional target shares with an explicit breach threshold. Omission skips the budget.
+/// @returns A finite report request. The report checks dimensions, confidence and budget constraints.
+/// @throws TypeError for malformed arguments and FinstackError for blank or duplicate identifiers, an invalid source, budget or numeric input.
+#[wasm_bindgen(js_name = positionRiskRequest, unchecked_return_type = "PositionRiskRequest")]
+pub fn position_risk_request(
+    #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
+    position_ids: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PositionRiskSource")] source: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "generated.models.PositionRiskBudget")]
+    budget: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let request = PositionRiskRequest::new(
+        js_string_seq(&position_ids, "positionIds")?,
+        from_js_json(&source, "source")?,
+        js_f64(&confidence, "confidence")?,
+        budget
+            .as_ref()
+            .map(|value| from_js_json(value, "budget"))
+            .transpose()?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&request)
+}
 
 /// Decompose position VaR/ES from a parametric or historical source, with an
 /// optional risk budget and, for scenario P&L, the tail stress attribution.
@@ -24,8 +112,8 @@ use wasm_bindgen::prelude::*;
 ///
 /// # Arguments
 ///
-/// * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, an
-///   optional `confidence` (decimal in `(0.5, 1)`, default 0.95), a `source`
+/// * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, a
+///   required `confidence` (decimal in `(0.5, 1)`), a `source`
 ///   tagged by `kind` (`{kind: "parametric", weights, covariance,
 ///   compute_incremental}` with exposures in portfolio currency, an `n x n`
 ///   covariance in position order and incremental VaR off by default, or
@@ -37,10 +125,10 @@ use wasm_bindgen::prelude::*;
 /// # Errors
 ///
 /// Throws a `validation` error for a malformed request, an unknown field or
-/// kind, dimensions that disagree with the position ids, an invalid
+/// kind, blank or duplicate position identifiers, inconsistent dimensions, an invalid
 /// covariance, too few scenarios for the tail, a confidence outside
 /// `(0.5, 1)` or a malformed budget; `invalid_type` for a non-finite number.
-/// @param request - `PositionRiskRequest` object or JSON text: `position_ids`, an optional `confidence` (decimal in `(0.5, 1)`, default 0.95), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, target VaR shares in position order summing to ~1).
+/// @param request - `PositionRiskRequest` object or JSON text: `position_ids`, a required `confidence` (decimal in `(0.5, 1)`), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, target VaR shares in position order summing to ~1).
 /// @returns `decomposition` (portfolio and per-position VaR/ES, losses negative), `budget` (`null` without a budget) and `stress` (`null` for a parametric source).
 #[wasm_bindgen(js_name = positionRiskReport, unchecked_return_type = "PositionRiskReport")]
 pub fn position_risk_report(
@@ -69,21 +157,18 @@ fn restore_budget_non_finite(budget_js: &JsValue) -> Result<(), JsValue> {
 /// Returns the canonical `RiskBudgetResult` (the object Python's
 /// `evaluate_risk_budget` returns): per-position `positions` rows,
 /// `total_overbudget` and `has_breach`. Validation (array-length agreement,
-/// duplicate position-id rejection) and the default `utilizationThreshold`
-/// live in the canonical Rust `evaluate_risk_budget` /
-/// `DEFAULT_UTILIZATION_THRESHOLD` path shared with the Python binding.
+/// unique nonblank position identifiers and finite controls) is shared with Python.
 /// @param positionIds - Position identifiers, one per budget row.
 /// @param actualVar - Actual component VaR per position, in portfolio currency (loss-signed as the engine reports it).
-/// @param targetVarPct - Target share of portfolio VaR per position; non-empty targets must sum to one.
+/// @param targetVarShare - Target share of portfolio VaR per position; non-empty targets must sum to one.
 /// @param portfolioVar - Total portfolio VaR used to convert risk-budget shares into absolute amounts.
-/// @param utilizationThreshold - Optional actual-to-target risk ratio that
-///   flags a budget breach; omit for the Rust default of 1.2.
+/// @param utilizationThreshold - Positive actual-to-target risk ratio above which to flag a budget breach.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
 /// `validation` error if actual or target arrays do not match the identifier
-/// count, a position id is duplicated, target shares are non-finite or outside
+/// count, a position ID is blank or duplicated, target shares are non-finite or outside
 /// [0, 1], non-empty target shares do not sum to one within 0.05, risk inputs
 /// are non-finite, the utilization threshold is non-finite or non-positive, or
 /// nonzero component risk is paired with zero `portfolioVar`.
@@ -94,27 +179,28 @@ pub fn evaluate_risk_budget(
     position_ids: JsValue,
     #[wasm_bindgen(js_name = "actualVar", unchecked_param_type = "NumericArray")]
     actual_var: JsValue,
-    #[wasm_bindgen(js_name = "targetVarPct", unchecked_param_type = "NumericArray")] target_var_pct: JsValue,
+    #[wasm_bindgen(js_name = "targetVarShare", unchecked_param_type = "NumericArray")]
+    target_var_share: JsValue,
     #[wasm_bindgen(js_name = "portfolioVar", unchecked_param_type = "number")]
     portfolio_var: JsValue,
-    #[wasm_bindgen(
-        js_name = "utilizationThreshold",
-        unchecked_optional_param_type = "number | null"
-    )]
-    utilization_threshold: Option<JsValue>,
+    #[wasm_bindgen(js_name = "utilizationThreshold", unchecked_param_type = "number")]
+    utilization_threshold: JsValue,
 ) -> Result<JsValue, JsValue> {
     let portfolio_var = js_f64(&portfolio_var, "portfolioVar")?;
-    let utilization_threshold = js_opt_f64(utilization_threshold.as_ref(), "utilizationThreshold")?;
-    use finstack_quant_factor::risk::{
-        DEFAULT_UTILIZATION_THRESHOLD, evaluate_risk_budget as eval_risk_budget,
-    };
+    let utilization_threshold = js_f64(&utilization_threshold, "utilizationThreshold")?;
+    use finstack_quant_factor::risk::evaluate_risk_budget as eval_risk_budget;
     let ids = js_string_seq(&position_ids, "positionIds")?;
     let actual_var = js_f64_seq(&actual_var, "actualVar")?;
-    let target_var_pct = js_f64_seq(&target_var_pct, "targetVarPct")?;
-    let threshold = utilization_threshold.unwrap_or(DEFAULT_UTILIZATION_THRESHOLD);
+    let target_var_share = js_f64_seq(&target_var_share, "targetVarShare")?;
 
-    let result = eval_risk_budget(ids, &actual_var, &target_var_pct, portfolio_var, threshold)
-        .map_err(to_js_err)?;
+    let result = eval_risk_budget(
+        ids,
+        &actual_var,
+        &target_var_share,
+        portfolio_var,
+        utilization_threshold,
+    )
+    .map_err(to_js_err)?;
     let js = crate::utils::to_js_value(&result)?;
     restore_budget_non_finite(&js)?;
     Ok(js)
@@ -126,34 +212,31 @@ pub fn evaluate_risk_budget(
 /// `evaluate_risk_budget_from_decomposition`): reads each position's component
 /// VaR and the portfolio VaR from `decomp`. Rows keep the decomposition's order.
 /// @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
-/// @param targetVarPct - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
-/// @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
+/// @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
+/// @param utilizationThreshold - Positive actual-to-target ratio above which to flag a budget breach.
 /// @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-/// `validation` error if `decomp` is malformed, `targetVarPct` does not have one
+/// `validation` error if `decomp` is malformed, `targetVarShare` does not have one
 /// entry per position, targets are non-finite, outside [0, 1] or do not sum to
 /// one, the threshold is non-positive, or nonzero component VaR is paired with
 /// zero portfolio VaR.
 #[wasm_bindgen(js_name = evaluateRiskBudgetFromDecomposition, unchecked_return_type = "RiskBudgetResult")]
 pub fn evaluate_risk_budget_from_decomposition(
     #[wasm_bindgen(unchecked_param_type = "PositionRiskDecomposition | string")] decomp: JsValue,
-    #[wasm_bindgen(js_name = "targetVarPct", unchecked_param_type = "NumericArray")]
-    target_var_pct: JsValue,
-    #[wasm_bindgen(
-        js_name = "utilizationThreshold",
-        unchecked_optional_param_type = "number | null"
-    )]
-    utilization_threshold: Option<JsValue>,
+    #[wasm_bindgen(js_name = "targetVarShare", unchecked_param_type = "NumericArray")]
+    target_var_share: JsValue,
+    #[wasm_bindgen(js_name = "utilizationThreshold", unchecked_param_type = "number")]
+    utilization_threshold: JsValue,
 ) -> Result<JsValue, JsValue> {
     let decomp: PositionRiskDecomposition = from_js_json(&decomp, "decomp")?;
-    let target_var_pct = js_f64_seq(&target_var_pct, "targetVarPct")?;
-    let utilization_threshold = js_opt_f64(utilization_threshold.as_ref(), "utilizationThreshold")?;
+    let target_var_share = js_f64_seq(&target_var_share, "targetVarShare")?;
+    let utilization_threshold = js_f64(&utilization_threshold, "utilizationThreshold")?;
     let result = finstack_quant_factor::risk::evaluate_risk_budget_from_decomposition(
         &decomp,
-        &target_var_pct,
+        &target_var_share,
         utilization_threshold,
     )
     .map_err(to_js_err)?;
@@ -164,41 +247,33 @@ pub fn evaluate_risk_budget_from_decomposition(
 
 // Stress attribution and lookups
 
-/// Default utilization threshold of `evaluateRiskBudget`. Twin of the Rust and
-/// Python constant `DEFAULT_UTILIZATION_THRESHOLD`.
-/// @returns The threshold as a fraction of the risk budget.
-#[wasm_bindgen(js_name = defaultUtilizationThreshold)]
-pub fn default_utilization_threshold() -> f64 {
-    finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD
-}
-
 /// Attribute the portfolio loss in tail scenarios to positions.
 ///
 /// Returns the canonical `StressAttribution` (the object Python's
 /// `build_stress_attribution` returns): the VaR threshold, the tail scenarios
 /// and each position's average tail P&L and share of the tail loss.
-/// @param positionIds - Position identifiers, one per row of `positionPnls`.
+/// @param positionIds - Unique nonblank position identifiers, one per row of `positionPnls`.
 /// @param positionPnls - Position-major P&L matrix as nested rows: one row per position, one column per scenario, in reporting-currency amounts.
-/// @param confidence - Optional tail confidence in `(0.5, 1)`; omitted or `null` defaults to 0.95.
-/// @returns The `StressAttribution` object.
+/// @param confidence - Required decimal tail confidence in `(0.5, 1)`.
+/// @returns Stress attribution with tail_mass in observations and each scenario weight, sharing fractional mass equally across boundary ties.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-/// `validation` error if the dimensions disagree, a P&L is non-finite,
-/// `confidence` is outside `(0.5, 1)`, or the tail holds no scenario.
+/// `validation` error if position IDs repeat, dimensions disagree, a P&L is non-finite,
+/// `confidence` is outside `(0.5, 1)`, or a nonempty book has less than two observations of tail mass.
 #[wasm_bindgen(js_name = buildStressAttribution, unchecked_return_type = "generated.models.StressAttribution")]
 pub fn build_stress_attribution(
     #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
     position_ids: JsValue,
     #[wasm_bindgen(js_name = "positionPnls", unchecked_param_type = "NumericArray[]")]
     position_pnls: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "number | null")] confidence: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
 ) -> Result<JsValue, JsValue> {
     use finstack_quant_factor::risk::{build_stress_attribution, flatten_position_pnls};
     let ids = js_string_seq(&position_ids, "positionIds")?;
     let position_pnls = js_f64_matrix(&position_pnls, "positionPnls")?;
-    let confidence = js_opt_f64(confidence.as_ref(), "confidence")?;
+    let confidence = js_f64(&confidence, "confidence")?;
     let (flat, n_scenarios) =
         flatten_position_pnls(&position_pnls, ids.len()).map_err(to_js_err)?;
     let result =
@@ -214,7 +289,7 @@ pub fn build_stress_attribution(
 /// # Errors
 ///
 /// Throws a `validation` error if `decomp` is malformed, and a `not_found`
-/// error if the position is not in the decomposition.
+/// error if the position is absent, or a validation error for blank, duplicate or mismatched identifiers.
 #[wasm_bindgen(js_name = positionComponentVar)]
 pub fn position_component_var(
     #[wasm_bindgen(unchecked_param_type = "PositionRiskDecomposition | string")] decomp: JsValue,

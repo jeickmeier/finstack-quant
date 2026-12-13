@@ -207,7 +207,9 @@ pub(super) fn pik_loan(amortizing: bool) -> TermLoan {
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
     loan.coupon_type = CouponType::Pik;
     loan.amortization = if amortizing {
-        AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 }
+        AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(5, 1),
+        }
     } else {
         AmortizationSpec::None
     };

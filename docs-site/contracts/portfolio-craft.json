@@ -176,7 +176,6 @@
       "finstack_quant.models.factor.credit.FactorCovarianceForecast",
       "finstack_quant.models.factor.credit.LevelsAtDate",
       "finstack_quant.models.factor.credit.PeriodDecomposition",
-      "finstack_quant.models.factor.credit.VolHorizon",
       "finstack_quant.models.factor.credit.decompose_levels",
       "finstack_quant.models.factor.credit.decompose_period",
       "finstack_quant.models.factor.risk.position_risk_report"
@@ -196,7 +195,7 @@
       "Historical VaR uses R-7 interpolation; historical expected_shortfall includes every observation at or below the threshold. The displayed exact-tail-mass ES proof handles ties separately before invoking coherence.",
       "Multi-factor OLS is unrestricted, uses already-excess factors and zero risk-free return in this fixture; residual orthogonality, R-squared and benchmark beta are checked against NumPy references.",
       "CreditCalibrator takes decimal spreads; the calibrated spread-decomposition outputs are in basis points. DTS calibration supplies explicit spread durations.",
-      "The stored credit covariance is annualized; OneStep exposes that covariance and NSteps(12) literally multiplies it by twelve. Illustrative USD 1000 per native factor-unit exposures cover systematic risk only.",
+      "The stored credit covariance is annualized. Ten business days on a 252-day basis multiply both systematic and issuer residual variances by 10 / 252. Illustrative USD 1000 per native factor-unit exposures cover systematic risk only.",
       "neutralize_and_zscore uses population standard deviation; the exercise asserts mean zero, exposure orthogonality and population variance one."
     ]
   },

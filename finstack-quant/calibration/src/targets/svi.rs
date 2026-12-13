@@ -324,7 +324,11 @@ fn evaluate_svi_model_vol(
                 "SVI implied-vol evaluation failed: expiry={expiry:.12}, strike={strike:.12}, \
                  forward={forward:.12}, log_moneyness={log_moneyness:.12}, \
                  params={{a:{:.12},b:{:.12},rho:{:.12},m:{:.12},sigma:{:.12}}}, cause={source}",
-                params.a, params.b, params.rho, params.m, params.sigma
+                params.a(),
+                params.b(),
+                params.rho(),
+                params.m(),
+                params.sigma()
             ),
             category: "svi_evaluation".to_string(),
         }
@@ -391,23 +395,19 @@ mod tests {
 
     #[test]
     fn svi_evaluation_failure_retains_slice_context_without_nan() {
-        let params = finstack_quant_models::volatility::svi::SviParams {
-            a: -1.0,
-            b: 0.0,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        let error = evaluate_svi_model_vol(&params, 1.0, 95.0, 100.0)
-            .expect_err("negative total variance must fail");
+        let params =
+            finstack_quant_models::volatility::svi::SviParams::new(0.04, 0.0, 0.0, 0.0, 0.1)
+                .expect("valid SVI fixture");
+        let error = evaluate_svi_model_vol(&params, 0.0, 95.0, 100.0)
+            .expect_err("nonpositive expiry must fail");
         let finstack_quant_core::Error::Calibration { message, category } = error else {
-            unreachable!("invalid SVI variance should return a Calibration error");
+            unreachable!("invalid expiry should produce a calibration error");
         };
         assert_eq!(category, "svi_evaluation");
-        assert!(message.contains("expiry=1.000000000000"));
+        assert!(message.contains("expiry=0.000000000000"));
         assert!(message.contains("strike=95.000000000000"));
         assert!(message.contains("forward=100.000000000000"));
-        assert!(message.contains("params={a:-1.000000000000"));
+        assert!(message.contains("params={a:0.040000000000"));
     }
 
     fn sample_quotes() -> Vec<MarketQuote> {
@@ -588,20 +588,8 @@ mod tests {
         // The two slices agree on w(k=0) = 0.04 but have wildly different
         // implied-vol numbers, precisely the case where parameter-linear
         // interpolation would produce the wrong answer.
-        let slice_a = SviParams {
-            a: 0.04,
-            b: 0.0,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.10,
-        };
-        let slice_b = SviParams {
-            a: 0.04,
-            b: 0.0,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.10,
-        };
+        let slice_a = SviParams::new(0.04, 0.0, 0.0, 0.0, 0.10).expect("valid SVI fixture");
+        let slice_b = SviParams::new(0.04, 0.0, 0.0, 0.0, 0.10).expect("valid SVI fixture");
         let mut by_expiry: BTreeMap<OrderedF64, SviParams> = BTreeMap::new();
         by_expiry.insert(OrderedF64::from(0.5), slice_a);
         by_expiry.insert(OrderedF64::from(1.0), slice_b);
@@ -658,27 +646,9 @@ mod tests {
         let t1 = 0.5_f64;
         let t2 = 1.5_f64;
         let t3 = 3.0_f64;
-        let slice_1 = SviParams {
-            a: 0.015,
-            b: 0.50,
-            rho: 0.6,
-            m: 0.20,
-            sigma: 0.10,
-        };
-        let slice_2 = SviParams {
-            a: 0.060,
-            b: 0.525,
-            rho: 0.6,
-            m: 0.08,
-            sigma: 0.10,
-        };
-        let slice_3 = SviParams {
-            a: 0.180,
-            b: 0.55,
-            rho: 0.6,
-            m: 0.0,
-            sigma: 0.10,
-        };
+        let slice_1 = SviParams::new(0.015, 0.50, 0.6, 0.20, 0.10).expect("valid SVI fixture");
+        let slice_2 = SviParams::new(0.060, 0.525, 0.6, 0.08, 0.10).expect("valid SVI fixture");
+        let slice_3 = SviParams::new(0.180, 0.55, 0.6, 0.0, 0.10).expect("valid SVI fixture");
         slice_1.validate().expect("slice 1 arbitrage-valid");
         slice_2.validate().expect("slice 2 arbitrage-valid");
         slice_3.validate().expect("slice 3 arbitrage-valid");

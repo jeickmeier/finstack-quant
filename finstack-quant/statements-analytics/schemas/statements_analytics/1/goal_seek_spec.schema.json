@@ -1092,12 +1092,12 @@
         },
         {
           "const": "additive",
-          "description": "Add the shock value to every forecast period's baseline value (`base + shock`).",
+          "description": "Add in node units. On a decimal rate, `0.01` adds one percentage point.",
           "type": "string"
         },
         {
           "const": "multiplicative_pct",
-          "description": "Scale every forecast period's baseline value by percentage (`base * (1 + shock / 100)`).",
+          "description": "Relative percent per period (`base * (1 + shock / 100)`). A shock of `10` moves `100` to `110`.",
           "type": "string"
         }
       ]

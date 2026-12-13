@@ -239,7 +239,7 @@
           "type": "boolean"
         },
         "positions": {
-          "description": "Per-position budget comparison.",
+          "description": "Per-position budget comparison in source order, with unique nonblank IDs.",
           "items": {
             "$ref": "#/$defs/PositionBudgetEntry"
           },
@@ -278,9 +278,17 @@
         "position_ids": {
           "description": "Canonical position ordering shared by every [`tail_scenarios`] entry.\n\n`tail_scenarios[k].position_pnls[i]` is the P&L for `position_ids[i]`.\nStoring the id list once here (rather than re-attaching it to every tail\nscenario) avoids duplicating it `n_tail_scenarios` times.\n\n[`tail_scenarios`]: Self::tail_scenarios",
           "items": {
+            "pattern": "\\S",
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
+        },
+        "tail_mass": {
+          "description": "Sum of the scenario weights, in observation equivalents.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
         },
         "tail_scenarios": {
           "description": "Individual tail scenario breakdowns.\n\nContains `n_tail_scenarios` entries, each with per-position P&L\nindex-aligned to [`position_ids`](Self::position_ids).\nSorted by portfolio loss (worst first).",
@@ -298,6 +306,7 @@
       "required": [
         "var_threshold",
         "n_tail_scenarios",
+        "tail_mass",
         "position_ids",
         "position_contributions",
         "tail_scenarios"
@@ -313,14 +322,14 @@
           "format": "double",
           "type": "number"
         },
-        "pct_of_tail_loss": {
-          "description": "Fraction of total portfolio tail loss attributable to this position.",
-          "format": "double",
-          "type": "number"
-        },
         "position_id": {
           "description": "Position identifier.",
           "type": "string"
+        },
+        "tail_loss_share": {
+          "description": "Fraction of total portfolio tail loss attributable to this position.",
+          "format": "double",
+          "type": "number"
         },
         "worst_scenario_pnl": {
           "description": "Worst single-scenario P&L for this position.",
@@ -331,7 +340,7 @@
       "required": [
         "position_id",
         "avg_tail_pnl",
-        "pct_of_tail_loss",
+        "tail_loss_share",
         "worst_scenario_pnl"
       ],
       "type": "object"
@@ -368,10 +377,18 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "weight": {
+          "description": "Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "maximum": 1.0,
+          "type": "number"
         }
       },
       "required": [
         "scenario_index",
+        "weight",
         "portfolio_pnl",
         "position_pnls"
       ],
@@ -380,6 +397,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
   "properties": {
     "budget": {

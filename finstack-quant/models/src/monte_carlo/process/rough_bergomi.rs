@@ -219,6 +219,10 @@ impl RoughBergomiProcess {
 }
 
 impl StochasticProcess for RoughBergomiProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
     fn dim(&self) -> usize {
         1 // Spot only; variance is non-Markovian and handled by the discretization
     }

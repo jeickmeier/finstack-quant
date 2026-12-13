@@ -27,9 +27,7 @@ pub(crate) const PATH_DEPENDENT_PRICER_DEFAULTS: PathDependentPricerDefaults =
         chunk_size: 1000,
         steps_per_year: 252.0,
         min_steps: 8,
-        use_sobol: false,
         antithetic: false,
-        use_brownian_bridge: false,
     };
 
 /// Compile-time Hull-White 1F Monte Carlo / LSMC defaults.

@@ -5,17 +5,13 @@ use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::correlation::PortfolioLossResult;
 use finstack_quant_models::fourier::cos::bs_cos_price;
 use finstack_quant_models::monte_carlo::{
-    pricer::{
-        basis::PolynomialBasis,
-        lsmc::{AmericanExercise, LsmcConfig, LsmcEngine},
-    },
-    process::gbm::GbmProcess,
+    pricer::lsmc::{LsmcPricer, LsmcSettings},
+    simulate::TimeGridSpec,
 };
 use finstack_quant_models::pde::{BlackScholesPde, Grid1D, PdeProblem1D, Solver1D};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::arbitrage::{
-    ArbitrageCheckConfig, ArbitrageStatus, DEFAULT_ARBITRAGE_TOLERANCE,
-    check_local_vol_density_grid, check_surface, check_surface_grid,
+    ArbitrageCheckConfig, ArbitrageStatus, check_surface,
 };
 
 #[test]
@@ -120,57 +116,43 @@ fn cos_requires_a_nonempty_expansion_and_reconciles_to_black_scholes() {
 
 #[test]
 fn lsmc_only_applies_immediate_exercise_when_scheduled_in_both_pricing_modes() {
-    let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.2, 0.0, 0.0)
-        .map(GbmProcess::new)
+    let market = finstack_quant_models::types::OptionMarketParams {
+        spot: 50.0,
+        strike: 100.0,
+        rate: 0.2,
+        dividend_yield: 0.0,
+        volatility: 0.0,
+        time_to_expiry: 1.0,
+        option_type: OptionType::Put,
+    };
+    for (exercise_at_start, expected) in [(false, 100.0 * (-0.2_f64).exp() - 50.0), (true, 50.0)] {
+        let pricer = LsmcPricer::new(LsmcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps: 1,
+            },
+            exercise_at_start,
+            training_paths: 32,
+            num_paths: 32,
+            seed: 7,
+            antithetic: false,
+            use_parallel: false,
+            basis_degree: 1,
+            rank_tolerance: 1e-10,
+            max_iterations: 100,
+            currency: Currency::USD,
+        })
         .unwrap();
-    let payoff = AmericanExercise::new(OptionType::Put, 100.0).unwrap();
-    let basis = PolynomialBasis::new(1).expect("valid regression basis");
-    for (dates, expected) in [
-        (vec![1], 100.0 * (-0.2_f64).exp() - 50.0),
-        (vec![0, 1], 50.0),
-    ] {
-        let config = LsmcConfig::new(32, dates, 1)
-            .unwrap()
-            .with_parallel(false)
-            .with_antithetic(false)
-            .with_seed(7);
-        let pricer = LsmcEngine::new(config);
-        let estimate = pricer
-            .price(
-                &finstack_quant_models::monte_carlo::pricer::lsmc::LsmcInputs {
-                    process: &process,
-                    initial_spot: 50.0,
-                    time_to_maturity: 1.0,
-                    num_steps: 1,
-                    exercise: &payoff,
-                    basis: &basis,
-                    discount_rate: 0.2,
-                },
-                Currency::USD,
-            )
-            .unwrap();
-        let independent = pricer
-            .price_unbiased(
-                &finstack_quant_models::monte_carlo::pricer::lsmc::LsmcInputs {
-                    process: &process,
-                    initial_spot: 50.0,
-                    time_to_maturity: 1.0,
-                    num_steps: 1,
-                    exercise: &payoff,
-                    basis: &basis,
-                    discount_rate: 0.2,
-                },
-                Currency::USD,
-                8,
-            )
-            .unwrap();
-        assert!((estimate.mean.amount() - expected).abs() < 1e-10);
-        assert!((independent.mean.amount() - expected).abs() < 1e-10);
+        for result in [
+            pricer.price_american(&market),
+            pricer.price_american_unbiased(&market, 32),
+        ] {
+            let result = result.unwrap();
+            assert!((result.estimate.mean.amount() - expected).abs() < 1e-10);
+            assert_eq!(result.exercised_at_start, exercise_at_start);
+            assert_eq!(result.estimate.num_paths, 0);
+        }
     }
-    assert_eq!(
-        LsmcConfig::every_step(32, 1).unwrap().exercise_dates,
-        vec![0, 1]
-    );
 }
 
 #[test]
@@ -193,22 +175,45 @@ fn empirical_es_has_exact_tail_mass_and_is_invariant_to_replication() {
 
 #[test]
 fn local_density_uses_log_moneyness_derivatives_and_is_price_scale_invariant() {
-    let vols = vec![vec![0.024_f64.sqrt(), 0.04_f64.sqrt(), 0.056_f64.sqrt()]; 2];
+    let row: Vec<_> = [0.98_f64, 1.0, 1.02]
+        .into_iter()
+        .map(|m| {
+            let k = m.ln();
+            (0.04 + 0.8 * k + 0.4 * k * k).sqrt()
+        })
+        .collect();
+    let vols = vec![row; 2];
     let mut magnitudes = Vec::new();
     for scale in [1.0, 0.01, 100.0] {
-        let violations = check_local_vol_density_grid(
-            &[1.0, 2.0],
-            &[98.0 * scale, 100.0 * scale, 102.0 * scale],
-            &vols,
-            vec![100.0 * scale; 2],
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
+        };
+        let surface = VolSurface::builder("density")
+            .expiries(&[1.0, 2.0])
+            .secondary_values(&[98.0 * scale, 100.0 * scale, 102.0 * scale])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .rows(&vols)
+            .build()
+            .unwrap();
+        let violations = check_surface(
+            &surface,
+            &ArbitrageCheckConfig {
+                check_butterfly: false,
+                check_local_vol_density: true,
+                forward_prices: Some(vec![100.0 * scale; 2]),
+                ..Default::default()
+            },
         )
-        .unwrap();
+        .unwrap()
+        .violations;
         assert_eq!(violations.len(), 6);
         let atm = violations
             .iter()
             .find(|v| v.location.strike == 100.0 * scale && v.location.expiry == 1.0)
             .unwrap();
-        // w(K)=0.04+0.008(K-100), so w_k=.8, w_kk=.8 and g(0)=-2.64.
+        // w(k)=0.04+0.8k+0.4k², so w_k=.8, w_kk=.8 and g(0)=-2.64.
         assert!((atm.magnitude - 2.64).abs() < 1e-10);
         magnitudes.push(violations.iter().map(|v| v.magnitude).collect::<Vec<_>>());
     }
@@ -237,22 +242,27 @@ fn arbitrage_checks_reject_missing_or_invalid_forwards_and_tolerance() {
         .build()
         .unwrap();
     assert!(check_surface(&surface, &ArbitrageCheckConfig::default()).is_err());
+    let check = |forwards, tolerance| {
+        check_surface(
+            &surface,
+            &ArbitrageCheckConfig {
+                forward_prices: Some(forwards),
+                total_variance_abs_tol: Some(tolerance),
+                ..Default::default()
+            },
+        )
+    };
     for forward in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(check_surface_grid(&expiries, &strikes, &vols, vec![forward], 1e-10).is_err());
-        assert!(
-            check_local_vol_density_grid(&expiries, &strikes, &vols, vec![forward; 2]).is_err()
-        );
+        assert!(check(vec![100.0, forward], 1e-10).is_err());
     }
     for tolerance in [-1.0, f64::NAN, f64::INFINITY] {
-        assert!(check_surface_grid(&expiries, &strikes, &vols, vec![100.0], tolerance).is_err());
+        assert!(check(vec![100.0; 2], tolerance).is_err());
     }
-    assert!(
-        check_surface_grid(&expiries, &strikes, &vols, vec![100.0], 1e-10)
-            .unwrap()
-            .status
-            == ArbitrageStatus::Failed
+    assert_eq!(
+        check(vec![100.0; 2], 1e-10).unwrap().status,
+        ArbitrageStatus::Failed
     );
-    assert!(check_local_vol_density_grid(&expiries, &strikes, &vols, vec![100.0]).is_err());
+    assert!(check(vec![100.0], 1e-10).is_err());
 }
 
 #[test]
@@ -298,13 +308,12 @@ fn pde_rejects_exercise_dates_that_would_be_silently_dropped() {
 }
 
 #[test]
-fn arbitrage_check_config_fills_omitted_fields_from_default_and_rejects_unknown_ones() {
+fn arbitrage_check_config_requires_explicit_selection_and_rejects_unknown_fields() {
     let config: ArbitrageCheckConfig =
-        serde_json::from_str(r#"{"forward_prices":[100.0]}"#).unwrap();
-    assert_eq!(config.forward_prices, Some(vec![100.0]));
-    assert!(config.check_butterfly && config.check_calendar_spread);
-    assert!(config.check_local_vol_density);
-    assert_eq!(config.tolerance, DEFAULT_ARBITRAGE_TOLERANCE);
+        serde_json::from_str(r#"{"forward_prices":[100.0,100.0],"total_variance_abs_tol":0.0}"#)
+            .unwrap();
+    assert!(!config.check_butterfly && !config.check_local_vol_density);
+    assert_eq!(config.total_variance_abs_tol, Some(0.0));
 
     let surface = {
         use finstack_quant_core::market_data::surfaces::{

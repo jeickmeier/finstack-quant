@@ -273,14 +273,6 @@ export interface AccrualConfig {
    * Optional ex-coupon rule applied to coupon dates.
    */
   ex_coupon?: ExCouponRule | null;
-  /**
-   * Coupon frequency used where the original context supplies none.
-   *
-   * If both frequency sources are absent, ACT/ACT ISMA returns
-   * [`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);
-   * Other day counts use their own contractual context.
-   */
-  frequency?: _common.Tenor | null;
 }
 /**
  * Ex-coupon rule applied to coupon flows.
@@ -392,17 +384,11 @@ export interface PrincipalEventSpec {
   application_order?: _common.PrepaymentApplicationOrder | null;
   /**
    * When `true` and `delta < 0`, cap the repayment and its cash leg at the
-   * live outstanding balance instead of failing if prior amortization or
-   * sweeps reduced the balance below `-delta`.
+   * live outstanding balance. Uncapped events on the same economic date
+   * settle first, followed by capped repayments in input order. A smaller
+   * cash receipt is preserved, including zero.
    */
   cap_to_outstanding?: boolean;
-  /**
-   * Optional settlement amount before classification-dependent sign handling.
-   * When omitted, amortization and prepayment repayments use `-delta` and
-   * draws use `delta`. Amortization and prepayment emit this amount as a
-   * receipt; other kinds negate it.
-   */
-  cash?: _common.Money | null;
   /**
    * Event date.
    */
@@ -419,6 +405,12 @@ export interface PrincipalEventSpec {
    * Cash settlement date, independently adjusted from the economic event date.
    */
   payment_date: _common.DateWire;
+  /**
+   * Signed cash in the principal currency, positive for receipts and
+   * negative for outflows. Defaults to `-delta` for cash settlements and
+   * zero for PIK and write-downs. A zero delta permits cash-only exchanges.
+   */
+  settlement_cash?: _common.Money | null;
 }
 /**
  * Currency-preserving cashflow totals by reporting period.
@@ -448,7 +440,8 @@ export interface ScheduleBuildOpts {
  */
 export interface SculptedDebtResult {
   /**
-   * Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
+   * Dated repayments for rebuilding the schedule. [`AmortizationSpec::Sculpted`]
+   * retains negative installments when unpaid interest was capitalized.
    */
   amortization: _common.AmortizationSpec;
   /**
@@ -505,11 +498,15 @@ export interface SculptedPeriod {
    */
   actual_dscr?: number | null;
   /**
+   * Unpaid coupon interest added to principal as PIK, excluded from cash debt service.
+   */
+  capitalized_interest: _common.Money;
+  /**
    * Period CFADS aligned to this debt-service period.
    */
   cfads: _common.Money;
   /**
-   * Closing principal balance after scheduled principal (before terminal balloon redemption).
+   * Closing principal balance after capitalization and scheduled principal (before terminal balloon redemption).
    */
   closing_balance: _common.Money;
   /**
@@ -576,7 +573,8 @@ export interface SculptingConstraints {
   /**
    * Enforce non-negative scheduled principal (`P_i >= 0`) in every period
    * (default `true`). When `true`, CFADS dips clamp debt capacity so neither
-   * negative amortization nor a DSCR breach occurs.
+   * negative amortization nor a DSCR breach occurs. Set to `false` to capitalize
+   * unpaid coupon interest as PIK during amortization. Fees remain payable in cash.
    */
   non_negative_principal?: boolean;
   /**

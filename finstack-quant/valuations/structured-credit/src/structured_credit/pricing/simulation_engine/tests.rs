@@ -1788,6 +1788,41 @@ mod cases {
         (pool, tranches)
     }
 
+    #[test]
+    fn small_monthly_rates_survive_aggregation_and_generate_pool_cashflows() {
+        use super::super::pool_flow_source::period_averaged_monthly_rate;
+
+        let closing = cc_test_date();
+        let pay = closing.add_months(12).expect("payment");
+        let maturity = closing.add_months(360).expect("maturity");
+        let (pool, tranches) = level_pay_pool_and_tranches(maturity, 0.06, 1e15);
+        let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
+        // Monthly survival rounds to one, but compounding twelve months
+        // produces roughly 48 cents of defaults on this balance.
+        let rate = period_averaged_monthly_rate(12, 12.0, |_| Ok(4e-17)).expect("monthly rate");
+        let flows = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
+            state: &mut state,
+            pay_date: pay,
+            accrual_end: pay,
+            prev_date: closing,
+            months_per_period: 12.0,
+            context: &MarketContext::new(),
+            rates: PoolFlowRates {
+                smm: rate,
+                mdr: rate,
+                recovery_rate: 0.0,
+            },
+            asset_rates: AssetSeasonedRates::default(),
+            copula_outcome: None,
+            delinquency: None,
+            special_servicing: SpecialServicingFees::default(),
+            card: None,
+        })
+        .expect("pool flows");
+        assert!((flows.default.amount() - 0.48).abs() < 1e-14);
+        assert!(flows.prepayment.amount() > 0.0);
+    }
+
     /// Run a monthly-pay pool to exhaustion and report (WAL years, principal
     /// returned, payoff month) where payoff month is 0 if it never exhausts.
     fn run_monthly_amortization(

@@ -131,8 +131,14 @@ impl PyMoneyEstimate {
 
 #[pymethods]
 impl PyMoneyEstimate {
+    #[getter]
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.sampling")]
+    fn sampling<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.sampling)
+    }
+
     #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.relative_stderr")]
-    fn relative_stderr(&self) -> f64 {
+    fn relative_stderr(&self) -> Option<f64> {
         self.inner.relative_stderr()
     }
 }
@@ -141,10 +147,10 @@ serde_repr!(PyMoneyEstimate, "MoneyEstimate");
 
 py_getters!(PyMoneyEstimate("MoneyEstimate", module = "finstack_quant.models.monte_carlo._results") |s| {
     mean -> PyMoney = PyMoney::from_inner(s.inner.mean);
-    stderr -> f64 = s.inner.stderr;
+    stderr -> Option<f64> = s.inner.stderr;
     std_dev -> Option<f64> = s.inner.std_dev;
-    ci_lower -> PyMoney = PyMoney::from_inner(s.inner.ci_95.0);
-    ci_upper -> PyMoney = PyMoney::from_inner(s.inner.ci_95.1);
+    ci_lower -> Option<PyMoney> = s.inner.ci_95.map(|ci| PyMoney::from_inner(ci.0));
+    ci_upper -> Option<PyMoney> = s.inner.ci_95.map(|ci| PyMoney::from_inner(ci.1));
     num_paths -> usize = s.inner.num_paths;
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
     median -> Option<f64> = s.inner.median;
@@ -270,6 +276,11 @@ py_getters!(PyExerciseBoundaryPoint("ExerciseBoundaryPoint", module = "finstack_
     time -> f64 = s.inner.time;
     critical_spot -> Option<f64> = s.inner.critical_spot;
     itm_paths -> usize = s.inner.itm_paths;
+    itm_groups -> usize = s.inner.itm_groups;
+    continue_only -> bool = s.inner.continue_only;
+    column_scales -> Vec<f64> = s.inner.column_scales.clone();
+    response_scale -> Option<f64> = s.inner.response_scale;
+    rank_ratio -> Option<f64> = s.inner.rank_ratio;
     exercised_paths -> usize = s.inner.exercised_paths;
     continuation_coeffs -> Vec<f64> = s.inner.continuation_coeffs.clone();
 });
@@ -301,6 +312,13 @@ impl PyLsmcResult {
 
 py_getters!(PyLsmcResult("LsmcResult", module = "finstack_quant.models.monte_carlo._results") |s| {
     estimate -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.estimate.clone());
+    training_groups -> usize = s.inner.training_groups;
+    training_simulated_paths -> usize = s.inner.training_simulated_paths;
+    exercised_at_start -> bool = s.inner.exercised_at_start;
+    deterministic_step -> Option<usize> = s.inner.deterministic_step;
+    pricing_start -> Option<u64> = s.inner.pricing_start;
+    basis_degree -> usize = s.inner.basis_degree;
+    rank_tolerance -> f64 = s.inner.rank_tolerance;
     exercise_boundary -> Vec<PyExerciseBoundaryPoint> = s
         .inner
         .exercise_boundary

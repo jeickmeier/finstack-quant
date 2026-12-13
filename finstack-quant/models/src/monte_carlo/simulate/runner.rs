@@ -23,7 +23,7 @@ use crate::monte_carlo::process::brownian::{
 use crate::monte_carlo::process::cheyette_rough::CheyetteRoughVolProcess;
 use crate::monte_carlo::process::cir::{CirPlusPlusProcess, CirProcess};
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess, MultiGbmProcess};
-use crate::monte_carlo::process::gbm_dividends::{Dividend, GbmWithDividends};
+use crate::monte_carlo::process::gbm_dividends::GbmWithDividends;
 use crate::monte_carlo::process::heston::HestonProcess;
 use crate::monte_carlo::process::lmm::LmmProcess;
 use crate::monte_carlo::process::local_vol::LocalVolProcess;
@@ -129,7 +129,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
     match &spec.process {
         ProcessSpec::Gbm(p) => {
             let process = GbmProcess::new(GbmParams::new(p.r, p.q, p.sigma)?);
-            require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default => {
                     simulate_with_noise(&process, &ExactGbm::new(), spec, x0, parallel, None)
@@ -146,26 +145,19 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             }
         }
         ProcessSpec::GbmWithDividends { params, dividends } => {
-            // A dividend at or before time zero would never be applied, and a
-            // negative one would raise the spot.
-            if let Some((time, dividend)) = dividends.iter().find(|(time, dividend)| {
-                let (Dividend::Cash(size) | Dividend::Proportional(size)) = dividend;
-                !(*time > 0.0 && size.is_finite() && *size >= 0.0)
-            }) {
-                return Err(Error::Validation(format!(
-                    "process 'gbm_with_dividends' needs strictly positive dividend times and \
-                     finite non-negative dividends, got {dividend:?} at time {time}"
-                )));
-            }
             let process = GbmWithDividends::new(
                 GbmParams::new(params.r, params.q, params.sigma)?,
                 dividends.clone(),
             )?;
-            require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &ExactGbmWithDividends, spec, x0, parallel, None)
-                }
+                SchemeSpec::Default => simulate_with_noise(
+                    &process,
+                    &ExactGbmWithDividends::new(),
+                    spec,
+                    x0,
+                    parallel,
+                    None,
+                ),
                 _ => unsupported(),
             }
         }
@@ -178,7 +170,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                 .map(|p| GbmParams::new(p.r, p.q, p.sigma))
                 .collect::<Result<Vec<_>>>()?;
             let process = MultiGbmProcess::new(assets, correlation.clone())?;
-            require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default => {
                     simulate_with_noise(&process, &ExactMultiGbm::new(), spec, x0, parallel, None)
@@ -248,7 +239,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             let process =
                 crate::monte_carlo::process::cir::CirParams::new(p.kappa, p.theta, p.sigma)
                     .map(CirProcess::new)?;
-            require_domain(spec, &process, 0.0)?;
             match spec.scheme {
                 SchemeSpec::Default => {
                     simulate_with_noise(&process, &QeCir::new(), spec, x0, parallel, None)
@@ -300,6 +290,9 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                 path[0] = x0[0];
                 for (rate, time) in path.iter_mut().zip(&summary.times).skip(1) {
                     *rate = process.actual_rate(*rate, *time);
+                    if !rate.is_finite() {
+                        return Err(Error::Validation("CIR++ shifted rate is not finite".into()));
+                    }
                 }
             }
             summary.factor_names = vec!["short_rate".to_string()];
@@ -354,7 +347,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
         }
         ProcessSpec::LocalVol(p) => {
             let process = LocalVolProcess::new(p.clone())?;
-            require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default | SchemeSpec::LogEuler => {
                     simulate_with_noise(&process, &LogEuler, spec, x0, parallel, None)
@@ -368,18 +360,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
         ProcessSpec::Lmm(p) => {
             p.validate()?;
             let process = LmmProcess::new(p.clone());
-            if x0.len() == p.initial_forwards.len()
-                && x0
-                    .iter()
-                    .zip(&p.initial_forwards)
-                    .any(|(x, forward)| x.to_bits() != forward.to_bits())
-            {
-                return Err(Error::Validation(format!(
-                    "process 'lmm' needs initial_state to equal the initial_forwards parameter \
-                     {:?}, got {x0:?}",
-                    p.initial_forwards
-                )));
-            }
             match spec.scheme {
                 SchemeSpec::Default => simulate_with_noise(
                     &process,
@@ -395,7 +375,6 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
         ProcessSpec::RoughBergomi(p) => {
             let params = RoughBergomiParams::new(p.r, p.q, p.hurst, p.eta, p.rho, p.xi.clone())?;
             let process = RoughBergomiProcess::new(params);
-            require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default => simulate_with_noise(
                     &process,
@@ -459,11 +438,6 @@ pub(super) fn heston_initial_state(spec: &PathSimulationSpec, v0: f64) -> Result
             "process '{tag}' needs one initial_state value (spot); variance comes from v0"
         )));
     };
-    if !spot.is_finite() || spot <= 0.0 {
-        return Err(Error::Validation(format!(
-            "process '{tag}' needs a finite strictly positive initial spot, got {spot}"
-        )));
-    }
     Ok([spot, v0])
 }
 
@@ -475,31 +449,6 @@ pub(super) fn scheme_tag(scheme: SchemeSpec) -> &'static str {
         SchemeSpec::LogEuler => "log_euler",
         SchemeSpec::Milstein => "milstein",
     }
-}
-
-/// Reject an initial state with a component below `lower`.
-///
-/// `lower` is `f64::MIN_POSITIVE` for strictly positive states and `0.0` for
-/// non-negative ones. A wrong length is left to [`simulate_paths`], which reports
-/// it against the process dimension.
-pub(super) fn require_domain<P: StochasticProcess>(
-    spec: &PathSimulationSpec,
-    process: &P,
-    lower: f64,
-) -> Result<()> {
-    let x0 = &spec.initial_state;
-    if x0.len() == process.dim() && x0.iter().any(|x| x.is_nan() || *x < lower) {
-        return Err(Error::Validation(format!(
-            "process '{}' needs every initial state component to be {}, got {x0:?}",
-            spec.process.tag(),
-            if lower > 0.0 {
-                "strictly positive"
-            } else {
-                "non-negative"
-            }
-        )));
-    }
-    Ok(())
 }
 
 /// Per-worker scratch buffers for one stream (and its antithetic partner).
@@ -565,13 +514,7 @@ where
             spec.process.tag()
         )));
     }
-    if initial_state.len() != dim || initial_state.iter().any(|x| !x.is_finite()) {
-        return Err(Error::Validation(format!(
-            "initial_state must hold {dim} finite values for process '{}', got {:?}",
-            spec.process.tag(),
-            spec.initial_state
-        )));
-    }
+    process.validate_initial_state(initial_state)?;
     McEngine::validate_scheme_pairing(process, scheme)?;
 
     if spec.num_paths == 0 || spec.num_paths > MAX_CAPTURED_PATHS {
@@ -632,6 +575,7 @@ where
     let time_grid = integration_grid.as_ref().unwrap_or(&capture_grid);
     let num_steps = time_grid.num_steps();
     process.validate_time_grid(time_grid)?;
+    scheme.validate_grid(process, time_grid)?;
     let mut scheme = scheme.clone();
     scheme.prepare(process, time_grid);
     let scheme = &scheme;

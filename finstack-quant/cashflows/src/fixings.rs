@@ -1,18 +1,15 @@
 //! Materialize crossed index observations from canonical coupon projections.
 
-use crate::builder::{CashFlowSchedule, RATE_INDEX_CONVENTIONS_JSON};
+use crate::builder::CashFlowSchedule;
+use crate::builder::index_conventions::{ResolvedIndex, index, rate_publication_date_with};
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, HolidayCalendar, adjust, calendar_by_id_strict,
-};
-use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, adjust};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::FIXING_PREFIX;
 use finstack_quant_core::market_data::scalars::{
     ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
 use finstack_quant_core::{Error, Result};
-use time::Month;
 
 /// One raw index observation needed by a projected floating coupon.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -48,36 +45,6 @@ where
     serde::Serialize::serialize(value, serializer)
 }
 
-#[derive(serde::Deserialize)]
-struct ConventionRegistry {
-    entries: Vec<ConventionEntry>,
-}
-
-#[derive(serde::Deserialize)]
-struct ConventionEntry {
-    ids: Vec<String>,
-    record: ConventionRecord,
-}
-
-#[derive(serde::Deserialize)]
-struct ConventionRecord {
-    tenor: Option<String>,
-    market_calendar_id: String,
-    #[serde(default)]
-    publication_lag_days: i32,
-    publication_calendar_id: Option<String>,
-}
-
-#[derive(Clone, Copy)]
-struct FixingConvention {
-    is_term: bool,
-    publication_lag_days: i32,
-    publication_calendar: &'static dyn HolidayCalendar,
-    /// Inclusive value-date range where `d.add_business_days(lag, cal)` stays
-    /// within the calendar's single contiguous supported period and cache range.
-    safe_value_range: Option<(Date, Date)>,
-}
-
 #[derive(Clone, Copy)]
 enum PublicationWindow {
     Empty,
@@ -94,7 +61,7 @@ enum CrossedSlot {
 struct SeriesState<'a, 'm> {
     series_id: &'a str,
     raw_suffix: &'a str,
-    convention: Option<&'static FixingConvention>,
+    convention: Option<&'static ResolvedIndex>,
     published_old: bool,
     published_new: bool,
     window: PublicationWindow,
@@ -103,56 +70,8 @@ struct SeriesState<'a, 'm> {
     crossed: FxHashMap<Date, CrossedSlot>,
 }
 
-fn compute_safe_value_range(cal: &dyn HolidayCalendar, lag: i32) -> Option<(Date, Date)> {
-    if lag <= 0 {
-        return None;
-    }
-    let periods = cal.supported_periods();
-    if periods.len() != 1 {
-        return None;
-    }
-    let (from, through) = periods[0];
-    let lo_cap = Date::from_calendar_date(1970, Month::January, 1).ok()?;
-    let hi_cap = Date::from_calendar_date(2149, Month::December, 31).ok()?;
-    let lo = from.map_or(lo_cap, |f| f.max(lo_cap));
-    let margin = time::Duration::days(i64::from(lag).saturating_mul(30));
-    let hi = through.map_or(hi_cap, |t| t.min(hi_cap)) - margin;
-    (lo <= hi).then_some((lo, hi))
-}
-
-fn fixing_convention(id: &str) -> Result<Option<&'static FixingConvention>> {
-    static DATA: EmbeddedJsonRegistry<FxHashMap<String, FixingConvention>, ConventionRegistry> =
-        EmbeddedJsonRegistry::new(RATE_INDEX_CONVENTIONS_JSON, "rate index");
-    Ok(DATA
-        .load(|registry| {
-            let mut out = FxHashMap::default();
-            for entry in registry.entries {
-                let record = entry.record;
-                let pub_cal_id = record
-                    .publication_calendar_id
-                    .unwrap_or(record.market_calendar_id);
-                let publication_calendar = calendar_by_id_strict(&pub_cal_id)?;
-                let safe_value_range =
-                    compute_safe_value_range(publication_calendar, record.publication_lag_days);
-                let resolved = FixingConvention {
-                    is_term: record.tenor.is_some(),
-                    publication_lag_days: record.publication_lag_days,
-                    publication_calendar,
-                    safe_value_range,
-                };
-                for alias in entry.ids {
-                    if out.insert(alias.clone(), resolved).is_some() {
-                        return Err(Error::Validation(format!("duplicate rate index {alias}")));
-                    }
-                }
-            }
-            Ok(out)
-        })?
-        .get(id))
-}
-
 fn compute_publication_window(
-    convention: Option<&'static FixingConvention>,
+    convention: Option<&ResolvedIndex>,
     old_date: Date,
     new_date: Date,
     published_old: bool,
@@ -175,18 +94,12 @@ fn compute_publication_window(
     if pub_min > pub_max {
         return PublicationWindow::Empty;
     }
-    let Some(conv) = convention else {
+    let Some(conv) = convention.filter(|entry| entry.publication_lag_days != 0) else {
         return PublicationWindow::Range {
             val_min: pub_min,
             val_max: pub_max,
         };
     };
-    if conv.publication_lag_days == 0 {
-        return PublicationWindow::Range {
-            val_min: pub_min,
-            val_max: pub_max,
-        };
-    }
     if conv.publication_lag_days < 0 {
         return PublicationWindow::ExactFallback;
     }
@@ -219,12 +132,7 @@ fn is_crossed_exact(
     old_date: Date,
     new_date: Date,
 ) -> Result<bool> {
-    let publication = match state.convention {
-        Some(conv) if conv.publication_lag_days != 0 => {
-            date.add_business_days(conv.publication_lag_days, conv.publication_calendar)?
-        }
-        _ => date,
-    };
+    let publication = rate_publication_date_with(state.convention, date)?;
     let already_published =
         publication < old_date || (publication == old_date && state.published_old);
     let released = publication < new_date || (publication == new_date && state.published_new);
@@ -399,7 +307,7 @@ fn fill_crossed_fixings<'a>(
                     "invalid projected fixing series '{sid}'"
                 )));
             }
-            let convention = fixing_convention(raw_suffix)?;
+            let convention = index(raw_suffix)?;
             let published_old = market.get_fixing_published(raw_suffix, old_date);
             let published_new = projected.get_fixing_published(raw_suffix, new_date);
             let window = compute_publication_window(
@@ -460,8 +368,8 @@ fn fill_crossed_fixings<'a>(
                 CrossedSlot::Pending(existing_val) => existing_val,
             }
         } else {
-            if state.convention.is_some_and(|c| c.is_term) {
-                crate::builder::validate_term_fixing_key(state.raw_suffix, fixing.date)?;
+            if let Some(convention) = state.convention {
+                convention.validate_term_fixing_key(state.raw_suffix, fixing.date)?;
             }
             if use_existing_observations
                 && let Some(series) = state.existing

@@ -781,9 +781,9 @@ def test_models_polars_and_arrow_inputs() -> None:
 
     # build_stress_attribution
     pnls_pl = pl.DataFrame({"A": [-8.0, -2.0] + [0.5] * 38, "B": [-2.0, -4.0] + [0.5] * 38})
-    assert build_stress_attribution(None, pnls_pl).var_threshold == pytest.approx(-6.0)
-    assert build_stress_attribution(None, pnls_pl.to_arrow()).var_threshold == pytest.approx(-6.0)
-    assert build_stress_attribution(None, pnls_pl.to_arrow().to_reader()).var_threshold == pytest.approx(-6.0)
+    assert build_stress_attribution(None, pnls_pl, 0.95).var_threshold == pytest.approx(-6.0)
+    assert build_stress_attribution(None, pnls_pl.to_arrow(), 0.95).var_threshold == pytest.approx(-6.0)
+    assert build_stress_attribution(None, pnls_pl.to_arrow().to_reader(), 0.95).var_threshold == pytest.approx(-6.0)
 
 
 def test_labeled_square_matrices_follow_row_labels() -> None:

@@ -21,9 +21,12 @@
 //!
 //! [`finstack_quant_valuations_core::instruments::Monitoring`] distinguishes continuous monitoring from
 //! exact discrete observation dates. GBM continuous monitoring uses a log-Brownian
-//! bridge; the Heston bridge freezes the path variance over a step and remains
-//! an approximation requiring time-step convergence. Discrete paths do not
-//! interpolate barrier crossings. Rebate Money is the total trade payment.
+//! bridge. The Heston QE-M log bridge uses each step's integrated variance,
+//! trapezoidal for positive volatility of variance and exact for deterministic
+//! variance. Crossing and hit times remain approximations because the bridge
+//! omits within-step leverage and variance fluctuations, and deterministic
+//! carry can vary nonlinearly with the variance clock. Discrete paths observe
+//! only scheduled spots. Rebate Money is the total trade payment.
 //!
 //! # References
 //!

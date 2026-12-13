@@ -6,7 +6,7 @@
 //! - **DV01**: Interest rate sensitivity (discount curve bump)
 //! - **Theta**: Time decay
 
-use crate::commodity::bump_price_curve_pct;
+use crate::commodity::bump_price_curve_fraction;
 use crate::commodity::commodity_spread_option::CommoditySpreadOption;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -25,7 +25,7 @@ impl MetricCalculator for SpreadDeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let inst: &CommoditySpreadOption = context.instrument_as()?;
 
-        let bump_pct = bump_config::resolve(context)?.spot_bump_decimal;
+        let bump_fraction = bump_config::resolve(context)?.spot_bump_decimal;
 
         let curve_id = match self.leg {
             1 => &inst.leg1_forward_curve_id,
@@ -37,15 +37,17 @@ impl MetricCalculator for SpreadDeltaCalculator {
             }
         };
         let forward = inst.leg_forward(&context.curves, curve_id)?;
-        let bump_size = forward * bump_pct;
+        let bump_size = forward * bump_fraction;
         if bump_size <= 0.0 {
             return Ok(0.0);
         }
 
-        let market_up = bump_price_curve_pct(&context.curves, curve_id.as_str(), bump_pct)?;
+        let market_up =
+            bump_price_curve_fraction(&context.curves, curve_id.as_str(), bump_fraction)?;
         let pv_up = inst.value(&market_up, context.as_of)?.amount();
 
-        let market_down = bump_price_curve_pct(&context.curves, curve_id.as_str(), -bump_pct)?;
+        let market_down =
+            bump_price_curve_fraction(&context.curves, curve_id.as_str(), -bump_fraction)?;
         let pv_down = inst.value(&market_down, context.as_of)?.amount();
 
         Ok((pv_up - pv_down) / (2.0 * bump_size))

@@ -306,7 +306,7 @@ class CdsTranche(_FactoryOnly):
         ------
         ValueError
             If ``side`` is unknown or the parameters fail validation
-            (``attach_pct >= detach_pct``, fractional attach/detach, ...).
+            (``attach_pct >= detach_pct``, strikes outside ``[0, 100]``, or an unrepresentable width).
 
         Examples
         --------
@@ -807,7 +807,7 @@ class CdsTrancheBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Detachment point quoted in percent (``3.0`` for a 0-3% tranche).
+            Detachment in percentage points (``0.5`` for 0.5%, ``3.0`` for 3%).
 
         Returns
         -------
@@ -1282,7 +1282,7 @@ class CdsTrancheBuilder(_FactoryOnly):
             If the builder was already consumed, a required field is missing
             (the message names the builder and every missing field, e.g.
             ``CdsTrancheBuilder: missing required field 'id'``), or the instrument
-            fails validation (``attach_pct >= detach_pct``, fractional attach/detach, loss outside ``[0, 1]``).
+            fails validation (``attach_pct >= detach_pct``, strikes outside ``[0, 100]``, or invalid loss history).
         """
         ...
 

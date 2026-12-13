@@ -6,70 +6,73 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{MinTail, PreparedHistoricalScenarios};
+use super::{PreparedHistoricalScenarios, kernel::validate_position_ids};
 
-/// Per-position attribution of portfolio losses in tail scenarios.
-///
-/// For each scenario that breaches the VaR threshold, reports which
-/// positions contributed the most to the portfolio loss.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[schemars(!try_from)]
-#[serde(try_from = "StressAttributionWire", deny_unknown_fields)]
-pub struct StressAttribution {
-    /// Portfolio VaR threshold (scenarios with P&L at or below this are
-    /// "tail events"). Loss convention: reported as a negative number.
-    pub var_threshold: f64,
-
-    /// Number of tail scenarios analyzed: every scenario carrying tail
-    /// weight. The tail holds exactly `(1 − confidence)·n` of probability
-    /// mass, as historical expected shortfall does, so scenarios tied at the
-    /// boundary P&L share a fractional weight.
-    pub n_tail_scenarios: usize,
-
-    /// Canonical position ordering shared by every [`tail_scenarios`] entry.
+finstack_quant_core::wire_fields! {
+    /// Per-position attribution of portfolio losses in tail scenarios.
     ///
-    /// `tail_scenarios[k].position_pnls[i]` is the P&L for `position_ids[i]`.
-    /// Storing the id list once here (rather than re-attaching it to every tail
-    /// scenario) avoids duplicating it `n_tail_scenarios` times.
-    ///
-    /// [`tail_scenarios`]: Self::tail_scenarios
-    pub position_ids: Vec<String>,
+    /// For each scenario that breaches the VaR threshold, reports which
+    /// positions contributed the most to the portfolio loss.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct StressAttribution {
+        /// Portfolio VaR threshold (scenarios with P&L at or below this are
+        /// "tail events"). Loss convention: reported as a negative number.
+        pub var_threshold: f64,
 
-    /// Per-position average contribution to tail losses.
-    ///
-    /// Sorted by absolute contribution (largest risk driver first).
-    pub position_contributions: Vec<StressPositionEntry>,
+        /// Number of tail scenarios analyzed: every scenario carrying tail
+        /// weight. The tail holds exactly `(1 − confidence)·n` of probability
+        /// mass, as historical expected shortfall does, so scenarios tied at the
+        /// boundary P&L share a fractional weight.
+        pub n_tail_scenarios: usize,
 
-    /// Individual tail scenario breakdowns.
-    ///
-    /// Contains `n_tail_scenarios` entries, each with per-position P&L
-    /// index-aligned to [`position_ids`](Self::position_ids).
-    /// Sorted by portfolio loss (worst first).
-    pub tail_scenarios: Vec<TailScenarioBreakdown>,
+        /// Sum of the scenario weights, in observation equivalents.
+        #[schemars(range(min = 0.0))]
+        pub tail_mass: f64,
+
+        /// Canonical position ordering shared by every [`tail_scenarios`] entry.
+        ///
+        /// `tail_scenarios[k].position_pnls[i]` is the P&L for `position_ids[i]`.
+        /// Storing the id list once here (rather than re-attaching it to every tail
+        /// scenario) avoids duplicating it `n_tail_scenarios` times.
+        ///
+        /// [`tail_scenarios`]: Self::tail_scenarios
+        #[schemars(extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
+        pub position_ids: Vec<String>,
+
+        /// Per-position average contribution to tail losses.
+        ///
+        /// Sorted by absolute contribution (largest risk driver first).
+        pub position_contributions: Vec<StressPositionEntry>,
+
+        /// Individual tail scenario breakdowns.
+        ///
+        /// Contains `n_tail_scenarios` entries, each with per-position P&L
+        /// index-aligned to [`position_ids`](Self::position_ids).
+        /// Sorted by portfolio loss (worst first).
+        pub tail_scenarios: Vec<TailScenarioBreakdown>,
+    }
+
+    #[serde(remote = "StressAttribution", deny_unknown_fields)]
+    struct StressAttributionWire;
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StressAttributionWire {
-    var_threshold: f64,
-    n_tail_scenarios: usize,
-    position_ids: Vec<String>,
-    position_contributions: Vec<StressPositionEntry>,
-    tail_scenarios: Vec<TailScenarioBreakdown>,
+impl Serialize for StressAttribution {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        StressAttributionWire::serialize(self, serializer)
+    }
 }
 
-impl TryFrom<StressAttributionWire> for StressAttribution {
-    type Error = Error;
-
-    fn try_from(wire: StressAttributionWire) -> Result<Self> {
-        let mut attribution = Self {
-            var_threshold: wire.var_threshold,
-            n_tail_scenarios: wire.n_tail_scenarios,
-            position_ids: wire.position_ids,
-            position_contributions: wire.position_contributions,
-            tail_scenarios: wire.tail_scenarios,
-        };
-        attribution.validate()?;
+impl<'de> Deserialize<'de> for StressAttribution {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let mut attribution = StressAttributionWire::deserialize(deserializer)?;
+        attribution.validate().map_err(serde::de::Error::custom)?;
         for scenario in &mut attribution.tail_scenarios {
             scenario.position_ids = None;
         }
@@ -78,12 +81,12 @@ impl TryFrom<StressAttributionWire> for StressAttribution {
 }
 
 impl StressAttribution {
-    /// Check that the tail count and every scenario's position axis agree.
+    /// Check the tail count, weights, scenario identities and position order.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a mismatched count, P&L row length,
-    /// or position order.
+    /// Returns a validation error for blank, repeated or inconsistent identifiers, invalid mass or weights,
+    /// or a mismatched count, P&L row length or position order.
     pub fn validate(&self) -> Result<()> {
         let actual = self.tail_scenarios.len();
         if self.n_tail_scenarios != actual {
@@ -92,8 +95,51 @@ impl StressAttribution {
                 self.n_tail_scenarios,
             )));
         }
+        let ids = validate_position_ids(&self.position_ids)?;
+        let contributions = validate_position_ids(
+            self.position_contributions
+                .iter()
+                .map(|row| &row.position_id),
+        )?;
+        if contributions != ids {
+            return Err(Error::Validation(
+                "stress contributions must cover exactly the position_ids".into(),
+            ));
+        }
+        if !self.tail_mass.is_finite()
+            || (actual == 0 && self.tail_mass != 0.0)
+            || (actual > 0 && (self.tail_mass < 2.0 || self.tail_mass > actual as f64))
+        {
+            return Err(Error::Validation(
+                "invalid tail_mass for scenario count".into(),
+            ));
+        }
+        let Some(boundary) = self.tail_scenarios.last() else {
+            return Ok(());
+        };
+        let mut seen = std::collections::BTreeSet::new();
         let n_positions = self.position_ids.len();
+        let mut mass = 0.0;
         for scenario in &self.tail_scenarios {
+            if !seen.insert(scenario.scenario_index) {
+                return Err(Error::Validation("duplicate tail scenario index".into()));
+            }
+            scenario.validate_weight()?;
+            // The final row is the least adverse observation. Every row
+            // before its tie group must carry one full observation.
+            let expected = if scenario.portfolio_pnl < boundary.portfolio_pnl {
+                1.0
+            } else {
+                boundary.weight
+            };
+            if scenario.portfolio_pnl > boundary.portfolio_pnl
+                || scenario.weight.to_bits() != expected.to_bits()
+            {
+                return Err(Error::Validation(
+                    "scenario weight disagrees with the tail boundary".into(),
+                ));
+            }
+            mass += scenario.weight;
             if scenario.position_pnls.len() != n_positions {
                 return Err(Error::Validation(format!(
                     "tail scenario {} has {} position P&Ls but {n_positions} position ids",
@@ -109,6 +155,11 @@ impl StressAttribution {
                     scenario.scenario_index,
                 )));
             }
+        }
+        if (mass - self.tail_mass).abs() > actual as f64 * f64::EPSILON * self.tail_mass {
+            return Err(Error::Validation(
+                "scenario weights must sum to tail_mass".into(),
+            ));
         }
         Ok(())
     }
@@ -136,13 +187,14 @@ impl StressAttribution {
     /// Exposes position ID, average tail P&L, tail-loss fraction and worst
     /// scenario P&L. P&L columns use the input P&L's monetary units.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         stress_position_table(&self.position_contributions)
     }
 
     /// Return one row per tail scenario and one P&L column per position.
     ///
-    /// The leading column is the scenario index in the original history;
-    /// subsequent columns keep the parent position order. P&L values use the
+    /// The leading columns are the original scenario index and its weight.
+    /// Subsequent columns keep the parent position order. P&L values use the
     /// input P&L's monetary units.
     ///
     /// # Errors
@@ -159,10 +211,14 @@ impl StressAttribution {
                     .map_err(|error| Error::Validation(format!("scenario_index overflow: {error}")))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut columns = Vec::with_capacity(self.position_ids.len() + 1);
+        let mut columns = Vec::with_capacity(self.position_ids.len() + 2);
         columns.push(TableColumn::new(
             "scenario_index",
             TableColumnData::Int64(scenario_indices),
+        ));
+        columns.push(TableColumn::new(
+            "weight",
+            TableColumnData::Float64(self.tail_scenarios.iter().map(|row| row.weight).collect()),
         ));
         for (i, position_id) in self.position_ids.iter().enumerate() {
             let data = self
@@ -192,7 +248,7 @@ pub struct StressPositionEntry {
     pub avg_tail_pnl: f64,
 
     /// Fraction of total portfolio tail loss attributable to this position.
-    pub pct_of_tail_loss: f64,
+    pub tail_loss_share: f64,
 
     /// Worst single-scenario P&L for this position.
     pub worst_scenario_pnl: f64,
@@ -217,8 +273,8 @@ fn stress_position_table(rows: &[StressPositionEntry]) -> Result<TableEnvelope> 
                 TableColumnData::Float64(rows.iter().map(|row| row.avg_tail_pnl).collect()),
             ),
             TableColumn::new(
-                "pct_of_tail_loss",
-                TableColumnData::Float64(rows.iter().map(|row| row.pct_of_tail_loss).collect()),
+                "tail_loss_share",
+                TableColumnData::Float64(rows.iter().map(|row| row.tail_loss_share).collect()),
             ),
             TableColumn::new(
                 "worst_scenario_pnl",
@@ -236,6 +292,10 @@ fn stress_position_table(rows: &[StressPositionEntry]) -> Result<TableEnvelope> 
 pub struct TailScenarioBreakdown {
     /// Scenario index in the original history.
     pub scenario_index: usize,
+
+    /// Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
+    #[schemars(range(max = 1.0), extend("exclusiveMinimum" = 0.0))]
+    pub weight: f64,
 
     /// Total portfolio P&L for this scenario.
     pub portfolio_pnl: f64,
@@ -256,6 +316,7 @@ pub struct TailScenarioBreakdown {
 #[serde(deny_unknown_fields)]
 struct TailScenarioBreakdownWire {
     scenario_index: usize,
+    weight: f64,
     portfolio_pnl: f64,
     position_pnls: Vec<f64>,
     position_ids: Option<Vec<String>>,
@@ -267,10 +328,12 @@ impl TryFrom<TailScenarioBreakdownWire> for TailScenarioBreakdown {
     fn try_from(wire: TailScenarioBreakdownWire) -> Result<Self> {
         let scenario = Self {
             scenario_index: wire.scenario_index,
+            weight: wire.weight,
             portfolio_pnl: wire.portfolio_pnl,
             position_pnls: wire.position_pnls,
             position_ids: wire.position_ids.map(Arc::from),
         };
+        scenario.validate_weight()?;
         if let Some(ids) = scenario.get_position_ids() {
             scenario.validate_position_ids(ids)?;
         }
@@ -279,6 +342,15 @@ impl TryFrom<TailScenarioBreakdownWire> for TailScenarioBreakdown {
 }
 
 impl TailScenarioBreakdown {
+    fn validate_weight(&self) -> Result<()> {
+        if !(0.0 < self.weight && self.weight <= 1.0) {
+            return Err(Error::Validation(
+                "scenario weight must lie in (0, 1]".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Borrow the position order carried by this breakdown.
     #[must_use]
     pub fn get_position_ids(&self) -> Option<&[String]> {
@@ -323,6 +395,7 @@ impl TailScenarioBreakdown {
                 position_ids.len(),
             )));
         }
+        validate_position_ids(position_ids)?;
         Ok(())
     }
 }
@@ -334,14 +407,14 @@ impl TailScenarioBreakdown {
 /// P&L is stored at `position_pnls[s * n_positions + i]`. Tail scenarios are
 /// selected using the same boundary convention as the historical VaR/ES
 /// decomposition of [`super::position_risk_report`]: sort portfolio P&Ls
-/// ascending, take the shared snapped-ceil tail count of scenarios, and set
+/// ascending, share fractional tail mass equally across boundary ties and set
 /// `var_threshold` to the signed P&L of the least-bad tail scenario
 /// (losses-negative convention).
 ///
 /// # Errors
 ///
 /// Returns a validation error when dimensions do not match, confidence is not
-/// in `(0.5, 1)`, the requested tail has fewer than one scenario, or any P&L is
+/// in `(0.5, 1)`, a nonempty portfolio has less than two observations of tail mass, or any P&L is
 /// non-finite.
 ///
 /// # Arguments
@@ -353,20 +426,15 @@ impl TailScenarioBreakdown {
 ///   amounts.
 /// * `n_scenarios` - Number of scenario rows encoded in `position_pnls`.
 /// * `confidence` - Tail confidence level strictly between 0.5 and 1.0, such
-///   as `0.99` for a 99% stress-tail attribution. `None` defaults to `0.95`.
+///   as `0.99` for a 99% stress-tail attribution.
 pub fn build_stress_attribution(
     position_ids: &[String],
     position_pnls: &[f64],
     n_scenarios: usize,
-    confidence: Option<f64>,
+    confidence: f64,
 ) -> finstack_quant_core::Result<StressAttribution> {
-    let prepared = PreparedHistoricalScenarios::prepare(
-        position_ids,
-        position_pnls,
-        n_scenarios,
-        confidence,
-        MinTail::AtLeastOne,
-    )?;
+    let prepared =
+        PreparedHistoricalScenarios::prepare(position_ids, position_pnls, n_scenarios, confidence)?;
     Ok(build_stress_attribution_prepared(&prepared))
 }
 
@@ -382,34 +450,18 @@ pub(super) fn build_stress_attribution_prepared(
         return StressAttribution {
             var_threshold: 0.0,
             n_tail_scenarios: 0,
+            tail_mass: 0.0,
             position_ids: Vec::new(),
             position_contributions: Vec::new(),
             tail_scenarios: Vec::new(),
         };
     }
 
-    let n_tail = super::tail_scenario_count(prepared.confidence, n_scenarios);
+    let weights = &prepared.tail;
     let portfolio_pnls = &prepared.portfolio_pnls;
-
-    // Loss convention (workspace-wide): the threshold follows the P&L sign,
-    // so tail losses are negative. Clamp to zero only if the boundary
-    // scenario is actually a gain.
-    let var_idx = (n_tail - 1).min(n_scenarios - 1);
-    let var_threshold = portfolio_pnls[var_idx].1.min(0.0);
-
-    // The tail mean uses historical ES's fractional tail mass: exactly
-    // (1 − confidence)·n of probability, boundary ties sharing the
-    // remainder, so `avg_tail_pnl` reconciles with the ES contributions.
-    let weights = super::kernel::TailWeights::new(prepared.confidence, portfolio_pnls);
+    let var_threshold = portfolio_pnls[weights.before_boundary].1.min(0.0);
     let tail = &portfolio_pnls[..weights.after_boundary];
-    let avg_tail_loss = -tail
-        .iter()
-        .enumerate()
-        .map(|(rank, (_, pnl))| weights.weight(rank) * pnl)
-        .sum::<f64>()
-        / weights.tail_mass;
-
-    let mut pnl_sums = vec![0.0; n_positions];
+    let avg_tail_loss = -prepared.portfolio_tail_mean;
     let mut worst_pnls = vec![f64::INFINITY; n_positions];
     let mut tail_scenarios = Vec::with_capacity(tail.len());
 
@@ -418,7 +470,6 @@ pub(super) fn build_stress_attribution_prepared(
         let row_start = scenario_index * n_positions;
         let row = &position_pnls[row_start..row_start + n_positions];
         for (idx, pnl) in row.iter().copied().enumerate() {
-            pnl_sums[idx] += weight * pnl;
             worst_pnls[idx] = worst_pnls[idx].min(pnl);
         }
         // Store only the `f64` row; the position id for column `i` is
@@ -426,6 +477,7 @@ pub(super) fn build_stress_attribution_prepared(
         // result instead of cloned into every tail scenario.
         tail_scenarios.push(TailScenarioBreakdown {
             scenario_index,
+            weight,
             portfolio_pnl,
             position_pnls: row.to_vec(),
             position_ids: None,
@@ -436,8 +488,8 @@ pub(super) fn build_stress_attribution_prepared(
         .iter()
         .enumerate()
         .map(|(idx, position_id)| {
-            let avg_tail_pnl = pnl_sums[idx] / weights.tail_mass;
-            let pct_of_tail_loss = if avg_tail_loss.abs() > f64::EPSILON {
+            let avg_tail_pnl = prepared.position_tail_means[idx];
+            let tail_loss_share = if avg_tail_loss != 0.0 {
                 -avg_tail_pnl / avg_tail_loss
             } else {
                 0.0
@@ -445,7 +497,7 @@ pub(super) fn build_stress_attribution_prepared(
             StressPositionEntry {
                 position_id: position_id.clone(),
                 avg_tail_pnl,
-                pct_of_tail_loss,
+                tail_loss_share,
                 worst_scenario_pnl: worst_pnls[idx],
             }
         })
@@ -461,6 +513,7 @@ pub(super) fn build_stress_attribution_prepared(
     StressAttribution {
         var_threshold,
         n_tail_scenarios: tail_scenarios.len(),
+        tail_mass: weights.tail_mass,
         position_ids: position_ids.to_vec(),
         position_contributions,
         tail_scenarios,
@@ -477,9 +530,13 @@ mod tests {
     #[test]
     fn position_order_is_validated_and_encoded_once_on_the_parent() {
         let attribution: StressAttribution = from_str(
-            r#"{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P2","P1"],
-                "position_contributions":[],"tail_scenarios":[
-                {"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0],
+            r#"{"var_threshold":-5.0,"n_tail_scenarios":2,"tail_mass":2.0,"position_ids":["P2","P1"],
+                "position_contributions":[
+                {"position_id":"P2","avg_tail_pnl":-3.0,"tail_loss_share":0.6,"worst_scenario_pnl":-3.0},
+                {"position_id":"P1","avg_tail_pnl":-2.0,"tail_loss_share":0.4,"worst_scenario_pnl":-2.0}],
+                "tail_scenarios":[
+                {"scenario_index":1,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]},
+                {"scenario_index":0,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0],
                  "position_ids":["P2","P1"]}]}"#,
         )
         .expect("child axis matches the parent");
@@ -515,63 +572,10 @@ mod tests {
     }
 
     #[test]
-    fn stress_attribution_defaults_to_the_historical_95_confidence() -> TestResult {
-        let (ids, pnls, n_scenarios) = crate::risk::historical_sample_pnls();
-        let default = build_stress_attribution(&ids, &pnls, n_scenarios, None)?;
-        let explicit = build_stress_attribution(&ids, &pnls, n_scenarios, Some(0.95))?;
-        assert_eq!(
-            default.var_threshold.to_bits(),
-            explicit.var_threshold.to_bits()
-        );
-        assert_eq!(default.n_tail_scenarios, explicit.n_tail_scenarios);
-        assert_eq!(default.n_tail_scenarios, 10);
-        Ok(())
-    }
-
-    #[test]
-    fn stress_attribution_uses_historical_tail_boundary() -> TestResult {
-        let ids = [String::from("A"), String::from("B")];
-        let n_scenarios = 20;
-        let mut pnls = Vec::with_capacity(n_scenarios * ids.len());
-        for scenario in 0..n_scenarios {
-            match scenario {
-                0 => {
-                    pnls.push(-8.0);
-                    pnls.push(-2.0);
-                }
-                1 => {
-                    pnls.push(-3.0);
-                    pnls.push(-1.0);
-                }
-                _ => {
-                    pnls.push(1.0);
-                    pnls.push(0.5);
-                }
-            }
-        }
-
-        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, Some(0.95))?;
-
-        assert_eq!(attr.n_tail_scenarios, 1);
-        assert!((attr.var_threshold - (-10.0)).abs() < 1e-12);
-        assert_eq!(attr.tail_scenarios[0].scenario_index, 0);
-        assert_eq!(attr.tail_scenarios[0].portfolio_pnl, -10.0);
-        // Per-position P&L is index-aligned to the shared `position_ids` list
-        // carried once on the parent (no per-scenario id duplication).
-        assert_eq!(
-            attr.position_ids,
-            vec![String::from("A"), String::from("B")]
-        );
-        assert_eq!(attr.tail_scenarios[0].position_pnls, vec![-8.0, -2.0]);
-        assert_eq!(
-            attr.position_contributions[0].position_id,
-            String::from("A")
-        );
-        assert!((attr.position_contributions[0].avg_tail_pnl + 8.0).abs() < 1e-12);
-        assert!((attr.position_contributions[0].pct_of_tail_loss - 0.8).abs() < 1e-12);
-        assert!((attr.position_contributions[1].pct_of_tail_loss - 0.2).abs() < 1e-12);
-
-        Ok(())
+    fn stress_attribution_rejects_one_observation_of_mass() {
+        let ids = ["A".into(), "B".into()];
+        let pnls = vec![1.0; 40];
+        assert!(build_stress_attribution(&ids, &pnls, 20, 0.95).is_err());
     }
 
     #[test]
@@ -596,7 +600,7 @@ mod tests {
             }
         }
 
-        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, Some(0.95))?;
+        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, 0.95)?;
 
         assert_eq!(attr.n_tail_scenarios, 2);
         assert!((attr.var_threshold - (-6.0)).abs() < 1e-12);
@@ -616,8 +620,8 @@ mod tests {
 
         assert!((contrib_a.avg_tail_pnl + 5.0).abs() < 1e-12);
         assert!((contrib_b.avg_tail_pnl + 3.0).abs() < 1e-12);
-        assert!((contrib_a.pct_of_tail_loss - 0.625).abs() < 1e-12);
-        assert!((contrib_b.pct_of_tail_loss - 0.375).abs() < 1e-12);
+        assert!((contrib_a.tail_loss_share - 0.625).abs() < 1e-12);
+        assert!((contrib_b.tail_loss_share - 0.375).abs() < 1e-12);
 
         Ok(())
     }
@@ -626,7 +630,7 @@ mod tests {
     fn stress_attribution_rejects_underspecified_tail() {
         let ids = [String::from("A")];
         let pnls = vec![0.0; 50];
-        let result = build_stress_attribution(&ids, &pnls, 50, Some(0.99));
+        let result = build_stress_attribution(&ids, &pnls, 50, 0.99);
         assert!(result.is_err());
     }
 
@@ -638,8 +642,32 @@ mod tests {
         let pnls: Vec<f64> = (0..n_scenarios).map(|s| s as f64 - 500.0).collect();
         let ids = [String::from("A")];
 
-        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, Some(0.90))?;
+        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, 0.90)?;
         assert_eq!(attr.n_tail_scenarios, 100);
+        Ok(())
+    }
+
+    #[test]
+    fn stress_reports_boundary_tie_weights_and_actual_mass() -> TestResult {
+        let mut pnl = vec![1.0; 500];
+        pnl[..8].copy_from_slice(&[-6.0, -4.0, -8.0, 0.0, 0.0, -2.0, -2.0, 0.0]);
+        let ids = ["A".into(), "B".into()];
+        let result = build_stress_attribution(&ids, &pnl, 250, 0.99)?;
+        assert_eq!(result.tail_mass, 2.5);
+        assert_eq!(result.n_tail_scenarios, 4);
+        for (row, weight) in result.tail_scenarios.iter().zip([1.0, 1.0, 0.25, 0.25]) {
+            assert_eq!(row.weight, weight);
+        }
+        assert_eq!(result.position_contributions[0].avg_tail_pnl, -5.8);
+        assert_eq!(result.position_contributions[1].avg_tail_pnl, -1.8);
+        let mut unequal = to_value(&result).expect("serializable stress");
+        unequal["tail_scenarios"][2]["weight"] = json!(0.125);
+        unequal["tail_scenarios"][3]["weight"] = json!(0.375);
+        assert!(from_value::<StressAttribution>(unequal).is_err());
+        let mut wire = to_value(&result).expect("serializable stress");
+        wire["tail_scenarios"][3]["weight"] = json!(0.5);
+        assert!(from_value::<StressAttribution>(wire).is_err());
+        assert!(build_stress_attribution(&ids, &pnl, 250, 0.993).is_err());
         Ok(())
     }
 
@@ -665,12 +693,12 @@ mod tests {
         }
         let ids = [String::from("A"), String::from("B")];
 
-        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, Some(0.99))?;
+        let attr = build_stress_attribution(&ids, &pnls, n_scenarios, 0.99)?;
         let avg = |id: &str| {
             attr.position_contributions
                 .iter()
                 .find(|entry| entry.position_id == id)
-                .map(|entry| (entry.avg_tail_pnl, entry.pct_of_tail_loss))
+                .map(|entry| (entry.avg_tail_pnl, entry.tail_loss_share))
                 .expect("position")
         };
         let (a_avg, a_pct) = avg("A");
@@ -684,7 +712,7 @@ mod tests {
 
     #[test]
     fn stress_attribution_validates_confidence_on_empty_inputs() {
-        let result = build_stress_attribution(&[], &[], 0, Some(1.5));
+        let result = build_stress_attribution(&[], &[], 0, 1.5);
         assert!(
             result.is_err(),
             "invalid confidence must fail even when empty"
@@ -694,7 +722,7 @@ mod tests {
     #[test]
     fn stress_attribution_rejects_scenario_size_overflow() {
         let ids = [String::from("A"), String::from("B")];
-        let result = build_stress_attribution(&ids, &[], usize::MAX, Some(0.95));
+        let result = build_stress_attribution(&ids, &[], usize::MAX, 0.95);
         assert!(
             result.is_err(),
             "n_scenarios * n_positions overflow must fail"

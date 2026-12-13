@@ -221,6 +221,10 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
             senior: 45_900_000.0,
             equity: 5_100_000.0,
         });
+        deal.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
         deal
@@ -279,6 +283,10 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         senior: 45_900_000.0,
         equity: 5_100_000.0,
     });
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
     let market = market_with_curves(CLOSING)

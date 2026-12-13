@@ -172,6 +172,7 @@ export type {
   EndogenousHazardSpec,
   Equity,
   EquityBridge,
+  EquityComparison,
   EquityFuture,
   EquityFutureOption,
   EquityOption,
@@ -283,9 +284,13 @@ export type {
   Metadata,
   MetricAggregation,
   MetricBasis,
+  MetricConvention,
+  MetricDenominator,
   MetricFailure,
   MetricId,
+  MetricNormalization,
   MetricPricingOverrides,
+  MetricUnit,
   ModelConfig,
   ModificationSpec,
   Money,
@@ -300,7 +305,6 @@ export type {
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
-  OptimalToggle,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -383,6 +387,7 @@ export type {
   RoundingMode,
   RunMetadata,
   SabrParameters,
+  Sampling,
   ScenarioPricingOverrides,
   ScheduledFee,
   SchemaVersion,
@@ -401,6 +406,8 @@ export type {
   SimulatedPath,
   Snowball,
   SnowballVariant,
+  SobolConstruction,
+  SobolProfile,
   SpecialServicingSpec,
   StepDownSpec,
   StepDownTrigger,
@@ -720,15 +727,6 @@ export type RiskFactorType =
  * Treatment of a hazard source whose calibration discount curve moves.
  */
 export type UnshiftedHazardPolicy = "frozen_intensity" | "refit_original_quotes";
-/**
- * Unit family of a metric value.
- *
- * The classification follows the unit documented on each `MetricId`
- * constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
- * reported as [`MetricUnit::Currency`]: the value is a currency amount and
- * the bump is part of the metric's definition, not of its unit.
- */
-export type MetricUnit = "currency" | "decimal" | "basis_points" | "years" | "percent" | "dimensionless" | "unknown";
 /**
  * Type of rate index for convention determination.
  *
@@ -1341,7 +1339,7 @@ export interface CdsTradeParams {
  */
 export interface CdsTrancheParams {
   /**
-   * Attachment point as percentage
+   * Attachment in percentage points of original pool notional (0.5 for 0.5%).
    */
   attach_pct: number;
   /**
@@ -1357,7 +1355,7 @@ export interface CdsTrancheParams {
    */
   credit_events: _common.TrancheCreditEvent[];
   /**
-   * Detachment point as percentage
+   * Detachment in percentage points of original pool notional (3.0 for 3%).
    */
   detach_pct: number;
   /**
@@ -1705,6 +1703,13 @@ export interface ValuationResult {
    */
   meta: _common.ResultsMeta;
   /**
+   * Owner-declared normalization and denominator for quotes, amounts and
+   * ratios. Other measures take their unit directly from the metric key.
+   */
+  metric_conventions?: {
+    [k: string]: _common.MetricConvention;
+  };
+  /**
    * Failure of a requested risk batch when best effort retained the admitted
    * base valuation. Absent for successful batches and PV-only requests.
    */
@@ -2006,15 +2011,7 @@ export interface FxValuationDetails {
  */
 export interface MonteCarloValuationDetails {
   /**
-   * Whether antithetic variates were enabled.
-   */
-  antithetic: boolean;
-  /**
-   * Whether Brownian-bridge ordering was enabled for Sobol paths.
-   */
-  brownian_bridge: boolean;
-  /**
-   * Number of independent path estimators contributing to the mean.
+   * Number of independent path estimators or Sobol replicate means.
    */
   estimator_paths: number;
   /**
@@ -2032,6 +2029,10 @@ export interface MonteCarloValuationDetails {
    */
   model_key: ModelKey;
   /**
+   * Estimator design, including block diagnostics for Sobol integration.
+   */
+  sampling: _common.Sampling;
+  /**
    * Deterministic random seed used for the run.
    */
   seed: _common.SeedWire;
@@ -2040,16 +2041,12 @@ export interface MonteCarloValuationDetails {
    */
   simulated_paths: number;
   /**
-   * Whether Sobol quasi-random sampling was enabled.
-   */
-  sobol: boolean;
-  /**
    * Sampling standard error of the discounted PV mean in the result
    * currency. For LSMC valuations, this measures pricing-path uncertainty
    * under the frozen fitted exercise policy. It excludes regression
    * approximation, time-grid discretization, and model error.
    */
-  standard_error: number;
+  standard_error?: number | null;
   /**
    * Simulation times in year fractions, including zero and maturity.
    */
@@ -3585,26 +3582,29 @@ export interface MertonMcResult {
    */
   dirty_price_pct: number;
   /**
-   * Effective spread in basis points implied by MC price vs risk-free.
+   * Effective spread in basis points against the same no-default payments.
+   * Null when the benchmark is unavailable.
    */
-  effective_spread_bp: number;
+  effective_spread_bp?: number | null;
   /**
-   * Expected loss as fraction of PIK-aware risk-free PV.
-   *
-   * Defined as `1 - mean_mc_pv / risk_free_pv` where the risk-free PV
-   * accounts for the PIK schedule (accreted notional in the no-default
-   * scenario). For Toggle periods, the risk-free scenario assumes cash
-   * (zero hazard implies no PIK trigger).
+   * Signed relative PV shortfall, `1 - mean(PV) / benchmark_PV`, as a
+   * decimal fraction. Null without a positive no-default benchmark PV.
    */
-  expected_loss: number;
+  expected_loss?: number | null;
   /**
-   * Expected shortfall at the 95% confidence level.
+   * Mean signed loss `(benchmark_PV - PV) / initial_face` over the worst
+   * 5% of physical legs by exact mass. A decimal fraction, negative for
+   * gains and null without a positive no-default benchmark PV.
    */
-  expected_shortfall_95: number;
+  expected_shortfall_95?: number | null;
   /**
    * Number of independent estimators used (antithetic pairs count once).
    */
   num_paths: number;
+  /**
+   * Physical-leg PV sample standard deviation (L−1) divided by initial face.
+   */
+  path_pv_dispersion_fraction: number;
   /**
    * Path-level statistics.
    */
@@ -3613,10 +3613,6 @@ export interface MertonMcResult {
    * Standard error of the clean price estimate (percentage of par).
    */
   standard_error: number;
-  /**
-   * Unexpected loss (standard deviation of path PVs / notional).
-   */
-  unexpected_loss: number;
 }
 /**
  * Path-level statistics from the Monte Carlo simulation.
@@ -3670,6 +3666,12 @@ export interface MetricMetadata {
    */
   bucketed: boolean;
   /**
+   * Producer-specific conventions keyed by canonical instrument type.
+   */
+  by_instrument?: {
+    [k: string]: _common.MetricConvention;
+  };
+  /**
    * Decoded coordinate labels in original order; empty for scalar metrics.
    */
   components: string[];
@@ -3677,6 +3679,10 @@ export interface MetricMetadata {
    * How each entry of `components` orders along its axis, aligned with it.
    */
   coordinates: MetricCoordinate[];
+  /**
+   * Reference quantity for the quote, ratio or sensitivity.
+   */
+  denominator?: _common.MetricDenominator | null;
   /**
    * Native display group, the same name [`metrics_for_instrument`] lists the
    * base metric under; absent for a base metric the standard registry does
@@ -3692,9 +3698,13 @@ export interface MetricMetadata {
    */
   metric: string;
   /**
+   * Scale applied to the economic denominator, when one is declared.
+   */
+  normalization?: _common.MetricNormalization | null;
+  /**
    * Native unit family; undeclared custom and calculator-dependent units are unknown.
    */
-  unit: MetricUnit;
+  unit: _common.MetricUnit;
 }
 /**
  * Metric-time overrides derived from an instrument's pricing metadata.
@@ -4367,9 +4377,9 @@ export interface TrancheMetrics {
   accrued: number;
   /**
    * Model clean settlement price as a percentage of the tranche's CURRENT
-   * balance.
+   * balance, unavailable when there is no positive face.
    */
-  clean_price_pct: number;
+  clean_price_pct?: number | null;
   /**
    * Credit-spread DV01 — currency change for a +1 bp z-spread shock. Negative
    * for a long tranche (wider spreads reduce PV).
@@ -4381,9 +4391,9 @@ export interface TrancheMetrics {
   currency: _common.Currency;
   /**
    * Model dirty settlement price (clean plus accrued) as a percentage of
-   * the tranche's CURRENT balance.
+   * the tranche's CURRENT balance, unavailable without positive face.
    */
-  dirty_price_pct: number;
+  dirty_price_pct?: number | null;
   /**
    * Discount margin to maturity at `target_price_pct` (basis points): the
    * constant spread over the deal discount curve that reprices the
@@ -4439,9 +4449,9 @@ export interface TrancheMetrics {
   /**
    * Price the yield, z-spread and CS01 were solved against (% of current
    * balance) — the supplied market price, else the deal's quote override,
-   * else the model price.
+   * else the model price. Unavailable when no solve was performed.
    */
-  target_price_pct: number;
+  target_price_pct?: number | null;
   /**
    * Identifier of the tranche.
    */

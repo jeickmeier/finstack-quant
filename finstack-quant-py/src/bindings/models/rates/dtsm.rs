@@ -81,20 +81,18 @@ impl PyYieldPanel {
     }
 }
 
-fn parse_tenor_labels(py: Python<'_>, columns: &[Bound<'_, PyAny>]) -> PyResult<Vec<f64>> {
-    let float = py.import("builtins")?.getattr("float")?;
+fn parse_tenor_labels(columns: &[Bound<'_, PyAny>]) -> PyResult<Vec<f64>> {
     columns
         .iter()
         .map(|label| {
-            if let Ok(value) = float.call1((label,)) {
-                return value.extract::<f64>();
+            if let Ok(text) = label.extract::<&str>() {
+                return YieldPanel::parse_tenor_label(text).map_err(core_to_py);
             }
-            let label = label.extract::<&str>().map_err(|_| {
+            label.extract::<f64>().map_err(|_| {
                 value_error(format!(
                     "YieldPanel.from_dataframe: invalid tenor column {label}"
                 ))
-            })?;
-            YieldPanel::parse_tenor_label(label).map_err(core_to_py)
+            })
         })
         .collect()
 }
@@ -109,12 +107,17 @@ fn parse_tenor_strings(columns: &[String]) -> PyResult<Vec<f64>> {
 fn panel_to_yield_panel(
     panel: crate::bindings::dataframe_utils::DataFramePanel,
 ) -> PyResult<PyYieldPanel> {
-    let ncols = panel.columns.len();
+    let tenors = parse_tenor_strings(&panel.ticker_names)?;
     let nrows = panel.dates.len();
-    let yields: Vec<Vec<f64>> = (0..nrows)
-        .map(|r| (0..ncols).map(|c| panel.columns[c][r]).collect())
-        .collect();
-    YieldPanel::from_labeled_rows(&panel.ticker_names, yields, Some(panel.dates))
+    if panel.columns.iter().any(|column| column.len() != nrows) {
+        return Err(value_error("Yield panel columns must align with the dates"));
+    }
+    let yields = nalgebra::DMatrix::from_iterator(
+        nrows,
+        panel.columns.len(),
+        panel.columns.into_iter().flatten(),
+    );
+    YieldPanel::new(yields, tenors, Some(panel.dates))
         .map(PyYieldPanel::from_inner)
         .map_err(core_to_py)
 }
@@ -124,14 +127,10 @@ fn frame_matrix_to_yield_panel(
     df: &Bound<'_, PyAny>,
     dates: Option<Vec<finstack_quant_core::dates::Date>>,
 ) -> PyResult<PyYieldPanel> {
-    let (flat, _nrows, ncols) =
-        crate::bindings::dataframe_utils::extract_2d_f64(df, "yields")?.unwrap_or_default();
-    let yields = if ncols == 0 {
-        Vec::new()
-    } else {
-        flat.chunks_exact(ncols).map(<[f64]>::to_vec).collect()
-    };
-    YieldPanel::from_rows(tenors, yields, dates)
+    let (flat, nrows, ncols) = crate::bindings::dataframe_utils::extract_2d_f64(df, "yields")?
+        .ok_or_else(|| value_error("Expected a matrix of decimal yields"))?;
+    let yields = nalgebra::DMatrix::from_row_slice(nrows, ncols, &flat);
+    YieldPanel::new(yields, tenors, dates)
         .map(PyYieldPanel::from_inner)
         .map_err(core_to_py)
 }
@@ -181,7 +180,7 @@ impl PyYieldPanel {
         }
         let columns: Vec<Bound<'_, PyAny>> =
             df.getattr("columns")?.call_method0("tolist")?.extract()?;
-        let tenors = parse_tenor_labels(py, &columns)?;
+        let tenors = parse_tenor_labels(&columns)?;
         let index = df.getattr("index")?;
         let dates = if index.is_instance(&py.import("pandas")?.getattr("RangeIndex")?)? {
             None
@@ -259,8 +258,8 @@ py_getters!(PyFactorTimeSeries("FactorTimeSeries", module = "finstack_quant.mode
     curvature -> Vec<f64> = s.column(2);
     factors -> Vec<Vec<f64>> = rows_of(&s.inner.factors);
     residuals -> Vec<Vec<f64>> = rows_of(&s.inner.residuals);
-    r_squared -> Vec<f64> = s.inner.r_squared.clone();
-    r_squared_avg -> f64 = s.inner.r_squared_avg;
+    r_squared -> Vec<Option<f64>> = s.inner.r_squared.clone();
+    r_squared_avg -> Option<f64> = s.inner.r_squared_avg;
     num_dates -> usize = s.inner.num_dates();
 });
 
@@ -390,8 +389,11 @@ py_getters!(PyDieboldLi("DieboldLi", module = "finstack_quant.models.rates.dtsm"
         .cloned()
         .map(PyFactorTimeSeries::from_inner);
     phi -> Option<Vec<Vec<f64>>> = s.inner.phi().map(rows_of);
-    mu -> Option<Vec<f64>> = s.inner.mu().map(|v| v.as_slice().to_vec());
-    q_cov -> Option<Vec<Vec<f64>>> = s.inner.q_cov().map(rows_of);
+    intercept -> Option<Vec<f64>> = s.inner.intercept().map(|v| v.as_slice().to_vec());
+    long_run_mean -> PyResult<Option<Vec<f64>>> = s.inner.long_run_mean()
+        .map(|mean| mean.map(|v| v.as_slice().to_vec())).map_err(core_to_py);
+    q_cov -> PyResult<Option<Vec<Vec<f64>>>> = s.inner.q_cov()
+        .map(|matrix| matrix.as_ref().map(rows_of)).map_err(core_to_py);
 });
 
 wire_methods!(
@@ -501,8 +503,10 @@ impl PyYieldPca {
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.components_for_threshold")]
     #[pyo3(text_signature = "($self, threshold)")]
-    fn components_for_threshold(&self, threshold: f64) -> usize {
-        self.inner.components_for_threshold(threshold)
+    fn components_for_threshold(&self, threshold: f64) -> PyResult<usize> {
+        self.inner
+            .components_for_threshold(threshold)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.scenario")]
@@ -604,6 +608,7 @@ py_getters!(PyYieldPcaView("YieldPcaView", module = "finstack_quant.models.rates
     loadings -> Vec<Vec<f64>> = s.inner.loadings.clone();
     scores -> Vec<Vec<f64>> = s.inner.scores.clone();
     eigenvalues -> Vec<f64> = s.inner.eigenvalues.clone();
+    total_variance -> f64 = s.inner.total_variance;
     explained_variance_ratio -> Vec<f64> = s.inner.explained_variance_ratio.clone();
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance.clone();
     mean_change -> Vec<f64> = s.inner.mean_change.clone();

@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "EquityComparisonParams": {
+      "additionalProperties": false,
+      "description": "Explicit nested GBM and replay controls for one eligible coupon.",
+      "properties": {
+        "asset_vol": {
+          "description": "Nonnegative annual decimal volatility of assets.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive horizon in model years.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Positive number of paired paths.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "risk_free_rate": {
+          "description": "Finite continuously compounded annual decimal risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG seed, serialized as a decimal string."
+        },
+        "steps": {
+          "description": "Positive number of discrete observation intervals including maturity.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG stream, serialized as a decimal string."
+        },
+        "work_budget": {
+          "description": "Maximum admitted path-step pairs per decision, a positive safe integer.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "steps",
+        "horizon",
+        "risk_free_rate",
+        "asset_vol",
+        "seed",
+        "stream",
+        "work_budget"
+      ],
+      "type": "object"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/equity_decision.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Paired cash and PIK action comparison at one eligible coupon.",
+  "properties": {
+    "cash_breached": {
+      "description": "Whether the cash action touched or breached its barrier at origin.",
+      "type": "boolean"
+    },
+    "controls": {
+      "$ref": "#/$defs/EquityComparisonParams",
+      "description": "Supplied model assumptions, work limit and actual PCG replay identity."
+    },
+    "mean_difference": {
+      "description": "Mean undiscounted PIK equity minus cash equity.",
+      "format": "double",
+      "type": "number"
+    },
+    "pik_breached": {
+      "description": "Whether the PIK action touched or breached its barrier at origin.",
+      "type": "boolean"
+    },
+    "should_pik": {
+      "description": "True only for a strictly positive paired mean.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "should_pik",
+    "mean_difference",
+    "cash_breached",
+    "pik_breached",
+    "controls"
+  ],
+  "title": "EquityDecision",
+  "type": "object"
+}

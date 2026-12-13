@@ -433,7 +433,7 @@
         },
         "non_negative_principal": {
           "default": true,
-          "description": "Enforce non-negative scheduled principal (`P_i >= 0`) in every period\n(default `true`). When `true`, CFADS dips clamp debt capacity so neither\nnegative amortization nor a DSCR breach occurs.",
+          "description": "Enforce non-negative scheduled principal (`P_i >= 0`) in every period\n(default `true`). When `true`, CFADS dips clamp debt capacity so neither\nnegative amortization nor a DSCR breach occurs. Set to `false` to capitalize\nunpaid coupon interest as PIK during amortization. Fees remain payable in cash.",
           "type": "boolean"
         },
         "target_balloon": {

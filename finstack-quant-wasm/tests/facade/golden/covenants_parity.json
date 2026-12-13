@@ -92,7 +92,7 @@
     },
     {
       "cash_sweep": {
-        "sweep_percentage": 0.5
+        "sweep_fraction": 0.5
       }
     },
     "block_distributions",
@@ -501,7 +501,7 @@
           "consequences": [
             {
               "cash_sweep": {
-                "sweep_percentage": 1
+                "sweep_fraction": 1
               }
             }
           ],
@@ -553,7 +553,7 @@
           "consequences": [
             {
               "cash_sweep": {
-                "sweep_percentage": 0.5
+                "sweep_fraction": 0.5
               }
             }
           ],

@@ -482,16 +482,15 @@ mod tests {
                 {
                     let cash = money(-1_000.0);
                     CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(finstack_quant_core::money::Money::zero(
-                            cash.currency(),
-                        ))
-                        .with_principal_date(issue)
+                        .with_principal(
+                            finstack_quant_core::money::Money::zero(cash.currency()),
+                            issue,
+                        )
                         .build()
                         .expect("valid cashflow")
                 },
                 CashFlowParams::new(pik_date, None, money(0.0), CFKind::Pik, 0.0, None)
-                    .with_principal_delta(money(50.0))
-                    .with_principal_date(pik_date)
+                    .with_principal(money(50.0), pik_date)
                     .build()
                     .expect("valid cashflow"),
                 CashFlowParams::new(
@@ -510,16 +509,14 @@ mod tests {
                 {
                     let cash = money(200.0);
                     CashFlowParams::new(amort_date, None, cash, CFKind::Amortization, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(amort_date)
+                        .with_principal(cash.checked_neg(), amort_date)
                         .build()
                         .expect("valid cashflow")
                 },
                 {
                     let cash = money(850.0);
                     CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(maturity)
+                        .with_principal(cash.checked_neg(), maturity)
                         .build()
                         .expect("valid cashflow")
                 },

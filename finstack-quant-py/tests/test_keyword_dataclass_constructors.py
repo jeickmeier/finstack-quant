@@ -191,20 +191,19 @@ CASES: dict[str, Any] = {
     ),
     "LiquidityProfile.min": lambda: LiquidityProfile(
         instrument_id="ACME",
-        mid=100.0,
+        observation_days=20,
         bid=99.95,
         ask=100.05,
         avg_daily_volume=1_000_000.0,
-        spread_volatility=0.0002,
+        spread_volatility=None,
     ),
     "LiquidityProfile.full": lambda: LiquidityProfile(
         instrument_id="ACME",
-        mid=100.0,
+        observation_days=20,
         bid=99.95,
         ask=100.05,
         avg_daily_volume=1_000_000.0,
-        spread_volatility=0.0002,
-        spread_volatility_kind="absolute",
+        spread_volatility={"kind": "absolute", "value": 0.0002},
     ),
     "RecoveryClaim.min": lambda: RecoveryClaim(
         id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0

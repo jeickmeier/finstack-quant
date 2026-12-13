@@ -8,9 +8,9 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_models::correlation::{
-    Copula, CopulaSpec, CreditExposure, GaussianCopula, MultiFactorCopula, PortfolioLossConfig,
-    PortfolioLossResult, RandomFactorLoadingCopula, RecoverySpec, StudentTCopula,
-    simulate_portfolio_loss,
+    Copula, CopulaSpec, CreditExposure, GaussianCopula, PortfolioLossConfig, PortfolioLossResult,
+    PreparedMarginal, RandomFactorLoadingCopula, RecoverySpec, StudentTCopula,
+    TwoFactorGaussianCopula, simulate_portfolio_loss,
 };
 use finstack_quant_models::credit::lgd::{
     CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
@@ -93,32 +93,38 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let copula = GaussianCopula::new();
         let spec = CopulaSpec::gaussian();
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
-        let thresholds: Vec<f64> = pds
+        let prepared: Vec<_> = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("gaussian threshold"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("gaussian threshold"))
             .collect();
-        let eval = |ths: &[f64]| -> f64 {
+        let eval = |marginals: &[PreparedMarginal]| -> f64 {
+            let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|z| {
                 let mut sum = 0.0;
-                for &th in ths {
-                    sum += copula.conditional_default_prob(th, &[z], rho);
+                let node = law.condition(&[z]).expect("valid factor node");
+                for &marginal in marginals {
+                    sum += node.probability(marginal).expect("valid copula inputs");
                 }
-                Ok(sum / ths.len() as f64)
+                Ok(sum / marginals.len() as f64)
             })
             .expect("gaussian copula integrate")
         };
-        let first = eval(&thresholds);
-        let second = eval(&thresholds);
+        let first = eval(&prepared);
+        let second = eval(&prepared);
         assert!(first.is_finite() && (0.0..=1.0).contains(&first));
         assert!((first - avg_pd).abs() < 1e-3);
         assert!(
-            copula.conditional_default_prob(thresholds[62], &[-1.5], rho)
-                > copula.conditional_default_prob(thresholds[62], &[1.5], rho),
+            copula
+                .conditional_default_prob_prepared(prepared[62], &[-1.5], rho)
+                .expect("valid copula inputs")
+                > copula
+                    .conditional_default_prob_prepared(prepared[62], &[1.5], rho)
+                    .expect("valid copula inputs"),
             "Gaussian conditional PD must decrease as systematic factor increases"
         );
         assert_eq!(first.to_bits(), second.to_bits());
 
-        b.iter(|| black_box(eval(black_box(&thresholds))));
+        b.iter(|| black_box(eval(black_box(&prepared))));
     });
 
     group.bench_function("student_t_125", |b| {
@@ -128,106 +134,127 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let mixing = StudentTCopula::mixing_quadrature(5.0, 20).expect("mixing quadrature");
         let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
-        let thresholds: Vec<f64> = pds
+        let prepared: Vec<_> = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("student-t threshold"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("student-t threshold"))
             .collect();
-        let eval = |ths: &[f64]| -> f64 {
+        let eval = |marginals: &[PreparedMarginal]| -> f64 {
+            let law = spec.prepare(rho).expect("valid calibrated copula");
             let mut total = 0.0;
             for &(scale, scale_weight) in &mixing {
                 for (&z, &hermite_weight) in rule.get_points().iter().zip(rule.get_weights()) {
                     let mut sum = 0.0;
                     let factors = [std::f64::consts::SQRT_2 * z, scale];
-                    for &th in ths {
-                        sum += copula.conditional_default_prob(th, &factors, rho);
+                    let node = law.condition(&factors).expect("valid factor node");
+                    for &marginal in marginals {
+                        sum += node.probability(marginal).expect("valid copula inputs");
                     }
-                    total += hermite_weight * inv_sqrt_pi * scale_weight * (sum / ths.len() as f64);
+                    total += hermite_weight
+                        * inv_sqrt_pi
+                        * scale_weight
+                        * (sum / marginals.len() as f64);
                 }
             }
             total
         };
-        let first = eval(&thresholds);
-        let second = eval(&thresholds);
+        let first = eval(&prepared);
+        let second = eval(&prepared);
         assert!(first.is_finite() && (0.0..=1.0).contains(&first));
         assert!((first - avg_pd).abs() < 5e-3);
         assert!(
-            copula.conditional_default_prob(thresholds[62], &[-1.5, 1.0], rho)
-                > copula.conditional_default_prob(thresholds[62], &[1.5, 1.0], rho),
+            copula
+                .conditional_default_prob_prepared(prepared[62], &[-1.5, 1.0], rho)
+                .expect("valid copula inputs")
+                > copula
+                    .conditional_default_prob_prepared(prepared[62], &[1.5, 1.0], rho)
+                    .expect("valid copula inputs"),
             "Student-t conditional PD must decrease as systematic factor increases"
         );
         assert_eq!(first.to_bits(), second.to_bits());
 
-        b.iter(|| black_box(eval(black_box(&thresholds))));
+        b.iter(|| black_box(eval(black_box(&prepared))));
     });
 
     group.bench_function("rfl_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
         let copula = RandomFactorLoadingCopula::new(0.15).expect("valid RFL copula");
-        let spec = CopulaSpec::random_factor_loading(0.15);
+        let spec = CopulaSpec::random_factor_loading(0.15).expect("valid volatility");
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
-        let thresholds: Vec<f64> = pds
+        let prepared: Vec<_> = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("RFL threshold"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("RFL threshold"))
             .collect();
-        let eval = |ths: &[f64]| -> f64 {
+        let eval = |marginals: &[PreparedMarginal]| -> f64 {
+            let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|eta| {
                 rule.integrate(|z| {
                     let mut sum = 0.0;
-                    for &th in ths {
-                        sum += copula.conditional_default_prob(th, &[z, eta], rho);
+                    let node = law.condition(&[z, eta]).expect("valid factor node");
+                    for &marginal in marginals {
+                        sum += node.probability(marginal).expect("valid copula inputs");
                     }
-                    Ok(sum / ths.len() as f64)
+                    Ok(sum / marginals.len() as f64)
                 })
             })
             .expect("RFL copula integrate")
         };
-        let first = eval(&thresholds);
-        let second = eval(&thresholds);
+        let first = eval(&prepared);
+        let second = eval(&prepared);
         assert!(first.is_finite() && (0.0..=1.0).contains(&first));
         assert!((first - avg_pd).abs() < 1e-2);
         assert!(
-            copula.conditional_default_prob(thresholds[62], &[-1.5, 0.0], rho)
-                > copula.conditional_default_prob(thresholds[62], &[1.5, 0.0], rho),
+            copula
+                .conditional_default_prob_prepared(prepared[62], &[-1.5, 0.0], rho)
+                .expect("valid copula inputs")
+                > copula
+                    .conditional_default_prob_prepared(prepared[62], &[1.5, 0.0], rho)
+                    .expect("valid copula inputs"),
             "RFL conditional PD must decrease as market factor increases"
         );
         assert_eq!(first.to_bits(), second.to_bits());
 
-        b.iter(|| black_box(eval(black_box(&thresholds))));
+        b.iter(|| black_box(eval(black_box(&prepared))));
     });
 
-    group.bench_function("multi_factor_125", |b| {
+    group.bench_function("two_factor_gaussian_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
-        let copula = MultiFactorCopula::new();
-        let spec = CopulaSpec::multi_factor();
+        let copula = TwoFactorGaussianCopula::new(0.4).expect("valid share");
+        let spec = CopulaSpec::two_factor_gaussian(0.4).expect("valid share");
         let rule = GaussHermiteQuadrature::new(10).expect("Gauss-Hermite rule");
-        let thresholds: Vec<f64> = pds
+        let prepared: Vec<_> = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("multi-factor threshold"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("multi-factor threshold"))
             .collect();
-        let eval = |ths: &[f64]| -> f64 {
+        let eval = |marginals: &[PreparedMarginal]| -> f64 {
+            let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|z1| {
                 rule.integrate(|z2| {
                     let mut sum = 0.0;
-                    for &th in ths {
-                        sum += copula.conditional_default_prob(th, &[z1, z2], rho);
+                    let node = law.condition(&[z1, z2]).expect("valid factor node");
+                    for &marginal in marginals {
+                        sum += node.probability(marginal).expect("valid copula inputs");
                     }
-                    Ok(sum / ths.len() as f64)
+                    Ok(sum / marginals.len() as f64)
                 })
             })
             .expect("multi-factor copula integrate")
         };
-        let first = eval(&thresholds);
-        let second = eval(&thresholds);
+        let first = eval(&prepared);
+        let second = eval(&prepared);
         assert!(first.is_finite() && (0.0..=1.0).contains(&first));
         assert!((first - avg_pd).abs() < 1e-2);
         assert!(
-            copula.conditional_default_prob(thresholds[62], &[-1.5, -1.5], rho)
-                > copula.conditional_default_prob(thresholds[62], &[1.5, 1.5], rho),
-            "Multi-factor conditional PD must decrease as systematic factors increase"
+            copula
+                .conditional_default_prob_prepared(prepared[62], &[-1.5, -1.5], rho)
+                .expect("valid copula inputs")
+                > copula
+                    .conditional_default_prob_prepared(prepared[62], &[1.5, 1.5], rho)
+                    .expect("valid copula inputs"),
+            "Two-factor Gaussian conditional PD must decrease as systematic factors increase"
         );
         assert_eq!(first.to_bits(), second.to_bits());
 
-        b.iter(|| black_box(eval(black_box(&thresholds))));
+        b.iter(|| black_box(eval(black_box(&prepared))));
     });
 
     group.finish();
@@ -541,8 +568,9 @@ fn bench_credit_pool(c: &mut Criterion) {
             let mut rng = PhiloxRng::new(SEED);
             let mut out = Vec::with_capacity(100);
             let mut total_defaults = 0_usize;
+            let mut residuals = PhiloxRng::new(38);
             for &z in zs {
-                sim.simulate_period(z, &pds, &mut rng, &mut out, false)
+                sim.simulate_period(z, &pds, &mut rng, |_| residuals.next_std_normal(), &mut out)
                     .expect("simulate_period");
                 total_defaults += out.iter().filter(|&&d| d).count();
             }
@@ -559,12 +587,19 @@ fn bench_credit_pool(c: &mut Criterion) {
         // Unconditional mean PD recovery check over 200 i.i.d. systematic draws.
         let mut chk_z_rng = PhiloxRng::new(777);
         let mut chk_rng = PhiloxRng::new(888);
+        let mut residuals = PhiloxRng::new(89);
         let mut chk_out = Vec::with_capacity(100);
         let mut count = 0_usize;
         for _ in 0..200 {
             let z = chk_z_rng.next_std_normal().expect("valid normal");
-            sim.simulate_period(z, &pds, &mut chk_rng, &mut chk_out, false)
-                .expect("chk simulate_period");
+            sim.simulate_period(
+                z,
+                &pds,
+                &mut chk_rng,
+                |_| residuals.next_std_normal(),
+                &mut chk_out,
+            )
+            .expect("chk simulate_period");
             count += chk_out.iter().filter(|&&d| d).count();
         }
         let realized = count as f64 / 20_000.0;
@@ -592,7 +627,9 @@ fn bench_credit_pool(c: &mut Criterion) {
             let mut sum = 0.0_f64;
             for (idx, &z) in zs.iter().enumerate() {
                 let month = (idx % 60) as u32 + 1;
-                sum += model.conditional_mdr(month, &[z]);
+                sum += model
+                    .conditional_mdr(month, &[z])
+                    .expect("valid monthly rate");
             }
             sum
         };
@@ -601,11 +638,22 @@ fn bench_credit_pool(c: &mut Criterion) {
         let s2 = eval(&draws);
         assert!(s1.is_finite() && s1 > 0.0);
         assert_eq!(s1.to_bits(), s2.to_bits());
-        assert!(model.conditional_mdr(12, &[-2.0]) > model.conditional_mdr(12, &[2.0]));
+        assert!(
+            model
+                .conditional_mdr(12, &[-2.0])
+                .expect("valid monthly rate")
+                > model
+                    .conditional_mdr(12, &[2.0])
+                    .expect("valid monthly rate")
+        );
         let mdrs: Vec<f64> = draws
             .iter()
             .enumerate()
-            .map(|(idx, &z)| model.conditional_mdr((idx % 60) as u32 + 1, &[z]))
+            .map(|(idx, &z)| {
+                model
+                    .conditional_mdr((idx % 60) as u32 + 1, &[z])
+                    .expect("valid monthly rate")
+            })
             .collect();
         assert!(mdrs.iter().all(|&m| m.is_finite() && m > 0.0 && m < 1.0));
         let (mean_mdr, se_mdr) = sample_mean_stderr(&mdrs);
@@ -620,6 +668,7 @@ fn bench_credit_pool(c: &mut Criterion) {
         let model: Box<dyn StochasticPrepayment> =
             StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.055, 0.15)
                 .build()
+                .expect("valid prepayment spec")
                 .expect("stochastic prepayment model");
         let mut rng = PhiloxRng::new(SEED);
         let scenarios: Vec<(f64, f64)> = (0..6_000)
@@ -641,7 +690,9 @@ fn bench_credit_pool(c: &mut Criterion) {
                 let mut burnout = 1.0_f64;
                 for (idx, &(z, rate)) in path.iter().enumerate() {
                     let month = (idx + 1) as u32;
-                    let smm = model.sample_smm(month, &[z], rate, burnout, &mut state, 0.5);
+                    let smm = model
+                        .sample_smm(month, &[z], rate, burnout, &mut state, 0.5)
+                        .expect("valid monthly rate");
                     burnout = model.update_burnout(burnout, smm, expected_smms[idx]);
                     sum_smm += smm;
                 }
@@ -655,8 +706,12 @@ fn bench_credit_pool(c: &mut Criterion) {
         assert!(smm1.is_finite() && smm1 > 0.0 && smm1 < 6_000.0);
         assert!(bo1.is_finite() && bo1 >= 0.0 && bo1 <= 100.0);
         assert!(
-            model.conditional_smm(36, &[0.0], 0.035, 1.0)
-                > model.conditional_smm(36, &[0.0], 0.075, 1.0)
+            model
+                .conditional_smm(36, &[0.0], 0.035, 1.0)
+                .expect("valid monthly rate")
+                > model
+                    .conditional_smm(36, &[0.0], 0.075, 1.0)
+                    .expect("valid monthly rate")
         );
         assert_eq!(smm1.to_bits(), smm2.to_bits());
         assert_eq!(bo1.to_bits(), bo2.to_bits());
@@ -673,44 +728,32 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
     // 1. nested_mc_toggle_1000
     group.throughput(Throughput::Elements(1_000));
     group.bench_function("nested_mc_toggle_1000", |b| {
-        let model = ToggleExerciseModel::optimal(1_000, 0.30, 0.04, 1.0)
-            .expect("valid optimal ToggleExerciseModel");
-        // Solvent state (140 - 8 > 100 and 140 > 108) ensures both nested MC loops execute.
-        let state = CreditState::new(0.08, Some(1.5), 0.714, 100.0, 8.0, Some(140.0))
-            .expect("valid solvent CreditState");
-
-        let d1 = model.should_pik(&state, 0.42).expect("should_pik");
-        let d2 = model.should_pik(&state, 0.42).expect("should_pik repeat");
-        assert_eq!(d1, d2);
-        let distressed = CreditState::new(0.15, Some(0.2), 0.95, 100.0, 8.0, Some(105.0))
-            .expect("distressed state");
-        assert!(model.should_pik(&distressed, 0.42).expect("distressed PIK"));
-        let zero_cpn =
-            CreditState::new(0.05, Some(2.0), 0.5, 100.0, 0.0, Some(140.0)).expect("zero coupon");
-        assert!(!model.should_pik(&zero_cpn, 0.42).expect("zero coupon PIK"));
-
-        // Non-short-circuiting solvent deterministic controls (vol = 0.0) traversing nested_equity_mc.
-        let det_pos = ToggleExerciseModel::optimal(16, 0.0, 0.05, 1.0).expect("det r=+5%");
-        assert!(
-            det_pos.should_pik(&state, 0.42).expect("det r=+5% PIK"),
-            "positive rate must favor PIK on solvent deterministic state"
-        );
-        let det_neg = ToggleExerciseModel::optimal(16, 0.0, -0.05, 1.0).expect("det r=-5%");
-        assert!(
-            !det_neg.should_pik(&state, 0.42).expect("det r=-5% cash"),
-            "negative rate must favor cash on solvent deterministic state"
-        );
-        let det_zero = ToggleExerciseModel::optimal(16, 0.0, 0.0, 1.0).expect("det r=0%");
-        assert!(
-            !det_zero.should_pik(&state, 0.42).expect("det r=0% tie"),
-            "zero rate exact tie must favor cash"
-        );
-
+        use finstack_quant_models::credit::{CreditStateInput, EquityComparisonParams};
+        let params = EquityComparisonParams {
+            paths: 1000,
+            steps: 12,
+            asset_vol: 0.30,
+            risk_free_rate: 0.04,
+            horizon: 1.0,
+            seed: 42,
+            stream: 1,
+            work_budget: 12000,
+        };
+        let model = ToggleExerciseModel::equity_comparison(params).expect("model");
+        let state = CreditState::new(CreditStateInput::EquityComparison {
+            asset_value: 140.0,
+            debt: 100.0,
+            cash_outflow: 8.0,
+            pik_addition: 8.0,
+        })
+        .expect("state");
+        let replay = model.compare_equity(&state).expect("first comparison");
+        assert_eq!(model.compare_equity(&state).expect("replay"), replay);
         b.iter(|| {
             black_box(
                 model
-                    .should_pik(black_box(&state), black_box(0.42))
-                    .expect("bench: optimal toggle"),
+                    .compare_equity(black_box(&state))
+                    .expect("paired equity"),
             )
         });
     });

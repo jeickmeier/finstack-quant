@@ -1,9 +1,383 @@
+use super::asian::{AsianFixing, AsianMcSettings};
 use super::config::*;
 use super::pricer::*;
 use super::sobol_bridge::*;
 
+fn sobol_config(
+    num_paths: usize,
+    seed: u64,
+    construction: SobolConstruction,
+) -> PathDependentPricerConfig {
+    PathDependentPricerConfig::sobol(SobolProfile {
+        seed,
+        construction,
+        replicates: 2,
+        points_per_replicate: num_paths / 2,
+    })
+    .expect("dyadic Sobol fixture")
+}
+
 mod unit_tests {
-    use super::{PathDependentPricer, PathDependentPricerConfig};
+    use super::{
+        AsianFixing, AsianMcSettings, PathDependentPricer, PathDependentPricerConfig,
+        SobolConstruction, SobolProfile, sobol_config,
+    };
+    use crate::monte_carlo::simulate::TimeGridSpec;
+    use crate::types::OptionMarketParams;
+
+    fn daily_asian(num_steps: usize) -> AsianMcSettings {
+        AsianMcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps,
+            },
+            averaging: AveragingMethod::Arithmetic,
+            fixings: (1..=num_steps)
+                .map(|step| AsianFixing {
+                    step,
+                    multiplier: 1.0,
+                })
+                .collect(),
+            history: vec![],
+        }
+    }
+
+    fn call_market() -> OptionMarketParams {
+        OptionMarketParams {
+            spot: 100.0,
+            strike: 90.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            volatility: 0.2,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        }
+    }
+
+    #[test]
+    fn asian_preserves_historical_cancellation_and_equal_geometric_fixings() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(2).with_parallel(false));
+        let mut market = call_market();
+        market.volatility = 0.;
+        market.strike = 0.2;
+        let mut settings = daily_asian(1);
+        settings.fixings.clear();
+        for history in [vec![1e16, 1., -1e16], vec![1e16, -1e16, 1.]] {
+            settings.history = history;
+            let price = pricer.price_asian(&market, &settings, None).unwrap();
+            assert!((price.mean.amount() - (1. / 3. - 0.2)).abs() < 1e-15);
+        }
+        market.strike = 1e16;
+        market.spot = market.strike;
+        settings = daily_asian(1);
+        settings.averaging = AveragingMethod::Geometric;
+        for observed in [0, 1, 2] {
+            settings.history = vec![market.spot; observed];
+            for direction in [OptionType::Call, OptionType::Put] {
+                market.option_type = direction;
+                let price = pricer.price_asian(&market, &settings, None).unwrap();
+                assert_eq!(price.mean.amount(), 0.0);
+            }
+        }
+        settings.fixings.clear();
+        market.option_type = OptionType::Call;
+        market.strike = market.spot.next_down();
+        let price = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(price.mean.amount(), market.spot - market.strike);
+    }
+
+    #[test]
+    fn explicit_asian_schedule_keeps_history_ties_and_non_fixing_grid_nodes() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(64).with_parallel(false));
+        let mut market = call_market();
+        market.volatility = 0.0;
+        let mut settings = AsianMcSettings {
+            time_grid: TimeGridSpec::Times {
+                times: vec![0.0, 0.2, 0.7, 1.0],
+            },
+            averaging: AveragingMethod::Arithmetic,
+            fixings: vec![
+                AsianFixing {
+                    step: 1,
+                    multiplier: 2.0,
+                },
+                AsianFixing {
+                    step: 1,
+                    multiplier: 0.5,
+                },
+            ],
+            history: vec![80.0],
+        };
+        let arithmetic = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(arithmetic.mean.amount(), 20.0);
+        assert_eq!(arithmetic.stderr, Some(0.0));
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+        settings.averaging = AveragingMethod::Geometric;
+        let geometric = pricer.price_asian(&market, &settings, None).unwrap();
+        assert!((geometric.mean.amount() - (800_000_f64.cbrt() - 90.0)).abs() < 1e-10);
+        market.volatility = 0.25;
+        for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+            settings.averaging = averaging;
+            let price = pricer.price_asian(&market, &settings, None).unwrap();
+            let greeks = pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .unwrap();
+            assert_eq!(price.mean, greeks.price.mean);
+            assert_eq!(price.stderr, greeks.price.stderr);
+        }
+        settings.fixings.clear();
+        settings.history = vec![115.0];
+        assert_eq!(
+            pricer
+                .price_asian(&market, &settings, None)
+                .unwrap()
+                .mean
+                .amount()
+                .round(),
+            25.0
+        );
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+        settings.fixings.push(AsianFixing {
+            step: 0,
+            multiplier: 1.0,
+        });
+        assert!(pricer.price_asian(&market, &settings, None).is_ok());
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn asian_pricing_distinguishes_oversized_sums_from_unrepresentable_averages() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(2).with_parallel(false));
+        let mut market = call_market();
+        market.volatility = 0.0;
+        let mut settings = daily_asian(2);
+        settings.fixings[0].multiplier = 1e308;
+        assert!(pricer.price_asian(&market, &settings, None).is_err());
+
+        // Both products equal 1e308. Only their sum is outside binary64.
+        market.option_type = OptionType::Put;
+        settings.fixings[0].multiplier = 1e306;
+        settings.fixings[1].multiplier = 1e306;
+        let put = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(put.mean.amount(), 0.);
+
+        // A geometric sum of logs can be finite while the average overflows.
+        settings.averaging = AveragingMethod::Geometric;
+        settings.fixings[0].multiplier = 1e308;
+        settings.fixings[1].multiplier = 1e308;
+        assert!(pricer.price_asian(&market, &settings, None).is_err());
+        settings.history.push(0.0);
+        let zero_product = pricer.price_asian(&market, &settings, None).unwrap();
+        assert_eq!(zero_product.mean.amount(), market.strike);
+    }
+
+    #[test]
+    fn both_asian_routes_reject_invalid_markets_and_unbound_fixings() {
+        let pricer = PathDependentPricer::new(PathDependentPricerConfig::new(8));
+        let market = call_market();
+        let reject = |m: &OptionMarketParams, s: &AsianMcSettings| {
+            assert!(pricer.price_asian(m, s, None).is_err());
+            assert!(pricer.price_with_lrm_greeks(m, s, None).is_err());
+        };
+        let mut settings = daily_asian(2);
+        reject(
+            &OptionMarketParams {
+                strike: -1.0,
+                ..market
+            },
+            &settings,
+        );
+        reject(
+            &OptionMarketParams {
+                spot: 0.0,
+                ..market
+            },
+            &settings,
+        );
+        reject(
+            &OptionMarketParams {
+                time_to_expiry: 0.5,
+                ..market
+            },
+            &settings,
+        );
+        settings.fixings.reverse();
+        reject(&market, &settings);
+        settings.fixings.reverse();
+        settings.fixings[1].step = 3;
+        reject(&market, &settings);
+        settings.fixings[1].step = 2;
+        settings.fixings[0].multiplier = 0.0;
+        reject(&market, &settings);
+        settings.fixings.clear();
+        reject(&market, &settings);
+        settings.history.push(f64::NAN);
+        reject(&market, &settings);
+    }
+
+    #[test]
+    fn philox_rejects_oversized_grids_before_allocating_knots() {
+        for (min_steps, steps_per_year) in
+            [(100_000_000, 1.0), (1, 100_000_000.0), (usize::MAX, 1.0)]
+        {
+            let config = PathDependentPricerConfig {
+                min_steps,
+                steps_per_year,
+                ..PathDependentPricerConfig::new(2)
+            };
+            let error = config.build_time_grid(1.0, &[]).unwrap_err();
+            assert!(error.to_string().contains("grid storage"));
+        }
+        let config = PathDependentPricerConfig {
+            min_steps: 31_999_999,
+            ..PathDependentPricerConfig::new(2)
+        };
+        assert!(config.build_time_grid(1.0, &[0.5]).is_err());
+        let small = PathDependentPricerConfig::new(2);
+        let grid = small.build_time_grid(1.0, &[0.511, 0.511]).unwrap();
+        assert!(grid.get_index(0.511).is_ok());
+    }
+
+    #[test]
+    fn oversized_chunk_tables_and_sobol_dimensions_are_rejected_before_simulation() {
+        let mut config = PathDependentPricerConfig::new(10_000_000).with_parallel(true);
+        config.chunk_size = 1;
+        let pricer = PathDependentPricer::new(config);
+        let market = call_market();
+        let settings = daily_asian(1);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(
+            pricer
+                .price_asian(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("storage")
+        );
+        assert!(
+            pricer
+                .price_with_lrm_greeks(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("storage")
+        );
+
+        let sobol = PathDependentPricer::new(sobol_config(8, 1, SobolConstruction::Chronological));
+        let settings = AsianMcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps: usize::MAX,
+            },
+            ..settings
+        };
+        assert!(
+            sobol
+                .price_asian(&market, &settings, None)
+                .unwrap_err()
+                .to_string()
+                .contains("Sobol dimension")
+        );
+    }
+
+    #[test]
+    fn paired_asian_scores_replay_the_same_discounted_price_as_plain_pricing() {
+        let mut market = call_market();
+        market.rate = 0.035;
+        let settings = daily_asian(7);
+        let config = PathDependentPricerConfig::new(1123)
+            .with_seed(13)
+            .with_antithetic(true);
+        let pricer = PathDependentPricer::new(config);
+        let price = pricer.price_asian(&market, &settings, None).unwrap();
+        let scored = pricer
+            .price_with_lrm_greeks(&market, &settings, None)
+            .unwrap()
+            .price;
+        assert_eq!(
+            price.mean.amount().to_bits(),
+            scored.mean.amount().to_bits()
+        );
+        assert_eq!(
+            price.stderr.expect("Philox standard error").to_bits(),
+            scored.stderr.expect("Philox standard error").to_bits()
+        );
+    }
+
+    #[test]
+    fn paired_scores_average_complete_leg_contributions_before_statistics() {
+        use crate::monte_carlo::rng::philox::PhiloxRng;
+        use crate::monte_carlo::traits::RandomStream;
+        use finstack_quant_core::math::stats::OnlineStats;
+        let config = PathDependentPricerConfig::new(32)
+            .with_seed(31)
+            .with_antithetic(true)
+            .with_parallel(false);
+        let result = PathDependentPricer::new(config)
+            .price_with_lrm_greeks(&call_market(), &daily_asian(1), None)
+            .unwrap();
+        let mut price = OnlineStats::new();
+        let mut delta = OnlineStats::new();
+        let mut vega = OnlineStats::new();
+        let rng = PhiloxRng::new(31);
+        for group in 0..32 {
+            let mut z = [0.0];
+            rng.substream(group).fill_std_normals(&mut z).unwrap();
+            let leg = |shock: f64| {
+                let pv = (100.0 * (-0.02 + 0.2 * shock).exp() - 90.0).max(0.0);
+                (
+                    pv,
+                    pv * shock / 20.0,
+                    pv * ((shock * shock - 1.0) / 0.2 - shock) * 0.01,
+                )
+            };
+            let (a, b, c) = leg(z[0]);
+            let (x, y, w) = leg(-z[0]);
+            price.update((a + x) / 2.0).unwrap();
+            delta.update((b + y) / 2.0).unwrap();
+            vega.update((c + w) / 2.0).unwrap();
+        }
+        for (mean, stderr, n, paths, stats) in [
+            (
+                result.price.mean.amount(),
+                result.price.stderr.expect("Philox standard error"),
+                result.price.num_paths,
+                result.price.num_simulated_paths,
+                price,
+            ),
+            (
+                result.delta.mean,
+                result.delta.stderr,
+                result.delta.num_paths,
+                result.delta.num_simulated_paths,
+                delta,
+            ),
+            (
+                result.vega.mean,
+                result.vega.stderr,
+                result.vega.num_paths,
+                result.vega.num_simulated_paths,
+                vega,
+            ),
+        ] {
+            assert_eq!((n, paths), (32, 64));
+            assert!((mean - stats.get_mean().unwrap().unwrap()).abs() < 1e-11);
+            assert!((stderr - stats.get_stderr().unwrap().unwrap()).abs() < 1e-11);
+        }
+    }
 
     #[test]
     fn bridge_keeps_standardized_increments_when_levels_round_together() {
@@ -72,15 +446,15 @@ mod unit_tests {
         let mut output = [99.0; 3];
         assert!(stream.fill_std_normals(&mut output).is_err());
         assert_eq!(output, [99.0; 3]);
+        assert!(stream.finish().is_err());
         stream.fill_std_normals(&mut output[..2]).unwrap();
         assert_eq!(&output[..2], &[1.0, -1.5]);
+        stream.finish().unwrap();
     }
 
     #[test]
     fn test_validate_rejects_sobol_plus_parallel() {
-        let cfg = PathDependentPricerConfig::new(1_000)
-            .with_parallel(true)
-            .with_sobol(true);
+        let cfg = sobol_config(1024, 7, SobolConstruction::Chronological).with_parallel(true);
         let err = cfg
             .validate()
             .expect_err("Sobol + parallel must be rejected");
@@ -89,14 +463,42 @@ mod unit_tests {
 
     #[test]
     fn test_validate_rejects_sobol_plus_antithetic() {
-        let cfg = PathDependentPricerConfig::new(1_000)
-            .with_parallel(false)
-            .with_sobol(true)
-            .with_antithetic(true);
+        let cfg = sobol_config(1024, 7, SobolConstruction::BrownianBridge).with_antithetic(true);
         let err = cfg
             .validate()
             .expect_err("Sobol + antithetic must be rejected");
         assert!(err.to_string().contains("antithetic"));
+    }
+
+    #[test]
+    fn sobol_rejects_conflicting_seed_count_and_invalid_blocks() {
+        let profile = SobolProfile {
+            seed: 0,
+            replicates: 2,
+            points_per_replicate: 1,
+            construction: SobolConstruction::BrownianBridge,
+        };
+        let mut config = PathDependentPricerConfig::sobol(profile).unwrap();
+        config.validate().unwrap();
+        assert!(config.clone().with_seed(1).validate().is_err());
+        config.num_paths += 1;
+        assert!(config.validate().is_err());
+        for (replicates, points_per_replicate) in [
+            (1, 1),
+            (17, 1),
+            (2, 0),
+            (2, 3),
+            (16, 1 << 20),
+            (2, usize::MAX),
+        ] {
+            let invalid = SobolProfile {
+                replicates,
+                points_per_replicate,
+                ..profile
+            };
+            assert!(PathDependentPricerConfig::sobol(invalid).is_err());
+            assert!(serde_json::to_value(invalid).is_err());
+        }
     }
 
     #[test]
@@ -105,25 +507,15 @@ mod unit_tests {
             for num_paths in [0, 1] {
                 let cfg = PathDependentPricerConfig::new(num_paths)
                     .with_parallel(false)
-                    .with_sobol(false)
                     .with_antithetic(antithetic);
                 let err = cfg.validate().expect_err("too few independent estimators");
                 assert!(err.to_string().contains("num_paths"));
             }
             PathDependentPricerConfig::new(2)
                 .with_parallel(false)
-                .with_sobol(false)
                 .with_antithetic(antithetic)
                 .validate()
                 .expect("two estimators, including two antithetic pairs");
-        }
-        for num_paths in [0, 1, 2] {
-            let result = PathDependentPricerConfig::new(num_paths)
-                .with_parallel(false)
-                .with_antithetic(false)
-                .with_sobol(true)
-                .validate();
-            assert_eq!(result.is_ok(), num_paths >= 2);
         }
     }
 
@@ -140,6 +532,17 @@ mod unit_tests {
     use crate::monte_carlo::payoff::lookback::Lookback;
 
     #[test]
+    fn sobol_grid_checks_density_and_merged_event_dimension() {
+        let mut config = sobol_config(8, 0, SobolConstruction::Chronological);
+        config.steps_per_year = MAX_SOBOL_DIMENSION as f64;
+        let grid = config.build_time_grid(1.0, &[0.5, 1.0]).unwrap();
+        assert_eq!(grid.num_steps(), MAX_SOBOL_DIMENSION);
+        assert!(config.build_time_grid(1.0, &[0.511]).is_err());
+        config.min_steps = MAX_SOBOL_DIMENSION + 1;
+        assert!(config.build_time_grid(1.0, &[]).is_err());
+    }
+
+    #[test]
     fn sobol_reuses_engine_payoff_and_runtime_validation() {
         let gbm = crate::monte_carlo::process::gbm::GbmParams::new(0.0, 0.0, 0.2)
             .map(GbmProcess::new)
@@ -154,12 +557,10 @@ mod unit_tests {
                 "maximum",
             ),
         ] {
-            let pricer = PathDependentPricer::new(
-                PathDependentPricerConfig::new(paths)
-                    .with_parallel(false)
-                    .with_antithetic(false)
-                    .with_sobol(true),
-            );
+            let pricer = PathDependentPricer::new(PathDependentPricerConfig {
+                num_paths: paths,
+                ..sobol_config(32, 7, SobolConstruction::Chronological)
+            });
             let payoff = European::new(OptionType::Call, 100.0, 1.0, maturity_step);
             let error = pricer
                 .price(
@@ -174,6 +575,59 @@ mod unit_tests {
                 .expect_err("specialized Sobol pricing must preserve engine validation");
             assert!(error.to_string().contains(message), "{error}");
         }
+    }
+
+    #[test]
+    fn sobol_reports_the_failed_replicate_point_and_node() {
+        let pricer = PathDependentPricer::new(sobol_config(8, 0, SobolConstruction::Chronological));
+        let process = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.0).unwrap());
+        let payoff = Asian::new(
+            OptionType::Call,
+            100.0,
+            1.0,
+            AveragingMethod::Arithmetic,
+            vec![1],
+        )
+        .unwrap()
+        .with_fixing_multipliers(&[f64::MAX])
+        .unwrap();
+        let error = pricer
+            .price(
+                &process,
+                100.0,
+                TimeGrid::uniform(1.0, 3).unwrap(),
+                &payoff,
+                Currency::USD,
+                1.0,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(message)
+            if message.contains("replicate 0, point 0, node 1")
+            && message.contains("Asian arithmetic fixing sum"))
+        );
+    }
+
+    #[test]
+    fn lrm_from_payoff_requires_a_live_asian_fixing() {
+        let pricer =
+            PathDependentPricer::new(PathDependentPricerConfig::new(2).with_parallel(false));
+        let gbm = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.2).unwrap());
+        let asian = Asian::with_history(
+            OptionType::Call,
+            90.0,
+            1.0,
+            AveragingMethod::Arithmetic,
+            vec![],
+            &[100.0],
+        )
+        .unwrap();
+        let grid = TimeGrid::uniform(1.0, 1).unwrap();
+        assert!(
+            pricer
+                .price_with_lrm_greeks_from_payoff(&gbm, 100.0, grid, &asian, Currency::USD, 1.0)
+                .is_err()
+        );
     }
 
     #[test]
@@ -273,11 +727,7 @@ mod unit_tests {
                 2.0,
                 averaging,
                 Vec::new(),
-                crate::monte_carlo::payoff::asian::AsianFixingHistory {
-                    sum: 220.0,
-                    log_sum: 2.0 * 110.0_f64.ln(),
-                    count: 2,
-                },
+                &[110.0, 110.0],
             )
             .expect("fully observed call");
             let put = Asian::with_history(
@@ -286,11 +736,7 @@ mod unit_tests {
                 2.0,
                 averaging,
                 Vec::new(),
-                crate::monte_carlo::payoff::asian::AsianFixingHistory {
-                    sum: 220.0,
-                    log_sum: 2.0 * 110.0_f64.ln(),
-                    count: 2,
-                },
+                &[110.0, 110.0],
             )
             .expect("fully observed put");
 
@@ -330,12 +776,13 @@ mod unit_tests {
             .map(GbmProcess::new)
             .expect("valid GBM");
         let call = European::new(OptionType::Call, 100.0, 1.0, 4);
-        for sobol in [false, true] {
-            let config = PathDependentPricerConfig::new(32)
+        for config in [
+            PathDependentPricerConfig::new(32)
                 .with_seed(17)
                 .with_parallel(false)
-                .with_antithetic(false)
-                .with_sobol(sobol);
+                .with_antithetic(false),
+            sobol_config(32, 17, SobolConstruction::BrownianBridge),
+        ] {
             let pricer = PathDependentPricer::new(config);
             let estimate = pricer
                 .price(
@@ -427,11 +874,7 @@ mod unit_tests {
             }
         );
         assert!(!captured.is_complete());
-        assert!(
-            (16..=48).contains(&captured.paths.len()),
-            "target sample size 32 should yield an approximate sample, got {}",
-            captured.paths.len()
-        );
+        assert_eq!(captured.paths.len(), 32);
         assert!(captured.paths.iter().all(|path| path.points.len() == 5));
     }
 
@@ -502,7 +945,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn lrm_greeks_reject_degenerate_inputs_and_oversized_capture() {
+    fn lrm_greeks_reject_degenerate_inputs_and_impossible_allocations() {
         let pricer = PathDependentPricer::new(
             PathDependentPricerConfig::new(1_000)
                 .with_seed(42)
@@ -519,7 +962,10 @@ mod unit_tests {
                     volatility: vol,
                     time_to_expiry: expiry,
                 },
-                Some(num_steps),
+                &AsianMcSettings {
+                    time_grid: TimeGridSpec::Uniform { expiry, num_steps },
+                    ..daily_asian(1)
+                },
                 Some(Currency::USD),
             )
         };
@@ -535,15 +981,6 @@ mod unit_tests {
             assert!(result.is_err(), "{label} must be rejected");
         }
 
-        // 1,000 paths x 4,000 points is exactly the cap; one more step exceeds it.
-        let at_cap = super::MAX_LRM_CAPTURED_POINTS / 1_000 - 1;
-        let error = price(100.0, 0.2, 1.0, at_cap + 1)
-            .expect_err("capture above the cap must be rejected before simulating");
-        assert!(
-            error.to_string().contains("must not exceed 4000000"),
-            "{error}"
-        );
-        // A step count that overflows `num_steps + 1` is rejected the same way.
         assert!(price(100.0, 0.2, 1.0, usize::MAX).is_err());
     }
 
@@ -576,7 +1013,7 @@ mod unit_tests {
                             volatility: vol,
                             time_to_expiry: expiry,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("plain Asian price")
@@ -594,12 +1031,12 @@ mod unit_tests {
                         volatility: vol,
                         time_to_expiry: expiry,
                     },
-                    Some(num_steps),
+                    &daily_asian(num_steps),
                     Some(Currency::USD),
                 )
                 .expect("LRM Asian price");
 
-            // Capturing paths must not change the price estimate.
+            // Scoring the same paths must not change the price estimate.
             assert_eq!(
                 greeks.price.mean.amount().to_bits(),
                 plain(spot, vol).to_bits(),
@@ -628,55 +1065,66 @@ mod unit_tests {
         }
     }
 
-    /// For this seed and path budget, compare the observed replicate spread
-    /// and price error against the Black-Scholes closed form.
+    /// Independently reconstruct all three replicate means, including seed zero.
     #[test]
-    fn test_sobol_rqmc_stderr_covers_true_error() {
-        let (s0, k, r, q, sigma, t) = (100.0, 100.0, 0.05, 0.0, 0.2, 1.0);
-        let num_steps = 16usize;
-        let config = PathDependentPricerConfig::new(16_384)
-            .with_seed(42)
-            .with_parallel(false)
-            .with_sobol(true);
-        let pricer = PathDependentPricer::new(config);
-        let gbm = GbmProcess::new(GbmParams::new(r, q, sigma).unwrap());
-        let payoff = European::new(OptionType::Call, k, 1.0, num_steps);
-        let df = (-r * t).exp();
-
-        let result = pricer
-            .price_with_paths_and_grid(
+    fn sobol_replicate_means_define_price_and_descriptive_spread() {
+        use crate::monte_carlo::results::Sampling;
+        use finstack_quant_core::math::random::SobolRng;
+        let profile = SobolProfile {
+            seed: 0x534F_424F_4C53_4352,
+            replicates: 3,
+            points_per_replicate: 4,
+            construction: SobolConstruction::Chronological,
+        };
+        let config = PathDependentPricerConfig::sobol(profile).unwrap();
+        let gbm = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.2).unwrap());
+        let payoff = European::new(OptionType::Call, 100.0, 1.0, 1);
+        let estimate = PathDependentPricer::new(config)
+            .price(
                 &gbm,
-                s0,
-                TimeGrid::uniform(t, num_steps).expect("grid"),
+                100.0,
+                TimeGrid::uniform(1.0, 1).unwrap(),
                 &payoff,
                 Currency::USD,
-                df,
+                1.0,
             )
-            .expect("sobol pricing should succeed");
-
-        let bs = crate::closed_form::bs_price(&crate::types::OptionMarketParams {
-            spot: s0,
-            strike: k,
-            rate: r,
-            dividend_yield: q,
-            volatility: sigma,
-            time_to_expiry: t,
-            option_type: crate::types::OptionType::Call,
-        })
-        .expect("valid Black-Scholes inputs");
-        let mean = result.estimate.mean.amount();
-        let stderr = result.estimate.stderr;
-
-        assert!(stderr.is_finite() && stderr > 0.0, "stderr = {stderr}");
+            .unwrap();
+        let means = (0..3_u64)
+            .map(|r| {
+                let mut rng =
+                    SobolRng::new(1, Some(r.wrapping_mul(0x9E37_79B9_7F4A_7C15))).unwrap();
+                (0..4)
+                    .map(|_| {
+                        let mut point = [0.0];
+                        rng.fill_std_normals(&mut point).unwrap();
+                        (100.0 * (-0.02 + 0.2 * point[0]).exp() - 100.0).max(0.0)
+                    })
+                    .sum::<f64>()
+                    / 4.0
+            })
+            .collect::<Vec<_>>();
+        let expected = means.iter().sum::<f64>() / 3.0;
+        let sd = (means.iter().map(|m| (m - expected).powi(2)).sum::<f64>() / 2.0).sqrt();
+        assert!((estimate.mean.amount() - expected).abs() < 1e-12);
+        assert_eq!((estimate.num_paths, estimate.num_simulated_paths), (3, 12));
         assert!(
-            (mean - bs).abs() < 6.0 * stderr,
-            "RQMC mean {mean} should match BS {bs} within 6×stderr = {}",
-            6.0 * stderr
+            estimate.stderr.is_none()
+                && estimate.ci_95.is_none()
+                && estimate.relative_stderr().is_none()
         );
-        // QMC should beat the plain-MC error scale at this path count.
+        let Sampling::Sobol {
+            replicate_std_dev, ..
+        } = estimate.sampling
+        else {
+            panic!("missing Sobol diagnostics")
+        };
+        assert!((replicate_std_dev - sd).abs() < 1e-12);
         assert!(
-            stderr < 0.05,
-            "RQMC stderr should be tight at 16k paths, got {stderr}"
+            PathDependentPricerConfig::sobol(SobolProfile {
+                points_per_replicate: 5,
+                ..profile
+            })
+            .is_err()
         );
     }
 
@@ -707,11 +1155,7 @@ mod unit_tests {
 
     #[test]
     fn test_sobol_price_custom_grid_multiple_paths() {
-        let config = PathDependentPricerConfig::new(8)
-            .with_seed(7)
-            .with_parallel(false)
-            .with_sobol(true)
-            .with_brownian_bridge(false);
+        let config = sobol_config(8, 7, SobolConstruction::Chronological);
         let pricer = PathDependentPricer::new(config);
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
         let time_grid = TimeGrid::uniform(1.0, 4).expect("grid should build");
@@ -729,7 +1173,7 @@ mod unit_tests {
             .price(&gbm, 100.0, time_grid, &asian, Currency::USD, 1.0)
             .expect("Sobol pricing should succeed for multiple paths");
 
-        assert_eq!(result.num_paths, 8);
+        assert_eq!((result.num_paths, result.num_simulated_paths), (2, 8));
     }
 
     #[test]
@@ -746,10 +1190,7 @@ mod unit_tests {
             }
         }
 
-        let mut config = PathDependentPricerConfig::new(8)
-            .with_seed(11)
-            .with_parallel(false)
-            .with_sobol(true);
+        let mut config = sobol_config(8, 11, SobolConstruction::BrownianBridge);
         config.path_capture = PathCaptureConfig::all();
         let pricer = PathDependentPricer::new(config);
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
@@ -784,9 +1225,16 @@ mod unit_tests {
             )
             .expect("repeated Sobol path capture should succeed");
 
-        assert_eq!(first.estimate.num_paths, 8);
+        assert_eq!(
+            (first.estimate.num_paths, first.estimate.num_simulated_paths),
+            (2, 8)
+        );
         assert_eq!(first.paths.as_ref().map(|p| p.paths.len()).unwrap_or(0), 8);
 
+        let wire = serde_json::to_value(&first).expect("serializable Sobol run");
+        let restored: crate::monte_carlo::results::MonteCarloResult =
+            serde_json::from_value(wire).expect("matching Sobol replay metadata");
+        assert_eq!(restored.estimate.num_simulated_paths, 8);
         let captured = first.paths.as_ref().expect("paths should be captured");
         let repeated = second
             .paths
@@ -827,11 +1275,7 @@ mod unit_tests {
 
     #[test]
     fn test_sobol_brownian_bridge_supports_irregular_grid() {
-        let config = PathDependentPricerConfig::new(8)
-            .with_seed(13)
-            .with_parallel(false)
-            .with_sobol(true)
-            .with_brownian_bridge(true);
+        let config = sobol_config(8, 13, SobolConstruction::BrownianBridge);
         let pricer = PathDependentPricer::new(config);
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
         let time_grid = TimeGrid::from_times(vec![0.0, 0.2, 0.55, 1.0]).expect("grid should build");
@@ -849,16 +1293,12 @@ mod unit_tests {
             .price(&gbm, 100.0, time_grid, &asian, Currency::USD, 1.0)
             .expect("Irregular-grid Sobol Brownian bridge pricing should succeed");
 
-        assert_eq!(result.num_paths, 8);
+        assert_eq!((result.num_paths, result.num_simulated_paths), (2, 8));
     }
 
     #[test]
     fn test_sobol_rejects_excessive_dimension() {
-        let config = PathDependentPricerConfig::new(2)
-            .with_seed(17)
-            .with_parallel(false)
-            .with_sobol(true)
-            .with_brownian_bridge(false);
+        let config = sobol_config(2, 17, SobolConstruction::Chronological);
         let pricer = PathDependentPricer::new(config);
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
         let fixing_steps = vec![MAX_SOBOL_DIMENSION + 1];
@@ -907,7 +1347,7 @@ mod unit_tests {
                     volatility: 0.2,
                     time_to_expiry: 1.0,
                 },
-                Some(12),
+                &daily_asian(12),
                 Some(Currency::USD),
             )
             .expect("Asian call pricing should succeed");
@@ -932,7 +1372,7 @@ mod unit_tests {
                     volatility: 0.2,
                     time_to_expiry: 1.0,
                 },
-                Some(12),
+                &daily_asian(12),
                 Some(Currency::USD),
             )
             .expect("Asian put pricing should succeed");
@@ -1002,7 +1442,7 @@ mod unit_tests {
                             volatility: 0.25,
                             time_to_expiry: 1.0,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("call");
@@ -1017,13 +1457,13 @@ mod unit_tests {
                             volatility: 0.25,
                             time_to_expiry: 1.0,
                         },
-                        Some(num_steps),
+                        &daily_asian(num_steps),
                         Some(Currency::USD),
                     )
                     .expect("put");
                 for estimate in [call, put] {
                     actual.push(estimate.mean.amount());
-                    actual.push(estimate.stderr);
+                    actual.push(estimate.stderr.expect("Philox standard error"));
                 }
             }
         }
@@ -1048,12 +1488,12 @@ mod unit_tests {
                         volatility: 0.25,
                         time_to_expiry: 1.0,
                     },
-                    Some(8),
+                    &daily_asian(8),
                     Some(Currency::USD),
                 )
                 .expect("lrm greeks");
             actual.push(greeks.price.mean.amount());
-            actual.push(greeks.price.stderr);
+            actual.push(greeks.price.stderr.expect("Philox standard error"));
             actual.push(greeks.delta.mean);
             actual.push(greeks.delta.stderr);
             actual.push(greeks.vega.mean);
@@ -1075,11 +1515,10 @@ mod asian_pair_tests {
     use super::{PathDependentPricer, PathDependentPricerConfig};
     use crate::monte_carlo::control_variate::apply_control_variate;
     use crate::monte_carlo::engine::{MAX_NUM_PATHS, PathCaptureConfig};
-    use crate::monte_carlo::payoff::asian::{Asian, AsianFixingHistory, AveragingMethod};
+    use crate::monte_carlo::payoff::asian::{Asian, AveragingMethod};
     use crate::monte_carlo::process::gbm::{DriftSchedule, GbmParams, GbmProcess};
     use crate::types::OptionType;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::math::random::MAX_SOBOL_DIMENSION;
     use finstack_quant_core::math::stats::OnlineCovariance;
     use finstack_quant_core::math::time_grid::TimeGrid;
     use std::sync::Arc;
@@ -1104,26 +1543,21 @@ mod asian_pair_tests {
             100.0,
             quantity,
             averaging,
-            vec![3, 0, 1, 3, 5],
-            AsianFixingHistory {
-                sum: 193.0,
-                log_sum: 90.0_f64.ln() + 103.0_f64.ln(),
-                count: 2,
-            },
+            vec![0, 1, 3, 3, 5],
+            &[90.0, 103.0],
         )
         .expect("seasoned Asian contract")
-        .with_fixing_multipliers(&[1.0, 0.95, 1.03, 1.08, 0.97])
+        .with_fixing_multipliers(&[0.95, 1.03, 1.0, 1.08, 0.97])
         .expect("distinct multipliers at repeated fixing steps")
     }
 
-    fn config(num_paths: usize, sobol: bool) -> PathDependentPricerConfig {
+    fn config(num_paths: usize) -> PathDependentPricerConfig {
         PathDependentPricerConfig {
             chunk_size: 17,
             ..PathDependentPricerConfig::new(num_paths)
                 .with_seed(0x1234_5678)
                 .with_parallel(false)
                 .with_antithetic(false)
-                .with_sobol(sobol)
         }
     }
 
@@ -1230,7 +1664,7 @@ mod asian_pair_tests {
 
     #[test]
     fn asian_pair_philox_matches_captured_moments_and_parallel_bits() {
-        let config = config(65, false);
+        let config = config(65);
         let gbm = process();
         for option_type in [OptionType::Call, OptionType::Put] {
             for quantity in [1.0, 250.0] {
@@ -1262,33 +1696,22 @@ mod asian_pair_tests {
     }
 
     #[test]
-    fn asian_pair_sobol_preserves_global_point_fold_on_irregular_grid() {
-        let gbm = process();
-        // 35 points allocate three points to three scrambles and two to the
-        // other thirteen. A replicate-level fold or beta would differ.
-        for bridge in [false, true] {
-            let config = config(35, true).with_brownian_bridge(bridge);
-            for option_type in [OptionType::Call, OptionType::Put] {
-                for quantity in [1.0, 250.0] {
-                    let reference = captured_reference(&config, option_type, quantity);
-                    let actual = PathDependentPricer::new(config.clone())
-                        .price_asian_pair(
-                            &gbm,
-                            100.0,
-                            grid(),
-                            &payoff(option_type, quantity, AveragingMethod::Arithmetic),
-                            Currency::USD,
-                            DISCOUNT_FACTOR,
-                        )
-                        .expect("paired Sobol moments");
-                    assert_eq!(actual.get_count(), 35);
-                    assert_eq!(
-                        values(&actual).map(f64::to_bits),
-                        values(&reference).map(f64::to_bits),
-                        "bridge={bridge}, direction={option_type:?}, quantity={quantity}"
-                    );
-                }
-            }
+    fn asian_pair_rejects_pooled_sobol_moments() {
+        for construction in [
+            super::SobolConstruction::Chronological,
+            super::SobolConstruction::BrownianBridge,
+        ] {
+            let error = PathDependentPricer::new(super::sobol_config(32, 7, construction))
+                .price_asian_pair(
+                    &process(),
+                    100.0,
+                    grid(),
+                    &payoff(OptionType::Call, 1.0, AveragingMethod::Arithmetic),
+                    Currency::USD,
+                    DISCOUNT_FACTOR,
+                )
+                .expect_err("pooled points are not independent observations");
+            assert!(error.to_string().contains("Sobol"));
         }
     }
 
@@ -1310,73 +1733,66 @@ mod asian_pair_tests {
             1.0,
             AveragingMethod::Arithmetic,
             Vec::new(),
-            AsianFixingHistory {
-                sum: 200.0,
-                log_sum: 2.0 * 100.0_f64.ln(),
-                count: 2,
-            },
+            &[100.0, 100.0],
         )
         .expect("fully observed contract");
         for (gbm, arithmetic) in [(zero_volatility, future), (process(), observed)] {
-            for sobol in [false, true] {
-                for chunk_size in [7, 35] {
-                    let config = PathDependentPricerConfig {
-                        chunk_size,
-                        ..config(35, sobol)
-                    };
-                    let actual = PathDependentPricer::new(config)
-                        .price_asian_pair(
-                            &gbm,
-                            100.0,
-                            grid(),
-                            &arithmetic,
-                            Currency::USD,
-                            DISCOUNT_FACTOR,
-                        )
-                        .expect("deterministic paired payoffs");
-                    assert_eq!(actual.get_count(), 35);
-                    let mean_x = actual
-                        .get_mean_x()
-                        .expect("finite mean_x")
-                        .expect("non-empty");
-                    let mean_y = actual
-                        .get_mean_y()
-                        .expect("finite mean_y")
-                        .expect("non-empty");
-                    let var_x = actual
-                        .get_variance_x()
-                        .expect("finite var_x")
-                        .expect("35 samples");
-                    let var_y = actual
-                        .get_variance_y()
-                        .expect("finite var_y")
-                        .expect("35 samples");
-                    let cov = actual
-                        .get_covariance()
-                        .expect("finite cov")
-                        .expect("35 samples");
-                    assert!((mean_x - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
-                    assert!((mean_y - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
-                    // One Philox chunk and the global Sobol fold give exact
-                    // zero. Weighted multi-chunk means can round, but the
-                    // variance must stay below the existing CV cutoff.
-                    if sobol || chunk_size == 35 {
-                        assert_eq!(var_x, 0.0);
-                        assert_eq!(var_y, 0.0);
-                        assert_eq!(cov, 0.0);
-                    } else {
-                        assert!(var_x.abs() < 1e-10);
-                        assert!(var_y.abs() < 1e-10);
-                        assert!(cov.abs() < 1e-10);
-                    }
+            for chunk_size in [7, 35] {
+                let config = PathDependentPricerConfig {
+                    chunk_size,
+                    ..config(35)
+                };
+                let actual = PathDependentPricer::new(config)
+                    .price_asian_pair(
+                        &gbm,
+                        100.0,
+                        grid(),
+                        &arithmetic,
+                        Currency::USD,
+                        DISCOUNT_FACTOR,
+                    )
+                    .expect("deterministic paired payoffs");
+                assert_eq!(actual.get_count(), 35);
+                let mean_x = actual
+                    .get_mean_x()
+                    .expect("finite mean_x")
+                    .expect("non-empty");
+                let mean_y = actual
+                    .get_mean_y()
+                    .expect("finite mean_y")
+                    .expect("non-empty");
+                let var_x = actual
+                    .get_variance_x()
+                    .expect("finite var_x")
+                    .expect("35 samples");
+                let var_y = actual
+                    .get_variance_y()
+                    .expect("finite var_y")
+                    .expect("35 samples");
+                let cov = actual
+                    .get_covariance()
+                    .expect("finite cov")
+                    .expect("35 samples");
+                assert!((mean_x - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
+                assert!((mean_y - 10.0 * DISCOUNT_FACTOR).abs() < 1e-12);
+                // A single Philox chunk gives exact
+                // zero. Weighted multi-chunk means can round.
+                if chunk_size == 35 {
+                    assert_eq!(var_x, 0.0);
+                    assert_eq!(var_y, 0.0);
+                    assert_eq!(cov, 0.0);
+                } else {
+                    assert!(var_x.abs() < 1e-10);
+                    assert!(var_y.abs() < 1e-10);
+                    assert!(cov.abs() < 1e-10);
                 }
             }
         }
     }
 
     #[test]
-    fn asian_pair_preserves_control_adjustment_on_both_sides_of_variance_cutoff() {
-        let config = config(65, false);
+    fn asian_pair_preserves_control_adjustment_at_small_notionals() {
+        let config = config(65);
         let gbm = process();
         let unit_reference = captured_reference(&config, OptionType::Call, 1.0);
         let unit_var_y = unit_reference
@@ -1396,23 +1812,10 @@ mod asian_pair_tests {
                     Currency::USD,
                     DISCOUNT_FACTOR,
                 )
-                .expect("paired moments near variance cutoff");
+                .expect("paired moments for small notionals");
             assert_moments_close(&actual, &reference, quantity);
-            let applies_control = target_variance > 1e-10;
-            let ref_var_y = reference
-                .get_variance_y()
-                .expect("finite var_y")
-                .expect("65 samples");
-            let actual_var_y = actual
-                .get_variance_y()
-                .expect("finite var_y")
-                .expect("65 samples");
-            assert_eq!(ref_var_y > 1e-10, applies_control);
-            assert_eq!(actual_var_y > 1e-10, applies_control);
-
-            // A synthetic control anchor makes the existing coefficient
-            // cutoff observable. This tests its propagation, not an Asian
-            // analytical pricing formula.
+            // Offset the anchor so that the adjustment is visible even at
+            // very small notionals.
             let ref_mean_y = reference
                 .get_mean_y()
                 .expect("finite mean_y")
@@ -1429,6 +1832,7 @@ mod asian_pair_tests {
                     control_mean,
                     moments.get_count(),
                 )
+                .expect("valid paired moments")
             };
             let actual_adjusted = adjust(&actual);
             let reference_adjusted = adjust(&reference);
@@ -1441,11 +1845,7 @@ mod asian_pair_tests {
                 .get_mean_x()
                 .expect("finite mean_x")
                 .expect("65 samples");
-            if applies_control {
-                assert!(actual_adjusted.mean < actual_mean_x);
-            } else {
-                assert_eq!(actual_adjusted.mean.to_bits(), actual_mean_x.to_bits());
-            }
+            assert!(actual_adjusted.mean < actual_mean_x);
         }
     }
 
@@ -1454,53 +1854,51 @@ mod asian_pair_tests {
         let gbm = process();
         let arithmetic = payoff(OptionType::Call, 1.0, AveragingMethod::Arithmetic);
         let geometric = payoff(OptionType::Call, 1.0, AveragingMethod::Geometric);
-        for sobol in [false, true] {
-            let base = config(35, sobol);
-            let error = PathDependentPricer::new(base.clone())
+        let base = config(35);
+        let error = PathDependentPricer::new(base.clone())
+            .price_asian_pair(
+                &gbm,
+                100.0,
+                grid(),
+                &geometric,
+                Currency::USD,
+                DISCOUNT_FACTOR,
+            )
+            .expect_err("geometric target is not an arithmetic/control pair");
+        assert!(error.to_string().contains("arithmetic"), "{error}");
+
+        let mut full_capture = base.clone();
+        full_capture.path_capture = PathCaptureConfig::all();
+        let mut sample_capture = base.clone();
+        sample_capture.path_capture = PathCaptureConfig::sample(4, 17);
+        let mut zero_chunk = base.clone();
+        zero_chunk.chunk_size = 0;
+        let mut zero_step_density = base.clone();
+        zero_step_density.steps_per_year = 0.0;
+        let mut nonfinite_step_density = base.clone();
+        nonfinite_step_density.steps_per_year = f64::NAN;
+        for (config, expected_message) in [
+            (config(0), "num_paths"),
+            (config(1), "num_paths"),
+            (config(MAX_NUM_PATHS + 1), "maximum"),
+            (zero_chunk, "chunk_size"),
+            (zero_step_density, "steps_per_year"),
+            (nonfinite_step_density, "steps_per_year"),
+            (base.with_antithetic(true), "antithetic"),
+            (full_capture, "captured paths"),
+            (sample_capture, "captured paths"),
+        ] {
+            let error = PathDependentPricer::new(config)
                 .price_asian_pair(
                     &gbm,
                     100.0,
                     grid(),
-                    &geometric,
+                    &arithmetic,
                     Currency::USD,
                     DISCOUNT_FACTOR,
                 )
-                .expect_err("geometric target is not an arithmetic/control pair");
-            assert!(error.to_string().contains("arithmetic"), "{error}");
-
-            let mut full_capture = base.clone();
-            full_capture.path_capture = PathCaptureConfig::all();
-            let mut sample_capture = base.clone();
-            sample_capture.path_capture = PathCaptureConfig::sample(4, 17);
-            let mut zero_chunk = base.clone();
-            zero_chunk.chunk_size = 0;
-            let mut zero_step_density = base.clone();
-            zero_step_density.steps_per_year = 0.0;
-            let mut nonfinite_step_density = base.clone();
-            nonfinite_step_density.steps_per_year = f64::NAN;
-            for (config, expected_message) in [
-                (config(0, sobol), "num_paths"),
-                (config(1, sobol), "num_paths"),
-                (config(MAX_NUM_PATHS + 1, sobol), "maximum"),
-                (zero_chunk, "chunk_size"),
-                (zero_step_density, "steps_per_year"),
-                (nonfinite_step_density, "steps_per_year"),
-                (base.with_antithetic(true), "antithetic"),
-                (full_capture, "captured paths"),
-                (sample_capture, "captured paths"),
-            ] {
-                let error = PathDependentPricer::new(config)
-                    .price_asian_pair(
-                        &gbm,
-                        100.0,
-                        grid(),
-                        &arithmetic,
-                        Currency::USD,
-                        DISCOUNT_FACTOR,
-                    )
-                    .expect_err("invalid paired request must fail");
-                assert!(error.to_string().contains(expected_message), "{error}");
-            }
+                .expect_err("invalid paired request must fail");
+            assert!(error.to_string().contains(expected_message), "{error}");
         }
     }
 
@@ -1508,105 +1906,58 @@ mod asian_pair_tests {
     fn asian_pair_preserves_runtime_and_payoff_errors() {
         let gbm = process();
         let arithmetic = payoff(OptionType::Call, 1.0, AveragingMethod::Arithmetic);
-        for sobol in [false, true] {
-            let pricer = PathDependentPricer::new(config(35, sobol));
-            let schedule_error = pricer
+        let pricer = PathDependentPricer::new(config(35));
+        let schedule_error = pricer
+            .price_asian_pair(
+                &gbm,
+                100.0,
+                TimeGrid::uniform(1.0, 4).expect("short grid"),
+                &arithmetic,
+                Currency::USD,
+                DISCOUNT_FACTOR,
+            )
+            .expect_err("fixing step 5 must not silently disappear");
+        assert!(schedule_error.to_string().contains("event at step 5"));
+        for discount_factor in [-1.0, f64::NAN, f64::INFINITY] {
+            let error = pricer
                 .price_asian_pair(
                     &gbm,
                     100.0,
-                    TimeGrid::uniform(1.0, 4).expect("short grid"),
+                    grid(),
                     &arithmetic,
                     Currency::USD,
-                    DISCOUNT_FACTOR,
+                    discount_factor,
                 )
-                .expect_err("fixing step 5 must not silently disappear");
-            assert!(schedule_error.to_string().contains("event at step 5"));
-            for discount_factor in [-1.0, f64::NAN, f64::INFINITY] {
-                let error = pricer
+                .expect_err("invalid discount factor");
+            assert!(error.to_string().contains("discount_factor"), "{error}");
+        }
+        for spot in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(
+                pricer
                     .price_asian_pair(
                         &gbm,
-                        100.0,
+                        spot,
                         grid(),
                         &arithmetic,
                         Currency::USD,
-                        discount_factor,
+                        DISCOUNT_FACTOR,
                     )
-                    .expect_err("invalid discount factor");
-                assert!(error.to_string().contains("discount_factor"), "{error}");
-            }
-            for spot in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                assert!(
-                    pricer
-                        .price_asian_pair(
-                            &gbm,
-                            spot,
-                            grid(),
-                            &arithmetic,
-                            Currency::USD,
-                            DISCOUNT_FACTOR,
-                        )
-                        .is_err(),
-                    "a fixing must reject nonfinite spot"
-                );
-            }
-            let invalid_control = Asian::with_history(
+                    .is_err(),
+                "a fixing must reject nonfinite spot"
+            );
+        }
+        assert!(
+            Asian::with_history(
                 OptionType::Call,
                 100.0,
                 1.0,
                 AveragingMethod::Arithmetic,
                 Vec::new(),
-                AsianFixingHistory {
-                    sum: 100.0,
-                    log_sum: f64::INFINITY,
-                    count: 1,
-                },
+                &[f64::INFINITY],
             )
-            .expect("history is validated when evaluated");
-            assert!(
-                pricer
-                    .price_asian_pair(
-                        &gbm,
-                        100.0,
-                        grid(),
-                        &invalid_control,
-                        Currency::USD,
-                        DISCOUNT_FACTOR,
-                    )
-                    .is_err(),
-                "a finite arithmetic payoff must not hide an invalid geometric control"
-            );
-        }
-    }
-
-    #[test]
-    fn asian_pair_rejects_unsupported_sobol_execution_and_dimensions() {
-        let gbm = process();
-        let arithmetic = payoff(OptionType::Call, 1.0, AveragingMethod::Arithmetic);
-        let parallel_error = PathDependentPricer::new(config(35, true).with_parallel(true))
-            .price_asian_pair(
-                &gbm,
-                100.0,
-                grid(),
-                &arithmetic,
-                Currency::USD,
-                DISCOUNT_FACTOR,
-            )
-            .expect_err("Sobol stream cannot be split across workers");
-        assert!(parallel_error.to_string().contains("serial execution"));
-        for bridge in [false, true] {
-            let error = PathDependentPricer::new(config(35, true).with_brownian_bridge(bridge))
-                .price_asian_pair(
-                    &gbm,
-                    100.0,
-                    TimeGrid::uniform(1.0, MAX_SOBOL_DIMENSION + 1)
-                        .expect("grid beyond Sobol dimension cap"),
-                    &arithmetic,
-                    Currency::USD,
-                    DISCOUNT_FACTOR,
-                )
-                .expect_err("unsupported Sobol dimension");
-            assert!(error.to_string().contains("Sobol dimension"), "{error}");
-        }
+            .is_err(),
+            "nonfinite observed levels must fail during preparation"
+        );
     }
 
     #[test]
@@ -1616,9 +1967,7 @@ mod asian_pair_tests {
             let geometric = payoff(option_type, 1.0, AveragingMethod::Geometric);
             for parallel in [false, true] {
                 let estimate = PathDependentPricer::new(
-                    config(31, false)
-                        .with_parallel(parallel)
-                        .with_antithetic(true),
+                    config(31).with_parallel(parallel).with_antithetic(true),
                 )
                 .price(
                     &gbm,
@@ -1633,7 +1982,7 @@ mod asian_pair_tests {
                 assert_eq!(estimate.num_simulated_paths, 62);
                 assert_eq!(estimate.mean.currency(), Currency::USD);
                 assert!(estimate.mean.amount().is_finite() && estimate.mean.amount() > 0.0);
-                assert!(estimate.stderr.is_finite());
+                assert!(estimate.stderr.expect("Philox standard error").is_finite());
             }
         }
     }
@@ -1683,8 +2032,16 @@ mod asian_pair_tests {
             lrm_parallel.price.mean.amount().to_bits()
         );
         assert_eq!(
-            lrm_serial.price.stderr.to_bits(),
-            lrm_parallel.price.stderr.to_bits()
+            lrm_serial
+                .price
+                .stderr
+                .expect("Philox standard error")
+                .to_bits(),
+            lrm_parallel
+                .price
+                .stderr
+                .expect("Philox standard error")
+                .to_bits()
         );
         assert_eq!(
             lrm_serial.price.median.map(f64::to_bits),
@@ -1743,8 +2100,16 @@ mod asian_pair_tests {
             captured.estimate.mean.amount().to_bits()
         );
         assert_eq!(
-            lrm_serial.price.stderr.to_bits(),
-            captured.estimate.stderr.to_bits()
+            lrm_serial
+                .price
+                .stderr
+                .expect("Philox standard error")
+                .to_bits(),
+            captured
+                .estimate
+                .stderr
+                .expect("Philox standard error")
+                .to_bits()
         );
         assert_eq!(
             lrm_serial.price.median.map(f64::to_bits),

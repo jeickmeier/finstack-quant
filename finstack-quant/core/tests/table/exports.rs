@@ -495,19 +495,18 @@ fn vol_surface_table_flattens_grid_row_major() {
 
 #[test]
 fn fx_delta_vol_surface_table_adds_ten_delta_columns_only_when_quoted() {
-    let builder = || {
-        FxDeltaVolSurface::builder(
-            "EURUSD-DELTA-VOL",
-            CurrencyPair::new(Currency::EUR, Currency::USD).expect("pair"),
-        )
-        .expiries(&[0.25, 1.0])
-        .atm_vols(&[0.08, 0.09])
-        .rr_25d(&[0.01, 0.015])
-        .bf_25d(&[0.005, 0.007])
+    let mut params = finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+        id: "EURUSD-DELTA-VOL".into(),
+        pair: CurrencyPair::new(Currency::EUR, Currency::USD).expect("pair"),
+        expiries: vec![0.25, 1.0],
+        atm_vols: vec![0.08, 0.09],
+        rr_25d: vec![0.01, 0.015],
+        bf_25d: vec![0.005, 0.007],
+        rr_10d: None,
+        bf_10d: None,
+        expiry_clock: None,
     };
-
-    let table = builder()
-        .build()
+    let table = FxDeltaVolSurface::from_params(params.clone())
         .expect("25d surface")
         .to_table()
         .expect("25d table");
@@ -517,10 +516,9 @@ fn fx_delta_vol_surface_table_adds_ten_delta_columns_only_when_quoted() {
     assert_eq!(data(&table, "rr_25d"), &f64s(&[0.01, 0.015]));
     assert_eq!(data(&table, "bf_25d"), &f64s(&[0.005, 0.007]));
 
-    let table = builder()
-        .rr_10d(&[0.02, 0.03])
-        .bf_10d(&[0.012, 0.016])
-        .build()
+    params.rr_10d = Some(vec![0.02, 0.03]);
+    params.bf_10d = Some(vec![0.012, 0.016]);
+    let table = FxDeltaVolSurface::from_params(params)
         .expect("10d surface")
         .to_table()
         .expect("10d table");

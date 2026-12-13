@@ -49,6 +49,7 @@ impl Default for CallableRangeAccrualEvent {
 #[derive(Debug, Clone)]
 struct CallableRangeAccrualSchedule {
     events: Arc<[CallableRangeAccrualEvent]>,
+    terminal_time: f64,
     event_times: Vec<f64>,
     exercise_times: Vec<f64>,
     call_prices: Arc<[f64]>,
@@ -300,6 +301,8 @@ impl Hw1fNote for CallableRangeAccrual {
         if schedule.exercise_times.is_empty() {
             let mc = Hw1fMcPricer {
                 model,
+                terminal_time: schedule.terminal_time,
+                sampling_times: Vec::new(),
                 event_times: schedule.event_times,
                 config,
                 currency: inst.range_accrual.notional.currency(),
@@ -309,6 +312,8 @@ impl Hw1fNote for CallableRangeAccrual {
 
         let lsmc = Hw1fLsmcPricer {
             model,
+            terminal_time: schedule.terminal_time,
+            sampling_times: Vec::new(),
             training_groups: self
                 .model_config()
                 .hw1f_training_groups
@@ -424,6 +429,7 @@ fn build_schedule(
 
     let future_observations = events.iter().filter(|event| event.is_observation).count();
     Ok(CallableRangeAccrualSchedule {
+        terminal_time: model_time(as_of, final_payment_date),
         events: Arc::from(events),
         event_times,
         exercise_times,
@@ -631,12 +637,15 @@ mod tests {
             default.mean.amount().to_bits(),
             explicit.mean.amount().to_bits()
         );
-        assert_eq!(default.stderr.to_bits(), explicit.stderr.to_bits());
+        assert_eq!(
+            default.stderr.expect("standard error").to_bits(),
+            explicit.stderr.expect("standard error").to_bits()
+        );
         assert_eq!(default.ci_95, explicit.ci_95);
         assert_eq!(default.num_paths, 10_000);
         assert_eq!(explicit.num_paths, 10_000);
-        assert_eq!(default.num_simulated_paths, 40_000);
-        assert_eq!(explicit.num_simulated_paths, 40_000);
+        assert_eq!(default.num_simulated_paths, 20_000);
+        assert_eq!(explicit.num_simulated_paths, 20_000);
 
         // Unlike the replay above, this changes both estimator count and path
         // pairing, proving the explicit configuration is consumed.
@@ -649,7 +658,7 @@ mod tests {
             .price_estimate(&inst, &curves, as_of)
             .expect("reduced unpaired sample");
         assert_eq!(reduced.num_paths, 127);
-        assert_eq!(reduced.num_simulated_paths, 254);
+        assert_eq!(reduced.num_simulated_paths, 127);
         assert_ne!(
             default.mean.amount().to_bits(),
             reduced.mean.amount().to_bits()

@@ -147,7 +147,7 @@ fn test_all_quote_types_instrument_construction() {
                 &"5Y".parse().expect("5Y tenor"),
             )
             .expect("standard 5Y maturity"),
-            upfront_pct: 0.10,
+            upfront_fraction: 0.10,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,
@@ -173,7 +173,7 @@ fn test_all_quote_types_instrument_construction() {
                 &"5Y".parse().expect("5Y tenor"),
             )
             .expect("standard 5Y maturity"),
-            upfront_pct: 0.0,
+            upfront_fraction: 0.0,
             coupon_bp: 300.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,

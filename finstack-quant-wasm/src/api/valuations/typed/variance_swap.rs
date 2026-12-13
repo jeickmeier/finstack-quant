@@ -53,10 +53,10 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// @returns Optional unitless continuous dividend-yield scalar id (decimal, 0.02 = 2%). None means a zero dividend yield.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Read the contract's notional.
-    /// @returns Variance notional (in variance units)
+    /// @returns Amount in settlement currency per 1.0 of annualized decimal variance.
     notional as notional: "Money" => money(i.notional),
     /// Read the contract's strike variance.
-    /// @returns Strike variance (annualized)
+    /// @returns Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     strike_variance as strikeVariance: "number" => json(i.strike_variance),
     /// Read the contract's start date.
     /// @returns Start date of observation period
@@ -162,7 +162,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
     /// Set the contract's strike variance.
-    /// @param value - Strike variance (annualized)
+    /// @param value - Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     strike_variance as strikeVariance: "number" => js_f64,
@@ -251,7 +251,7 @@ common_setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder");
 
 handle_setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// Set the contract's notional.
-    /// @param value - Variance notional (in variance units)
+    /// @param value - Amount in settlement currency per 1.0 of annualized decimal variance.
     /// @returns The active builder.
     /// @throws FinstackError if the builder has already been consumed.
     notional as notional => JsMoney,

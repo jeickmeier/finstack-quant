@@ -511,7 +511,12 @@ fn triangular_key_rate_bump_targets_bucket() {
 
     // Triangular bump centered at 1.0, with neighbors at 0.0 and 2.0
     let bumped = curve
-        .apply_bump(BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 25.0))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(0.0),
+            1.0,
+            Some(2.0),
+            25.0,
+        ))
         .unwrap();
 
     // DF at t=0 is unchanged (weight = 0 at t=0)
@@ -534,7 +539,12 @@ fn discount_stress_supports_negative_rates_and_rejects_zero_df() {
         .unwrap();
     for result in [
         curve.apply_bump(BumpSpec::parallel_bp(-100.0)),
-        curve.apply_bump(BumpSpec::triangular_key_rate_first_bp(0.5, 1.0, 100.0)),
+        curve.apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            None,
+            0.5,
+            Some(1.0),
+            100.0,
+        )),
     ] {
         let bumped = result.expect("stress permits negative forwards");
         assert!(bumped.df(1.0).unwrap() > bumped.df(0.5).unwrap());
@@ -610,7 +620,12 @@ fn triangular_key_rate_bump_error_handling() {
         .unwrap();
 
     // Normal triangular key-rate bump should succeed
-    let bumped_ok = curve.apply_bump(BumpSpec::triangular_key_rate_bp(0.5, 1.5, 2.5, 15.0));
+    let bumped_ok = curve.apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+        Some(0.5),
+        1.5,
+        Some(2.5),
+        15.0,
+    ));
     assert!(
         bumped_ok.is_ok(),
         "Valid triangular key-rate bump should succeed: {:?}",
@@ -618,7 +633,12 @@ fn triangular_key_rate_bump_error_handling() {
     );
 
     // Extreme bump should either succeed or return typed error - no panic
-    let bumped_extreme = curve.apply_bump(BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 1000.0));
+    let bumped_extreme = curve.apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+        Some(0.0),
+        1.0,
+        Some(2.0),
+        1000.0,
+    ));
     match bumped_extreme {
         Ok(_) => {}
         Err(e) => {
@@ -683,7 +703,12 @@ fn triangular_key_rate_bump_weight_verification() {
 
     let bp = 25.0;
     let bumped = curve
-        .apply_bump(BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, bp))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(0.0),
+            1.0,
+            Some(2.0),
+            bp,
+        ))
         .unwrap();
 
     // At target (t=1.0): weight=1.0
@@ -1500,7 +1525,12 @@ mod continuous_transform_regressions {
         let source = DiscountCurve::flat("SPARSE", sample_base_date(), 0.05, DayCount::Act365F)
             .expect("flat");
         let shocked = source
-            .apply_bump(BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, 10.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(3.0),
+                5.0,
+                Some(7.0),
+                10.0,
+            ))
             .expect("continuous key-rate shock");
         for (time, weight) in [
             (0.5, 0.0),
@@ -1545,13 +1575,28 @@ mod continuous_transform_regressions {
         let source = DiscountCurve::flat("BUCKETS", sample_base_date(), 0.05, DayCount::Act365F)
             .expect("flat");
         let first = source
-            .apply_bump(BumpSpec::triangular_key_rate_first_bp(1.0, 5.0, 1.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                None,
+                1.0,
+                Some(5.0),
+                1.0,
+            ))
             .expect("first");
         let middle = first
-            .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 5.0, 10.0, 1.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(1.0),
+                5.0,
+                Some(10.0),
+                1.0,
+            ))
             .expect("middle");
         let all = middle
-            .apply_bump(BumpSpec::triangular_key_rate_last_bp(5.0, 10.0, 1.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(5.0),
+                10.0,
+                None,
+                1.0,
+            ))
             .expect("last");
         let parallel = source
             .apply_bump(BumpSpec::parallel_bp(1.0))
@@ -1565,7 +1610,12 @@ mod continuous_transform_regressions {
     fn transformed_curves_preserve_roll_shock_serde_and_rename_composition() {
         let source = shaped(InterpStyle::MonotoneConvex);
         let shocked = source
-            .apply_bump(BumpSpec::triangular_key_rate_bp(0.25, 1.0, 3.0, 17.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(0.25),
+                1.0,
+                Some(3.0),
+                17.0,
+            ))
             .expect("shock");
         let rolled = shocked
             .condition(sample_base_date() + time::Duration::days(73))
@@ -1577,7 +1627,12 @@ mod continuous_transform_regressions {
             .condition(sample_base_date() + time::Duration::days(219))
             .expect("combined condition");
         let final_curve = twice_rolled
-            .apply_bump(BumpSpec::triangular_key_rate_first_bp(0.3, 1.3, -6.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                None,
+                0.3,
+                Some(1.3),
+                -6.0,
+            ))
             .expect("shock after roll")
             .apply_bump(BumpSpec::parallel_bp(3.0))
             .expect("parallel after roll");
@@ -1617,10 +1672,20 @@ mod continuous_transform_regressions {
             .expect("condition");
         let zero = source.apply_bump(BumpSpec::parallel_bp(0.0)).expect("zero");
         let up = source
-            .apply_bump(BumpSpec::triangular_key_rate_bp(0.1, 0.4, 2.0, 50.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(0.1),
+                0.4,
+                Some(2.0),
+                50.0,
+            ))
             .expect("up");
         let restored = up
-            .apply_bump(BumpSpec::triangular_key_rate_bp(0.1, 0.4, 2.0, -50.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(0.1),
+                0.4,
+                Some(2.0),
+                -50.0,
+            ))
             .expect("down");
         for t in [0.0, 0.05, 0.3, 0.4, 1.0, 2.0, 5.0] {
             close(zero.df(t).unwrap(), source.df(t).unwrap());
@@ -1632,12 +1697,22 @@ mod continuous_transform_regressions {
     fn repeated_shocks_merge_instead_of_accumulating_a_serialized_history() {
         let source = shaped(InterpStyle::LogLinear);
         let first = source
-            .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 3.0, 5.0, 1.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(1.0),
+                3.0,
+                Some(5.0),
+                1.0,
+            ))
             .expect("first");
         let mut repeated = first.clone();
         for _ in 0..99 {
             repeated = repeated
-                .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 3.0, 5.0, 1.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    Some(1.0),
+                    3.0,
+                    Some(5.0),
+                    1.0,
+                ))
                 .expect("repeat");
         }
         let first_json = serde_json::to_value(&first).expect("serialize");
@@ -1654,7 +1729,12 @@ mod continuous_transform_regressions {
         );
         for t in [0.5, 2.0, 3.0, 4.0, 6.0] {
             let once = source
-                .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 3.0, 5.0, 100.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    Some(1.0),
+                    3.0,
+                    Some(5.0),
+                    100.0,
+                ))
                 .expect("equivalent");
             close(repeated.df(t).unwrap(), once.df(t).unwrap());
         }

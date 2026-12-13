@@ -29,10 +29,19 @@
 pub trait StochasticDefault: Send + Sync + std::fmt::Debug {
     /// Conditional MDR (monthly default rate) given factor realizations.
     ///
-    /// Returns the monthly default rate conditional on:
-    /// - `seasoning`: Months since origination
-    /// - `factors`: Systematic factor values [credit_factor, ...]
-    fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> f64;
+    /// # Arguments
+    ///
+    /// * `seasoning` - Months since origination. Curves indexed by loan age
+    ///   start at month one.
+    /// * `factors` - Common period shocks with credit risk first. Copula models
+    ///   require exactly `[Z]` for Gaussian, `[Z,W]` for Student-t (positive
+    ///   shared scale), or `[Z,η]` for a random factor loading shock.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the underlying curve cannot supply a
+    /// monthly default probability at this seasoning.
+    fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> finstack_quant_core::Result<f64>;
 
     /// Asset correlation parameter.
     fn correlation(&self) -> f64;

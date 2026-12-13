@@ -59,9 +59,9 @@ pub fn ex_coupon_rule_is_ex_coupon(
 ///
 /// @param schedule - `CashFlowSchedule` handle.
 /// @param asOf - ISO-8601 accrual snapshot date; interest accrues through accrual end and stays accrued until payment.
-/// @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`). Without an ex-coupon rule, entitlement is retained until payment.
+/// @param config - Optional ex-coupon settlement rule (`ex_coupon`). Entitlement defaults to the payment date. Each coupon supplies its own frequency.
 /// @returns `Money` wire object in the indexed coupon currency (falling back to the schedule's notional currency when no matching coupon flows exist); negative inside an ex-coupon window.
-/// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
+/// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, a net coupon cannot be represented as Money, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
 #[wasm_bindgen(js_name = accruedInterestAmount, unchecked_return_type = "MoneyValue")]
 pub fn accrued_interest_amount(
     schedule: &JsCashFlowSchedule,
@@ -104,9 +104,9 @@ impl JsAccrualIndex {
     /// Build reusable accrual state for a schedule.
     ///
     /// @param schedule - `CashFlowSchedule` handle with coupon, PIK and notional flows.
-    /// @param config - Optional cash-coupon quotation inputs (`ex_coupon`, `frequency`) bound into the index. Without an ex-coupon rule, entitlement is retained until payment.
+    /// @param config - Optional ex-coupon settlement rule (`ex_coupon`) bound into the index. Entitlement defaults to the payment date. Each coupon supplies its own frequency.
     /// @returns An `AccrualIndex` handle; release it with free().
-    /// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or the outstanding path or a day-count calculation fails (kind `validation`).
+    /// @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, a net coupon cannot be represented as Money, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or the outstanding path or a day-count calculation fails (kind `validation`).
     #[wasm_bindgen]
     pub fn build(
         schedule: &JsCashFlowSchedule,

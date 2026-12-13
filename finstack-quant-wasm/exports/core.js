@@ -30,8 +30,8 @@ wasm.DayCount.prototype.signedYearFraction = function signedYearFraction(
 wasm.Tenor.prototype.toYearsWithContext = function toYearsWithContext(
   asOf,
   dayCount,
-  calendarCode = undefined,
-  convention = undefined,
+  calendarCode,
+  convention,
   ctx = undefined
 ) {
   return rawToYearsWithContext.call(

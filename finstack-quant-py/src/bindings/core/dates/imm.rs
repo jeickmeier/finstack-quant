@@ -1,5 +1,6 @@
 //! Python bindings for IMM, CDS-roll and third-Friday lattice dates.
 
+use crate::bindings::dataframe_utils::integer;
 use finstack_quant_core::dates::{
     is_cds_date, is_imm_date, next_cds_date, next_imm, next_semiannual_cds_maturity,
     next_third_friday, prev_cds_date, prev_cds_semiannual_roll, third_friday, third_wednesday,
@@ -27,7 +28,11 @@ pub const EXPORTS: &[&str] = &[
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "third_wednesday")]
 #[pyfunction(name = "third_wednesday")]
 #[pyo3(text_signature = "(month, year)")]
-fn py_third_wednesday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bound<'py, PyAny>> {
+fn py_third_wednesday<'py>(
+    py: Python<'py>,
+    #[pyo3(from_py_with = integer)] month: u8,
+    #[pyo3(from_py_with = integer)] year: i32,
+) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(
         py,
         third_wednesday(crate::bindings::date_utils::month_from_u8(month)?, year)
@@ -38,7 +43,11 @@ fn py_third_wednesday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bo
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._imm", "third_friday")]
 #[pyfunction(name = "third_friday")]
 #[pyo3(text_signature = "(month, year)")]
-fn py_third_friday<'py>(py: Python<'py>, month: u8, year: i32) -> PyResult<Bound<'py, PyAny>> {
+fn py_third_friday<'py>(
+    py: Python<'py>,
+    #[pyo3(from_py_with = integer)] month: u8,
+    #[pyo3(from_py_with = integer)] year: i32,
+) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(
         py,
         third_friday(crate::bindings::date_utils::month_from_u8(month)?, year)

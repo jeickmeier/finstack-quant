@@ -69,19 +69,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -93,19 +92,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -176,6 +174,42 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
           ],
           "type": "object"
         },
@@ -564,6 +598,7 @@
           "items": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {
@@ -1155,7 +1190,7 @@
       "description": "Discounted Monte Carlo estimate tagged with a currency.\n\nThe engine computes these values from discounted path outcomes. `mean` and\n`ci_95` are stored as [`Money`], while the auxiliary statistics remain raw\n`f64` values in the same currency unit as `mean.amount()`.",
       "properties": {
         "ci_95": {
-          "description": "95% confidence interval for the discounted mean present value.",
+          "description": "95% confidence interval, absent for deterministic or Sobol pricing.",
           "maxItems": 2,
           "minItems": 2,
           "prefixItems": [
@@ -1166,7 +1201,10 @@
               "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
             }
           ],
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "max": {
           "description": "Optional maximum of captured discounted path values.",
@@ -1197,13 +1235,13 @@
           ]
         },
         "num_paths": {
-          "description": "Number of independent path estimators contributing to the estimate.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
+          "description": "Independent estimator groups, or the number of equally sized Sobol blocks.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "num_simulated_paths": {
-          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.",
+          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates. Sobol counts all points. Policy training is separate.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1224,8 +1262,12 @@
             "null"
           ]
         },
+        "sampling": {
+          "$ref": "#/$defs/Sampling",
+          "description": "Sampling design governing counts and uncertainty availability."
+        },
         "std_dev": {
-          "description": "Optional sample standard deviation of discounted path values.",
+          "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
           "format": "double",
           "type": [
             "number",
@@ -1233,12 +1275,16 @@
           ]
         },
         "stderr": {
-          "description": "Standard error of the discounted mean, in `mean.amount()` units.",
+          "description": "Standard error of the discounted mean in price units, when inferable.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
+        "sampling",
         "mean",
         "stderr",
         "ci_95",
@@ -1248,6 +1294,7 @@
       "type": "object"
     },
     "MonteCarloResult": {
+      "additionalProperties": false,
       "description": "Monte Carlo pricing result with optional captured paths.\n\nThe estimate always reflects all simulated discounted path values used by the\npricing run. When `paths` is present, it contains the captured subset only.",
       "properties": {
         "estimate": {
@@ -1461,13 +1508,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Deterministic sample with target size `count`.\n\nThe engine uses deterministic Bernoulli sampling, so `count` is the\ntarget number of captured paths on average rather than a strict promise.",
+          "description": "Exactly the first count physical IDs ranked by seeded integer score.",
           "properties": {
             "random_sample": {
               "additionalProperties": false,
               "properties": {
                 "count": {
-                  "description": "Target number of paths to capture on average.",
+                  "description": "Number of retained paths.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -1575,25 +1622,23 @@
       ]
     },
     "RunMetadata": {
-      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: the same `(seed, num_paths, num_steps,\nchunk_size)` reproduces the run bit-for-bit regardless of thread count on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).",
+      "additionalProperties": false,
+      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: the same `(seed, num_paths, num_steps,\nchunk_size)` reproduces the run bit-for-bit regardless of thread count on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps`. Only the seed may be unknown.",
       "properties": {
         "antithetic": {
-          "default": false,
           "description": "Whether antithetic variates were enabled.",
           "type": "boolean"
         },
         "chunk_size": {
-          "default": 0,
           "description": "Effective chunk size of the deterministic reduction tree.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "num_steps": {
-          "default": 0,
           "description": "Number of time-grid steps.",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "seed": {
@@ -1609,12 +1654,107 @@
           "description": "Root RNG seed, when the calling pricer derived the stream from one.\n\n`None` when the engine was driven by an externally constructed\n[`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe."
         },
         "use_parallel": {
-          "default": false,
           "description": "Whether the run used the parallel execution path.",
           "type": "boolean"
         }
       },
+      "required": [
+        "use_parallel",
+        "antithetic",
+        "chunk_size",
+        "num_steps"
+      ],
       "type": "object"
+    },
+    "Sampling": {
+      "description": "Statistical unit of a monetary Monte Carlo estimate.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent pseudorandom trajectories.",
+          "properties": {
+            "type": {
+              "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each independent observation averages an antithetic pair.",
+          "properties": {
+            "type": {
+              "const": "antithetic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Known value with no pricing observations or sampling uncertainty.",
+          "properties": {
+            "type": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Deterministically permuted Sobol blocks, without inferential error bars.",
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/SobolProfile",
+              "description": "Complete replay profile with root seed and block shape."
+            },
+            "replicate_std_dev": {
+              "description": "Sample standard deviation across equal block means in price units.",
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "times": {
+              "description": "Actual grid knots in years from time zero to maturity.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 41,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": {
+              "const": "sobol",
+              "type": "string"
+            },
+            "use_parallel": {
+              "const": false,
+              "description": "Whether evaluation used worker threads. Always false for Sobol.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "profile",
+            "times",
+            "use_parallel",
+            "replicate_std_dev"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SeedWire": {
       "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
@@ -1647,6 +1787,56 @@
         "path_id",
         "points",
         "final_value"
+      ],
+      "type": "object"
+    },
+    "SobolConstruction": {
+      "description": "Assignment of a Sobol point to exact GBM increments.",
+      "oneOf": [
+        {
+          "const": "chronological",
+          "description": "Use one normal coordinate per positive interval in calendar order.",
+          "type": "string"
+        },
+        {
+          "const": "brownian_bridge",
+          "description": "Use the terminal increment first, then split at depth-first index midpoints.",
+          "type": "string"
+        }
+      ]
+    },
+    "SobolProfile": {
+      "additionalProperties": false,
+      "description": "Serial, unpaired Sobol integration with complete equal-size blocks.",
+      "properties": {
+        "construction": {
+          "$ref": "#/$defs/SobolConstruction",
+          "description": "Chronological increments or a terminal-first Brownian bridge."
+        },
+        "points_per_replicate": {
+          "description": "Number of points starting at zero in each block. Must be a power of two.",
+          "format": "uint",
+          "maximum": 4194304,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "replicates": {
+          "description": "Number of separately permuted blocks, between 2 and 16 inclusive.",
+          "format": "uint",
+          "maximum": 16,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Root seed, a decimal u64 string on the wire, including zero."
+        }
+      },
+      "required": [
+        "seed",
+        "replicates",
+        "points_per_replicate",
+        "construction"
       ],
       "type": "object"
     },
@@ -1781,6 +1971,9 @@
         "num_simulated_paths": 10000,
         "percentile_25": null,
         "percentile_75": null,
+        "sampling": {
+          "type": "independent"
+        },
         "std_dev": 65000.0,
         "stderr": 650.0
       },
@@ -1807,6 +2000,9 @@
           "num_simulated_paths": 10000,
           "percentile_25": null,
           "percentile_75": null,
+          "sampling": {
+            "type": "independent"
+          },
           "std_dev": 420000.0,
           "stderr": 4200.0
         },

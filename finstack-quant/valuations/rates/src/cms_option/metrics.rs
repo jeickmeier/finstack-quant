@@ -258,12 +258,12 @@ impl MetricCalculator for VannaCalculator {
                 &vol_surface,
                 time_to_fixing,
                 strike,
-            );
+            )?;
             let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
                 &vol_surface,
                 time_to_fixing,
                 forward_swap_rate,
-            );
+            )?;
 
             // 3. Convexity Adjustment Derivative
             // Convexity = 0.5 * σ(F)^2 * T * G(S)

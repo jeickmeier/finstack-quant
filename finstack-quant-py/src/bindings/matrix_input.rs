@@ -28,11 +28,19 @@ pub(crate) fn extract_rectangular_matrix(
             ));
         }
     };
+    flatten_rectangular_rows(rows, label)
+}
+
+/// Validate row widths before discarding the two-dimensional shape.
+pub(crate) fn flatten_rectangular_rows(
+    rows: Vec<Vec<f64>>,
+    label: &str,
+) -> PyResult<(Vec<f64>, usize, usize)> {
     let nrows = rows.len();
     let ncols = rows.first().map_or(0, Vec::len);
     if let Some((i, row)) = rows.iter().enumerate().find(|(_, row)| row.len() != ncols) {
         return Err(value_error(format!(
-            "Row {i} has length {} but expected {ncols} (ragged matrix)",
+            "{label}: Row {i} has length {} but expected {ncols} (ragged matrix)",
             row.len()
         )));
     }

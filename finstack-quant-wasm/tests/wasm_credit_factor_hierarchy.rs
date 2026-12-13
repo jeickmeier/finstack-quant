@@ -89,7 +89,7 @@ fn minimal_inputs_json() -> String {
             "ISSUER-B": 0.0175,
             "ISSUER-C": 0.0200
         },
-        "idiosyncratic_overrides": {}
+        "idiosyncratic_overrides": { "ISSUER-A": 0.001 }
     })
     .to_string()
 }
@@ -172,26 +172,33 @@ fn covariance_forecast_returns_structured_objects() {
     let forecast = JsFactorCovarianceForecast::new(&model);
 
     let covariance = forecast
-        .covariance_at(JsValue::from("one_step"))
+        .covariance_at(JsValue::from(0.25))
         .expect("covariance");
     let covariance: serde_json::Value = serde_wasm_bindgen::from_value(covariance).unwrap();
     assert!(covariance["factor_ids"].is_array());
     assert!(covariance["data"].is_array());
 
     let config = forecast
-        .factor_model_at(
-            JsValue::from("one_step"),
-            Some(JsValue::from("\"variance\"")),
-        )
+        .factor_model_at(JsValue::from(0.25), Some(JsValue::from("\"variance\"")))
         .expect("factor model");
     let config: serde_json::Value = serde_wasm_bindgen::from_value(config).unwrap();
     assert!(config["factors"].is_array());
     assert!(config["covariance"].is_object());
     assert_eq!(config["risk_measure"], "variance");
+    assert_eq!(
+        config["matching"]["credit_hierarchical"]["horizon_years"],
+        0.25
+    );
+    assert_eq!(config["covariance"], covariance);
+    let residual = forecast
+        .idiosyncratic_vol(JsValue::from("ISSUER-A"), JsValue::from(0.25))
+        .unwrap();
+    assert_eq!(residual, 5.0);
+    assert!(forecast.covariance_at(JsValue::from("one_step")).is_err());
 
     // Omitted risk measure resolves to the Rust `RiskMeasure::default()`.
     let defaulted = forecast
-        .factor_model_at(JsValue::from("one_step"), None)
+        .factor_model_at(JsValue::from(0.25), None)
         .expect("default risk measure");
     let defaulted: serde_json::Value = serde_wasm_bindgen::from_value(defaulted).unwrap();
     assert_eq!(defaulted["risk_measure"], "variance");

@@ -110,14 +110,14 @@ impl Instrument for CommoditySpotOption {
                         self.id, inputs.forward
                     )));
                 }
-                finstack_quant_models::closed_form::black76_price(
-                    inputs.forward,
-                    self.strike,
-                    inputs.df,
-                    inputs.sigma,
-                    inputs.t,
-                    self.option_type,
-                )?
+                inputs.df
+                    * finstack_quant_models::closed_form::black76_price(
+                        inputs.forward,
+                        self.strike,
+                        inputs.sigma,
+                        inputs.t,
+                        self.option_type,
+                    )?
             }
             ExerciseStyle::American | ExerciseStyle::Bermudan => {
                 let dates: Vec<_> = match self.exercise_style {

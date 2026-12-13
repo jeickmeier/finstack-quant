@@ -285,7 +285,7 @@ pub struct PyTrancheMetrics {
 impl PyTrancheMetrics {
     fn __repr__(&self) -> String {
         format!(
-            "TrancheMetrics(tranche_id={:?}, pv={}, clean_price_pct={})",
+            "TrancheMetrics(tranche_id={:?}, pv={}, clean_price_pct={:?})",
             self.inner.tranche_id, self.inner.pv, self.inner.clean_price_pct
         )
     }
@@ -324,9 +324,9 @@ crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module =
 
     pv -> f64 = s.inner.pv;
 
-    clean_price_pct -> f64 = s.inner.clean_price_pct;
+    clean_price_pct -> Option<f64> = s.inner.clean_price_pct;
 
-    dirty_price_pct -> f64 = s.inner.dirty_price_pct;
+    dirty_price_pct -> Option<f64> = s.inner.dirty_price_pct;
 
     accrued -> f64 = s.inner.accrued;
 
@@ -350,7 +350,7 @@ crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module =
 
     dm_bp -> Option<f64> = s.inner.dm_bp;
 
-    target_price_pct -> f64 = s.inner.target_price_pct;
+    target_price_pct -> Option<f64> = s.inner.target_price_pct;
 
     wal_to_call -> Option<f64> = s.inner.wal_to_call;
 

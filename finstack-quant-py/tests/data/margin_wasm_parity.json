@@ -1303,7 +1303,7 @@
   },
   "metrics": {
     "excess": {
-      "excess_percentage": 0.2,
+      "excess_fraction": 0.2,
       "has_excess": true,
       "has_shortfall": false,
       "wire": {

@@ -71,16 +71,18 @@ def test_credit_factor_model_policy_names_the_variant() -> None:
     assert len(model.factor_ids()) == model.n_factors
 
 
-def test_vol_horizon_validation_and_labels_come_from_rust() -> None:
-    assert factor_credit.VolHorizon.years(0.25).kind == "years"
-    assert factor_credit.VolHorizon.n_steps(3).kind == "n_steps"
+def test_credit_forecast_requires_explicit_years() -> None:
+    model = factor_credit.CreditFactorModel.from_json(CANONICAL_MODEL.read_text())
+    forecast = factor_credit.FactorCovarianceForecast(model)
+    assert forecast.covariance_at(0.25).data == pytest.approx([v * 0.25 for v in model.covariance.data])
     with pytest.raises(ValueError, match="finite and non-negative"):
-        factor_credit.VolHorizon.years(-1.0)
+        forecast.covariance_at(-1.0)
 
 
 def test_position_component_var_raises_key_error_for_an_unknown_position() -> None:
     decomposition = factor_risk.position_risk_report({
         "position_ids": ["A", "B"],
+        "confidence": 0.95,
         "source": {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.01], [0.01, 0.09]]},
     }).decomposition
     assert factor_risk.position_component_var(decomposition, "A") == decomposition.var_contributions[0].component_var
@@ -93,15 +95,19 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
     assert default.num_paths > 0
     explicit = monte_carlo.EuropeanPricer(500, 7, False)
     assert (explicit.num_paths, explicit.seed, explicit.use_parallel) == (500, 7, False)
-    call = explicit.price_gbm({
-        "spot": 100.0,
-        "strike": 100.0,
-        "rate": 0.05,
-        "dividend_yield": 0.0,
-        "volatility": 0.2,
-        "time_to_expiry": 1.0,
-        "option_type": "call",
-    })
+    grid = {"type": "times", "times": [0.0, 1.0]}
+    call = explicit.price_gbm(
+        {
+            "spot": 100.0,
+            "strike": 100.0,
+            "rate": 0.05,
+            "dividend_yield": 0.0,
+            "volatility": 0.2,
+            "time_to_expiry": 1.0,
+            "option_type": "call",
+        },
+        grid,
+    )
     assert call.num_paths == 500
     assert (
         str(
@@ -115,18 +121,34 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
                     "time_to_expiry": 1.0,
                     "option_type": "call",
                 },
+                grid,
                 currency="EUR",
             ).mean.currency
         )
         == "EUR"
     )
 
-    lsmc = monte_carlo.LsmcPricer(500, 7, False, 10, "polynomial", 3, False)
-    assert (lsmc.basis, lsmc.basis_degree, lsmc.antithetic) == ("polynomial", 3, False)
-    with pytest.raises(ValueError, match="unknown basis"):
-        monte_carlo.LsmcPricer(500, 7, False, 10, "nope")
-    with pytest.raises(ValueError, match="unknown basis"):
-        lsmc.price_american(
+    controls = {
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 10},
+        "exercise_at_start": True,
+        "training_paths": 500,
+        "num_paths": 500,
+        "seed": "7",
+        "antithetic": False,
+        "use_parallel": False,
+        "basis_degree": 3,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    }
+    lsmc = monte_carlo.LsmcPricer(controls)
+    assert (lsmc.training_paths, lsmc.basis_degree, lsmc.antithetic) == (500, 3, False)
+    with pytest.raises(ValueError, match="basis_degree"):
+        monte_carlo.LsmcPricer({**controls, "basis_degree": 5})
+    with pytest.raises(ValueError, match="basis"):
+        monte_carlo.LsmcPricer({**controls, "basis": "laguerre"})
+    with pytest.raises(ValueError, match="pricing_start"):
+        lsmc.price_american_unbiased(
             {
                 "spot": 100.0,
                 "strike": 100.0,
@@ -136,14 +158,14 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
                 "time_to_expiry": 1.0,
                 "option_type": "put",
             },
-            basis="nope",
+            pricing_start=499,
         )
 
     asian = monte_carlo.PathDependentPricer(500, 7, False, True)
     assert (asian.num_paths, asian.seed, asian.antithetic) == (500, 7, True)
     # A standard error needs two independent estimators: Rust rejects 0 and 1 paths.
     for num_paths in (0, 1):
-        with pytest.raises(ValueError, match="EuropeanPricer requires at least two independent path estimators"):
+        with pytest.raises(ValueError, match="num_paths must provide at least two independent estimators"):
             monte_carlo.EuropeanPricer(num_paths)
 
 

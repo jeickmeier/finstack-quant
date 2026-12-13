@@ -1,5 +1,6 @@
 //! Python bindings for Merton Monte Carlo PIK bond pricing types.
 
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use crate::bindings::models::credit::{
@@ -52,28 +53,34 @@ impl PyPikMode {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikMode.split")]
     #[staticmethod]
-    fn split(cash_fraction: f64, pik_fraction: f64) -> Self {
-        Self {
-            inner: PikMode::Split {
-                cash_fraction,
-                pik_fraction,
-            },
-        }
+    fn split(
+        #[pyo3(from_py_with = real)] cash_fraction: f64,
+        #[pyo3(from_py_with = real)] pik_fraction: f64,
+    ) -> PyResult<Self> {
+        PikMode::split(cash_fraction, pik_fraction)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikMode.toggle")]
     #[staticmethod]
-    fn toggle() -> Self {
-        Self {
-            inner: PikMode::Toggle,
-        }
+    fn toggle(
+        #[pyo3(from_py_with = real)] cash_rate: f64,
+        #[pyo3(from_py_with = real)] pik_rate: f64,
+    ) -> PyResult<Self> {
+        PikMode::toggle(cash_rate, pik_rate)
+            .map(Self::from_inner)
+            .map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {
         match self.inner {
             PikMode::Cash => "PikMode.cash()".to_string(),
             PikMode::Pik => "PikMode.pik()".to_string(),
-            PikMode::Toggle => "PikMode.toggle()".to_string(),
+            PikMode::Toggle {
+                cash_rate,
+                pik_rate,
+            } => format!("PikMode.toggle({cash_rate}, {pik_rate})"),
             PikMode::Split {
                 cash_fraction,
                 pik_fraction,
@@ -115,17 +122,22 @@ impl PyPikSchedule {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikSchedule.stepped")]
     #[staticmethod]
-    fn stepped(steps: Vec<(f64, PyRef<'_, PyPikMode>)>) -> Self {
-        Self {
-            inner: PikSchedule::Stepped(
-                steps.into_iter().map(|(t, mode)| (t, mode.inner)).collect(),
-            ),
-        }
+    fn stepped(steps: Vec<(Bound<'_, PyAny>, PyRef<'_, PyPikMode>)>) -> PyResult<Self> {
+        let steps = steps
+            .into_iter()
+            .map(|(t, mode)| Ok((real(&t)?, mode.inner)))
+            .collect::<PyResult<_>>()?;
+        PikSchedule::stepped(steps)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikSchedule.mode_at")]
-    fn mode_at(&self, t: f64) -> PyPikMode {
-        PyPikMode::from_inner(self.inner.mode_at(t))
+    fn mode_at(&self, #[pyo3(from_py_with = real)] t: f64) -> PyResult<PyPikMode> {
+        self.inner
+            .mode_at(t)
+            .map(PyPikMode::from_inner)
+            .map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -266,15 +278,15 @@ crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module =
 
     dirty_price_pct -> f64 = s.inner.dirty_price_pct;
 
-    expected_loss -> f64 = s.inner.expected_loss;
+    expected_loss -> Option<f64> = s.inner.expected_loss;
 
-    unexpected_loss -> f64 = s.inner.unexpected_loss;
+    path_pv_dispersion_fraction -> f64 = s.inner.path_pv_dispersion_fraction;
 
-    expected_shortfall_95 -> f64 = s.inner.expected_shortfall_95;
+    expected_shortfall_95 -> Option<f64> = s.inner.expected_shortfall_95;
 
     average_pik_fraction -> f64 = s.inner.average_pik_fraction;
 
-    effective_spread_bp -> f64 = s.inner.effective_spread_bp;
+    effective_spread_bp -> Option<f64> = s.inner.effective_spread_bp;
 
     path_statistics -> PyPathStatistics =
         PyPathStatistics::from_inner(s.inner.path_statistics.clone());
@@ -389,6 +401,18 @@ impl PyMertonMcConfig {
         Self {
             inner: self.inner.clone().pik_schedule(s.inner.clone()),
         }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.benchmark_pik_schedule")]
+    #[pyo3(text_signature = "($self, schedule)")]
+    fn benchmark_pik_schedule(&self, schedule: PyRef<'_, PyPikSchedule>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .benchmark_pik_schedule(schedule.inner.clone())
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.steps_per_year")]

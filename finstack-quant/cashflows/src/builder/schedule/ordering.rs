@@ -55,6 +55,8 @@ pub(super) fn primary_flow_key(flow: &CashFlow) -> u64 {
 /// 9. **Principal delta** — currency, then exact Decimal value.
 /// 10. **Representation ties** — actual kind and Decimal encodings distinguish
 ///     rows whose preceding comparison keys are equal.
+/// 11. **Enclosing coupon** — components with identical accrual metadata may
+///     belong to different original payment periods.
 ///
 /// This is the canonical order downstream consumers
 /// (`outstanding_by_date`, accrual, dataframe export, etc.)
@@ -83,7 +85,7 @@ pub(super) fn compare_decimal_fast(a: Decimal, b: Decimal) -> std::cmp::Ordering
     }
 }
 
-/// Compare Levels 4–10 once `date`, `kind_rank`, and `currency` are equal.
+/// Compare Levels 4–11 once `date`, `kind_rank`, and `currency` are equal.
 #[inline]
 pub(super) fn compare_flows_after_currency(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
     compare_decimal_fast(
@@ -93,7 +95,7 @@ pub(super) fn compare_flows_after_currency(a: &CashFlow, b: &CashFlow) -> std::c
     .then_with(|| compare_flows_after_amount(a, b))
 }
 
-/// Compare Levels 5–10 once `date`, `kind_rank`, `currency`, and exact `amount` are equal.
+/// Compare Levels 5–11 once `date`, `kind_rank`, `currency`, and exact `amount` are equal.
 #[inline]
 pub(super) fn compare_flows_after_amount(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
     a.get_reset_date()
@@ -134,6 +136,16 @@ pub(super) fn compare_flows_after_amount(a: &CashFlow, b: &CashFlow) -> std::cmp
                     &b.get_principal_delta()
                         .map(|value| value.amount_decimal().serialize()),
                 )
+        })
+        .then_with(|| {
+            compare_accrual(
+                a.get_accrual()
+                    .as_ref()
+                    .and_then(CashFlowAccrual::get_coupon_period),
+                b.get_accrual()
+                    .as_ref()
+                    .and_then(CashFlowAccrual::get_coupon_period),
+            )
         })
 }
 

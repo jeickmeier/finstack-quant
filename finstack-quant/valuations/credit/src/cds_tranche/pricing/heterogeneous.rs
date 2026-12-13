@@ -1,4 +1,5 @@
 //! Constituent capped expectations by exact default counts, subsets or grid convolution.
+use super::pool::PoolPayoff;
 use super::pricer::{
     CdsTranchePricer, GRID_STEP, MAX_CONVOLUTION_WORK, MAX_GRID_POINTS, PoolExposure,
 };
@@ -7,7 +8,7 @@ use finstack_quant_models::correlation::CopulaSpec;
 use std::cell::RefCell;
 
 pub(super) struct PreparedHeterogeneousPool {
-    thresholds: Vec<f64>,
+    marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
     probabilities: Vec<f64>,
     weights: Vec<f64>,
     loss_exposures: Vec<f64>,
@@ -15,13 +16,13 @@ pub(super) struct PreparedHeterogeneousPool {
 }
 impl PreparedHeterogeneousPool {
     pub(super) fn new(
-        thresholds: Vec<f64>,
+        marginals: Vec<finstack_quant_models::correlation::PreparedMarginal>,
         probabilities: Vec<f64>,
         weights: Vec<f64>,
         recoveries: Vec<f64>,
     ) -> Self {
         Self {
-            thresholds,
+            marginals,
             probabilities,
             weights,
             loss_exposures: recoveries.iter().map(|recovery| 1.0 - recovery).collect(),
@@ -30,10 +31,10 @@ impl PreparedHeterogeneousPool {
     }
     /// Integrate the prepared constituent pool using a bounded count, subset
     /// or grid distribution at every factor node.
-    pub(super) fn capped(
+    pub(super) fn expectation(
         &self,
         pricer: &CdsTranchePricer,
-        cap: f64,
+        payoff: PoolPayoff,
         correlation: f64,
         exposure: PoolExposure,
     ) -> Result<f64> {
@@ -42,21 +43,26 @@ impl PreparedHeterogeneousPool {
             PoolExposure::Recovery => &self.recovery_exposures,
         };
         let weights = &self.weights;
-        if !(0.0..=1.0).contains(&correlation) || !cap.is_finite() || cap < 0.0 {
+        if !(0.0..=1.0).contains(&correlation)
+            || matches!(payoff, PoolPayoff::Cap(cap) if !cap.is_finite() || cap < 0.0)
+        {
             return Err(Error::Validation(
                 "invalid tranche cap or asset correlation".into(),
             ));
         }
-        if cap == 0.0 {
+        if matches!(payoff, PoolPayoff::Cap(0.0)) {
             return Ok(0.0);
         }
         let maximum = finstack_quant_core::math::summation::neumaier_sum(
             weights.iter().zip(exposures).map(|(w, e)| w * e),
         )?;
         if weights.len() == 1 {
-            return Ok(cap.min(maximum) * self.probabilities[0]);
+            return Ok(payoff.value(maximum) * self.probabilities[0]);
         }
-        if cap >= maximum {
+        if payoff.value(maximum) == 0.0 {
+            return Ok(0.0);
+        }
+        if matches!(payoff, PoolPayoff::Cap(cap) if cap >= maximum) {
             return finstack_quant_core::math::summation::neumaier_sum(
                 weights
                     .iter()
@@ -79,33 +85,33 @@ impl PreparedHeterogeneousPool {
             let mut expected = finstack_quant_core::math::summation::NeumaierAccumulator::new();
             let mut previous_pd = 1.0;
             for (pd, increment) in names {
-                expected.add((previous_pd - pd) * amount.get_total()?.min(cap))?;
+                expected.add((previous_pd - pd) * payoff.value(amount.get_total()?))?;
                 amount.add(increment)?;
                 previous_pd = pd;
             }
-            expected.add(previous_pd * amount.get_total()?.min(cap))?;
+            expected.add(previous_pd * payoff.value(amount.get_total()?))?;
             return expected.get_total();
         }
-        let conditional_p = |i: usize, factors: &[f64]| {
-            pricer.conditional_default_prob_copula(
-                pricer.copula(),
-                self.thresholds[i],
-                factors,
-                correlation,
-            )
-        };
-        self.integrate_capped(cap, exposures, conditional_p, |payoff| {
-            pricer.integrate_factors(&self.thresholds, &self.probabilities, correlation, payoff)
-        })
+        let law = pricer.copula_spec.prepare(correlation)?;
+        self.integrate_payoff(
+            payoff,
+            exposures,
+            |i, node| pricer.conditional_pd(node, self.marginals[i]),
+            |integrand| {
+                pricer.integrate_factors(&self.marginals, correlation, &|factors| {
+                    integrand(&law.condition(factors)?)
+                })
+            },
+        )
     }
 
     /// Apply the conditional loss distribution under the requested factor integral.
-    fn integrate_capped(
+    fn integrate_payoff<Node>(
         &self,
-        cap: f64,
+        payoff: PoolPayoff,
         exposures: &[f64],
-        conditional_p: impl Fn(usize, &[f64]) -> f64,
-        integrate: impl FnOnce(&dyn Fn(&[f64]) -> Result<f64>) -> Result<f64>,
+        conditional_p: impl Fn(usize, &Node) -> Result<f64>,
+        integrate: impl FnOnce(&dyn Fn(&Node) -> Result<f64>) -> Result<f64>,
     ) -> Result<f64> {
         let weights = &self.weights;
         let count = weights.len();
@@ -135,21 +141,24 @@ impl PreparedHeterogeneousPool {
             let pmf = RefCell::new(vec![0.0; points]);
             return integrate(&|factors| {
                 let mut pmf = pmf.borrow_mut();
-                default_count_pmf(&mut pmf, (0..count).map(|i| conditional_p(i, factors)));
-                count_capped_expectation(&pmf, weights[0], exposures[0], cap)
+                default_count_pmf(&mut pmf, (0..count).map(|i| conditional_p(i, factors)))?;
+                count_expectation(&pmf, weights[0], exposures[0], payoff)
             });
         }
         // Small bespoke pools can retain every contractual loss state within
         // the same storage limit as the convolution grid. This avoids rounding
         // a concentrated issuer across the tranche attachment/detachment kink.
         if let Some(states) = exact_states {
-            let mut capped_losses = vec![0.0; states];
+            let mut state_payoffs = vec![0.0; states];
             for i in 0..count {
                 let offset = 1_usize << i;
                 let loss = weights[i] * exposures[i];
                 for state in 0..offset {
-                    capped_losses[state + offset] = (capped_losses[state] + loss).min(cap);
+                    state_payoffs[state + offset] = state_payoffs[state] + loss;
                 }
+            }
+            for loss in &mut state_payoffs {
+                *loss = payoff.value(*loss);
             }
             let probabilities = RefCell::new(vec![0.0; states]);
             return integrate(&|factors| {
@@ -157,7 +166,7 @@ impl PreparedHeterogeneousPool {
                 probabilities[0] = 1.0;
                 for i in 0..count {
                     let offset = 1_usize << i;
-                    let p = conditional_p(i, factors);
+                    let p = conditional_p(i, factors)?;
                     for state in 0..offset {
                         let mass = probabilities[state];
                         probabilities[state + offset] = mass * p;
@@ -167,7 +176,7 @@ impl PreparedHeterogeneousPool {
                 finstack_quant_core::math::summation::neumaier_sum(
                     probabilities
                         .iter()
-                        .zip(&capped_losses)
+                        .zip(&state_payoffs)
                         .map(|(p, loss)| p * loss),
                 )
             });
@@ -193,7 +202,7 @@ impl PreparedHeterogeneousPool {
             let mut len = 1;
             let mut in_first = true;
             for i in 0..count {
-                let p = conditional_p(i, factors);
+                let p = conditional_p(i, factors)?;
                 len = if in_first {
                     accumulate_issuer_pmf(
                         first,
@@ -217,13 +226,13 @@ impl PreparedHeterogeneousPool {
                 };
                 in_first = !in_first;
             }
-            expected_loss_capped(
+            grid_expectation(
                 if in_first {
                     &first[..len]
                 } else {
                     &second[..len]
                 },
-                cap,
+                payoff,
             )
         })
     }
@@ -234,11 +243,11 @@ impl PreparedHeterogeneousPool {
             PoolExposure::Loss => &self.loss_exposures,
             PoolExposure::Recovery => &self.recovery_exposures,
         };
-        self.integrate_capped(
-            cap,
+        self.integrate_payoff(
+            PoolPayoff::Cap(cap),
             amounts,
-            |i, _| self.probabilities[i],
-            |payoff| payoff(&[]),
+            |i, _| Ok(self.probabilities[i]),
+            |payoff| payoff(&()),
         )
     }
 }
@@ -284,9 +293,13 @@ fn checked_count_points(count: usize) -> Result<usize> {
 /// The caller supplies N valid conditional probabilities in issuer order.
 /// Descending updates retain the previous issuer's coefficients in place;
 /// each new endpoint is assigned before use, so scratch reuse needs no clear.
-fn default_count_pmf(pmf: &mut [f64], probabilities: impl Iterator<Item = f64>) {
+fn default_count_pmf(
+    pmf: &mut [f64],
+    probabilities: impl Iterator<Item = Result<f64>>,
+) -> Result<()> {
     pmf[0] = 1.0;
     for (i, p) in probabilities.enumerate() {
+        let p = p?;
         let survival = 1.0 - p;
         pmf[i + 1] = pmf[i] * p;
         for k in (1..=i).rev() {
@@ -294,14 +307,15 @@ fn default_count_pmf(pmf: &mut [f64], probabilities: impl Iterator<Item = f64>) 
         }
         pmf[0] *= survival;
     }
+    Ok(())
 }
 
-/// Apply the cap to the actual common contractual weight, without normalizing.
-fn count_capped_expectation(pmf: &[f64], weight: f64, exposure: f64, cap: f64) -> Result<f64> {
+/// Apply the payoff to the actual common contractual weight, without normalizing.
+fn count_expectation(pmf: &[f64], weight: f64, exposure: f64, payoff: PoolPayoff) -> Result<f64> {
     finstack_quant_core::math::summation::neumaier_sum(
         pmf.iter()
             .enumerate()
-            .map(|(k, &mass)| mass * (k as f64 * weight * exposure).min(cap)),
+            .map(|(k, &mass)| mass * payoff.value(k as f64 * weight * exposure)),
     )
 }
 
@@ -391,16 +405,16 @@ fn accumulate_issuer_pmf(
     new_len
 }
 
-/// Compute `E[min(L, k)]` from a PMF where bin `i` represents loss `i * GRID_STEP`.
+/// Average the payoff over a PMF where bin `i` represents loss `i * GRID_STEP`.
 ///
 /// Uses Neumaier compensated summation to maintain accuracy when the PMF has
 /// many bins (up to `MAX_GRID_POINTS`).
 #[inline]
-fn expected_loss_capped(pmf: &[f64], k: f64) -> Result<f64> {
+fn grid_expectation(pmf: &[f64], payoff: PoolPayoff) -> Result<f64> {
     finstack_quant_core::math::summation::neumaier_sum(
         pmf.iter()
             .enumerate()
-            .map(|(i, &mass)| mass * ((i as f64) * GRID_STEP).min(k)),
+            .map(|(i, &mass)| mass * payoff.value(i as f64 * GRID_STEP)),
     )
 }
 
@@ -412,19 +426,18 @@ mod work_limit_tests {
     fn student_t_heterogeneous_caps_preserve_marginals_and_nested_defaults() {
         let spec = CopulaSpec::student_t(4.0).expect("valid Student-t");
         let pds = vec![0.001, 0.0001];
-        let thresholds = pds
+        let marginals = pds
             .iter()
-            .map(|&pd| spec.default_threshold(pd).expect("valid PD"))
+            .map(|&pd| spec.prepare_marginal(pd).expect("valid PD"))
             .collect();
-        let pool =
-            PreparedHeterogeneousPool::new(thresholds, pds, vec![0.4, 0.6], vec![0.50, 0.25]);
+        let pool = PreparedHeterogeneousPool::new(marginals, pds, vec![0.4, 0.6], vec![0.50, 0.25]);
         let pricer = CdsTranchePricer::with_copula(spec).expect("Student-t pricer");
         let full = pool
-            .capped(&pricer, 1.0, 0.3, PoolExposure::Loss)
+            .expectation(&pricer, PoolPayoff::Cap(1.0), 0.3, PoolExposure::Loss)
             .expect("full pool");
         assert!((full * 100_000_000.0 - 24_500.0).abs() < 1e-8);
         let capped = pool
-            .capped(&pricer, 0.30, 1.0, PoolExposure::Loss)
+            .expectation(&pricer, PoolPayoff::Cap(0.30), 1.0, PoolExposure::Loss)
             .expect("perfect dependence");
         // First name alone defaults over U in (0.0001, 0.001]; below that both default.
         assert!((capped - (0.0009 * 0.20 + 0.0001 * 0.30)).abs() < 1e-18);

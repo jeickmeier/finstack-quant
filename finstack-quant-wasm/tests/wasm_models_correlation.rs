@@ -81,24 +81,24 @@ fn wasm_copula_spec_gaussian_and_student_t() {
 }
 
 #[wasm_bindgen_test]
-fn wasm_copula_spec_random_factor_loading_and_multi_factor_build() {
+fn wasm_copula_spec_random_factor_loading_and_two_factor_gaussian_build() {
     let rfl = JsCopulaSpec::random_factor_loading(JsValue::from(0.5)).unwrap();
     assert!(!rfl.is_gaussian());
     assert!(!rfl.is_student_t());
     assert!(rfl.is_rfl());
-    assert!(!rfl.is_multi_factor());
+    assert!(!rfl.is_two_factor_gaussian());
     let rfl_copula = rfl.build().expect("RFL copula should build");
     assert_eq!(rfl_copula.num_factors(), 2);
 
-    let mf = JsCopulaSpec::multi_factor();
-    assert!(mf.is_multi_factor());
+    let mf = JsCopulaSpec::two_factor_gaussian(JsValue::from(0.4)).unwrap();
+    assert!(mf.is_two_factor_gaussian());
     assert!(!mf.is_rfl());
     let mf_copula = mf.build().expect("multi-factor copula should build");
     assert_eq!(mf_copula.num_factors(), 2);
 }
 
 #[wasm_bindgen_test]
-fn wasm_copula_stress_correlation_proxy_rfl_only() {
+fn wasm_copula_rfl_tail_dependence() {
     let rfl = JsCopulaSpec::random_factor_loading(JsValue::from(0.2))
         .unwrap()
         .build()
@@ -106,23 +106,11 @@ fn wasm_copula_stress_correlation_proxy_rfl_only() {
     // RFL λ_L is the mass at unit loading under the calibrated clipped-normal
     // loading distribution: finite, in [0, 1], and equal to the Rust model.
     let lambda = rfl.tail_dependence(JsValue::from(0.3)).unwrap();
-    let expected = Copula::tail_dependence(&RandomFactorLoadingCopula::new(0.2).unwrap(), 0.3);
+    let expected =
+        Copula::tail_dependence(&RandomFactorLoadingCopula::new(0.2).unwrap(), 0.3).unwrap();
     assert!((0.0..=1.0).contains(&lambda), "λ_L out of range: {lambda}");
     assert_eq!(lambda, expected);
-    let proxy = rfl
-        .stress_correlation_proxy(JsValue::from(0.3))
-        .expect("proxy defined for RFL");
-    assert!(proxy > 0.0, "proxy should be positive for σ_β > 0: {proxy}");
-
-    let gaussian = JsCopulaSpec::gaussian()
-        .build()
-        .expect("Gaussian copula should build");
-    assert!(
-        gaussian
-            .stress_correlation_proxy(JsValue::from(0.3))
-            .is_err(),
-        "proxy must throw for non-RFL copulas"
-    );
+    assert!(rfl.tail_dependence(JsValue::from(-0.1)).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -135,12 +123,10 @@ fn wasm_copula_from_gaussian_spec() {
     assert_eq!(copula.tail_dependence(JsValue::from(0.3)).unwrap(), 0.0);
 
     let pd = 0.05_f64;
-    let threshold = finstack_quant_core::math::special_functions::standard_normal_inv_cdf(pd)
-        .expect("valid probability");
     let correlation = 0.3_f64;
     let cond = copula
         .conditional_default_prob(
-            JsValue::from(threshold),
+            JsValue::from(pd),
             JsValue::from([0.0].to_vec()),
             JsValue::from(correlation),
         )

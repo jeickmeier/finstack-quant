@@ -5,32 +5,24 @@ theta / Rannacher time stepping and an implicit penalty method for early exercis
 2D tensor-product solver using the Modified Craig-Sneyd ADI scheme with an
 explicit cross-derivative term.
 
-The module is problem-agnostic — `PdeProblem1D` and `PdeProblem2D` supply raw
-coefficients, boundary conditions, and a terminal payoff — with three ready-made
-Feynman-Kac bridges (`BlackScholesPde`, `HestonPde`) so pricers do
-not implement the traits from scratch.
+The `PdeProblem1D` and `PdeProblem2D` traits supply coefficients, boundaries
+and a terminal payoff. Two Feynman–Kac bridges implement them for option
+pricing, `BlackScholesPde` and `HestonPde`.
 
 ## Position in the stack
 
-Depends only on `std` and `thiserror`; it reads no market data, no curves, and
-no `MarketContext`. Every input is a flat `f64`.
-
-Three instrument pricers consume it, all in `crate::instruments`:
+The solvers accept resolved numerical inputs. Instrument pricers under
+[`valuations`](../../../valuations) resolve market data and contract terms.
 
 | Pricer | Model key | Uses |
 |--------|-----------|------|
-| `equity/equity_option/pricing/pde.rs` | `PdeCrankNicolson1D` | `BlackScholesPde`, `Grid1D`, `Solver1D` |
-| `equity/equity_option/pricing/pde2d.rs` | `PdeAdi2D` | `HestonPde`, `Grid1D`, `Grid2D`, `Solver2D` |
-| `exotics/barrier_option/pde_pricer.rs` | `PdeCrankNicolson1D` | `BoundaryCondition`, `Grid1D`, `PdeProblem1D`, `Solver1D` (its own `BarrierPde`) |
+| [Equity option 1D](../../../valuations/equity/src/equity_option/pricing/pde.rs) | `PdeCrankNicolson1D` | `BlackScholesPde`, `Grid1D`, `Solver1D` |
+| [Equity option 2D](../../../valuations/equity/src/equity_option/pricing/pde2d.rs) | `PdeAdi2D` | `HestonPde`, `Grid1D`, `Grid2D`, `Solver2D` |
+| [Barrier option](../../../valuations/exotics/src/exotics/barrier_option/pde_pricer.rs) | `PdeCrankNicolson1D` | `BoundaryCondition`, `Grid1D`, `PdeProblem1D`, `Solver1D` and its own `BarrierPde` |
 
-Nothing here is bound in Python or WASM; the solvers are reached only through
-those pricers, selected via `ModelKey::PdeCrankNicolson1D` / `ModelKey::PdeAdi2D`
-(see [`../../../valuations/core/src/pricer/README.md`](../../../valuations/core/src/pricer/README.md)).
-[`models::closed_form`](../closed_form/README.md) is the convergence anchor for
-both dimensions.
-
-The reusable solvers live in `finstack-quant/models/src/pde/`; valuation
-pricers supply instrument terms and market data.
+Python and WASM select these solvers via instrument model keys. The low-level
+grids and steppers are Rust APIs. [Closed-form pricing](../closed_form/README.md)
+provides convergence targets for both dimensions.
 
 ## Layout
 
@@ -40,15 +32,15 @@ pricers supply instrument terms and market data.
 | [`problem.rs`](problem.rs) | `PdeProblem1D` — `diffusion`/`convection`/`reaction`/`source`, terminal condition, two boundaries, `is_time_homogeneous` |
 | [`problem2d.rs`](problem2d.rs) | `PdeProblem2D` — `diffusion_xx`/`_yy`, `mixed_diffusion`, `convection_x`/`_y`, `reaction`, `source`, terminal condition, four edge boundaries |
 | [`boundary.rs`](boundary.rs) | `BoundaryCondition::{Dirichlet, Neumann, Linear, LinearInExp, Degenerate}` |
-| [`grid.rs`](grid.rs) | `Grid1D` (uniform / sinh-concentrated / user points), `PdeGridError`, `pub(crate)` `find_interval` |
+| [`grid.rs`](grid.rs) | `Grid1D` (uniform / sinh-concentrated / user points), `pub(crate)` `find_interval` |
 | [`grid2d.rs`](grid2d.rs) | `Grid2D` tensor product, row-major indexing, bilinear interpolation |
-| [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve, `ThomasError` |
+| [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
 | [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up) |
 | [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries` |
 | [`exercise.rs`](exercise.rs) | `EarlyExercise`, `ExerciseType::{American, Bermudan}` |
-| [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution`, `PdeSolverError` |
-| [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D`, `PdeSolver2DError` |
+| [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution` |
+| [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D` |
 | [`bridge.rs`](bridge.rs) | `BlackScholesPde` in log-spot coordinates |
 | [`bridge2d.rs`](bridge2d.rs) | `HestonPde` in (log-spot, variance) coordinates; the Fourier convergence anchors |
 
@@ -61,14 +53,13 @@ PdeProblem2D → Operators2D     → McsStepper             → PdeSolution2D
 
 ## Public API vs internal plumbing
 
-Implementation submodules are private. The supported surface is explicitly
-re-exported at the `pde` root:
+The [module root](mod.rs) re-exports the public types below. Fallible
+operations use `finstack_quant_core::Result` and `finstack_quant_core::Error`.
 
-`McsStepper`, `BoundaryCondition`, `BlackScholesPde`, `HestonPde`,
-`ExerciseError`, `Grid1D`, `PdeGridError`, `Grid2D`, `PdeProblem1D`,
-`PdeProblem2D`, `PdeSolution`, `PdeSolverError`, `Solver1D`, `Solver1DBuilder`,
-`PdeSolution2D`, `PdeSolver2DError`, `Solver2D`, `StepperError`, and
-`ThetaStepper`.
+- `BoundaryCondition`, `Grid1D`, `Grid2D`, `PdeProblem1D`, `PdeProblem2D`
+- `BlackScholesPde`, `HestonPde`
+- `ThetaStepper`, `Solver1D`, `Solver1DBuilder`, `PdeSolution`
+- `McsStepper`, `Solver2D`, `PdeSolution2D`
 
 The operators (`TridiagOperator`, `Operators2D`, `apply_cross_derivative`), the
 exercise constraint (`EarlyExercise`, `ExerciseType`), work buffers, interval
@@ -94,15 +85,10 @@ The sinh map is
 and `a_min`/`a_max` the `asinh` of the scaled endpoints, so it is monotone by
 construction and hits the endpoints exactly (the two end nodes are overwritten
 with `x_min`/`x_max` to remove floating-point drift). Smaller `intensity` means
-tighter concentration; 0.05–0.5 is the usable band. Every production spot/log-spot
-grid uses 0.1; the one exception is the Heston variance axis, which uses 0.15
-concentrated on `theta_v` (0.2 in the put-call-parity test).
-
-**A collapsed sinh range is an error, not a silent fallback.** When
-`|a_max − a_min| < 1e-15` — because `intensity` is so large that `d` dwarfs the
-domain, or `center` sits far outside it — `sinh_concentrated` returns
-`PdeGridError::DegenerateConcentration` instead of quietly handing back a grid
-with none of the requested strike resolution.
+tighter concentration. An inverse-sinh range below `1e-15` in magnitude
+or a nonfinite range returns `Error::Validation`. The Heston adapter splits
+the sinh map at the requested state to place both query coordinates exactly
+on the grid.
 
 `Grid2D::new(x, y)` is a tensor product of two `Grid1D`s. Layout is **row-major
 with `y` fastest**: node `(i, j)` is at flat index `i * ny + j`.
@@ -192,25 +178,27 @@ exposes `grid`, `crank_nicolson`, `implicit`, `rannacher`, `american`,
 
 ### Stability and failure modes
 
-Every failure that would otherwise surface as a silent `NaN` is a typed error.
-
 | Condition | Error |
 |-----------|-------|
 | Custom θ outside [0.5, 1] or nonfinite | `Error::Validation` at construction |
-| `dt ≤ 0` or non-finite | `StepperError::NonPositiveStep` |
-| Degenerate Thomas pivot | `ThomasError::DegeneratePivot`, wrapped as `StepperError::ThomasFailure` |
-| `maturity ≤ 0` or non-finite | `PdeSolverError::NonPositiveMaturity` |
-| `n_steps == 0` | `PdeSolverError::ZeroTimeSteps` |
-| Missing grid / stepper on the builder | `PdeSolverError::MissingGrid` / `MissingStepper` |
+| Nonpositive or nonfinite step size or maturity, or zero solver steps | `Error::Validation` |
+| Time levels exceeding 512,000,000 bytes or rounding to repeated knots | `Error::Validation` |
+| Time-level reservation failure | `Error::Internal` |
+| Missing grid or stepper on the 1D builder | `Error::Validation` |
+| Wrong interior length, unsupported degenerate edge or nonfinite boundary or interior values in a 1D step | `Error::Validation` before stepping |
+| Degenerate Thomas pivot | `Error::Internal` |
+
+`ThetaStepper::time_levels` and `McsStepper::time_levels` return
+`Result<Vec<f64>>`. Both solvers use the same checked generator, including
+for the graded American grid. The storage budget includes both endpoints,
+so it allows at most 63,999,999 intervals.
 
 Crank-Nicolson can oscillate near nonsmooth terminal payoffs. The stability of a full pricing problem also depends on its spatial operator and boundary conditions.
 
 The Thomas guard rejects a pivot that is non-finite or whose magnitude has
 fallen below `THOMAS_PIVOT_REL_EPS = 1e-12` times the row scale
-`max(|term_a|, |term_b|, 1.0)`. The threshold sits far above machine epsilon, so
-a small but well-conditioned pivot is not flagged; a flagged pivot means
-`(I − α·A)` has lost diagonal dominance, usually through a Neumann or Linear
-boundary modification on a near-degenerate row.
+`max(|term_a|, |term_b|, 1.0)`. The floor of 1 also imposes an absolute
+threshold on rows with small coefficients.
 
 ### Early exercise
 
@@ -246,15 +234,12 @@ per refinement of space and time together (2.8e-4 per unit at 200 points and
 payoff after each step, the former scheme, was first order: 4.7e-3 at the same
 grid, halving with each doubling.
 
-Bermudan exercise takes `max(u, payoff)` on each exercise date, which is the
-contract rather than an approximation of it.
-
-Payoff dimensions and finite values are validated before mutation, and the
-solver builder rejects malformed payoff vectors before pricing starts.
-
-Bermudan exercise times are matched against the step's `t_to` with a `1e-10`
-absolute tolerance, so they must land on the time grid. `Solver1D` generates a
-uniform grid (`ThetaStepper::time_levels`), so schedule them accordingly.
+Bermudan exercise takes `max(u, payoff)` at each selected receiving time.
+Supply a nonempty set of distinct, finite times in `[0, T)` that exactly
+match entries in `stepper.time_levels(T)?[1..]`. Time zero is eligible.
+The terminal payoff supplies the maturity right once. Both the cached and
+time-dependent marches use the same validated exercise steps. The builder
+checks the obstacle length and values before solving.
 
 ### Solution
 
@@ -310,32 +295,26 @@ The `Yⱼ` lines alone are the first-order Douglas scheme; the `Ŷ₀`/`Ỹⱼ` 
 upgrade it to second order. At θ = ½ the `Ỹ₀` line vanishes and MCS degenerates
 to plain Craig-Sneyd — the type name is historical.
 
-**What θ buys.** Corrector-less Douglas is unconditionally stable only for
-θ ≥ ½; at θ = ⅓ it is an *inadmissible* scheme, unstable even for pure diffusion
-and with no mixed term present. The MCS corrector lowers the admissible bound to
-θ ≥ ⅓ (pure 2D diffusion) and θ ≥ ⅖ (general convection-diffusion). The stepper
-runs `MCS_THETA = 1/3`, the standard literature choice for the Heston PDE; the
-⅖ bound is a worst case, and ⅓ holds here because the implicit start damps the
-non-smooth payoff, the Heston convection terms (`r − q − v/2`, `κ(θ − v)`) are
-mild, and the mixed term is diffusion-like. The corrector does not "stabilize
-the mixed term" — it lowers the admissible θ. `bridge2d::tests::heston_pde_mcs_vs_douglas_high_correlation`
-checks pricing, stability, and second-order time convergence on a fixed spatial
-grid. It uses differences between successive time refinements to cancel spatial
-bias; the absolute Fourier errors of different schemes have no guaranteed
-ordering because spatial and time errors can cancel.
+The implementation uses `MCS_THETA = 1/3`. Its stability on an individual
+grid depends on the coefficients, boundaries and mixed stencil. The test
+`bridge2d::tests::heston_pde_mcs_vs_douglas_high_correlation` checks
+pricing and second-order time convergence on a fixed spatial grid. It
+uses differences between successive time refinements to cancel spatial
+bias. Spatial and time errors can offset each other in the absolute
+Fourier comparison.
 
 `McsStepper::with_damping(implicit_start, n_steps)` replaces the first
 `implicit_start` intervals with pairs of factorized implicit-Euler halfsteps.
 Each halfstep solves the x and y directional operators implicitly and keeps
 the mixed derivative explicit. This first-order directional split damps stiff
 payoff modes; it is not a fully coupled backward-Euler solve, nor MCS with θ=1.
-Like the 1D `ThetaStepper`, it carries inherent `step`, `n_steps`, and
-`time_levels`, and `Solver2D` holds it concretely: there is no stepper
-polymorphism in either dimension.
+`McsStepper` exposes `new`, `with_damping`, `n_steps` and `time_levels`.
+Run the ADI march through `Solver2D::solve`. The one-step ADI helper is
+internal to tests. The 1D `ThetaStepper::step` is public.
 
-`AdiWorkBuffers` holds the fourteen scratch vectors one step needs.
-`Solver2D::solve` allocates them once per solve and reuses them across the whole
-time march.
+`Solver2D::solve` creates `AdiWorkBuffers` once per solve. The directional
+sweeps reuse the solution vectors, operator storage and factorization scratch
+throughout the time march.
 
 The solved vectors cover the interior x-nodes and the solved y-levels
 (`operator2d::SolvedRows`): the interior levels, preceded by the lower edge
@@ -355,9 +334,8 @@ boundary-inclusive `Y₂` for its four-point stencil — and again at `t = 0`.
 no exercise field. `PdeSolution2D` likewise exposes only `grid`, `values` and
 `interpolate`.
 
-`PdeSolver2DError` mirrors the 1D error set minus the grid variant:
-`MissingGrid`, `MissingStepper`, `NonPositiveMaturity`, `ZeroTimeSteps`, and
-`Stepper` (wrapping the shared `StepperError`).
+`Solver2D::solve` returns `Error::Validation` for invalid time or edge
+inputs and `Error::Internal` for failed tridiagonal solves.
 
 ## Bridges and convergence anchors
 
@@ -401,14 +379,11 @@ The documented anchor is against
 | `heston_pde_mcs_vs_douglas_high_correlation` | `#[ignore]` | ρ = −0.9, MCS vs Douglas θ=⅓ and θ=½ | MCS < 1e-3 |
 | `heston_pde_mcs_positive_correlation` | `#[ignore]` | ρ = +0.9 | < 1e-3 |
 
-The **OTM K = 120 leg of the coarse anchor is the load-bearing one**. Put-call
-parity is insensitive to the mixed-derivative term and to the variance dynamics
-(`C − P` satisfies a driftless linear PDE regardless), and the tight-tolerance
-Fourier tests are `#[ignore]`d as slow — so without an always-running OTM anchor
-a wrong-signed `ρσ_v·v` cross term would pass the default suite. At ATM the
-ρ-sensitivity is smallest; at K = 120 with ρ = −0.7 the skew moves the price by
-far more than the tolerance. The ρ = +0.9 companion covers the opposite cross-
-stencil sign.
+The always-running K = 120 out-of-the-money check tests sensitivity to
+the sign of the cross derivative. Put-call parity alone cannot catch this
+error. The call and put share the same dependence on variance and their
+difference is affine in spot. The positive-correlation test exercises the
+opposite sign.
 
 ## Production configurations
 
@@ -417,28 +392,26 @@ For reference when reading a PDE price, the defaults the three pricers use:
 | Pricer | Grid | Steps | Notes |
 |--------|------|-------|-------|
 | Equity option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain `[min(ln S, ln K) − 5σ√t, max(ln S, ln K) + 5σ√t]` | 100, Rannacher(4) | Rannacher for European; American marches BDF2 on square-root-graded levels with the implicit `EarlyExercise` penalty; Bermudan is rejected |
-| Equity option 2D Heston | 200 x-points (sinh on `ln S`, intensity 0.1) × 80 v-points (sinh on `theta_v`, intensity 0.15) | 100, MCS + implicit damping(2) | European only; future discrete dividends rejected |
+| Equity option 2D Heston | 200 x-points (sinh on `ln S`, scale `0.1 ln 200`) × 80 v-points (sinh on `min(v0, theta_v)`, intensity 0.025) | 100, MCS + implicit damping(2) | European only; future discrete dividends rejected |
 | Barrier option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain truncated so the barrier lands on the edge node | 100, Rannacher(2) | Knock-out via `Dirichlet(0)` at the barrier; knock-in as `Vanilla − KO` on a vanilla grid that *extends* the KO grid, so shared nodes cancel discretization error rather than summing two independent grid errors |
+
+The Heston domain covers log spot and log strike, with margins for
+integrated variance and absolute carry on each side. It includes the log
+forward. The PDE uses `log(S_t) − (r−q)t` so deterministic carry becomes a
+strike adjustment by `exp(−(r−q)T)` and a price multiplier of `exp(−qT)`.
+The variance axis starts at zero and extends past the initial
+variance. The lower edge retains the degenerate equation qualified in the
+[2026-11-25 refinement study](../../../../scripts/golden/quantlib/pde.py).
+The adapter checks discounted European lower and upper bounds before
+applying the signed quantity. Zero volatility of variance uses the exact
+deterministic integrated-variance expectation.
 
 ## Verification
 
 ```bash
-# Colocated unit tests (never `cargo test` — it would also run doc tests).
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/models::pde/)'
-
-# One file at a time.
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/pde::stepper/)'
-cargo nextest run -p finstack-quant-valuations --lib -E 'test(/pde::bridge2d/)'
-
-# The #[ignore]d Fourier convergence anchors.
-mise run rust-test --slow
-
-# Instrument-level tests for both model keys.
-cargo nextest run -p finstack-quant-valuations --test valuations instruments \
-  -E 'test(/equity_option::test_alt_models/)'
-
-mise run rust-test
-mise run rust-lint
+mise run rust-test-filter -- finstack-quant-models pde::
+mise run rust-test-filter -- finstack-quant-valuations-equity pde
+mise run rust-bench-crate -- finstack-quant-models pde_solvers
 ```
 
 Tests are colocated in each file. Coverage is heaviest on the failure paths
@@ -447,9 +420,8 @@ Thomas pivot, degenerate sinh concentration, and iteration-count invariance of
 the exercise boundary. Correctness is anchored on the analytic heat equation
 (1D and 2D), Black-Scholes closed form, and the Heston Fourier pricer.
 
-No Criterion bench targets these engines, and no existing bench selects
-`ModelKey::PdeCrankNicolson1D` or `PdeAdi2D` — PDE pricing is currently
-unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
+The [Criterion benchmarks](../../benches/pde_solvers.rs) cover European
+and American Black–Scholes, Heston ADI and a 1D Thomas kernel.
 
 ## Adding a scheme or a problem
 
@@ -475,7 +447,7 @@ unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
    sensitive to the term you introduced; a parity or symmetry identity alone is
    not enough (see the K = 120 note above).
 7. Cite the scheme in the module doc with author, year, and journal per
-   [`.agents/rules/rust/documentation.md`](../../../../../.agents/rules/rust/documentation.md),
+   [`.agents/rules/rust/documentation.md`](../../../../.agents/rules/rust/documentation.md),
    and add a `docs/REFERENCES.md#anchor` where one exists.
 
 ## References
@@ -486,7 +458,7 @@ unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
 - In 't Hout, K. J. & Welfert, B. D. (2009). "Unconditional stability of
   second-order ADI schemes applied to multi-dimensional diffusion equations with
   mixed derivative terms." *Applied Numerical Mathematics*, 59(3-4), 677-692.
-  [`docs/REFERENCES.md#in-t-hout-welfert-2009`](../../../../../docs/REFERENCES.md#in-t-hout-welfert-2009)
+  [`docs/REFERENCES.md#in-t-hout-welfert-2009`](../../../../docs/REFERENCES.md#in-t-hout-welfert-2009)
 - In 't Hout, K. J. & Mishra, C. (2010). "Stability of the Modified Craig-Sneyd
   scheme for two-dimensional convection-diffusion equations with mixed
   derivative term." arXiv:1011.6528. (Source of the MCS form in eq. 1.4 above
@@ -502,11 +474,11 @@ unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
   Computing*, 23(6), 2095-2122.
 - Ayache, E., Forsyth, P. A. & Vetzal, K. R. (2003). "Valuation of Convertible
   Bonds with Credit Risk." *Journal of Derivatives*, 11(1), 9-29.
-  [`docs/REFERENCES.md#ayache-forsyth-vetzal-2003`](../../../../../docs/REFERENCES.md#ayache-forsyth-vetzal-2003)
+  [`docs/REFERENCES.md#ayache-forsyth-vetzal-2003`](../../../../docs/REFERENCES.md#ayache-forsyth-vetzal-2003)
 - Heston, S. L. (1993). "A Closed-Form Solution for Options with Stochastic
   Volatility with Applications to Bond and Currency Options." *Review of
   Financial Studies*, 6(2), 327-343.
-  [`docs/REFERENCES.md#heston-1993`](../../../../../docs/REFERENCES.md#heston-1993)
+  [`docs/REFERENCES.md#heston-1993`](../../../../docs/REFERENCES.md#heston-1993)
 - Duffy, D. J. (2006). *Finite Difference Methods in Financial Engineering: A
   Partial Differential Equation Approach*. Wiley, ch. 8. (Upwinding
   convection-dominated cells.)
@@ -517,7 +489,7 @@ unmeasured. See [`../../../benches/README.md`](../../../benches/README.md).
   (Tridiagonal algorithm.)
 
 Full bibliography with stable anchors:
-[docs/REFERENCES.md](../../../../../docs/REFERENCES.md).
+[docs/REFERENCES.md](../../../../docs/REFERENCES.md).
 
 ## Related
 
@@ -525,4 +497,4 @@ Full bibliography with stable anchors:
 - [`../trees/README.md`](../trees/README.md) — the lattice alternative for early exercise
 - [`../credit/README.md`](../credit/README.md), [`../volatility/README.md`](../volatility/README.md) — sibling model families
 - [`../../../valuations/core/src/pricer/README.md`](../../../valuations/core/src/pricer/README.md) — `ModelKey::PdeCrankNicolson1D` / `PdeAdi2D` dispatch
-- [`../../instruments/README.md`](../../instruments/README.md) — the pricers that call in here
+- [Valuation pricers](../../../valuations/README.md) supply the instrument terms and market inputs.

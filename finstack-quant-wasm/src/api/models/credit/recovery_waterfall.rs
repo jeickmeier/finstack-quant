@@ -9,6 +9,18 @@ use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::credit::recovery_waterfall::{self as waterfall, RecoveryClaim};
 use wasm_bindgen::prelude::*;
 
+/// Check one claim before allocating a recovery estate.
+/// @param input - Claim object or JSON text with ID, seniority, priority, cash amounts in one currency and a fractional collateral haircut. Omit collateral value or use null for unsecured claims.
+/// @returns The claim with finite amounts. The allocator checks ranges and priority constraints.
+/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+#[wasm_bindgen(js_name = recoveryClaim, unchecked_return_type = "generated.models.RecoveryClaim")]
+pub fn recovery_claim(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.RecoveryClaim | string")]
+    input: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<RecoveryClaim>(&input, "input")?)
+}
+
 /// Allocate a bankruptcy estate across claims under the absolute priority rule.
 ///
 /// Secured claims first recover from their own collateral (after the haircut);

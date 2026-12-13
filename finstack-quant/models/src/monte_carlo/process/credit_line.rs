@@ -316,17 +316,10 @@ static NEXT_CREDIT_LINE_PROCESS_ID: std::sync::atomic::AtomicU64 =
 ///
 /// # Adverse selection
 ///
-/// The drift and diffusion of the utilization factor depend only on the
-/// utilization state itself (OU mean reversion), never on the credit-spread
-/// state. Utilization/credit dependence enters **only** through the factor
-/// correlation matrix. When `params.correlation` is `None`, utilization is
-/// simulated independently of the credit state and the valuation embeds **no
-/// adverse selection** (no "run on the bank" where drawdown rises as credit
-/// deteriorates). For facilities with a hazard curve and no explicit
-/// `McConfig`, the pricer's auto-synthesized config now defaults to a moderate
-/// positive utilization–credit correlation (see `DEFAULT_UTIL_CREDIT_CORR` in
-/// the unified pricer); set `util_credit_corr: Some(0.0)` or supply a full
-/// `correlation_matrix` in `McConfig` to override.
+/// The dedicated discretization moves the utilization target with the
+/// relative spread change when spread sensitivity is nonzero. Correlated
+/// innovations provide an independent source of dependence. Generic Euler
+/// dynamics cannot reproduce that target or the deterministic forward curve.
 #[derive(Debug, Clone)]
 pub struct CreditLineProcess {
     id: u64,
@@ -360,6 +353,19 @@ impl CreditLineProcess {
 }
 
 impl StochasticProcess for CreditLineProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if !matches!(initial_state,[util,_,spread] if (0.0..=1.0).contains(util) && *spread>=0.0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial_state requires utilization in [0,1] and non-negative spread".into(),
+            ));
+        }
+        self.params.interest_rate.validate()
+    }
+
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("credit_line")
+    }
+
     fn dim(&self) -> usize {
         3
     }

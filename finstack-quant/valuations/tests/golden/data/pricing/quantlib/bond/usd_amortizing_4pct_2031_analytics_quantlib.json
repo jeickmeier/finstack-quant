@@ -36,7 +36,7 @@
             },
             "schedule": {
               "percent_of_original_per_period": {
-                "pct": 0.1
+                "fraction": "0.1"
               }
             }
           }

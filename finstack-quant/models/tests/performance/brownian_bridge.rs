@@ -14,10 +14,10 @@ use finstack_quant_models::monte_carlo::engine::PathCaptureConfig;
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
-    PathDependentPricer, PathDependentPricerConfig,
+    PathDependentPricer, PathDependentPricerConfig, SobolConstruction, SobolProfile,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-use finstack_quant_models::monte_carlo::results::MonteCarloResult;
+use finstack_quant_models::monte_carlo::results::{MonteCarloResult, Sampling};
 use finstack_quant_models::types::OptionType;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -84,9 +84,9 @@ const TIMING_CASES: [Case; 6] = [
 ];
 
 const CAPTURE_CASE: Case = Case {
-    id: "arithmetic_irregular5_points35_capture",
+    id: "arithmetic_irregular5_points32_capture",
     steps: 5,
-    points: 35,
+    points: 32,
     irregular: true,
     bridge: true,
 };
@@ -154,21 +154,29 @@ fn config(case: Case, seed: u64, capture: bool) -> PathDependentPricerConfig {
         },
         steps_per_year: 252.0,
         min_steps: 8,
-        use_sobol: true,
         antithetic: false,
-        use_brownian_bridge: case.bridge,
+        sobol: Some(SobolProfile {
+            seed,
+            replicates: 16,
+            points_per_replicate: case.points / 16,
+            construction: if case.bridge {
+                SobolConstruction::BrownianBridge
+            } else {
+                SobolConstruction::Chronological
+            },
+        }),
     }
 }
 
 fn replicate_record(points: usize, seed: u64) -> Value {
-    let replicates = 16.min(points);
+    let replicates = 16;
     json!({
         "total_dependent_points": points,
         "physical_paths": points,
-        "independent_scrambled_replicates": replicates,
+        "permuted_replicates": replicates,
         "replicates": (0..replicates).map(|index| json!({
             "index": index,
-            "points": points / replicates + usize::from(index < points % replicates),
+            "points": points / replicates,
             "scramble_seed_hex": format!("{:016x}", (seed ^ SCRAMBLE_SALT)
                 .wrapping_add((index as u64).wrapping_mul(WEYL_INCREMENT))),
         })).collect::<Vec<_>>(),
@@ -200,25 +208,28 @@ fn run(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> Mont
 
 fn check_result(result: &MonteCarloResult, case: Case, seed: u64, capture: bool) {
     let estimate = &result.estimate;
-    assert_eq!(estimate.num_paths, case.points);
+    assert_eq!(estimate.num_paths, 16);
     assert_eq!(estimate.num_simulated_paths, case.points);
-    for value in [estimate.mean, estimate.ci_95.0, estimate.ci_95.1] {
-        assert_eq!(value.currency(), Currency::USD);
-        assert!(value.amount().is_finite());
-    }
-    assert!(estimate.mean.amount() >= 0.0);
-    assert!(estimate.stderr.is_finite() && estimate.stderr > 0.0);
-    assert!(
-        estimate
-            .std_dev
-            .is_some_and(|value| value.is_finite() && value > 0.0)
-    );
-    assert!(estimate.ci_95.0.amount() <= estimate.mean.amount());
-    assert!(estimate.mean.amount() <= estimate.ci_95.1.amount());
+    assert_eq!(estimate.mean.currency(), Currency::USD);
+    assert!(estimate.mean.amount().is_finite() && estimate.mean.amount() >= 0.0);
+    assert!(estimate.stderr.is_none() && estimate.ci_95.is_none() && estimate.std_dev.is_none());
+    let Sampling::Sobol {
+        profile,
+        times,
+        use_parallel,
+        replicate_std_dev,
+    } = &estimate.sampling
+    else {
+        panic!("Sobol diagnostics missing")
+    };
+    assert_eq!(Some(*profile), config(case, seed, capture).sobol);
+    assert_eq!(times, grid(case).times());
+    assert!(!use_parallel);
+    assert!(replicate_std_dev.is_finite() && *replicate_std_dev > 0.0);
     let metadata = result.run.as_ref().expect("public run metadata");
     assert_eq!(metadata.seed, Some(seed));
     assert!(!metadata.use_parallel && !metadata.antithetic);
-    assert_eq!(metadata.chunk_size, 256);
+    assert_eq!(metadata.chunk_size, case.points / 16);
     assert_eq!(metadata.num_steps, case.steps);
     assert_eq!(result.paths.is_some(), capture);
     if !capture {
@@ -252,8 +263,8 @@ fn result_record(
             "times_bits": float_bits(time_grid.times()), "dts_bits": float_bits(&dts) },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
             "path_capture": { "enabled": capture, "mode": "all", "capture_payoffs": capture },
-            "steps_per_year_bits": bits(252.0), "min_steps": 8, "use_sobol": true,
-            "antithetic": false, "use_brownian_bridge": case.bridge, "target_ci_half_width": null },
+            "steps_per_year_bits": bits(252.0), "min_steps": 8, "sobol": config(case, seed, capture).sobol,
+            "antithetic": false },
         "process": { "type": "gbm", "spot_bits": bits(100.0), "rate_bits": bits(RATE),
             "dividend_bits": bits(DIVIDEND), "volatility_bits": bits(VOLATILITY),
             "drift_schedule": null },
@@ -265,8 +276,7 @@ fn result_record(
         "discount_bits": bits((-RATE).exp()),
         "qmc_counts": replicate_record(case.points, seed),
         "result": encode_float_numbers(serde_json::to_value(result).expect("serialize full result")),
-        "money_exact": { "mean": money_record(result.estimate.mean),
-            "ci_lower": money_record(result.estimate.ci_95.0), "ci_upper": money_record(result.estimate.ci_95.1) },
+        "money_exact": { "mean": money_record(result.estimate.mean) },
         "comparison_policy": "exact_complete_record_same_target",
     });
     if capture {
@@ -346,7 +356,7 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
     assert_eq!(paths.num_paths_total, case.points);
     assert_eq!(paths.paths.len(), case.points);
     let time_grid = grid(case);
-    let replicates = 16.min(case.points);
+    let replicates = 16;
     let mut path_id = 0;
     let mut records = Vec::with_capacity(case.points);
     for replicate in 0..replicates {
@@ -354,7 +364,7 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
             (seed ^ SCRAMBLE_SALT).wrapping_add((replicate as u64).wrapping_mul(WEYL_INCREMENT));
         let mut rng =
             SobolRng::new(case.steps, Some(scramble_seed)).expect("supported reference dimension");
-        let points = case.points / replicates + usize::from(replicate < case.points % replicates);
+        let points = case.points / replicates;
         for point_index in 0..points {
             let mut z = vec![0.0; case.steps];
             rng.fill_std_normals(&mut z).expect("valid Sobol request");
@@ -392,10 +402,6 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
                     compensation = (updated - sum) - y;
                     sum = updated;
                 }
-                let average = if step == 0 { 0.0 } else { sum / step as f64 };
-                let payoff = Money::new((average - 100.0).max(0.0), Currency::USD)
-                    .expect("finite independent payoff")
-                    .amount();
                 assert_eq!(captured.step, step);
                 assert_eq!(captured.time.to_bits(), expected_time.to_bits());
                 assert_eq!(captured.state.len(), 1);
@@ -404,11 +410,17 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
                     spot.to_bits(),
                     "path {path_id}, step {step}"
                 );
-                assert_eq!(
-                    captured.payoff_value.map(f64::to_bits),
-                    Some(payoff.to_bits())
-                );
-                if step == case.steps {
+                if step < case.steps {
+                    assert!(captured.payoff_value.is_none());
+                } else {
+                    let average = sum / step as f64;
+                    let payoff = Money::new((average - 100.0).max(0.0), Currency::USD)
+                        .expect("finite independent payoff")
+                        .amount();
+                    assert_eq!(
+                        captured.payoff_value.map(f64::to_bits),
+                        Some(payoff.to_bits())
+                    );
                     assert_eq!(
                         path.final_value.to_bits(),
                         (payoff * (-RATE).exp()).to_bits()
@@ -422,6 +434,18 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
         }
     }
     assert_eq!(path_id, case.points);
+    let means = paths
+        .paths
+        .chunks_exact(case.points / replicates)
+        .map(|block| block.iter().map(|p| p.final_value).sum::<f64>() / block.len() as f64)
+        .collect::<Vec<_>>();
+    let mean = means.iter().sum::<f64>() / replicates as f64;
+    let sd =
+        (means.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / (replicates - 1) as f64).sqrt();
+    assert!((result.estimate.mean.amount() - mean).abs() < 1e-12);
+    assert!(
+        matches!(result.estimate.sampling, Sampling::Sobol {replicate_std_dev,..} if (sd-replicate_std_dev).abs() < 1e-12)
+    );
     json!({ "kind": "recursive_standardized_bridge_with_independent_level_witness_and_scalar_exact_gbm",
         "complete_path_state_payoff_cashflow_bits_equal": true, "paths": records })
 }
@@ -458,15 +482,15 @@ fn exact_geometric_asian_call(times: &[f64]) -> f64 {
         .flat_map(|a| times.iter().map(move |b| a.min(*b)))
         .sum();
     let var = VOLATILITY * VOLATILITY * min_sum / (n * n);
-    black76_price(
-        (mu + 0.5 * var).exp(),
-        100.0,
-        (-RATE).exp(),
-        var.sqrt(),
-        1.0,
-        OptionType::Call,
-    )
-    .expect("exact geometric Asian reference")
+    (-RATE).exp()
+        * black76_price(
+            (mu + 0.5 * var).exp(),
+            100.0,
+            var.sqrt(),
+            1.0,
+            OptionType::Call,
+        )
+        .expect("exact geometric Asian reference")
 }
 
 fn geometric_accuracy_records() -> Vec<Value> {
@@ -483,16 +507,17 @@ fn geometric_accuracy_records() -> Vec<Value> {
             let result = run(case, seed, AveragingMethod::Geometric, false);
             check_result(&result, case, seed, false);
             let error = (result.estimate.mean.amount() - reference).abs();
-            let bound = 6.0 * result.estimate.stderr;
+            // Absolute price tolerance for this fixed-seed numerical panel.
+            let bound = 0.025;
             assert!(
                 error < bound,
-                "seed {seed}: geometric error {error} >= six-replicate-stderr bound {bound}"
+                "seed {seed}: geometric error {error} >= absolute bound {bound}"
             );
             let mut record = result_record(case, seed, AveragingMethod::Geometric, false, &result);
             record["accuracy"] = json!({ "reference_kind": "exact_discrete_geometric_asian",
             "reference_bits": bits(reference), "absolute_error_bits": bits(error),
             "bound_bits": bits(bound), "absolute_bias_bits": bits(0.0),
-            "gate": "strict_absolute_error_less_than_six_independent_replicate_stderr" });
+            "gate": "strict_fixed_absolute_error" });
             record
         })
         .collect()
@@ -531,8 +556,7 @@ fn european_accuracy_record() -> Value {
     })
     .expect("Black-Scholes reference");
     let error = (result.estimate.mean.amount() - reference).abs();
-    assert!(error < 6.0 * result.estimate.stderr);
-    assert!(result.estimate.stderr < 0.05);
+    assert!(error < 0.025);
     let time_grid = grid(case);
     let dts: Vec<f64> = (0..case.steps).map(|step| time_grid.dt(step)).collect();
     json!({ "case_id": case.id, "seed_hex": format!("{:016x}", 42),
@@ -541,19 +565,17 @@ fn european_accuracy_record() -> Value {
             "factors": 1, "sobol_dimension": case.steps },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
             "path_capture": { "enabled": false, "mode": "all", "capture_payoffs": false },
-            "steps_per_year_bits": bits(252.0), "min_steps": 8, "use_sobol": true,
-            "antithetic": false, "use_brownian_bridge": true, "target_ci_half_width": null },
+            "steps_per_year_bits": bits(252.0), "min_steps": 8, "sobol": config(case, 42, false).sobol,
+            "antithetic": false },
         "process": { "type": "gbm", "spot_bits": bits(100.0), "rate_bits": bits(RATE),
             "dividend_bits": bits(0.0), "volatility_bits": bits(VOLATILITY), "drift_schedule": null },
         "payoff": { "type": "european", "option_type": "call", "strike_bits": bits(100.0),
             "quantity_bits": bits(1.0), "maturity_step": case.steps },
         "discount_bits": bits((-RATE).exp()),
         "reference_kind": "existing_black_scholes_qmc_gate", "reference_bits": bits(reference),
-        "absolute_error_bits": bits(error), "bound_bits": bits(6.0 * result.estimate.stderr),
-        "stderr_upper_bound_bits": bits(0.05), "qmc_counts": replicate_record(case.points, 42),
+        "absolute_error_bits": bits(error), "bound_bits": bits(0.025), "qmc_counts": replicate_record(case.points, 42),
         "result": encode_float_numbers(serde_json::to_value(&result).expect("serialize European result")),
-        "money_exact": { "mean": money_record(result.estimate.mean),
-            "ci_lower": money_record(result.estimate.ci_95.0), "ci_upper": money_record(result.estimate.ci_95.1) } })
+        "money_exact": { "mean": money_record(result.estimate.mean) } })
 }
 
 fn error_records() -> Vec<Value> {
@@ -610,7 +632,7 @@ fn brownian_bridge_public_pricing_reference_panel() {
 }
 
 #[test]
-fn brownian_bridge_direct_capture_and_unequal_replicate_panel() {
+fn brownian_bridge_direct_capture_and_equal_replicate_panel() {
     assert_eq!(capture_records().len(), SEEDS.len());
 }
 

@@ -150,7 +150,7 @@ test('recoveryWaterfall and recoveryWaterfallTable allocate EV strictly by APR',
         { name: 'downside', valuation: { kind: 'ebitda_multiple', multiple: 1.2 } },
         { name: 'base', valuation: { kind: 'enterprise_value', amount: usd(1200000) } },
       ],
-      admin_cost_pct: 0.05,
+      admin_cost_fraction: 0.05,
       market_prices_pct: { 'SR-A': 100.0, 'SR-B': 100.0, SUB: 50.0 },
     });
     assert.deepEqual(report.cases[0].fulcrum_tranche_ids, ['SUB']);
@@ -185,8 +185,8 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
       ebit_node: 'ebit',
       interest_expense_node: 'interest_expense',
       ati_node: 'ebitda',
-      interest_limit_pct: 0.3,
-      nol_utilization_cap_pct: 0.8,
+      interest_limit_fraction: 0.3,
+      nol_utilization_cap_fraction: 0.8,
       statutory_tax_rate: 0.25,
       opening_nol: 50.0,
     });
@@ -331,7 +331,7 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
       { covenant_id: 'max_lev', numerator_node: 'debt', denominator_node: 'ebitda' },
     ]);
     assert.equal(rows.length, 1);
-    assert.ok(Math.abs(rows[0].ebitda_cushion_pct - 0.2) < 1e-9);
+    assert.ok(Math.abs(rows[0].ebitda_cushion_fraction - 0.2) < 1e-9);
     const table = sa.covenantCushionsTable(rows);
     assert.equal(table.columns[0].data.values.length, 1);
   } finally {

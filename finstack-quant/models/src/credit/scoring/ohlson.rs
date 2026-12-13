@@ -10,13 +10,10 @@
 //! Ohlson, J. A. (1980). "Financial Ratios and the Probabilistic Prediction
 //! of Bankruptcy." *Journal of Accounting Research*, 18(1), 109-131. `docs/REFERENCES.md#ohlson-1980`
 
-use serde::{Deserialize, Serialize};
-
-use super::types::{ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone};
 use finstack_quant_core::{Error, Result};
 
 fn check_binary_indicator(field: &'static str, value: f64) -> Result<()> {
-    check_finite(field, value)?;
     if matches!(
         value.to_bits(),
         0 | 0x8000_0000_0000_0000 | 0x3ff0_0000_0000_0000
@@ -46,8 +43,8 @@ const OHLSON_GREY_PD: f64 = OHLSON_OPTIMAL_CUTOFF_PD / 2.0;
 ///
 /// Ohlson, J. A. (1980). "Financial Ratios and the Probabilistic Prediction
 /// of Bankruptcy." *Journal of Accounting Research*, 18(1), 109-131. `docs/REFERENCES.md#ohlson-1980`
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct OhlsonOScoreInput {
     /// Ohlson's SIZE variable: `ln(Total Assets / GNP price-level index)`.
     ///
@@ -96,6 +93,21 @@ pub struct OhlsonOScoreInput {
     /// (NI_t - NI_{t-1}) / (|NI_t| + |NI_{t-1}|) -- change in net income.
     pub net_income_change: f64,
 }
+
+crate::credit::input::finite_credit_input!(
+    OhlsonOScoreInput,
+    [
+        log_total_assets_adjusted,
+        total_liabilities_to_total_assets,
+        working_capital_to_total_assets,
+        current_liabilities_to_current_assets,
+        liabilities_exceed_assets,
+        net_income_to_total_assets,
+        funds_from_operations_to_total_liabilities,
+        negative_net_income_two_years,
+        net_income_change
+    ]
+);
 
 /// Compute the Ohlson O-Score.
 ///
@@ -158,33 +170,12 @@ pub struct OhlsonOScoreInput {
 /// * `input` - Finite accounting and binary-indicator inputs for the original
 ///   Ohlson O-Score distress model.
 pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
-    check_finite("log_total_assets_adjusted", input.log_total_assets_adjusted)?;
-    check_finite(
-        "total_liabilities_to_total_assets",
-        input.total_liabilities_to_total_assets,
-    )?;
-    check_finite(
-        "working_capital_to_total_assets",
-        input.working_capital_to_total_assets,
-    )?;
-    check_finite(
-        "current_liabilities_to_current_assets",
-        input.current_liabilities_to_current_assets,
-    )?;
+    input.validate_finite()?;
     check_binary_indicator("liabilities_exceed_assets", input.liabilities_exceed_assets)?;
-    check_finite(
-        "net_income_to_total_assets",
-        input.net_income_to_total_assets,
-    )?;
-    check_finite(
-        "funds_from_operations_to_total_liabilities",
-        input.funds_from_operations_to_total_liabilities,
-    )?;
     check_binary_indicator(
         "negative_net_income_two_years",
         input.negative_net_income_two_years,
     )?;
-    check_finite("net_income_change", input.net_income_change)?;
 
     let o = -1.32 - 0.407 * input.log_total_assets_adjusted
         + 6.03 * input.total_liabilities_to_total_assets
@@ -221,7 +212,7 @@ pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
 /// Standard logistic function: 1 / (1 + exp(-x)).
 ///
 /// Numerically stable for large |x|.
-pub(crate) fn logistic(x: f64) -> f64 {
+fn logistic(x: f64) -> f64 {
     if x >= 0.0 {
         let e = (-x).exp();
         1.0 / (1.0 + e)

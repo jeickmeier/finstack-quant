@@ -889,7 +889,7 @@
       "properties": {
         "admin_costs": {
           "$ref": "#/$defs/Money",
-          "description": "Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`)."
+          "description": "Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`)."
         },
         "case_name": {
           "description": "Valuation case label.",
@@ -926,7 +926,7 @@
           "$ref": "#/$defs/Money",
           "description": "Sum of recoveries across all tranches."
         },
-        "total_recovery_pct": {
+        "total_recovery_fraction": {
           "description": "Aggregate debt recovery fraction (`total_recovered / total_claims`);\n`None` when `total_claims == 0`.",
           "format": "double",
           "type": [
@@ -1119,7 +1119,7 @@
           "$ref": "#/$defs/Money",
           "description": "Value recovered under strict absolute priority (APR)."
         },
-        "recovery_pct": {
+        "recovery_fraction": {
           "description": "`recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).",
           "format": "double",
           "type": [
@@ -1186,7 +1186,7 @@
             "amount": "15318750",
             "currency": "USD"
           },
-          "total_recovery_pct": 0.7659375,
+          "total_recovery_fraction": 0.7659375,
           "tranches": [
             {
               "attachment_multiple": 0.0,
@@ -1208,7 +1208,7 @@
                 "amount": "15318750",
                 "currency": "USD"
               },
-              "recovery_pct": 0.7659375,
+              "recovery_fraction": 0.7659375,
               "shortfall": {
                 "amount": "4681250",
                 "currency": "USD"
@@ -1247,7 +1247,7 @@
             "amount": "20000000",
             "currency": "USD"
           },
-          "total_recovery_pct": 1.0,
+          "total_recovery_fraction": 1.0,
           "tranches": [
             {
               "attachment_multiple": 0.0,
@@ -1269,7 +1269,7 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
-              "recovery_pct": 1.0,
+              "recovery_fraction": 1.0,
               "shortfall": {
                 "amount": "0",
                 "currency": "USD"

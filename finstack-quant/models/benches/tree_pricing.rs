@@ -347,6 +347,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                             *v += coupon;
                         }
                     }
+                    Ok(())
                 })
                 .expect("HW1F backward induction")
             };
@@ -366,7 +367,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                 );
             }
             let zcb = tree
-                .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _| {})
+                .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _| Ok(()))
                 .expect("HW1F ZCB");
             let target_zcb = curve.df(maturity).expect("maturity df");
             assert!((zcb - target_zcb).abs() < 1e-8);
@@ -384,6 +385,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                                 *v += coupon;
                             }
                         }
+                        Ok(())
                     },
                 )
                 .expect("HW1F straight bond");

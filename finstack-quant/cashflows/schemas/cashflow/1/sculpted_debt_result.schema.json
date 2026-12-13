@@ -69,19 +69,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -93,19 +92,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -176,6 +174,42 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
           ],
           "type": "object"
         },
@@ -564,6 +598,7 @@
           "items": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {
@@ -1275,13 +1310,17 @@
             "null"
           ]
         },
+        "capitalized_interest": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "description": "Unpaid coupon interest added to principal as PIK, excluded from cash debt service."
+        },
         "cfads": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
           "description": "Period CFADS aligned to this debt-service period."
         },
         "closing_balance": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Closing principal balance after scheduled principal (before terminal balloon redemption)."
+          "description": "Closing principal balance after capitalization and scheduled principal (before terminal balloon redemption)."
         },
         "effective_rate": {
           "description": "Effective annual coupon rate (decimal).",
@@ -1333,6 +1372,7 @@
         "year_fraction",
         "opening_balance",
         "interest",
+        "capitalized_interest",
         "fees",
         "scheduled_principal",
         "total_debt_service",
@@ -1427,6 +1467,10 @@
           "accrual_end": "2025-07-15",
           "accrual_start": "2025-01-15",
           "actual_dscr": 1.3,
+          "capitalized_interest": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "cfads": {
             "amount": "650000",
             "currency": "USD"
@@ -1464,6 +1508,10 @@
           "accrual_end": "2026-01-15",
           "accrual_start": "2025-07-15",
           "actual_dscr": 1.3000000000000005,
+          "capitalized_interest": {
+            "amount": "0",
+            "currency": "USD"
+          },
           "cfads": {
             "amount": "650000",
             "currency": "USD"
@@ -1654,7 +1702,7 @@
   "properties": {
     "amortization": {
       "$ref": "#/$defs/AmortizationSpec",
-      "description": "Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`."
+      "description": "Dated repayments for rebuilding the schedule. [`AmortizationSpec::Sculpted`]\nretains negative installments when unpaid interest was capitalized."
     },
     "average_dscr": {
       "description": "Total CFADS divided by total scheduled debt service over the loan life.",

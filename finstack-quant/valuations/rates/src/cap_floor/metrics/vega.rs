@@ -47,7 +47,7 @@ impl MetricCalculator for VegaCalculator {
                 "HullWhite1F cap/floor pricing consumes explicit short-rate parameters; use hw_sigma_vega, not surface vega".into(),
             ));
         }
-        super::caplet::aggregate_over_caplets(option, context, |c: CapletInputs| caplet_vega(c))
+        super::caplet::aggregate_over_caplets(option, context, CapletInputs::vega)
     }
 }
 
@@ -63,20 +63,6 @@ impl MetricCalculator for HwSigmaVegaCalculator {
             ));
         }
         hull_white_sigma_vega_per_pct(option, context)
-    }
-}
-
-/// Caplet vega per 1% (absolute) vol, non-negative for long options.
-///
-/// The live-coupon aggregator requires an available regular-domain quote Greek.
-fn caplet_vega(c: CapletInputs) -> f64 {
-    use finstack_quant_models::closed_form::{bachelier_vega, black_vega};
-    use finstack_quant_models::volatility::VolatilityConvention;
-    match c.convention {
-        VolatilityConvention::Normal => {
-            bachelier_vega(c.forward, c.strike, c.sigma, c.time_to_fixing) / 100.0
-        }
-        _ => black_vega(c.forward, c.strike, c.sigma, c.time_to_fixing) / 100.0,
     }
 }
 

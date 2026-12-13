@@ -831,6 +831,27 @@ fn joint_probabilities_realize_configured_correlation_when_unclamped() {
 
 struct DummyValuator;
 
+#[test]
+fn remediation_joint_invalid_oas_is_rejected() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 4,
+        ..Default::default()
+    });
+    calibrate_for_test(
+        &mut tree,
+        &sloped_discount_curve(),
+        &test_hazard_curve(),
+        2.0,
+    )
+    .unwrap();
+    for bp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+        assert!(
+            tree.price_with_node_coupons(bp, &DummyValuator, &[])
+                .is_err()
+        );
+    }
+}
+
 impl TreeValuator for DummyValuator {
     fn value_at_maturity(&self, _state: &NodeState) -> Result<f64> {
         Ok(1.0)
@@ -1666,7 +1687,6 @@ impl TreeValuator for NodeProbeValuator {
             + state.interest_rate.unwrap_or(0.0)
             + state.hazard_rate.unwrap_or(0.0)
             + oas_bp / 10_000.0
-            + state.spot.unwrap_or(0.0)
             + state.df.unwrap_or(0.0))
     }
     fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
@@ -1676,8 +1696,7 @@ impl TreeValuator for NodeProbeValuator {
             + 1e-3 * state.interest_rate.unwrap_or(0.0)
             + 1e-3 * state.df.unwrap_or(0.0)
             + 1e-6 * oas_bp
-            + 1e-9 * state.step as f64
-            + state.spot.unwrap_or(0.0))
+            + 1e-9 * state.step as f64)
     }
 }
 

@@ -47,6 +47,7 @@ pub mod distributions;
 pub mod fractional;
 pub mod integration;
 pub mod interp;
+mod limits;
 pub mod linalg;
 pub(crate) mod log_ratio;
 pub mod piecewise;
@@ -62,4 +63,6 @@ pub mod time_grid;
 pub mod units;
 
 pub use compounding::{Compounding, z_spread_discount_factor};
+pub use limits::MAX_WORKSPACE_BYTES;
+pub use log_ratio::stable_positive_log_ratio;
 pub use rounding::{ZERO_TOLERANCE, clamp, round_half_away};

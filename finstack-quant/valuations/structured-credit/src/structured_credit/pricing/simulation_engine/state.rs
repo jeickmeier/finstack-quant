@@ -545,8 +545,7 @@ impl<'a> SimulationState<'a> {
                             None,
                         )
                         // The par change equals the drawn funding (record CORE-CONVENTIONS-015 #4).
-                        .with_principal_delta(amount)
-                        .with_principal_date(date)
+                        .with_principal(amount, date)
                         .build()?
                     }
                     2 => {
@@ -565,8 +564,7 @@ impl<'a> SimulationState<'a> {
                             0.0,
                             None,
                         )
-                        .with_principal_delta(amount)
-                        .with_principal_date(date)
+                        .with_principal(amount, date)
                         .build()?
                     }
                     3 => {
@@ -578,11 +576,10 @@ impl<'a> SimulationState<'a> {
                         // Actual cash includes equity residual and reserve sweeps above par;
                         // explicit par reduction is bounded by remaining tranche par.
                         CashFlowParams::new(date, None, amount, CFKind::Amortization, 0.0, None)
-                            .with_principal_delta(Money::from_decimal(
-                                -par_retired,
-                                amount.currency(),
-                            ))
-                            .with_principal_date(date)
+                            .with_principal(
+                                Money::from_decimal(-par_retired, amount.currency()),
+                                date,
+                            )
                             .build()?
                     }
                     _ => {
@@ -601,11 +598,10 @@ impl<'a> SimulationState<'a> {
                         )
                         // A noncash write-down: zero cash and an explicit balance decrease on its event
                         // date (record CORE-CONVENTIONS-015 #4, #6).
-                        .with_principal_delta(Money::from_decimal(
-                            -par_written_down,
-                            amount.currency(),
-                        ))
-                        .with_principal_date(date)
+                        .with_principal(
+                            Money::from_decimal(-par_written_down, amount.currency()),
+                            date,
+                        )
                         .build()?
                     }
                 };

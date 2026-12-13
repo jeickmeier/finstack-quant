@@ -6,7 +6,7 @@ use finstack_quant_cashflows::builder::{
     FloatingCouponPeriod, FloatingCouponReplayState, FloatingCouponSpec, FloatingLegCompounding,
     FloatingRateObservation, FloatingRateParams, FloatingRateSpec,
     OvernightIndexConstraintApplication, OvernightObservationSchedule, OvernightRateConstraints,
-    calculate_floating_rate, overnight_day_count_basis, project_overnight_rate,
+    PrincipalEventSpec, calculate_floating_rate, overnight_day_count_basis, project_overnight_rate,
     term_index_interval, term_reset_date, validate_projection_tenor,
 };
 use finstack_quant_core::Error;
@@ -595,7 +595,12 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(usd_i(100_000), issue, mat)
-            .add_principal_event(draw_date, draw_date, usd_i(150_000), None, CFKind::Notional)
+            .add_principal_event(PrincipalEventSpec::new(
+                draw_date,
+                draw_date,
+                usd_i(150_000),
+                CFKind::Notional,
+            ))
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec {
                     index_id: "USD-SOFR".into(),

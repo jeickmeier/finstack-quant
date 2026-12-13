@@ -448,7 +448,7 @@ class VarianceRow(_FactoryOnly):
             Absolute variance ``comparison - baseline``, in the metric's units.
         """
     @property
-    def pct_var(self) -> float | None:
+    def variance_fraction(self) -> float | None:
         """
         Percentage variance ``abs_var / baseline`` as a decimal fraction
         (``0.1`` = +10%).
@@ -608,12 +608,12 @@ class VarianceReport(_FactoryOnly):
         Export the variance rows as an ``ArrowTable``.
 
         Columns: ``period``, ``metric``, ``baseline``, ``comparison``,
-        ``abs_var``, ``pct_var``. One row per
+        ``abs_var``, ``variance_fraction``. One row per
         (metric, period) pair, in report order; an empty report still carries
         the full column schema.
 
         ``baseline``, ``comparison`` and ``abs_var`` are in the metric's own
-        units; ``pct_var`` is a decimal fraction (``0.1`` = +10%) and is
+        units; ``variance_fraction`` is a decimal fraction (``0.1`` = +10%) and is
         null where the baseline is effectively zero.
 
         Returns
@@ -973,7 +973,7 @@ class ScenarioDiff(_FactoryOnly):
         Export the underlying variance rows as an ``ArrowTable``.
 
         Columns: ``period``, ``metric``, ``baseline``, ``comparison``,
-        ``abs_var``, ``pct_var``. One row per (metric, period) pair, in report
+        ``abs_var``, ``variance_fraction``. One row per (metric, period) pair, in report
         order; an empty diff still carries the full column schema.
 
         This is the same table as ``variance.to_arrow()`` — both call one

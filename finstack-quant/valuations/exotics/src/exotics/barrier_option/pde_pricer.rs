@@ -1105,7 +1105,8 @@ mod tests {
     #[test]
     fn production_barrier_pde_expiry_only_monitoring_matches_truncated_call() {
         use finstack_quant_core::math::special_functions::norm_cdf;
-        use finstack_quant_models::closed_form::bs_price_unchecked;
+        use finstack_quant_models::closed_form::bs_price;
+        use finstack_quant_models::types::OptionMarketParams;
         let as_of = date(2024, 1, 1);
         let expiry = date(2025, 1, 1);
         let mkt = market(as_of, 100.0, 0.25, 0.05);
@@ -1124,8 +1125,20 @@ mod tests {
             .year_fraction(as_of, expiry, Default::default())
             .expect("time");
         let d2 = ((100.0_f64 / 120.0).ln() + (0.05 - 0.5 * 0.25 * 0.25) * t) / (0.25 * t.sqrt());
-        let expected = bs_price_unchecked(100.0, 100.0, 0.05, 0.0, 0.25, t, OptionType::Call)
-            - bs_price_unchecked(100.0, 120.0, 0.05, 0.0, 0.25, t, OptionType::Call)
+        let call = |strike| {
+            bs_price(&OptionMarketParams {
+                spot: 100.0,
+                strike,
+                rate: 0.05,
+                dividend_yield: 0.0,
+                volatility: 0.25,
+                time_to_expiry: t,
+                option_type: OptionType::Call,
+            })
+            .expect("valid vanilla inputs")
+        };
+        let expected = call(100.0)
+            - call(120.0)
             - 20.0 * (-0.05 * t).exp() * norm_cdf(d2).expect("valid normal variate");
         let pde = BarrierOptionPdePricer {
             space_points: 1_200,

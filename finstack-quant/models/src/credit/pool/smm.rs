@@ -3,8 +3,8 @@
 use finstack_quant_cashflows::builder::annual_to_monthly;
 
 /// Convert shocked annual CPR/CDR to monthly mortality after clamping to `[0, 1]`.
-pub(crate) fn capped_annual_to_monthly(annual: f64) -> f64 {
-    annual_to_monthly(annual.clamp(0.0, 1.0)).unwrap_or(f64::NAN)
+pub(crate) fn capped_annual_to_monthly(annual: f64) -> finstack_quant_core::Result<f64> {
+    annual_to_monthly(annual.clamp(0.0, 1.0))
 }
 
 /// Mean monthly prepayment after a lognormal CPR shock and the annual-rate cap.
@@ -37,10 +37,10 @@ pub(super) fn expected_shocked_smm(
     }
     let sigma = shock_volatility.abs();
     if sigma == 0.0 {
-        return Ok(capped_annual_to_monthly(base_cpr));
+        return capped_annual_to_monthly(base_cpr);
     }
-    let lower_smm = capped_annual_to_monthly(base_cpr * (-10.0 * sigma).exp());
-    let upper_smm = capped_annual_to_monthly(base_cpr * (10.0 * sigma).exp());
+    let lower_smm = capped_annual_to_monthly(base_cpr * (-10.0 * sigma).exp())?;
+    let upper_smm = capped_annual_to_monthly(base_cpr * (10.0 * sigma).exp())?;
     if upper_smm == 0.0 || lower_smm >= upper_smm {
         return Ok(upper_smm);
     }
@@ -72,11 +72,18 @@ mod tests {
     use super::{capped_annual_to_monthly, expected_shocked_smm};
 
     #[test]
+    fn shocked_rates_reject_undefined_mortality_but_keep_the_annual_cap() {
+        assert!(capped_annual_to_monthly(f64::NAN).is_err());
+        assert_eq!(capped_annual_to_monthly(1.5).unwrap(), 1.0);
+    }
+
+    #[test]
     fn shocked_smm_expectation_preserves_deterministic_limits() {
         for base_cpr in [0.0, 0.001, 0.20, 1.0] {
             assert!(
-                (expected_shocked_smm(base_cpr, 0.0).unwrap() - capped_annual_to_monthly(base_cpr))
-                    .abs()
+                (expected_shocked_smm(base_cpr, 0.0).unwrap()
+                    - capped_annual_to_monthly(base_cpr).unwrap())
+                .abs()
                     < 1e-14
             );
         }

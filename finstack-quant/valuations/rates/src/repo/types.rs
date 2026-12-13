@@ -657,8 +657,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
                     0.0,
                     None,
                 )
-                .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                .with_principal_date(adj_start)
+                .with_principal(
+                    finstack_quant_core::money::Money::zero(cash.currency()),
+                    adj_start,
+                )
                 .build()?
             },
             {
@@ -672,8 +674,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(adj_maturity)
+                .with_principal(cash.checked_neg(), adj_maturity)
                 .build()?
             },
             finstack_quant_core::cashflow::CashFlowParams::new(

@@ -233,10 +233,10 @@ fn black_karasinski_callable_vega_is_negative_for_the_holder() {
         .price_with_metrics(
             &market(),
             AS_OF,
-            &[MetricId::Oas, MetricId::Vega],
+            &[MetricId::Oas, MetricId::EmbeddedOptionVega],
             PricingOptions::default(),
         )
         .expect("Black-Karasinski OAS and vega")
-        .measures["vega"];
+        .measures["embedded_option_vega"];
     assert!(vega.is_finite() && vega < 0.0, "vega={vega}");
 }

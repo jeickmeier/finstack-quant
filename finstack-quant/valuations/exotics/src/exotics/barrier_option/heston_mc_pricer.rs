@@ -1,8 +1,9 @@
 //! Barrier option Heston Monte Carlo pricer.
 //!
 //! Prices barrier options under the Heston stochastic volatility model
-//! using Monte Carlo simulation with QE discretization and Brownian bridge
-//! barrier correction.
+//! using QE-M. Continuous monitoring selects a log-bridge approximation
+//! driven by the integrated variance supplied by each QE-M step. Discrete
+//! monitoring observes only its scheduled spot values.
 
 use crate::exotics::barrier_option::types::BarrierOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
@@ -18,6 +19,7 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
+use finstack_quant_models::monte_carlo::payoff::barrier::BarrierBridge;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 
 /// Barrier option Heston Monte Carlo pricer.
@@ -99,11 +101,9 @@ impl BarrierOptionHestonMcPricer {
                 time_grid,
                 drift_schedule: Some(drift_schedule),
             },
-            |grid, heston_params| {
-                // The Heston initial variance supplies the local bridge volatility.
-                let sigma = heston_params.v0.sqrt();
+            |grid| {
                 Ok(
-                    super::pricer::barrier_payoff(inst, sigma, grid, monitoring, r)
+                    super::pricer::barrier_payoff(inst, BarrierBridge::Heston, grid, monitoring, r)
                         .with_observed_barrier_breached(
                             inst.observed_barrier_breached.unwrap_or(false),
                         ),

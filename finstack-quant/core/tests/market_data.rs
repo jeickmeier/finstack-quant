@@ -65,3 +65,6 @@ mod market_data_serde;
 mod hierarchy;
 #[path = "market_data/hierarchy_json.rs"]
 pub(crate) mod hierarchy_json;
+
+#[path = "market_data/quote_diffs.rs"]
+mod quote_diffs;

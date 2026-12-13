@@ -147,7 +147,7 @@ fn constant_spread_at_any_level_has_zero_option_cost_on_every_path() {
     }
     assert!(drew, "the paths must carry genuine draws");
     assert_eq!(result.draw_option_cost.mean.amount(), 0.0);
-    assert_eq!(result.draw_option_cost.stderr, 0.0);
+    assert_eq!(result.draw_option_cost.stderr, Some(0.0));
 
     let priced = facility
         .price_with_metrics(
@@ -184,7 +184,13 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
     let cost = result.draw_option_cost.mean.amount();
     assert!(cost < 0.0, "expected a negative option cost, got {cost}");
     assert!(
-        result.draw_option_cost.ci_95.1.amount() < 0.0,
+        result
+            .draw_option_cost
+            .ci_95
+            .expect("confidence interval")
+            .1
+            .amount()
+            < 0.0,
         "the whole confidence interval must be negative: {:?}",
         result.draw_option_cost.ci_95
     );

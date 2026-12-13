@@ -222,6 +222,16 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
     kind('validation')
   );
 
+  const max = new credit.lgd.EadCalculator(Number.MAX_VALUE, Number.MAX_VALUE, 1);
+  assert.equal(max.utilization, 0.5);
+  assert.throws(() => max.totalCommitment, kind('validation'));
+  assert.throws(() => max.ead, kind('validation'));
+  const empty = new credit.lgd.EadCalculator(0, 0, 0);
+  assert.equal(empty.utilization, undefined);
+  assert.equal(empty.ead, 0);
+  assert.throws(() => empty.leqFromObservedEad(-1), kind('validation'));
+  max.free();
+  empty.free();
   assert.equal(new credit.lgd.EadCalculator(600, 0, 0.75).leqFromObservedEad(600), undefined);
   assert.throws(() => new credit.lgd.EadCalculator(600, 400, 1.5), kind('validation'));
   assert.throws(() => new credit.lgd.EadCalculator(-1, 0, 0.5), kind('validation'));
@@ -303,6 +313,10 @@ test('recovery-claim and collateral-piece derived values are computed in Rust', 
   assert.throws(() => credit.recoveryWaterfall.recoveryClaimTotalClaim(1), invalidType);
 
   const piece = { collateral_type: 'real_estate', book_value: 800_000, haircut: 0.25 };
+  assert.deepEqual(credit.lgd.collateralPiece(piece), piece);
+  assert.deepEqual(credit.lgd.collateralPiece(JSON.stringify(piece)), piece);
+  assert.throws(() => credit.lgd.collateralPiece({ ...piece, haircut: 1.1 }), kind('validation'));
+  assert.throws(() => credit.lgd.collateralPiece({ ...piece, book_value: -1 }), kind('validation'));
   assert.equal(credit.lgd.collateralPieceLiquidationValue(piece), 600_000);
   assert.throws(
     () => credit.lgd.collateralPieceLiquidationValue({ ...piece, haircut: 1.5 }),
@@ -350,6 +364,19 @@ test('correlation handles expose their accessors and reject bad input', () => {
   assert.equal(multi.numFactors, 2);
   assert.deepEqual(Array.from(multi.volatilities), [0.2, 0.3]);
   assert.throws(() => multi.generateCorrelatedFactors([1]), kind('validation'));
+  const scaled = correlation.LatentMultiFactor.uncorrelated(2, [0, 2]);
+  assert.deepEqual(Array.from(scaled.generateCorrelatedFactors([1, 1])), [0, 2]);
+  for (const bad of [NaN, Infinity]) {
+    assert.throws(
+      () => scaled.generateCorrelatedFactors(new Float64Array([1, bad])),
+      kind('validation')
+    );
+  }
+  assert.throws(
+    () => multi.generateCorrelatedFactors([Number.MAX_VALUE, Number.MAX_VALUE]),
+    kind('computation')
+  );
+  assert.throws(() => scaled.generateCorrelatedFactors([1, Number.MAX_VALUE]), kind('computation'));
   assert.throws(
     () => new correlation.LatentMultiFactor(2, [0.2], [1, 0.5, 0.5, 1]),
     kind('validation')
@@ -366,6 +393,51 @@ test('correlation handles expose their accessors and reject bad input', () => {
     { id: 'A', notional: 100, default_probability: 0.02, lgd: 0.6, factor_loadings: [0.4] },
   ];
   const config = { num_paths: 100, seed: '1', confidence: 0.95, copula: { type: 'gaussian' } };
+  const withLoadings = (factor_loadings) =>
+    correlation.simulatePortfolioLoss([{ ...exposures[0], factor_loadings }], config);
+  for (const first of [0.5 - Number.EPSILON / 4, 0.5]) {
+    const sample = withLoadings([first, -0.5, 0.5, 0.5]);
+    assert.equal(sample.losses.length, 100);
+    sample.free();
+  }
+  for (const weights of [
+    [0.5 + Number.EPSILON / 2, -0.5, 0.5, 0.5],
+    [Math.SQRT1_2, Math.SQRT1_2],
+  ]) {
+    assert.throws(() => withLoadings(weights), kind('validation'));
+  }
+  for (const [confidence, expectedVar, es] of [
+    [0.8999999999999999, 0, 99.99999999999991],
+    [0.9, 100, 100],
+    [0.9000000000000001, 100, 100],
+    [0.5, 0, 20],
+  ]) {
+    const sample = correlation.PortfolioLossResult.fromLosses(
+      [100, ...Array(9).fill(0)],
+      confidence
+    );
+    const again = correlation.PortfolioLossResult.fromJson(sample.toJson());
+    assert.deepEqual([again.var, again.expectedShortfall], [expectedVar, es]);
+    const full = sample.trancheLossStatistics(0, 100, 100);
+    assert.deepEqual([full.var_amount, full.expected_shortfall_amount], [expectedVar, es]);
+  }
+  const params = { ...config, seed: '42' };
+  const a = { ...exposures[0], default_probability: 0.5, notional: 1, factor_loadings: [0] };
+  const b = { ...a, id: 'B', notional: 10 };
+  const zero = { ...a, id: 'zero', notional: 0 };
+  for (const names of [[a, a], [{ ...a, id: ' A' }]]) {
+    assert.throws(() => correlation.simulatePortfolioLoss(names, params), kind('validation'));
+  }
+  const stochastic = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 0).toJson();
+  const lossesOf = (names, spec) =>
+    Array.from(correlation.simulatePortfolioLoss(names, params, spec).losses);
+  assert.deepEqual(lossesOf([a, b], stochastic), lossesOf([b, zero, a], stochastic));
+  const extreme = correlation.RecoverySpec.marketCorrelated(0.99, 0.5, 0).toJson();
+  const tail = lossesOf([{ ...a, default_probability: 1, notional: 1e30 }], extreme);
+  assert.ok(Math.abs(tail[2] - 886.499318795863) < 1e-9);
+  const sampled = lossesOf([zero, a], stochastic);
+  assert.deepEqual(sampled.map(Boolean), lossesOf([zero, a], null).map(Boolean));
+  assert.ok(Math.abs(sampled[1] - 1 / (1 + Math.exp(0.16367000863808448))) < 1e-14);
   const result = correlation.simulatePortfolioLoss(exposures, config);
   assert.equal(result.losses.length, 100);
   const signed = [{ ...exposures[0], default_probability: 0.5, factor_loadings: [0, -1] }];
@@ -396,17 +468,37 @@ test('correlation handles expose their accessors and reject bad input', () => {
   assert.throws(() => correlation.simulatePortfolioLoss(exposures, 'nope'), kind('validation'));
 });
 
-test('factor handles and helpers follow the Rust accessors', () => {
-  const horizon = factorCredit.VolHorizon.nSteps(3);
-  assert.equal(horizon.toString(), '{"n_steps": 3}');
-  assert.equal(horizon.yearsValue, undefined);
-  assert.equal(factorCredit.VolHorizon.years(0.5).n, undefined);
-  assert.equal(factorCredit.VolHorizon.parse(horizon.toString()).n, 3);
-  assert.equal(factorCredit.VolHorizon.oneStep().toString(), 'one_step');
-  assert.throws(() => factorCredit.VolHorizon.years(-1), kind('validation'));
-  assert.throws(() => factorCredit.VolHorizon.parse('soon'), kind('validation'));
-  assert.throws(() => factorCredit.VolHorizon.nSteps(1.5), invalidType);
+test('annual credit variance of 252 bp squared becomes 10 over ten business days', () => {
+  const state = JSON.parse(
+    repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json')
+  );
+  const issuer = state.issuer_betas[0].issuer_id;
+  state.issuer_betas[0].adder_vol_annualized = Math.sqrt(252);
+  state.config.matching.credit_hierarchical.issuer_betas[0].adder_vol_annualized = Math.sqrt(252);
+  // The calibrator stores the square of the represented annual volatility.
+  state.vol_state.idiosyncratic[issuer].sample.variance =
+    state.issuer_betas[0].adder_vol_annualized ** 2;
+  const model = factorCredit.CreditFactorModel.fromJson(JSON.stringify(state));
+  const forecast = new factorCredit.FactorCovarianceForecast(model);
+  assert.ok(Math.abs(forecast.idiosyncraticVol(issuer, 10 / 252) ** 2 - 10) < 1e-12);
+  state.vol_state.idiosyncratic[issuer].sample.variance = 999999;
+  assert.throws(
+    () => factorCredit.CreditFactorModel.fromJson(JSON.stringify(state)),
+    kind('validation')
+  );
+});
 
+test('parametric risk keeps tiny but representable portfolio volatility', () => {
+  const { decomposition } = factorRisk.positionRiskReport({
+    position_ids: ['A'],
+    confidence: 0.95,
+    source: { kind: 'parametric', weights: [1e-200], covariance: [[1]] },
+  });
+  assert.ok(Math.abs(decomposition.portfolio_var / 1e-200 + 1.6448536269514722) < 1e-12);
+  assert.ok(Math.abs(decomposition.var_contributions[0].relative_var - 1) < 1e-12);
+});
+
+test('factor handles and helpers follow the Rust accessors', () => {
   const model = factorCredit.CreditFactorModel.fromJson(
     repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json')
   );
@@ -417,27 +509,43 @@ test('factor handles and helpers follow the Rust accessors', () => {
   assert.deepEqual(model.covariance, model.config.covariance);
   assert.equal(typeof model.diagnostics, 'object');
   assert.equal(typeof model.staticCorrelation, 'object');
-  // The horizon descriptor feeds the forecast methods, and a forecast
-  // configuration validates through the free function.
+  const invalidModel = JSON.parse(model.toJson());
+  invalidModel.config.matching.credit_hierarchical.horizon_years = 0.25;
+  assert.throws(() => factorCredit.CreditFactorModel.fromJson(JSON.stringify(invalidModel)));
   const forecast = new factorCredit.FactorCovarianceForecast(model);
-  const covariance = forecast.covarianceAt(factorCredit.VolHorizon.oneStep().toString());
+  const covariance = forecast.covarianceAt(1);
   assert.deepEqual(covariance.factor_ids, model.factorIds());
-  // A horizon handle is read through its public `toString()` and stays
-  // usable; the descriptor's JSON object form is accepted as well.
-  const twoSteps = factorCredit.VolHorizon.nSteps(2);
-  const viaHandle = forecast.covarianceAt(twoSteps);
-  assert.deepEqual(forecast.covarianceAt(twoSteps), viaHandle);
-  assert.equal(twoSteps.n, 2);
-  assert.deepEqual(forecast.covarianceAt('{"n_steps": 2}'), viaHandle);
-  assert.deepEqual(forecast.covarianceAt({ n_steps: 2 }), viaHandle);
-  assert.throws(() => forecast.covarianceAt({ n_steps: 'two' }), kind('validation'));
-  // A unit `RiskMeasure` variant is its bare wire label; the quoted JSON text
-  // of the same label is equivalent.
-  const oneStep = factorCredit.VolHorizon.oneStep().toString();
-  const atVolatility = forecast.factorModelAt(oneStep, 'volatility');
+  const issuer = model.issuerIds()[0];
+  for (const years of [0, 10 / 252, 0.25, 2]) {
+    const config = forecast.factorModelAt(years, 'variance');
+    assert.equal(config.matching.credit_hierarchical.horizon_years, years);
+    assert.deepEqual(
+      config.covariance.data,
+      covariance.data.map((v) => v * years)
+    );
+    assert.equal(forecast.idiosyncraticVol(issuer, years), 0);
+  }
+  for (const invalid of [
+    true,
+    'one_step',
+    '{"years": 1}',
+    { years: 1 },
+    ['one_step'],
+    { toString: () => 'one_step' },
+  ]) {
+    assert.throws(() => forecast.covarianceAt(invalid), invalidType);
+    assert.throws(() => forecast.idiosyncraticVol(issuer, invalid), invalidType);
+    assert.throws(() => forecast.factorModelAt(invalid, 'variance'), invalidType);
+  }
+  for (const invalid of [-1, NaN, Infinity, -Infinity]) {
+    assert.throws(() => forecast.covarianceAt(invalid), kind('validation'));
+    assert.throws(() => forecast.idiosyncraticVol(issuer, invalid), kind('validation'));
+    assert.throws(() => forecast.factorModelAt(invalid, 'variance'), kind('validation'));
+  }
+  const atVolatility = forecast.factorModelAt(1, 'volatility');
   assert.equal(atVolatility.risk_measure, 'volatility');
-  assert.deepEqual(atVolatility, forecast.factorModelAt(oneStep, '"volatility"'));
-  assert.throws(() => forecast.factorModelAt(oneStep, 'nope'), kind('validation'));
+  assert.deepEqual(atVolatility, forecast.factorModelAt(1, '"volatility"'));
+  assert.throws(() => forecast.factorModelAt(1, 'nope'), kind('validation'));
   const firstFactor = model.factorIds()[0];
   assert.equal(
     models.factor.factorVariance(covariance, firstFactor),
@@ -462,6 +570,7 @@ test('factor handles and helpers follow the Rust accessors', () => {
 
   const { decomposition } = factorRisk.positionRiskReport({
     position_ids: ['A', 'B'],
+    confidence: 0.95,
     source: {
       kind: 'parametric',
       weights: [1, 2],
@@ -476,12 +585,9 @@ test('factor handles and helpers follow the Rust accessors', () => {
     () => factorRisk.buildStressAttribution(['A', 'B'], [[1, 2, 3]], 0.9),
     kind('validation')
   );
-  // An omitted confidence is the Rust historical 95% preset.
   const pnls = [Array.from({ length: 40 }, (_, i) => Math.sin(i))];
-  assert.deepEqual(
-    factorRisk.buildStressAttribution(['A'], pnls),
-    factorRisk.buildStressAttribution(['A'], pnls, 0.95)
-  );
+  assert.throws(() => factorRisk.buildStressAttribution(['A'], pnls));
+  assert.equal(factorRisk.buildStressAttribution(['A'], pnls, 0.95).tail_mass, 2);
 });
 
 test('liquidity models validate their inputs', () => {
@@ -496,6 +602,45 @@ test('liquidity models validate their inputs', () => {
   assert.equal(new liquidity.KyleLambdaModel(2e-7).lambda, 2e-7);
 });
 
+test('GBM retains integrated variance and Asian fixing levels', () => {
+  const european = new monteCarlo.EuropeanPricer(512, '42', false);
+  const grid = { type: 'uniform', expiry: 1, num_steps: 1 };
+  const base = {
+    spot: 100,
+    strike: 100,
+    rate: 0,
+    dividend_yield: 0,
+    volatility: 1,
+    time_to_expiry: 1,
+    option_type: 'call',
+  };
+  const ordinary = european.priceGbm(base, grid);
+  const short = european.priceGbm(
+    { ...base, volatility: 1e155, time_to_expiry: 1e-310 },
+    { ...grid, expiry: 1e-310 }
+  );
+  assert.ok(Math.abs(Number(ordinary.mean.amount) - Number(short.mean.amount)) < 1e-10);
+  const asian = new monteCarlo.PathDependentPricer(2, 42, false, false);
+  const flat = { ...base, volatility: 0, spot: 1e16, strike: 1e16 };
+  const fixed = asian.priceAsian(flat, {
+    time_grid: grid,
+    averaging: 'geometric',
+    history: [1e16],
+    fixings: [{ step: 1, multiplier: 1 }],
+  });
+  assert.equal(Number(fixed.mean.amount), 0);
+  const observed = asian.priceAsian(
+    { ...base, strike: 0.2 },
+    {
+      time_grid: grid,
+      averaging: 'arithmetic',
+      history: [1e16, 1, -1e16],
+      fixings: [],
+    }
+  );
+  assert.ok(Math.abs(Number(observed.mean.amount) - (1 / 3 - 0.2)) < 1e-15);
+});
+
 test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const european = new monteCarlo.EuropeanPricer();
   assert.ok(european.numPaths > 0);
@@ -504,8 +649,8 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   const explicit = new monteCarlo.EuropeanPricer(500, '7', false);
   assert.equal(explicit.numPaths, 500);
   assert.equal(explicit.seed, '7');
-  // The default currency and step count come from the registry too.
-  const call = explicit.priceGbm({
+  const grid = { type: 'times', times: [0, 1] };
+  const market = {
     spot: 100,
     strike: 100,
     rate: 0.05,
@@ -513,42 +658,17 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     volatility: 0.2,
     time_to_expiry: 1,
     option_type: 'call',
-  });
+  };
+  const call = explicit.priceGbm(market, grid);
   assert.equal(typeof call.mean.currency, 'string');
   assert.equal(call.num_paths, 500);
-  assert.equal(
-    explicit.priceGbm(
-      {
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        volatility: 0.2,
-        time_to_expiry: 1,
-        option_type: 'call',
-      },
-      undefined,
-      'EUR'
-    ).mean.currency,
-    'EUR'
-  );
+  assert.equal(explicit.priceGbm(market, grid, 'EUR').mean.currency, 'EUR');
   assert.throws(() => new monteCarlo.EuropeanPricer(0), kind('validation'));
   assert.throws(() => new monteCarlo.EuropeanPricer('100'), invalidType);
+  assert.throws(() => explicit.priceGbm(market, grid, 'ZZZZ'), kind('validation'));
+  assert.throws(() => explicit.priceGbm(market), invalidType);
   assert.throws(
-    () =>
-      explicit.priceGbm(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          volatility: 0.2,
-          time_to_expiry: 1,
-          option_type: 'call',
-        },
-        4,
-        'ZZZZ'
-      ),
+    () => explicit.priceGbm(market, { type: 'times', times: [0, 2] }),
     kind('validation')
   );
 
@@ -556,9 +676,12 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(asian.antithetic, true);
   assert.equal(asian.numPaths, 500);
   assert.equal(asian.seed, '7');
-  assert.equal(typeof asian.useSobol, 'boolean');
-  assert.equal(typeof asian.useBrownianBridge, 'boolean');
+  assert.equal(asian.sobol, null);
   assert.equal(asian.useParallel, false);
+  assert.throws(
+    () => new monteCarlo.PathDependentPricer(500, 7, false, false, {}),
+    kind('validation')
+  );
 
   const lrmPricer = new monteCarlo.PathDependentPricer(20000, 7, false);
   const gbm = {
@@ -570,64 +693,111 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const greeks = lrmPricer.priceWithLrmGreeks(gbm, 12);
+  const settings = {
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 12 },
+    averaging: 'arithmetic',
+    fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })),
+    history: [],
+  };
+  const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings);
   assert.deepEqual(Object.keys(greeks).sort(), ['delta', 'price', 'vega']);
-  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, 12).mean.amount);
+  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).mean.amount);
   assert.equal(greeks.delta.num_paths, 20000);
   const bumpDelta =
-    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, 12).mean.amount -
-      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, 12).mean.amount) /
+    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, settings).mean.amount -
+      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, settings).mean.amount) /
     1.0;
   assert.ok(Math.abs(greeks.delta.mean - bumpDelta) < 5 * greeks.delta.stderr);
   assert.ok(greeks.vega.stderr > 0);
   assert.deepEqual(JSON.parse(JSON.stringify(greeks)), greeks);
   assert.equal(
-    lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: 'put' }, 12, 'EUR').price.mean.currency,
+    lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: 'put' }, settings, 'EUR').price.mean
+      .currency,
     'EUR'
   );
-  // The default step count keeps a default pricer under the path-capture cap.
-  assert.equal(
-    new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm).price.num_paths,
-    100000
-  );
+  const streamed = new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm, {
+    ...settings,
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
+  });
+  assert.equal(streamed.price.num_paths, 100000);
   assert.throws(
-    () => new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm, 252),
-    (e) => kind('validation')(e) && /must not exceed 4000000/.test(e.message)
-  );
-  assert.throws(
-    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, 12),
+    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, settings),
     kind('validation')
   );
-  assert.throws(() => lrmPricer.priceWithLrmGreeks(gbm, 1.5), invalidType);
-  assert.throws(() => lrmPricer.priceWithLrmGreeks({ ...gbm, spot: 0 }, 12), kind('validation'));
-  assert.throws(() => asian.priceWithLrmGreeks(gbm, 12), kind('validation'));
+  const invalid = { ...gbm, strike: -1 };
+  assert.throws(() => explicit.priceGbm(invalid, grid), kind('validation'));
+  for (const method of ['priceAsian', 'priceWithLrmGreeks']) {
+    assert.throws(() => asian[method](invalid, settings), kind('validation'));
+    assert.throws(() => asian[method](gbm, { time_grid: grid }), kind('validation'));
+    assert.throws(() => asian[method](gbm, 12), invalidType);
+  }
+  assert.throws(
+    () => new monteCarlo.EuropeanPricer(10_000_001).priceGbm(gbm, grid),
+    kind('validation')
+  );
+  assert.throws(
+    () => explicit.priceGbm(gbm, { type: 'uniform', expiry: 1, num_steps: 1_000_000_000 }),
+    kind('validation')
+  );
+  const fixed = { ...gbm, rate: 0, dividend_yield: 0, volatility: 0, strike: 90 };
+  const schedule = {
+    time_grid: { type: 'times', times: [0, 0.2, 0.9, 1] },
+    averaging: 'geometric',
+    fixings: [
+      { step: 2, multiplier: 1 },
+      { step: 2, multiplier: 2 },
+    ],
+    history: [80],
+  };
+  assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).mean.amount) - 10) < 1e-10);
+  const known = Math.cbrt(100 * 200 * 80) - 90;
+  assert.ok(Math.abs(Number(asian.priceAsian(fixed, schedule).mean.amount) - known) < 1e-10);
+  assert.throws(() => asian.priceWithLrmGreeks(fixed, schedule), kind('validation'));
+  const paired = asian.priceWithLrmGreeks(gbm, schedule);
+  assert.equal(paired.price.num_paths, 500);
+  assert.equal(paired.price.num_simulated_paths, 1000);
+  assert.ok(
+    Math.abs(
+      Number(paired.price.mean.amount) - Number(asian.priceAsian(gbm, schedule).mean.amount)
+    ) < 1e-12
+  );
 
-  const lsmc = new monteCarlo.LsmcPricer(500, 7, false, 10, 'polynomial', 3, false);
-  assert.equal(lsmc.basis, 'polynomial');
+  const controls = {
+    time_grid: { type: 'uniform', expiry: 1.0, num_steps: 10 },
+    exercise_at_start: true,
+    training_paths: 500,
+    num_paths: 500,
+    seed: '7',
+    antithetic: false,
+    use_parallel: false,
+    basis_degree: 3,
+    rank_tolerance: 1e-10,
+    max_iterations: 100,
+    currency: 'USD',
+  };
+  const lsmc = new monteCarlo.LsmcPricer(controls);
+  assert.equal(lsmc.trainingPaths, 500);
   assert.equal(lsmc.basisDegree, 3);
   assert.equal(lsmc.numPaths, 500);
   assert.equal(lsmc.seed, '7');
   assert.equal(lsmc.antithetic, false);
   assert.equal(lsmc.useParallel, false);
-  assert.throws(() => new monteCarlo.LsmcPricer(500, 7, false, 10, 'nope'), kind('validation'));
   assert.throws(
-    () =>
-      lsmc.priceAmerican(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          volatility: 0.2,
-          time_to_expiry: 1,
-          option_type: 'put',
-        },
-        undefined,
-        undefined,
-        'nope'
-      ),
+    () => new monteCarlo.LsmcPricer({ ...controls, basis_degree: 5 }),
     kind('validation')
   );
+  assert.throws(() => new monteCarlo.LsmcPricer({ ...controls, basis: 'laguerre' }));
+  assert.throws(() => lsmc.priceAmericanUnbiased(gbm, 499), kind('validation'));
+  const held = lsmc.priceAmerican(gbm);
+  assert.equal(held.pricing_start, '500');
+  assert.equal(held.training_groups, 500);
+  assert.deepEqual(held, lsmc.priceAmericanUnbiased(gbm, '500'));
+  const tied = lsmc.priceAmerican(fixed);
+  assert.equal(tied.deterministic_step, 10);
+  assert.equal(tied.exercised_at_start, false);
+  assert.equal(tied.training_groups, 0);
+  assert.equal(tied.estimate.num_paths, 0);
+  assert.equal(tied.estimate.stderr, null);
   const spec = {
     process: { type: 'gbm', r: 0.05, q: 0, sigma: 0.2 },
     initial_state: [100],
@@ -643,6 +813,24 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.deepEqual(monteCarlo.simulatePaths(JSON.stringify(spec)), paths);
   assert.throws(() => monteCarlo.simulatePaths(42), invalidType);
   assert.throws(() => monteCarlo.simulatePaths({ ...spec, paths: 3 }), kind('validation'));
+  const params = { r: 0.05, q: 0, sigma: 0.2 };
+  assert.throws(
+    () =>
+      monteCarlo.simulatePaths({
+        ...spec,
+        process: { type: 'gbm_with_dividends', params, dividends: [[0, { cash: 1 }]] },
+      }),
+    kind('validation')
+  );
+  assert.throws(
+    () =>
+      monteCarlo.simulatePaths({
+        ...spec,
+        process: { type: 'multi_gbm', assets: [params, params] },
+        initial_state: [100, 0],
+      }),
+    kind('validation')
+  );
   assert.throws(
     () =>
       monteCarlo.simulatePaths({
@@ -653,23 +841,74 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
       }),
     kind('validation')
   );
+
+  const zero = explicit.priceGbm({ ...market, spot: 1, volatility: 0 }, grid);
+  assert.equal(monteCarlo.relativeStderr(zero), null);
+  assert.equal(zero.sampling.type, 'independent');
+  assert.equal(zero.stderr, 0);
+  assert.deepEqual(zero.ci_95, [zero.mean, zero.mean]);
+  const tiny = explicit.priceGbm({ ...market, spot: 1e-11, strike: 1e-11 }, grid);
+  assert.equal(monteCarlo.relativeStderr(tiny), tiny.stderr / Math.abs(Number(tiny.mean.amount)));
+  assert.throws(() => monteCarlo.relativeStderr({ ...tiny, std_dev: 0 }), kind('validation'));
+  const profile = {
+    seed: '18446744073709551615',
+    replicates: 3,
+    points_per_replicate: 4,
+    construction: 'brownian_bridge',
+  };
+  const qmc = new monteCarlo.PathDependentPricer(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    profile
+  );
+  assert.deepEqual(qmc.sobol, profile);
+  const price = qmc.priceAsian(gbm, settings);
+  assert.equal(price.num_paths, 3);
+  assert.equal(price.num_simulated_paths, 12);
+  assert.equal(price.sampling.type, 'sobol');
+  assert.deepEqual(price.sampling.profile, profile);
+  assert.ok(price.sampling.replicate_std_dev > 0);
+  assert.equal(price.sampling.use_parallel, false);
+  assert.equal(price.sampling.times.length, 13);
+  assert.equal(price.stderr, null);
+  assert.equal(price.ci_95, null);
+  assert.equal(monteCarlo.relativeStderr(price), null);
   assert.throws(
-    () =>
-      monteCarlo.finiteDiffDelta({
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        volatility: 0.2,
-        time_to_expiry: 1,
-        option_type: true,
-      }),
+    () => monteCarlo.relativeStderr({ ...price, median: 3, percentile_75: 2 }),
     kind('validation')
   );
-  assert.equal(
-    monteCarlo.relativeStderr({ ...call, mean: { ...call.mean, amount: '0' } }),
-    Infinity
+  assert.throws(() => monteCarlo.relativeStderr({ ...price, stderr: 0 }), kind('validation'));
+  assert.throws(
+    () => new monteCarlo.PathDependentPricer(17, undefined, false, false, profile),
+    kind('validation')
   );
+  assert.throws(() => qmc.priceWithLrmGreeks(gbm, settings), kind('validation'));
+  for (const bad of [{ replicates: 17 }, { points_per_replicate: 3 }, { seed: 0 }]) {
+    const invalid = { ...profile, ...bad };
+    assert.throws(
+      () => new monteCarlo.PathDependentPricer(undefined, undefined, undefined, undefined, invalid),
+      kind('validation')
+    );
+  }
+});
+
+test('Hull White restores scale only on the requested output', () => {
+  for (const sigma of [1e-200, 1e200]) {
+    const params = hullWhite.HullWhiteParams.piecewise(0, [0, 0.5], [sigma, sigma]);
+    assert.throws(() => params.stateVariance(1), kind('computation'));
+    assert.ok(Math.abs(params.bondVol(0, 1, 2) / sigma - 1) < 1e-13);
+    assert.ok(Math.abs(hullWhite.hwBondVol(0, sigma, 0, 1, 2) / sigma - 1) < 1e-13);
+    params.free();
+  }
+  const model = new hullWhite.HullWhiteParams(1, 1e150);
+  assert.ok(Math.abs(model.stateCovariance(1, 801) / 1.5857408692258134e-48 - 1) < 2e-13);
+  model.free();
+  assert.equal(hullWhite.hw1fZcbOptionPrice(0.9, 0.81, 0.9, 0, true), 1.3322676295501878e-17);
+  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(-0.03, 0, 0, 1), kind('validation'));
+  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(0, -1, 1, 1), kind('validation'));
+  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(0, 0, 1, 0), kind('validation'));
 });
 
 test('rates handles expose their accessors and reject bad input', () => {
@@ -685,6 +924,28 @@ test('rates handles expose their accessors and reject bad input', () => {
     () => hullWhite.HullWhiteParams.piecewise(0.05, [0], [0.01, 0.02]),
     kind('validation')
   );
+  const short = hullWhite.hwBondVol(1e-10, 0.01, 0, 1e-7, 1.0000001);
+  assert.ok(Math.abs(short - 3.16227766e-6) < 1e-15);
+  assert.throws(() => hullWhite.hwBondVol(0, 0.01, 1, 0.5, 2), kind('validation'));
+  assert.equal(hullWhite.hwBondVol(Number.MIN_VALUE, 1, 0, 1, 2.5), 1.5);
+  const extreme = new hullWhite.HullWhiteParams(0, 30);
+  const flat = new core.DiscountCurve({
+    id: 'USD-FLAT',
+    baseDate: '2025-01-15',
+    knots: [0, 1, 3, 1],
+    interp: 'log_linear',
+    extrapolation: 'extend',
+    dayCount: 'act_365f',
+  });
+  assert.equal(hullWhite.hw1fCapFloorPrice(extreme, [[1, 1, 2, 3, 1]], 0, false, flat, flat), 1);
+  const fixed = new hullWhite.HullWhiteParams(0, 0);
+  assert.throws(
+    () => hullWhite.hw1fCapFloorPrice(fixed, [[1, 1, 2, 2, 1e-200]], 1e-200, false, flat, flat),
+    kind('computation')
+  );
+  fixed.free();
+  extreme.free();
+  flat.free();
   // Both curve roles are explicit; the same handle gives single-curve pricing.
   const curve = new core.DiscountCurve({
     id: 'USD-OIS',
@@ -737,6 +998,8 @@ test('rates handles expose their accessors and reject bad input', () => {
     kind('validation')
   );
   assert.throws(() => hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, 1), invalidType);
+  assert.ok(hullWhite.hw1fZcbOptionPrice(1, 1, 1, 1e-16, true) > 0);
+  assert.throws(() => hullWhite.hw1fZcbOptionPrice(1, 1, 1, -1, false), kind('validation'));
 
   const panel = new dtsm.YieldPanel(
     [1, 5],
@@ -763,7 +1026,8 @@ test('rates handles expose their accessors and reject bad input', () => {
   const unfitted = new dtsm.DieboldLi();
   assert.equal(unfitted.factors, undefined);
   assert.equal(unfitted.phi, undefined);
-  assert.equal(unfitted.mu, undefined);
+  assert.equal(unfitted.intercept, undefined);
+  assert.equal(unfitted.longRunMean, undefined);
   assert.equal(unfitted.qCov, undefined);
   assert.equal(unfitted.tenors.length, 0);
   assert.throws(() => unfitted.forecast(1), kind('validation'));
@@ -812,41 +1076,23 @@ test('volatility helpers take a VolSurface in its canonical wire form', () => {
     kind('validation')
   );
 
-  const strikes = [80, 90, 100, 110, 120];
-  const vols = [
-    [0.28, 0.24, 0.2, 0.21, 0.23],
-    [0.27, 0.235, 0.21, 0.215, 0.23],
-  ];
-  // An omitted tolerance is the Rust DEFAULT_ARBITRAGE_TOLERANCE (1e-10), the
-  // same default as every Rust arbitrage check.
-  assert.deepEqual(
-    volatility.checkSurfaceGrid([0.5, 1], strikes, vols, [100, 100]),
-    volatility.checkSurfaceGrid([0.5, 1], strikes, vols, [100, 100], 1e-10)
-  );
-  assert.throws(
-    () => volatility.checkButterflyGrid([0.5, 1], strikes, vols, [100, 100], -1),
-    kind('validation')
-  );
-  assert.throws(() => volatility.checkSurfaceGrid([0.5], strikes, vols, [100]), kind('validation'));
   assert.throws(
     () => volatility.sviTotalVariance({ a: 0.04, b: -1, rho: 0, m: 0, sigma: 0.2 }, 0),
     kind('validation')
   );
-  assert.equal(
-    models.bsGreeksIsValid({
-      ...models.bsGreeks({
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        volatility: 0.2,
-        time_to_expiry: 1,
-        option_type: 'call',
-      }),
-      gamma: -1,
-    }),
-    false
-  );
+  const greeks = models.bsGreeks({
+    spot: 100,
+    strike: 100,
+    rate: 0.05,
+    dividend_yield: 0,
+    volatility: 0.2,
+    time_to_expiry: 1,
+    option_type: 'call',
+  });
+  assert.equal(models.bsGreeksIsValid(greeks), true);
+  for (const field of ['gamma', 'vega', 'rho_r']) {
+    assert.throws(() => models.bsGreeksIsValid({ ...greeks, [field]: -1 }), kind('validation'));
+  }
 });
 
 test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => {
@@ -858,17 +1104,35 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
       ...options,
     });
   const flat = surface([0.2, 0.2, 0.2, 0.2, 0.2, 0.2]);
-  // Omitted config fields take the Rust `ArbitrageCheckConfig` defaults.
-  const report = volatility.checkSurface(flat, { forward_prices: [100] });
+  // Only the selected checks contribute to coverage.
+  const report = volatility.checkSurface(flat, {
+    forward_prices: [100, 100],
+    total_variance_abs_tol: 1e-10,
+  });
   assert.equal(report.status, 'passed');
   assert.equal(report.vol_surface_id, 'SPX-VOL');
   assert.deepEqual(report.violations, []);
-  assert.deepEqual(volatility.checkSurface(flat, '{"forward_prices":[100]}'), report);
+  assert.deepEqual(
+    volatility.checkSurface(flat, '{"forward_prices":[100,100],"total_variance_abs_tol":1e-10}'),
+    report
+  );
+  assert.throws(
+    () => volatility.checkSurface(flat, { forward_prices: [100, 100] }),
+    /select at least one/
+  );
+  assert.throws(
+    () => volatility.checkSurface(flat, { forward_prices: [100], total_variance_abs_tol: 0 }),
+    kind('validation')
+  );
+  assert.throws(
+    () => volatility.checkSurface(flat, { forward_prices: [100, 100], total_variance_abs_tol: -1 }),
+    kind('validation')
+  );
 
   const spiked = surface([0.2, 0.6, 0.2, 0.2, 0.6, 0.2]);
   const butterfly = volatility.checkSurface(spiked, {
-    forward_prices: [100],
-    check_calendar_spread: false,
+    forward_prices: [100, 100],
+    check_butterfly: true,
     check_local_vol_density: false,
   });
   assert.equal(butterfly.status, 'failed');
@@ -882,7 +1146,8 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
     });
     return volatility.checkSurface(quotes, {
       forward_prices: [100],
-      check_call_price_spreads: true,
+      price_abs_tol: 1e-10,
+      total_variance_abs_tol: 1e-10,
     });
   };
   assert.equal(sparse(0.1).status, 'incomplete');
@@ -891,14 +1156,37 @@ test('checkSurface runs the Rust arbitrage suite on a VolSurface handle', () => 
   assert.equal(failed.counts_by_type.vertical_spread, 1);
   assert.ok(failed.coverage.some((c) => c.status === 'incomplete'));
 
+  const wide = new core.VolSurface('BLACK', [1], [1, 1e16], [0, 0], {
+    secondaryAxis: 'strike',
+    quoteType: 'black_lognormal',
+    interpolationMode: 'vol',
+  });
+  const exact = volatility.checkSurface(wide, { forward_prices: [1e16], price_abs_tol: 0.5 });
+  assert.equal(exact.counts_by_type.vertical_spread, 1);
+  assert.equal(exact.counts_by_type.butterfly, 1);
+  assert.equal(exact.coverage[0].evaluated, 5);
+  wide.free();
+  const limit = Number.MAX_VALUE;
+  const signed = new core.VolSurface('NORMAL', [1], [-limit, limit], [0.125, 0.625], {
+    secondaryAxis: 'strike',
+    quoteType: 'normal',
+    interpolationMode: 'vol',
+  });
+  assert.equal(volatility.getSurfaceVol(signed, 1, limit / 2), 0.5);
+  signed.free();
+
   assert.throws(() => volatility.checkSurface(flat, {}), kind('validation'));
   assert.throws(
-    () => volatility.checkSurface(flat, { forward_prices: [100], forwards: [100] }),
+    () => volatility.checkSurface(flat, { forward_prices: [100, 100], forwards: [100] }),
     kind('validation')
   );
   const normal = surface([0.01, 0.01, 0.01, 0.01, 0.01, 0.01], { quoteType: 'normal' });
   assert.throws(
-    () => volatility.checkSurface(normal, { forward_prices: [100] }),
+    () =>
+      volatility.checkSurface(normal, {
+        forward_prices: [100, 100],
+        total_variance_abs_tol: 1e-10,
+      }),
     kind('validation')
   );
 });
@@ -933,7 +1221,8 @@ test('local volatility is a plain object with free-function twins', () => {
   // A flat implied volatility is its own local volatility, under any forwards.
   const flat = volatility.localVolFromImpliedVol(
     implied(Array(4).fill(Array(5).fill(0.2))),
-    forwards
+    forwards,
+    'flat'
   );
   assert.deepEqual(Object.keys(flat).sort(), ['expiries', 'kind', 'local_vols', 'strikes']);
   assert.deepEqual(flat.expiries, [0.25, 0.5, 1.0, 2.0]);
@@ -978,18 +1267,18 @@ test('local volatility is a plain object with free-function twins', () => {
     terminal(skewCalibration, [0, 0.25, 0.5, 1, 2])
   );
   assert.throws(() => terminal(flat, [0, 2]), kind('validation'));
-  const local = volatility.localVolFromImpliedVol(skew, forwards);
+  const local = volatility.localVolFromImpliedVol(skew, forwards, 'flat');
   const value = (surface, strike) => volatility.localVolValue(surface, 1.0, strike);
   assert.ok(value(local, 90) - value(local, 110) > 0.22 - 0.19);
   assert.equal(value(local, 100), local.local_vols[2 * 5 + 2]);
   assert.deepEqual(
-    volatility.localVolFromImpliedVol(core.VolSurface.fromJson(skew.toJson()), forwards),
+    volatility.localVolFromImpliedVol(core.VolSurface.fromJson(skew.toJson()), forwards, 'flat'),
     local
   );
   assert.equal(volatility.localVolValue(JSON.stringify(local), 1.0, 100), value(local, 100));
-  const smoothed = volatility.localVolFromImpliedVolSmoothed(skew, forwards, 10.0);
+  const smoothed = volatility.localVolFromImpliedVolSmoothed(skew, forwards, 10.0, 'flat');
   assert.ok(value(smoothed, 80) - value(smoothed, 120) < value(local, 80) - value(local, 120));
-  assert.deepEqual(volatility.localVolFromImpliedVolSmoothed(skew, forwards, 0), local);
+  assert.deepEqual(volatility.localVolFromImpliedVolSmoothed(skew, forwards, 0, 'flat'), local);
 
   // Bilinear inside the grid, flat outside it.
   const grid = {
@@ -1003,15 +1292,15 @@ test('local volatility is a plain object with free-function twins', () => {
 
   const message = (pattern) => (e) => kind('validation')(e) && pattern.test(e.message);
   assert.throws(
-    () => volatility.localVolFromImpliedVol(skew, [100]),
+    () => volatility.localVolFromImpliedVol(skew, [100], 'flat'),
     message(/one forward per expiry/)
   );
   assert.throws(
-    () => volatility.localVolFromImpliedVol(skew, [100, 100, -1, 100]),
+    () => volatility.localVolFromImpliedVol(skew, [100, 100, -1, 100], 'flat'),
     message(/finite and positive/)
   );
   assert.throws(
-    () => volatility.localVolFromImpliedVolSmoothed(skew, forwards, -1),
+    () => volatility.localVolFromImpliedVolSmoothed(skew, forwards, -1, 'flat'),
     message(/sigma_strikes/)
   );
   const calendar = core.VolSurface.fromJson({
@@ -1019,22 +1308,25 @@ test('local volatility is a plain object with free-function twins', () => {
     expiries: [0.5, 1.0, 2.0],
   });
   assert.throws(
-    () => volatility.localVolFromImpliedVol(calendar, [100, 100, 100]),
+    () => volatility.localVolFromImpliedVol(calendar, [100, 100, 100], 'flat'),
     message(/calendar arbitrage/)
   );
   const normalWire = { ...impliedWire(Array(4).fill(smile)), quote_type: 'normal' };
   assert.throws(
-    () => volatility.localVolFromImpliedVol(core.VolSurface.fromJson(normalWire), forwards),
+    () => volatility.localVolFromImpliedVol(core.VolSurface.fromJson(normalWire), forwards, 'flat'),
     kind('validation')
   );
   // The surface argument is a `core.VolSurface` handle; wire objects are
   // loaded with `core.VolSurface.fromJson` first.
   assert.throws(() =>
-    volatility.localVolFromImpliedVol(impliedWire(Array(4).fill(smile)), forwards)
+    volatility.localVolFromImpliedVol(impliedWire(Array(4).fill(smile)), forwards, 'flat')
   );
-  assert.throws(() => volatility.localVolFromImpliedVol(42, forwards));
-  assert.throws(() => volatility.localVolFromImpliedVol(skew, 'forwards'), invalidType);
-  assert.throws(() => volatility.localVolFromImpliedVolSmoothed(skew, forwards, '5'), invalidType);
+  assert.throws(() => volatility.localVolFromImpliedVol(42, forwards, 'flat'));
+  assert.throws(() => volatility.localVolFromImpliedVol(skew, 'forwards', 'flat'), invalidType);
+  assert.throws(
+    () => volatility.localVolFromImpliedVolSmoothed(skew, forwards, '5', 'flat'),
+    invalidType
+  );
   assert.throws(() => volatility.localVolValue(grid, '1', 100), invalidType);
   assert.throws(
     () => volatility.localVolValue({ ...grid, local_vols: [0.1] }, 1, 100),
@@ -1108,6 +1400,15 @@ test('BS batch pricing aligns spot and strike coordinates and broadcasts a scala
     Array.from(spots, (spot) => models.bsGreeks({ ...market, spot, strike: 115 }, 360))
   );
   assert.throws(() => models.bsPriceMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
+  assert.throws(() => models.bsGreeksMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
+  for (const zero of ['time_to_expiry', 'volatility']) {
+    const boundary = { ...market, [zero]: 0 };
+    assert.deepEqual(models.bsGreeksMany(boundary, null, strikes), [null, null, null]);
+    assert.deepEqual(
+      Array.from(models.bsPriceMany(boundary, null, strikes)),
+      strikes.map((strike) => models.bsPrice({ ...boundary, strike }))
+    );
+  }
 });
 
 test('changing-forward calibrated skew reprices every discounted market call', () => {
@@ -1171,4 +1472,229 @@ test('changing-forward calibrated skew reprices every discounted market call', (
       );
     });
   });
+});
+
+test('position risk preserves unique identities, finite authoring and explicit controls', () => {
+  const matrix = models.factor.factorCovarianceMatrix(
+    ['A', 'B'],
+    [
+      [1, 0],
+      [0, 1],
+    ]
+  );
+  assert.equal(matrix.n, 2);
+  assert.deepEqual(matrix.data, [1, 0, 0, 1]);
+  assert.throws(() =>
+    models.factor.factorCovarianceMatrix(
+      ['A', 'B'],
+      [
+        [1, 2],
+        [2, 1],
+      ]
+    )
+  );
+  assert.throws(() => models.factor.factorCovarianceMatrix(['A'], [[1, 2]]));
+  const parametric = factorRisk.positionRiskSourceParametric(
+    [1, 2],
+    [
+      [1, 0],
+      [0, 1],
+    ]
+  );
+  assert.equal(parametric.compute_incremental, false);
+  const historical = factorRisk.positionRiskSourceHistorical([
+    Array(10).fill(-1),
+    Array(10).fill(-2),
+  ]);
+  const budget = factorRisk.positionRiskBudget([0.5, 0.5], 1.2);
+  for (const source of [parametric, historical]) {
+    for (const selected of [undefined, budget]) {
+      for (const ids of [
+        ['A', 'A'],
+        ['A', ''],
+        ['A', '  '],
+      ]) {
+        assert.throws(
+          () => factorRisk.positionRiskRequest(ids, source, 0.8, selected),
+          /position_id/
+        );
+        const request = { position_ids: ids, source, confidence: 0.8, budget: selected };
+        assert.throws(() => factorRisk.positionRiskReport(JSON.stringify(request)), /position_id/);
+      }
+    }
+  }
+  const request = factorRisk.positionRiskRequest(['A', 'B'], parametric, 0.95);
+  const { decomposition } = factorRisk.positionRiskReport(request);
+  decomposition.var_contributions[1].position_id = 'A';
+  assert.throws(() => factorRisk.positionComponentVar(decomposition, 'A'), /duplicate position_id/);
+  assert.throws(() => factorRisk.positionRiskReport({ ...request, budget: { targets: [1, 0] } }));
+  assert.throws(() =>
+    factorRisk.positionRiskReport({ position_ids: ['A', 'B'], source: parametric })
+  );
+  for (const invalid of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => factorRisk.positionRiskRequest(['A', 'B'], parametric, invalid));
+    assert.throws(() => factorRisk.positionRiskBudget([1, 0], invalid));
+    assert.throws(() => factorRisk.positionRiskSourceHistorical([[invalid]]));
+    assert.throws(() => factorRisk.positionRiskSourceParametric([invalid], [[1]]));
+    assert.throws(() => factorRisk.positionRiskReport({ ...request, confidence: invalid }));
+  }
+});
+
+test('stress publishes fractional weights for equal boundary losses', () => {
+  const pnl = [
+    [-6, -8, 0, -2, ...Array(246).fill(1)],
+    [-4, 0, -2, 0, ...Array(246).fill(1)],
+  ];
+  const result = factorRisk.buildStressAttribution(['A', 'B'], pnl, 0.99);
+  assert.equal(result.tail_mass, 2.5);
+  assert.equal(result.n_tail_scenarios, 4);
+  assert.deepEqual(
+    result.tail_scenarios.map((row) => row.weight),
+    [1, 1, 0.25, 0.25]
+  );
+  assert.deepEqual(
+    result.position_contributions.map((row) => row.avg_tail_pnl),
+    [-5.8, -1.8]
+  );
+  for (const scale of [1e-18, 1e307]) {
+    const { decomposition, stress } = factorRisk.positionRiskReport({
+      position_ids: ['A', 'B'],
+      confidence: 0.99,
+      source: { kind: 'historical', pnls: pnl.map((row) => row.map((x) => x * scale)) },
+    });
+    assert.ok(Math.abs(decomposition.portfolio_es / scale + 7.6) < 1e-12);
+    assert.ok(Math.abs(decomposition.var_contributions[0].relative_var - 5.8 / 7.6) < 1e-12);
+    assert.ok(Math.abs(stress.position_contributions[0].tail_loss_share - 5.8 / 7.6) < 1e-12);
+  }
+});
+
+test('SVI wide geometry keeps finite variance on both wings', () => {
+  for (const rho of [0.5, -0.5]) {
+    const params = volatility.sviParamsNew(0, 1e-308, rho, 1e308, 1e308);
+    const expected = Math.SQRT2 - rho;
+    assert.ok(Math.abs(volatility.sviTotalVariance(params, 0) - expected) < 1e-15);
+    assert.ok(Math.abs(volatility.sviImpliedVol(params, 0, 1) - Math.sqrt(expected)) < 1e-15);
+  }
+});
+
+test('checked volatility factories, irregular Dupire slope and common calendar support', () => {
+  const local = volatility.localVolSurfaceNew([1], [100], [0.25]);
+  assert.equal(local.kind, 'explicit');
+  assert.equal(volatility.localVolValue(local, 1, 100), 0.25);
+  assert.throws(() => volatility.localVolSurfaceNew([1], [100], []));
+  const params = volatility.sviParamsNew(0.04, 0, 0, 0, 0.1);
+  assert.equal(volatility.sviTotalVariance(params, 0), 0.04);
+  assert.throws(() => volatility.sviParamsNew(-1e-15, 0, 0, 0, 0.1));
+  assert.throws(() => volatility.sviParamsNew(0.04, 2, 0, 0, 0.1));
+  const narrow = volatility.sviParamsNew(0.04, 0.1, 0, 0, 1e-200);
+  assert.ok(Math.abs(volatility.sviDurrlemanG(narrow, 0) / 5e198 - 1) < 1e-14);
+  const grid = (expiries, vols) =>
+    new core.VolSurface('GRID', expiries, [80, 100, 120], vols, {
+      secondaryAxis: 'strike',
+      quoteType: 'black_lognormal',
+      interpolationMode: 'vol',
+    });
+  const irregular = grid(
+    [1, 2, 5],
+    [1, 2, 5].flatMap((t) => Array(3).fill(Math.sqrt(t * 0.01)))
+  );
+  const dupire = volatility.localVolFromImpliedVol(irregular, [100, 100, 100], 'strict');
+  assert.ok(Math.abs(volatility.localVolValue(dupire, 2, 100) - 0.2) < 1e-12);
+  const times = [1, 2, 2.1, 5];
+  const dip = grid(
+    times,
+    [0.02, 0.04, 0.039, 0.09].flatMap((w, i) => Array(3).fill(Math.sqrt(w / times[i])))
+  );
+  const forwards = Array(4).fill(100);
+  assert.throws(
+    () => volatility.localVolFromImpliedVol(dip, forwards, 'strict'),
+    /expiry 2, strike 80/
+  );
+  const report = volatility.checkSurface(dip, {
+    forward_prices: forwards,
+    check_local_vol_density: true,
+  });
+  assert.equal(report.status, 'failed');
+  dip.free();
+  const surface = grid([1, 2], [0.2, 0.2, 0.2, 0.3, 0.1, 0.3]);
+  for (const [later, status] of [
+    [110, 'failed'],
+    [150, 'incomplete'],
+    [200, 'incomplete'],
+  ]) {
+    const report = volatility.checkSurface(surface, {
+      forward_prices: [100, later],
+      total_variance_abs_tol: 0,
+    });
+    assert.equal(report.status, status);
+  }
+  irregular.free();
+  surface.free();
+});
+
+test('paired spot Greeks retain represented nodes and complete group inference', () => {
+  const { monteCarlo } = models;
+  const spec = {
+    spot: 2 ** 52,
+    strike: 1,
+    rate: 0,
+    dividend_yield: 0,
+    volatility: 0,
+    time_to_expiry: 1,
+    option_type: 'call',
+    currency: 'EUR',
+    seed: '18446744073709551615',
+    num_paths: 3,
+    antithetic: true,
+    use_parallel: false,
+    bump_fraction: 5 * 2 ** -55,
+  };
+  const delta = monteCarlo.finiteDiffDelta(spec);
+  const gamma = monteCarlo.finiteDiffGamma(JSON.stringify(spec));
+  assert.deepEqual(delta.grid, [0, 1]);
+  assert.deepEqual([delta.down_width, delta.up_width], [0.5, 1]);
+  assert.deepEqual(delta.ci_95, [1, 1]);
+  assert.deepEqual(gamma.ci_95, [0, 0]);
+  assert.deepEqual([delta.currency, delta.seed], ['EUR', spec.seed]);
+  assert.deepEqual([delta.unit, gamma.unit], ['currency_per_spot', 'currency_per_spot_squared']);
+  assert.deepEqual(
+    [delta.num_paths, delta.num_simulated_paths, delta.num_valuations, gamma.num_valuations],
+    [3, 6, 12, 18]
+  );
+  const sample = monteCarlo.finiteDiffDelta({
+    ...spec,
+    spot: 100,
+    strike: 100,
+    volatility: 0.2,
+    rate: 0.05,
+    seed: '42',
+    bump_fraction: 0.01,
+  });
+  assert.ok(sample.stderr > 0);
+  assert.ok(Math.abs((sample.mean - sample.ci_95[0]) / sample.stderr - 4.30265273) < 1e-7);
+  assert.ok(Math.abs((sample.ci_95[1] - sample.mean) / sample.stderr - 4.30265273) < 1e-7);
+  for (const invalid of [
+    { option_type: true },
+    { num_steps: 100_000_000, num_paths: 1 },
+    { num_steps: 1 },
+    { num_paths: 1 },
+    { strike: 0 },
+    { bump_fraction: 1 },
+    { spot: 1e9, bump_fraction: 1e-18 },
+    { use_parallel: true },
+  ]) {
+    assert.throws(() => monteCarlo.finiteDiffDelta({ ...spec, ...invalid }), kind('validation'));
+  }
+  for (const field of [
+    'bump_fraction',
+    'currency',
+    'num_paths',
+    'seed',
+    'use_parallel',
+    'antithetic',
+  ]) {
+    const incomplete = { ...spec };
+    delete incomplete[field];
+    assert.throws(() => monteCarlo.finiteDiffGamma(incomplete), kind('validation'));
+  }
 });

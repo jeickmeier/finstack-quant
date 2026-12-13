@@ -1440,7 +1440,7 @@ export interface CompanyMetrics {
    */
   ufcf?: number | null;
   /**
-   * Yield to worst / yield to maturity.
+   * Yield to worst or yield to maturity in percent (`5.0` means 5%).
    */
   yield_pct?: number | null;
 }
@@ -2055,7 +2055,7 @@ export interface CovenantCushionRow {
    * cure). Computed as `1 - actual / threshold` for max-leverage tests and
    * `1 - threshold / actual` for min-coverage/DSCR tests.
    */
-  ebitda_cushion_pct?: number | null;
+  ebitda_cushion_fraction?: number | null;
   /**
    * Non-negative monetary EBITDA equity cure required to satisfy the test
    * (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
@@ -3487,7 +3487,7 @@ export interface LeveragedTaxNodes {
    */
   ebt_before_nol: string;
   /**
-   * Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+   * Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_fraction`).
    */
   interest_deduction_cap: string;
   /**
@@ -3504,7 +3504,7 @@ export interface LeveragedTaxNodes {
   nol_generated: string;
   /**
    * NOL carryforward utilized against positive `ebt_before_nol`, capped by
-   * `nol_utilization_cap_pct`.
+   * `nol_utilization_cap_fraction`.
    */
   nol_utilized: string;
   /**
@@ -3533,13 +3533,13 @@ export interface LeveragedTaxSpec {
    * Maximum deductible interest as a decimal share of positive ATI
    * (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
    */
-  interest_limit_pct?: number;
+  interest_limit_fraction?: number;
   /**
    * Maximum decimal share of positive pre-NOL taxable income offsettable by
    * NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
    * must lie in `[0.0, 1.0]`).
    */
-  nol_utilization_cap_pct?: number;
+  nol_utilization_cap_fraction?: number;
   /**
    * Optional opening disallowed-interest carryforward entering the first
    * model period, in the same currency or scalar unit as `interest_expense_node`.
@@ -3597,23 +3597,24 @@ export interface MarketRateShock {
  * Parameter to vary in sensitivity analysis.
  *
  * The wire form carries `target` plus exactly one of `perturbations` (direct
- * shock values in the target's units) or `pct_range` (percentage moves of
- * `base_value`, converted on deserialization as by [`Self::with_percentages`]);
- * it always serializes `perturbations`.
+ * shock values in the target's units) or `pct_range` (relative percent moves
+ * of a single cell's nonzero `base_value`). Serialization preserves the choice
+ * so every run can check the base against the evaluated model.
  */
 export interface ParameterSpec {
   /**
-   * Base value in target units (`0.0` default for relative shifts and curve bumps).
+   * Cell level in node units. Required, finite, nonzero and checked against
+   * the evaluated cell for `pct_range`. Defaults to zero for direct shocks.
    */
   base_value?: number;
   /**
-   * Percentage moves of `base_value` (`10.0` is a 10% increase), each
-   * converted as `base_value * (1 + pct / 100)`; give exactly one of
-   * `perturbations` and `pct_range`.
+   * Single-cell relative moves (`10.0` is a 10% increase), each converted
+   * as `base_value * (1 + pct / 100)`. Mutually exclusive with `perturbations`.
    */
   pct_range?: number[] | null;
   /**
-   * Direct shock values applied to `target`; give exactly one of
+   * Absolute cell levels, forecast shifts in the selected mode's units,
+   * or parallel curve shifts in basis points. Give exactly one of
    * `perturbations` and `pct_range`.
    */
   perturbations?: number[] | null;
@@ -3790,7 +3791,7 @@ export interface RentRollOutputNodes {
  */
 export interface RecoveryCaseResult {
   /**
-   * Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+   * Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
    */
   admin_costs: _common.Money;
   /**
@@ -3830,7 +3831,7 @@ export interface RecoveryCaseResult {
    * Aggregate debt recovery fraction (`total_recovered / total_claims`);
    * `None` when `total_claims == 0`.
    */
-  total_recovery_pct?: number | null;
+  total_recovery_fraction?: number | null;
   /**
    * Per-tranche recoveries in seniority and declaration order.
    */
@@ -3887,7 +3888,7 @@ export interface TrancheRecovery {
   /**
    * `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
    */
-  recovery_pct?: number | null;
+  recovery_fraction?: number | null;
   /**
    * Unrecovered deficiency (`claim - recovered`).
    */
@@ -4011,7 +4012,7 @@ export interface RecoveryWaterfallSpec {
    * Restructuring and professional fees as a decimal fraction of enterprise
    * value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
    */
-  admin_cost_pct?: number;
+  admin_cost_fraction?: number;
   /**
    * Non-empty list of reorganization enterprise valuation cases to evaluate.
    */
@@ -4482,21 +4483,15 @@ export interface VarianceRow {
    */
   metric: string;
   /**
-   * Percentage variance (fraction): `abs_var / baseline`.
-   *
-   * When the baseline is effectively zero this is `None` (Options
-   * serialize as JSON `null`) rather than a spurious `0.0`, which
-   * previously hid meaningful absolute deltas whenever the
-   * denominator was small. Reporting layers should interpret a
-   * `None` as "undefined / not meaningful" and fall back to the
-   * absolute variance.
-   */
-  pct_var?: number | null;
-  /**
    * Period identifier (e.g. `"2025Q1"`).
    */
   period: _common.PeriodId;
-  [k: string]: unknown;
+  /**
+   * Relative variance as a decimal fraction (`abs_var / baseline`).
+   * When the baseline is effectively zero the wire field is omitted
+   * and the corresponding table cell is null.
+   */
+  variance_fraction?: number | null;
 }
 /**
  * Evaluated results for all scenarios in a `ScenarioSet`.

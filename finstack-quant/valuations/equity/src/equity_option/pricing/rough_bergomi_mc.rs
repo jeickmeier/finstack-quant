@@ -159,7 +159,7 @@ fn build_xi0_from_surface(
     for &u in &strip {
         let atm_forward = spot * ((r - q) * u).exp();
         let sigma_u =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, u, atm_forward);
+            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, u, atm_forward)?;
         // Weight first when u rescales the square toward the representable range.
         let w = if (u > 1.0) == (sigma_u < 1.0) {
             (sigma_u * u) * sigma_u
@@ -637,7 +637,8 @@ mod variance_strip_tests {
                     .expect("variance strip");
             let vol = finstack_quant_models::volatility::get_surface_vol_clamped(
                 &surface, maturity, 100.0,
-            );
+            )
+            .expect("ATM volatility");
             let total = total_variance(&curve, &[0.25, 1.0, 1.5], maturity);
             assert!((total - vol * vol * maturity).abs() < 1e-14);
         }

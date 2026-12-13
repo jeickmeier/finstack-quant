@@ -782,12 +782,12 @@ class BaseCorrelationParams:
             `base_date` specifies base date for the calibration.
             `discount_curve_id` specifies discount curve identifier for pricing.
             `currency` specifies currency used for synthetic tranche pricing.
-            `notional` specifies notional used to price synthetic tranches during calibration. Calibration can be expressed in upfront % terms, so this is typically left as unit-notional unless you have a specific reason to change it.
+            `notional` is the positive original pool amount in the pool currency, defaulting to one. Each tranche receives this amount times its exact fractional width.
             `frequency` specifies payment frequency for synthetic tranches (e.g., quarterly).
             `day_count` specifies day count convention for synthetic tranche premium accrual.
             `business_day_convention` specifies business day convention for synthetic tranche schedule adjustments.
             `calendar_id` specifies optional calendar identifier for schedule generation and date adjustments.
-            `detachment_points` specifies expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03` for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty, every quote must match one point and every point must be quoted.
+            `detachment_points` lists expected original-pool fractions in `(0, 1)`. The fraction `0.01` selects the `1.0` percent knot. A full-pool cap cannot identify correlation. For a non-empty list, each fraction must match exactly one quote and each quote must identify a distinct knot.
             `date_regime` specifies contractual date regime of the synthetic tranches: `standard` CDS roll dates (20th of Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention frequency and stub. Required; there is no default regime.
 
         Raises

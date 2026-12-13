@@ -1,4 +1,5 @@
 use super::period_helpers::collateral_asset_rate_for_period;
+use super::pool_flow_source::period_mortality;
 use super::state::SimulationState;
 use crate::structured_credit::types::{
     AdvancingPolicy, CardPortfolioSpec, DealFees, DelinquencyModel, PoolState,
@@ -248,8 +249,8 @@ pub(super) fn calculate_pool_flows_with_rates(
     // period (`period_averaged_monthly_rate`), so this compounding recovers
     // the exact multi-month period rate rather than overstating ramp-phase
     // speeds from an end-of-period sample.
-    let global_period_smm = 1.0 - (1.0 - request.rates.smm).powf(request.months_per_period);
-    let global_period_mdr = 1.0 - (1.0 - request.rates.mdr).powf(request.months_per_period);
+    let global_period_smm = period_mortality(request.rates.smm, request.months_per_period);
+    let global_period_mdr = period_mortality(request.rates.mdr, request.months_per_period);
 
     // Pre-resolve all curves
     let mut resolved_curves = Vec::with_capacity(state.pool_state.unique_curves.len());
@@ -269,7 +270,13 @@ pub(super) fn calculate_pool_flows_with_rates(
             defaults,
             recoveries,
         }) => (Some((*defaults, *recoveries)), None),
-        Some(PeriodDefaultOutcome::PoolWidePeriodRate(rate)) => (None, Some(*rate)),
+        Some(PeriodDefaultOutcome::PoolWidePeriodRate(rate)) => {
+            finstack_quant_core::validation::validate_f64_unit_interval(
+                *rate,
+                "conditional fraction",
+            )?;
+            (None, Some(*rate))
+        }
         None => (None, None),
     };
     let mut alive_idx = 0usize;
@@ -390,11 +397,8 @@ pub(super) fn calculate_pool_flows_with_rates(
         // guard proves `alive_idx` is always in bounds here, so the claim is
         // exact and order-stable.
         let per_name_claim = per_name_outcome.map(|(mask, recoveries)| {
-            let defaulted = mask.get(alive_idx).copied().unwrap_or(false);
-            let recovery = recoveries
-                .get(alive_idx)
-                .copied()
-                .unwrap_or(request.rates.recovery_rate);
+            let defaulted = mask[alive_idx];
+            let recovery = recoveries[alive_idx];
             alive_idx += 1;
             (defaulted, recovery)
         });
@@ -414,23 +418,23 @@ pub(super) fn calculate_pool_flows_with_rates(
         //      rows under SDA/vector curves).
         //   5. Pool-wide MDR (`global_period_mdr`).
         let period_mdr = if let Some(mdr) = state.pool_state.mdr_overrides[i] {
-            1.0 - (1.0 - mdr).powf(request.months_per_period)
+            period_mortality(mdr, request.months_per_period)
         } else if let Some((defaulted, _)) = per_name_claim {
             if defaulted { 1.0 } else { 0.0 }
         } else if let Some(rate) = lhp_period_rate {
-            rate.clamp(0.0, 1.0)
+            rate
         } else if let Some(mdr) = request.asset_rates.mdr(i) {
-            1.0 - (1.0 - mdr).powf(request.months_per_period)
+            period_mortality(mdr, request.months_per_period)
         } else {
             global_period_mdr
         };
         // Card receivables charge off at the portfolio's annual rate; an
         // explicit per-asset MDR override still wins.
         let period_mdr = match (request.card, state.pool_state.mdr_overrides[i]) {
-            (Some(card), None) => {
-                1.0 - (1.0 - card.charge_off_rate.clamp(0.0, 1.0))
-                    .powf(request.months_per_period / 12.0)
-            }
+            (Some(card), None) => period_mortality(
+                card.charge_off_rate.clamp(0.0, 1.0),
+                request.months_per_period / 12.0,
+            ),
             _ => period_mdr,
         };
 
@@ -489,7 +493,7 @@ pub(super) fn calculate_pool_flows_with_rates(
             let mut performing = performing_bop;
             let months = request.months_per_period.round().max(1.0) as u32;
             let monthly_entry =
-                1.0 - (1.0 - period_mdr.clamp(0.0, 1.0)).powf(1.0 / f64::from(months));
+                period_mortality(period_mdr.clamp(0.0, 1.0), 1.0 / f64::from(months));
             let outcome = super::delinquency::roll_period(
                 buckets,
                 &mut performing,
@@ -715,16 +719,19 @@ pub(super) fn calculate_pool_flows_with_rates(
         // from the (rep-line) asset, and the contractual level payment below
         // must scale by BOTH survival fractions.
         let period_smm = if let Some(smm) = state.pool_state.smm_overrides[i] {
-            1.0 - (1.0 - smm).powf(request.months_per_period)
+            period_mortality(smm, request.months_per_period)
         } else if let Some(smm) = request.asset_rates.smm(i) {
-            1.0 - (1.0 - smm).powf(request.months_per_period)
+            period_mortality(smm, request.months_per_period)
         } else {
             global_period_smm
         };
         // Cardholder payments retire principal at the monthly payment rate;
         // the revolving period recycles them into new receivables.
         let period_smm = request.card.map_or(period_smm, |card| {
-            1.0 - (1.0 - card.monthly_payment_rate.clamp(0.0, 1.0)).powf(request.months_per_period)
+            period_mortality(
+                card.monthly_payment_rate.clamp(0.0, 1.0),
+                request.months_per_period,
+            )
         });
 
         // Level-pay loans retain their contractual payment after prepayment;

@@ -230,31 +230,9 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
     }
 }
 
-/// Zero-dispersion estimate of a value known exactly (no Monte Carlo
-/// component), reporting the path counts the configured run would have used.
-pub(crate) fn exact_estimate(
-    pv: Money,
-    num_paths: usize,
-    num_simulated_paths: usize,
-) -> MoneyEstimate {
-    MoneyEstimate {
-        mean: pv,
-        stderr: 0.0,
-        ci_95: (pv, pv),
-        num_paths,
-        num_simulated_paths,
-        std_dev: Some(0.0),
-        median: None,
-        percentile_25: None,
-        percentile_75: None,
-        min: Some(pv.amount()),
-        max: Some(pv.amount()),
-    }
-}
-
 /// Exact zero estimate of a note with no remaining cashflows.
 pub(crate) fn zero_estimate(currency: finstack_quant_core::currency::Currency) -> MoneyEstimate {
-    exact_estimate(Money::from((0_i64, currency)), 0, 0)
+    MoneyEstimate::deterministic(Money::from((0_i64, currency)))
 }
 
 /// Coupon period boundaries: `start_date` followed by every payment date.
@@ -430,18 +408,17 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
         let mut payoff = make_payoff(Arc::clone(&prepared.events), false);
         settle_deterministic(&mut payoff);
         let pv = payoff.value(spec.currency)?;
-        return Ok(exact_estimate(
-            pv,
-            config.num_paths,
-            config.simulated_path_count(),
-        ));
+        return Ok(MoneyEstimate::deterministic(pv));
     }
 
     let discount_curve = market.get_discounting(spec.discount_curve_id.as_ref())?;
     let mut event_times = prepared.event_times;
-    event_times.push(model_time(as_of, prepared.final_coupon_date));
+    let terminal_time = model_time(as_of, prepared.final_coupon_date);
+    event_times.push(terminal_time);
 
     let mc = Hw1fMcPricer {
+        terminal_time,
+        sampling_times: Vec::new(),
         model: FittedHullWhite::new(prepared.hw_params.try_into()?, discount_curve, as_of)?,
         event_times,
         config,

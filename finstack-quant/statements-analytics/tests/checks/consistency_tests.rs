@@ -38,8 +38,8 @@ fn growth_within_bounds_passes() {
 
     let check = GrowthRateConsistency {
         nodes: vec![NodeId::new("revenue")],
-        max_period_growth_pct: 0.50,
-        max_decline_pct: -0.30,
+        max_period_growth_fraction: 0.50,
+        max_decline_fraction: -0.30,
         scope: PeriodScope::AllPeriods,
     };
 
@@ -51,7 +51,7 @@ fn growth_within_bounds_passes() {
 
 #[test]
 fn growth_spike_flags_warning() {
-    // Q2 = 200, Q1 = 100 → 100% growth, exceeds max_period_growth_pct = 50%
+    // Q2 = 200, Q1 = 100 → 100% growth, exceeds max_period_growth_fraction = 50%
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q2", None).unwrap();
@@ -64,8 +64,8 @@ fn growth_spike_flags_warning() {
 
     let check = GrowthRateConsistency {
         nodes: vec![NodeId::new("revenue")],
-        max_period_growth_pct: 0.50,
-        max_decline_pct: -0.30,
+        max_period_growth_fraction: 0.50,
+        max_decline_fraction: -0.30,
         scope: PeriodScope::AllPeriods,
     };
 
@@ -78,7 +78,7 @@ fn growth_spike_flags_warning() {
 
 #[test]
 fn sharp_decline_flags_warning() {
-    // Q2 = 50, Q1 = 100 → -50% decline, exceeds max_decline_pct = -30%
+    // Q2 = 50, Q1 = 100 → -50% decline, exceeds max_decline_fraction = -30%
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q2", None).unwrap();
@@ -91,8 +91,8 @@ fn sharp_decline_flags_warning() {
 
     let check = GrowthRateConsistency {
         nodes: vec![NodeId::new("revenue")],
-        max_period_growth_pct: 0.50,
-        max_decline_pct: -0.30,
+        max_period_growth_fraction: 0.50,
+        max_decline_fraction: -0.30,
         scope: PeriodScope::AllPeriods,
     };
 

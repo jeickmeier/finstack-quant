@@ -523,7 +523,10 @@ mod tests {
             explicit.mean.amount().to_bits(),
             "default and explicit configurations must replay identical estimators"
         );
-        assert_eq!(estimate.stderr.to_bits(), explicit.stderr.to_bits());
+        assert_eq!(
+            estimate.stderr.expect("standard error").to_bits(),
+            explicit.stderr.expect("standard error").to_bits()
+        );
         assert_eq!(estimate.ci_95, explicit.ci_95);
     }
 
@@ -702,15 +705,8 @@ mod tests {
     ///
     /// # Tolerance
     ///
-    /// On the *sloped* test curve the residual is the θ(t)-bootstrap
-    /// discretization error (the monthly-grid piecewise-constant θ reprices
-    /// bonds to O(spacing²), so the σ → 0 short rate equals the curve forward
-    /// only to a few bp). The snowball coupon is path-dependent
-    /// (`prev + fixed − L`) so this residual compounds across coupons —
-    /// empirically ≲ $1k of notional. The 3,000 bound clears that yet is ~8×
-    /// below the ≈ $26k PV shift an in-arrears `[end, end+τ]` fixing produces,
-    /// so the test genuinely fails if the pricer reverts to sampling at the
-    /// period end.
+    /// The 3,000 bound is about eight times smaller than the 26,000 PV shift
+    /// from sampling the next period's forward on this sloped test curve.
     #[test]
     fn deterministic_mc_snowball_matches_discounted_coupon_formula() {
         let as_of = date(2025, Month::January, 1);
@@ -764,10 +760,10 @@ mod tests {
         .expect("high path price");
 
         assert!(
-            high.stderr < low.stderr,
+            high.stderr.expect("standard error") < low.stderr.expect("standard error"),
             "high-path stderr {} should be below low-path stderr {}",
-            high.stderr,
-            low.stderr
+            high.stderr.expect("standard error"),
+            low.stderr.expect("standard error")
         );
     }
 

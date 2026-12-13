@@ -455,8 +455,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
                     0.0,
                     None,
                 )
-                .with_principal_delta(invoice.checked_neg())
-                .with_principal_date(date)
+                .with_principal(invoice.checked_neg(), date)
                 .build()?,
             );
             if date > as_of {
@@ -473,8 +472,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(Money::new(0.0, ccy)?)
-                    .with_principal_date(date)
+                    .with_principal(Money::new(0.0, ccy)?, date)
                     .build()?,
                 );
             }

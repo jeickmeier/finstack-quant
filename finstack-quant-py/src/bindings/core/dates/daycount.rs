@@ -1,6 +1,7 @@
 //! Python bindings for day-count conventions from [`finstack_quant_core::dates`].
 
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{
     label_enum, py_getters, py_py_getters, serde_repr, typed_or_label, wire_methods,
@@ -143,7 +144,7 @@ impl PyDayCountContext {
     fn new(
         calendar_id: Option<String>,
         frequency: Option<&Bound<'_, PyAny>>,
-        bus_basis: Option<u16>,
+        #[pyo3(from_py_with = integer)] bus_basis: Option<u16>,
         coupon_period: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         end_is_termination_date: Option<bool>,
     ) -> PyResult<Self> {

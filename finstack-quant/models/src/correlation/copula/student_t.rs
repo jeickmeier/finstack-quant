@@ -1,30 +1,9 @@
 //! Student-t copula for tail dependence modeling in credit portfolio pricing.
 //!
-//! The Student-t copula addresses the "Gaussian copula killed Wall Street" critique
-//! by modeling tail dependence - the empirically observed phenomenon that joint
-//! defaults cluster in stressed markets more than Gaussian correlation predicts.
-//!
-//! # Mathematical Model (Standard Multivariate t-Copula)
-//!
-//! All entities share a common mixing variable W ~ Gamma(ν/2, ν/2):
-//! ```text
-//! M  = Z_M / √W     (systematic factor, t(ν)-distributed)
-//! εᵢ = Zᵢ  / √W     (idiosyncratic, t(ν)-distributed, same W)
-//! Aᵢ = √ρ · M + √(1-ρ) · εᵢ
-//! ```
-//!
-//! The shared W creates tail dependence: when W is small (heavy-tail event),
-//! ALL variables are simultaneously large in magnitude.
-//!
-//! # Conditional Default Probability
-//!
-//! Given the systematic factor M = m:
-//! ```text
-//! P(default | M=m) = t_{ν+1}( (c - √ρ·m) / √(1-ρ) · √((ν+1)/(ν + m²)) )
-//! ```
-//!
-//! where c = t_ν⁻¹(PD) is the default threshold and the ν+1 degrees of freedom
-//! arise from conditioning on M in the multivariate t-distribution.
+//! Every name has the same positive scale `W = χ²(ν)/ν` and common normal
+//! shock `Z`. With family quantile `c = t_ν⁻¹(PD)`, the default event is
+//! `√ρ Z + √(1−ρ) εᵢ ≤ c √W`. Conditional probabilities integrate only the
+//! independent normal residual `εᵢ`, holding both common inputs fixed.
 //!
 //! # Tail Dependence
 //!
@@ -67,21 +46,13 @@ use finstack_quant_core::math::special_functions::student_t_inv_cdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use nalgebra::{DMatrix, SymmetricEigen};
 
-/// The trait's scalar diagnostics use NaN for an invalid or unresolved CDF.
-fn t_cdf_or_nan(x: f64, nu: f64) -> f64 {
-    student_t_cdf(x, nu).unwrap_or_else(|err| {
-        tracing::error!(%err, nu, "Student-t CDF evaluation failed; propagating NaN");
-        f64::NAN
-    })
-}
-
 /// Student-t copula with configurable degrees of freedom.
 ///
 /// Captures tail dependence - the tendency for defaults to cluster
 /// during market stress more than Gaussian correlation predicts.
 ///
 /// Implements the standard multivariate t-copula (shared mixing variable)
-/// per Demarta & McNeil (2005), with proper ν+1 conditional degrees of freedom.
+/// per Demarta & McNeil (2005).
 ///
 /// # References
 ///
@@ -112,7 +83,7 @@ impl StudentTCopula {
     /// use finstack_quant_models::correlation::{Copula, StudentTCopula};
     ///
     /// let copula = StudentTCopula::new(5.0).expect("valid df");
-    /// let lambda = copula.tail_dependence(0.50);
+    /// let lambda = copula.tail_dependence(0.50).unwrap();
     ///
     /// assert!(lambda > 0.0);
     /// ```
@@ -218,122 +189,11 @@ const MIN_LAGUERRE_ORDER: usize = 10;
 const MAX_LAGUERRE_ORDER: usize = 64;
 
 impl Copula for StudentTCopula {
-    fn conditional_default_prob(
-        &self,
-        default_threshold: f64,
-        factor_realization: &[f64],
-        correlation: f64,
-    ) -> f64 {
-        // Two accepted shapes:
-        //
-        // * `[z, w]` — the canonical 2-factor realization produced by
-        //   factor quadrature (Gaussian Z plus shared mixing W). Dispatches the
-        //   exact (Z, W)-conditional so the quadrature engine prices the same
-        //   shared-W model the per-name MC samples.
-        // * `[m]` — the t-distributed systematic factor M = Z/√W with W
-        //   integrated out. This is the correct *single-name* conditional
-        //   P(default | M) (Demarta & McNeil ν+1 form), retained for scalar-Z
-        //   engines; it must NOT be used as a conditional-independence factor
-        //   for pool-loss integration.
-        //
-        // Anything else is a programmer error: fail loudly in debug, return
-        // the unconditional PD t_ν(c) in release.
-        match factor_realization {
-            [z, w] => {
-                return self.conditional_default_prob_given_systematic_and_mixing(
-                    default_threshold,
-                    *z,
-                    *w,
-                    correlation,
-                );
-            }
-            [_] => {}
-            _ => {
-                debug_assert!(
-                    false,
-                    "StudentTCopula expects [z, w] or [m], got {} factors",
-                    factor_realization.len()
-                );
-                tracing::error!(
-                    actual = factor_realization.len(),
-                    "StudentTCopula: factor length mismatch; returning unconditional PD"
-                );
-                return t_cdf_or_nan(default_threshold, self.degrees_of_freedom);
-            }
+    fn spec(&self) -> crate::correlation::CopulaSpec {
+        crate::correlation::CopulaSpec::StudentT {
+            degrees_of_freedom: self.degrees_of_freedom,
         }
-        let [m] = factor_realization else {
-            return t_cdf_or_nan(default_threshold, self.degrees_of_freedom);
-        };
-        let m = *m;
-        let nu = self.degrees_of_freedom;
-        if !correlation.is_finite() || !(0.0..=1.0).contains(&correlation) {
-            return f64::NAN;
-        }
-        if correlation >= 1.0 {
-            return f64::from(m <= default_threshold);
-        }
-
-        let sqrt_rho = correlation.sqrt();
-        let sqrt_1mr = (1.0 - correlation).sqrt();
-
-        // Standard multivariate t-copula conditional (Demarta & McNeil 2005):
-        // P(default | M=m) = t_{ν+1}( (c - √ρ·m)/√(1-ρ) · √((ν+1)/(ν+m²)) )
-        // Even at rho = 0, observing M changes the shared scale-mixture
-        // distribution. Zero linear correlation does not imply independence.
-        // Scale before subtracting so large finite M cannot overflow M² or
-        // produce the indeterminate product infinity * zero.
-        let conditional_scale = nu.sqrt().hypot(m);
-        let conditional_threshold = ((nu + 1.0).sqrt() / sqrt_1mr)
-            * (default_threshold / conditional_scale - sqrt_rho * (m / conditional_scale));
-
-        t_cdf_or_nan(conditional_threshold, nu + 1.0)
     }
-
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        default_threshold: f64,
-        systematic: f64,
-        mixing: f64,
-        correlation: f64,
-    ) -> f64 {
-        // LHP (N → ∞) limit of the per-name Student-t latent construction
-        //   Aᵢ = (√ρ·Z + √(1−ρ)·εᵢ) / √W,   default ⟺ Aᵢ ≤ c = t_ν⁻¹(PD)
-        // conditioned on the SAME (Z, W) as `latent_variable`. With εᵢ ~ N(0,1):
-        //   Aᵢ ≤ c  ⟺  √(1−ρ)·εᵢ ≤ c·√W − √ρ·Z  ⟺  εᵢ ≤ (c·√W − √ρ·Z)/√(1−ρ)
-        // so the conditional default fraction is
-        //   P(default | Z, W) = Φ( (c·√W − √ρ·Z) / √(1−ρ) ).
-        //
-        // This is NOT `conditional_default_prob`: that method conditions on
-        // the t(ν) systematic factor M = Z/√W (with W integrated out via the
-        // ν+1 scaling), whereas the per-name engine draws a Gaussian Z and an
-        // explicit shared W. Feeding Z into the M-slot is a distribution and
-        // a sigma-algebra mismatch — it biases the pool default rate low.
-        let z = systematic;
-        if !mixing.is_finite()
-            || mixing <= 0.0
-            || !correlation.is_finite()
-            || !(0.0..=1.0).contains(&correlation)
-        {
-            return f64::NAN;
-        }
-        let w = mixing;
-
-        if correlation == 0.0 {
-            // No systematic channel: Aᵢ = εᵢ/√W, so default ⟺ εᵢ ≤ c·√W.
-            return crate::gaussian::norm_cdf_or_nan(default_threshold * w.sqrt());
-        }
-        if correlation >= 1.0 {
-            return f64::from(z / w.sqrt() <= default_threshold);
-        }
-
-        let sqrt_rho = correlation.sqrt();
-        let sqrt_1mr = (1.0 - correlation).sqrt();
-
-        let conditional_threshold = (default_threshold * w.sqrt() - sqrt_rho * z) / sqrt_1mr;
-
-        crate::gaussian::norm_cdf_or_nan(conditional_threshold)
-    }
-
     fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
         // Variance-mixture representation of the multivariate t-copula:
         // every name shares W = χ²(ν)/ν. Inverse-CDF sampling from a single
@@ -350,52 +210,18 @@ impl Copula for StudentTCopula {
         Ok(mixing)
     }
 
-    fn latent_variable(
-        &self,
-        systematic: f64,
-        idiosyncratic: f64,
-        mixing: f64,
-        correlation: f64,
-    ) -> f64 {
-        // Standard multivariate t-copula latent variable (Demarta & McNeil
-        // 2005), the sampling counterpart of `conditional_default_prob`:
-        //   M  = Z_M / √W,  εᵢ = Zᵢ / √W,  Aᵢ = √ρ·M + √(1−ρ)·εᵢ
-        // The shared mixing W (drawn once per period via `sample_mixing`)
-        // induces tail dependence: a small W makes every name's |Aᵢ| large
-        // simultaneously. Default occurs when Aᵢ ≤ t_ν⁻¹(PD).
-        if !mixing.is_finite()
-            || mixing <= 0.0
-            || !correlation.is_finite()
-            || !(0.0..=1.0).contains(&correlation)
-        {
-            return f64::NAN;
-        }
-        let w = mixing;
-        let gaussian_part =
-            correlation.sqrt() * systematic + (1.0 - correlation).sqrt() * idiosyncratic;
-        gaussian_part / w.sqrt()
-    }
-
-    fn num_factors(&self) -> usize {
-        // [Z, W]: Gaussian systematic factor plus the shared mixing variable.
-        // Conditional independence across names requires conditioning on both.
-        2
-    }
-
     fn model_name(&self) -> &'static str {
         "Student-t Copula"
     }
 
-    fn tail_dependence(&self, correlation: f64) -> f64 {
-        if !correlation.is_finite() || !(0.0..=1.0).contains(&correlation) {
-            return f64::NAN;
+    fn tail_dependence(&self, correlation: f64) -> finstack_quant_core::Result<f64> {
+        finstack_quant_core::validation::validate_f64_unit_interval(correlation, "correlation")?;
+        if correlation >= 1.0 {
+            return Ok(1.0);
         }
-        let rho = correlation;
-        let nu = self.degrees_of_freedom;
-
-        // λ_L = 2 · t_{ν+1}(-√((ν+1)(1-ρ)/(1+ρ)))
-        let arg = -((nu + 1.0) * (1.0 - rho) / (1.0 + rho)).sqrt();
-        2.0 * t_cdf_or_nan(arg, nu + 1.0)
+        let df = self.degrees_of_freedom + 1.0;
+        let arg = -(df * (1.0 - correlation) / (1.0 + correlation)).sqrt();
+        Ok(2.0 * student_t_cdf(arg, df)?)
     }
 }
 
@@ -412,16 +238,6 @@ mod tests {
             assert!(StudentTCopula::mixing_quadrature(4.0, bad_order).is_err());
         }
         assert!(StudentTCopula::new(1e8_f64.next_up()).is_err());
-    }
-
-    #[test]
-    fn tail_dependence_of_nan_is_nan() {
-        assert!(
-            StudentTCopula::new(5.0)
-                .expect("valid df")
-                .tail_dependence(f64::NAN)
-                .is_nan()
-        );
     }
 
     #[test]
@@ -442,17 +258,18 @@ mod tests {
     }
 
     #[test]
-    fn latent_and_conditional_mixing_preserve_small_values_and_reject_invalid_values() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        let latent = copula.latent_variable(0.0, 1.0, 1e-20, 0.0);
-        assert!((latent / 1e10 - 1.0).abs() < 1e-12);
-        for mixing in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(copula.latent_variable(0.0, 1.0, mixing, 0.3).is_nan());
-            assert!(
-                copula
-                    .conditional_default_prob_given_systematic_and_mixing(0.0, 0.0, mixing, 0.3)
-                    .is_nan()
-            );
+    fn conditional_scale_matters_at_zero_correlation() {
+        let model = StudentTCopula::new(5.0).unwrap();
+        for w in [1e-18, 0.25, 1.0, 4.0] {
+            let prob = model
+                .spec()
+                .prepare(0.0)
+                .unwrap()
+                .condition(&[0.3, w])
+                .unwrap()
+                .conditional_probability(-1.0)
+                .unwrap();
+            assert_eq!(prob, norm_cdf(-w.sqrt()).unwrap());
         }
     }
 
@@ -476,7 +293,7 @@ mod tests {
     #[test]
     fn test_tail_dependence_positive() {
         let copula = StudentTCopula::new(5.0).expect("valid df");
-        let lambda = copula.tail_dependence(0.5);
+        let lambda = copula.tail_dependence(0.5).unwrap();
 
         assert!(lambda > 0.0, "Tail dependence should be positive");
         assert!(lambda < 1.0, "Tail dependence should be < 1");
@@ -486,9 +303,9 @@ mod tests {
     fn test_tail_dependence_increases_with_correlation() {
         let copula = StudentTCopula::new(5.0).expect("valid df");
 
-        let lambda_low = copula.tail_dependence(0.2);
-        let lambda_mid = copula.tail_dependence(0.5);
-        let lambda_high = copula.tail_dependence(0.8);
+        let lambda_low = copula.tail_dependence(0.2).unwrap();
+        let lambda_mid = copula.tail_dependence(0.5).unwrap();
+        let lambda_high = copula.tail_dependence(0.8).unwrap();
 
         assert!(
             lambda_mid > lambda_low,
@@ -505,8 +322,8 @@ mod tests {
         let copula_low_df = StudentTCopula::new(4.0).expect("valid df");
         let copula_high_df = StudentTCopula::new(20.0).expect("valid df");
 
-        let lambda_low_df = copula_low_df.tail_dependence(0.5);
-        let lambda_high_df = copula_high_df.tail_dependence(0.5);
+        let lambda_low_df = copula_low_df.tail_dependence(0.5).unwrap();
+        let lambda_high_df = copula_high_df.tail_dependence(0.5).unwrap();
 
         assert!(
             lambda_low_df > lambda_high_df,
@@ -517,76 +334,11 @@ mod tests {
     #[test]
     fn test_converges_to_gaussian_for_high_df() {
         let copula_high_df = StudentTCopula::new(100.0).expect("valid df");
-        let lambda = copula_high_df.tail_dependence(0.5);
+        let lambda = copula_high_df.tail_dependence(0.5).unwrap();
 
         assert!(
             lambda < 0.05,
             "High df should give near-zero tail dependence"
-        );
-    }
-
-    #[test]
-    fn test_conditional_prob_sensitive_to_factor() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        let threshold = student_t_inv_cdf(0.05, 5.0).expect("valid Student-t inputs");
-        let correlation = 0.3;
-
-        let prob_neg = copula.conditional_default_prob(threshold, &[-2.0], correlation);
-        let prob_zero = copula.conditional_default_prob(threshold, &[0.0], correlation);
-        let prob_pos = copula.conditional_default_prob(threshold, &[2.0], correlation);
-
-        assert!(prob_neg > prob_zero);
-        assert!(prob_pos < prob_zero);
-    }
-
-    #[test]
-    fn test_conditional_prob_uses_nu_plus_one_scaling() {
-        // Verify the conditional formula from Demarta & McNeil (2005):
-        //   P(default | M=m) = t_{ν+1}((c − √ρ·m)/√(1−ρ) · √((ν+1)/(ν+m²)))
-        // Every interior correlation uses the same exact conditional formula.
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        let nu: f64 = 5.0;
-        let rho: f64 = 0.30;
-        let sqrt_rho = rho.sqrt();
-        let sqrt_1mr = (1.0 - rho).sqrt();
-
-        for &factor in &[0.35_f64, 3.0, -2.5] {
-            let threshold: f64 = -1.25;
-            let base_arg = (threshold - sqrt_rho * factor) / sqrt_1mr;
-            let scaling = ((nu + 1.0) / (nu + factor * factor)).sqrt();
-            let expected =
-                student_t_cdf(base_arg * scaling, nu + 1.0).expect("valid Student-t inputs");
-
-            let prob = copula.conditional_default_prob(threshold, &[factor], rho);
-
-            assert!(
-                (prob - expected).abs() < 1e-12,
-                "conditional formula mismatch: factor={factor}, expected {expected}, got {prob}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_high_correlation_saturates_toward_indicator() {
-        // Regression: at ρ → 1, the copula should degenerate to
-        //   P(default | M=m) → 1{m ≤ c}
-        // because Aᵢ = M. The previous implementation dropped the 1/√(1−ρ)
-        // factor and produced an overly smooth CDF.
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        let threshold: f64 = -1.25;
-
-        // m well below threshold ⇒ default virtually certain.
-        let prob_below = copula.conditional_default_prob(threshold, &[-5.0], 1.0);
-        assert!(
-            prob_below > 0.999,
-            "ρ→1, m≪c: expected near 1, got {prob_below}"
-        );
-
-        // m well above threshold ⇒ default virtually impossible.
-        let prob_above = copula.conditional_default_prob(threshold, &[5.0], 1.0);
-        assert!(
-            prob_above < 1e-3,
-            "ρ→1, m≫c: expected near 0, got {prob_above}"
         );
     }
 
@@ -596,11 +348,10 @@ mod tests {
         for &df in &[4.0, 5.0, 10.0, 30.0] {
             let copula = StudentTCopula::new(df).expect("valid df");
             let pd = 0.05;
-            let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
             let correlation = 0.30;
 
             let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
-                Ok(copula.conditional_default_prob(threshold, z, correlation))
+                Ok(copula.conditional_default_prob(pd, z, correlation).unwrap())
             })
             .unwrap();
 
@@ -620,11 +371,10 @@ mod tests {
         let copula = StudentTCopula::new(5.0).expect("valid df");
 
         for &pd in &[0.01, 0.05, 0.10, 0.20] {
-            let threshold = student_t_inv_cdf(pd, 5.0).expect("valid Student-t inputs");
             let correlation = 0.30;
 
             let integrated_prob = oracle::student_t(copula.degrees_of_freedom, &|z| {
-                Ok(copula.conditional_default_prob(threshold, z, correlation))
+                Ok(copula.conditional_default_prob(pd, z, correlation).unwrap())
             })
             .unwrap();
 
@@ -644,7 +394,7 @@ mod tests {
 
         for (df, rho) in test_cases {
             let copula = StudentTCopula::new(df).expect("valid df");
-            let lambda = copula.tail_dependence(rho);
+            let lambda = copula.tail_dependence(rho).unwrap();
 
             assert!(
                 (0.0..=1.0).contains(&lambda),
@@ -666,7 +416,7 @@ mod tests {
         let copula_4 = StudentTCopula::new(4.0).expect("valid df");
         let copula_10 = StudentTCopula::new(10.0).expect("valid df");
         assert!(
-            copula_4.tail_dependence(0.5) > copula_10.tail_dependence(0.5),
+            copula_4.tail_dependence(0.5).unwrap() > copula_10.tail_dependence(0.5).unwrap(),
             "Lower df should give higher tail dependence"
         );
     }
@@ -756,23 +506,23 @@ mod tests {
         let gaussian = GaussianCopula::new();
         let rho = 0.30;
         let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
         let gaussian_joint = oracle::normals(1, 20, &|factors| {
             Ok(gaussian
-                .conditional_default_prob(threshold, factors, rho)
+                .conditional_default_prob(pd, factors, rho)
+                .unwrap()
                 .powi(2))
         })
         .unwrap();
         for df in [200.0, 500.0, 1000.0, 10_000.0] {
             let copula = StudentTCopula::new(df).expect("valid df");
-            let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
             let marginal = oracle::student_t(df, &|factors| {
-                Ok(copula.conditional_default_prob(threshold, factors, rho))
+                Ok(copula.conditional_default_prob(pd, factors, rho).unwrap())
             })
             .unwrap();
             let joint = oracle::student_t(df, &|factors| {
                 Ok(copula
-                    .conditional_default_prob(threshold, factors, rho)
+                    .conditional_default_prob(pd, factors, rho)
+                    .unwrap()
                     .powi(2))
             })
             .unwrap();
@@ -788,82 +538,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn conditional_and_latent_kernels_preserve_every_correlation() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
-        for rho in [0.0_f64, 0.001, 0.01, 0.010_001, 0.3, 0.99, 0.999_999, 1.0] {
-            for (threshold, z, mixing) in [(0.0_f64, 3.0_f64, 1.0_f64), (-0.7, -0.5, 0.4)] {
-                let expected = if rho == 1.0 {
-                    f64::from(z / mixing.sqrt() <= threshold)
-                } else {
-                    norm_cdf((threshold * mixing.sqrt() - rho.sqrt() * z) / (1.0 - rho).sqrt())
-                        .expect("valid Gaussian variate")
-                };
-                let actual = copula
-                    .conditional_default_prob_checked(threshold, &[z, mixing], rho)
-                    .expect("valid conditional inputs");
-                assert!((actual - expected).abs() < 1e-14, "rho={rho}");
-                if rho < 1.0 {
-                    let epsilon_at_barrier =
-                        (threshold * mixing.sqrt() - rho.sqrt() * z) / (1.0 - rho).sqrt();
-                    assert!(
-                        (copula.latent_variable(z, epsilon_at_barrier, mixing, rho) - threshold)
-                            .abs()
-                            < 1e-12
-                    );
-                }
-            }
-        }
-        assert_eq!(copula.tail_dependence(1.0), 1.0);
-        assert_eq!(copula.conditional_default_prob(0.0, &[0.05], 1.0), 0.0);
-        // At zero linear correlation, observing M still conditions shared W.
-        let expected =
-            student_t_cdf(-(6.0_f64 / 14.0).sqrt(), 6.0).expect("valid conditional t distribution");
-        assert!((copula.conditional_default_prob(-1.0, &[3.0], 0.0) - expected).abs() < 1e-14);
-    }
-
-    #[test]
-    fn test_factor_length_mismatch_contract() {
-        let df = 5.0;
-        let copula = StudentTCopula::new(df).expect("valid df");
-        let pd = 0.05;
-        let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
-        let correlation = 0.30;
-
-        let assert_contract = |factors: &[f64]| {
-            if cfg!(debug_assertions) {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    copula.conditional_default_prob(threshold, factors, correlation)
-                }));
-                assert!(
-                    outcome.is_err(),
-                    "debug builds should panic on factor length mismatch"
-                );
-            } else {
-                let result = copula.conditional_default_prob(threshold, factors, correlation);
-                assert!(
-                    (result - pd).abs() < 1e-6,
-                    "factor length mismatch should return unconditional PD ({pd}), got {result}"
-                );
-            }
-        };
-
-        // Valid shapes are [m] (single-name conditional given M) and [z, w]
-        // (quadrature realization); everything else violates the contract.
-        assert_contract(&[]);
-        assert_contract(&[0.5, 1.0, 2.0]);
-    }
-
-    /// M2.3 anchor: the semi-analytic quadrature and a per-name Monte Carlo
-    /// simulation must price the SAME shared-W t-copula. We compare the
-    /// joint default probability of two names sharing (Z, W):
-    ///
-    ///   P(A₁ ≤ c, A₂ ≤ c) = E_{Z,W}[ P(default | Z, W)² ]
-    ///
-    /// Quadrature computes the right-hand side over `[z, w]`; MC simulates pairs via `latent_variable` with a shared
-    /// (Z, W) and independent ε₁, ε₂. A 1-factor quadrature
-    /// (conditioning on M = Z/√W alone) understates this joint probability
-    /// and fails the tolerance.
+    /// Compare joint probability from two-coordinate quadrature with simulated paired events.
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn quadrature_matches_per_name_mc_joint_default_prob() {
@@ -877,7 +552,7 @@ mod tests {
         let rho = 0.30;
 
         let quad_joint = oracle::student_t(nu, &|factors| {
-            let p = copula.conditional_default_prob(threshold, factors, rho);
+            let p = copula.conditional_default_prob(pd, factors, rho).unwrap();
             Ok(p * p)
         })
         .unwrap();
@@ -890,9 +565,19 @@ mod tests {
                 .sample_mixing(rng.next_u01())
                 .expect("valid mixing draw");
             let z = rng.next_std_normal().expect("normal draw");
-            let a1 = copula.latent_variable(z, rng.next_std_normal().expect("normal draw"), w, rho);
-            let a2 = copula.latent_variable(z, rng.next_std_normal().expect("normal draw"), w, rho);
-            if a1 <= threshold && a2 <= threshold {
+            let law = copula
+                .spec()
+                .prepare(rho)
+                .unwrap()
+                .condition(&[z, w])
+                .unwrap();
+            let a1 = law
+                .event(threshold, rng.next_std_normal().unwrap())
+                .unwrap();
+            let a2 = law
+                .event(threshold, rng.next_std_normal().unwrap())
+                .unwrap();
+            if a1 && a2 {
                 joint += 1;
             }
         }
@@ -934,8 +619,15 @@ mod tests {
             let z = rng.next_std_normal().expect("normal draw");
             for _ in 0..names {
                 let eps = rng.next_std_normal().expect("normal draw");
-                let a = copula.latent_variable(z, eps, w, rho);
-                if a <= threshold {
+                if copula
+                    .spec()
+                    .prepare(rho)
+                    .unwrap()
+                    .condition(&[z, w])
+                    .unwrap()
+                    .event(threshold, eps)
+                    .unwrap()
+                {
                     defaults += 1;
                 }
             }
@@ -954,10 +646,11 @@ mod tests {
         let df = 50.0;
         let copula = StudentTCopula::new(df).expect("valid df");
         let pd = 0.05;
-        let threshold = student_t_inv_cdf(pd, df).expect("valid Student-t inputs");
         let correlation = 0.30;
 
-        let t_prob = copula.conditional_default_prob(threshold, &[0.0], correlation);
+        let t_prob = copula
+            .conditional_default_prob(pd, &[0.0, 1.0], correlation)
+            .unwrap();
 
         let gauss_threshold = standard_normal_inv_cdf(pd).expect("valid probability");
         let sqrt_rho = correlation.sqrt();
@@ -978,7 +671,6 @@ mod tests {
     fn gamma_quadrature_bias_within_5bp_at_nu_4() {
         let nu = 4.0;
         let pd = 0.05; // senior-tranche regime: 5% unconditional PD
-        let threshold = student_t_inv_cdf(pd, nu).expect("valid Student-t inputs");
         let correlation = 0.30;
 
         let copula = StudentTCopula::new(nu).expect("valid df");
@@ -987,7 +679,7 @@ mod tests {
         let integrate = |mixing_order: u8| {
             oracle::student_t_pair(nu, mixing_order, &|z| {
                 Ok((
-                    copula.conditional_default_prob(threshold, z, correlation),
+                    copula.conditional_default_prob(pd, z, correlation).unwrap(),
                     0.0,
                 ))
             })

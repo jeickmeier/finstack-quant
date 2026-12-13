@@ -17,4 +17,5 @@ pub mod range_accrual;
 mod state_check;
 pub mod vanilla;
 
+use state_check::event_due;
 pub(crate) use state_check::{model_value_amount, require_finite_state, strict_money_amount};

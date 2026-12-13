@@ -45,12 +45,12 @@
         },
         {
           "const": "calendar_spread",
-          "description": "Option value decreases with maturity at fixed strike:\nw(k, T2) < w(k, T1) for T2 > T1.",
+          "description": "Total variance decreases with maturity at fixed log-forward moneyness.\nw(k, T2) < w(k, T1) for T2 > T1.",
           "type": "string"
         },
         {
           "const": "local_vol_density",
-          "description": "Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.\nThis is the definitive no-arbitrage condition for a vol surface.",
+          "description": "Sampled Dupire density is nonpositive or the time derivative is negative.",
           "type": "string"
         }
       ]

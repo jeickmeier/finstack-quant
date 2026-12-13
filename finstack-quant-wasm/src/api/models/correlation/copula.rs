@@ -56,35 +56,37 @@ impl JsCopulaSpec {
     }
 
     /// Random Factor Loading copula with stochastic correlation.
-    /// @param loadingVol - Factor-loading volatility (standard deviation of the loading); clamped to `[0, 0.5]`, typically 0.05 to 0.20.
+    /// @param loadingVol - Factor-loading volatility (standard deviation of the loading) in `[0, 0.5]`, typically 0.05 to 0.20.
     /// @returns A `CopulaSpec` handle for deferred construction.
+    /// @throws Error - If loading volatility is outside the finite interval [0, 0.5].
     #[wasm_bindgen(js_name = randomFactorLoading)]
     pub fn random_factor_loading(
         #[wasm_bindgen(js_name = "loadingVol", unchecked_param_type = "number")]
         loading_vol: JsValue,
     ) -> Result<Self, JsValue> {
         let loading_vol = js_f64(&loading_vol, "loadingVol")?;
-        Ok(Self {
-            inner: CopulaSpec::random_factor_loading(loading_vol),
-        })
+        CopulaSpec::random_factor_loading(loading_vol)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
-    /// Global-plus-sector two-factor Gaussian copula.
-    /// @returns A `CopulaSpec` handle for deferred construction.
-    #[wasm_bindgen(js_name = multiFactor)]
-    pub fn multi_factor() -> Self {
-        Self {
-            inner: CopulaSpec::multi_factor(),
-        }
+    /// Global-plus-sector Gaussian pair with explicit shared variance allocation.
+    /// @param sectorShare - Fraction of common variance allocated to the sector in [0, 1].
+    /// @returns A validated specification for deferred construction.
+    /// @throws Error - If the share is nonfinite or outside [0, 1].
+    #[wasm_bindgen(js_name = twoFactorGaussian)]
+    pub fn two_factor_gaussian(
+        #[wasm_bindgen(js_name = "sectorShare", unchecked_param_type = "number")]
+        sector_share: JsValue,
+    ) -> Result<Self, JsValue> {
+        CopulaSpec::two_factor_gaussian(js_f64(&sector_share, "sectorShare")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Build a concrete copula from this specification.
     ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if a Student-t specification contains
-    /// non-finite degrees of freedom or a value outside `(2, 1e8]`, or random-loading
-    /// volatility is non-finite or outside `[0, 0.5]`.
+    /// @throws Error - If Student-t degrees of freedom, random loading volatility or the sector share are outside their qualified ranges.
     /// @returns A concrete `Copula` handle.
     #[wasm_bindgen(js_name = build)]
     pub fn build(&self) -> Result<JsCopula, JsValue> {
@@ -102,8 +104,8 @@ wasm_getters!(JsCopulaSpec, CopulaSpec |s| {
     is_student_t as isStudentT -> bool = s.inner.is_student_t();
     /// True if this is a Random Factor Loading spec.
     is_rfl as isRfl -> bool = s.inner.is_rfl();
-    /// True if this is a Multi-factor spec.
-    is_multi_factor as isMultiFactor -> bool = s.inner.is_multi_factor();
+    /// True if this is a two-factor Gaussian specification.
+    is_two_factor_gaussian as isTwoFactorGaussian -> bool = s.inner.is_two_factor_gaussian();
 });
 
 /// Concrete copula model for portfolio default correlation.
@@ -131,30 +133,26 @@ wasm_getters!(JsCopula, Copula |s| {
 #[wasm_bindgen(js_class = Copula)]
 impl JsCopula {
     /// Conditional default probability given factor realization(s).
-    /// @param defaultThreshold - Latent-variable default threshold corresponding to the marginal default probability.
-    /// @param factorRealization - Realized systematic-factor value conditioning the default probability.
+    /// @param marginalPd - Unconditional default probability for this period in [0, 1].
+    /// @param factorRealization - Full coordinates `[Z]`, `[Z,W]` with positive W, `[Z,η]`, or `[global,sector]` for Gaussian, Student-t, RFL and two-factor Gaussian respectively.
     /// @param correlation - Asset correlation as a decimal in `[0, 1]`; values outside this range throw.
     ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if the factor count does not match the
-    /// copula, any input is non-finite, `correlation` is outside `[0, 1]`, or
-    /// the model produces a probability outside `[0, 1]`.
+    /// @throws Error - If inputs are nonfinite, probabilities or correlation lie outside [0, 1], factors have the wrong layout, or numerical evaluation fails.
     /// @returns Conditional default probability in `[0, 1]`.
     #[wasm_bindgen(js_name = conditionalDefaultProb)]
     pub fn conditional_default_prob(
         &self,
-        #[wasm_bindgen(js_name = "defaultThreshold", unchecked_param_type = "number")]
-        default_threshold: JsValue,
+        #[wasm_bindgen(js_name = "marginalPd", unchecked_param_type = "number")]
+        marginal_pd: JsValue,
         #[wasm_bindgen(js_name = "factorRealization", unchecked_param_type = "number[]")]
         factor_realization: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
     ) -> Result<f64, JsValue> {
-        let default_threshold = js_f64(&default_threshold, "defaultThreshold")?;
+        let marginal_pd = js_f64(&marginal_pd, "marginalPd")?;
         let factor_realization: &[f64] = &js_f64_seq(&factor_realization, "factorRealization")?;
         let correlation = js_f64(&correlation, "correlation")?;
         self.inner
-            .conditional_default_prob_checked(default_threshold, factor_realization, correlation)
+            .conditional_default_prob(marginal_pd, factor_realization, correlation)
             .map_err(to_js_err)
     }
 
@@ -164,38 +162,15 @@ impl JsCopula {
     /// Random Factor Loading returns the mass at unit loading under its
     /// calibrated clipped-normal loading distribution. Gaussian models have
     /// zero tail dependence except at perfect correlation.
-    /// @param correlation - Dependence correlation from -1 through 1 under the selected copula or recovery model.
-    /// @returns Lower-tail dependence `λ_L` in `[0, 1]` for valid inputs; a non-finite `correlation` yields `NaN`.
+    /// @param correlation - Finite latent pair correlation in [0, 1].
+    /// @returns Lower-tail dependence `λ_L` in `[0, 1]` for valid inputs.
+    /// @throws Error - If correlation is nonfinite or outside [0, 1], or loading calibration fails.
     #[wasm_bindgen(js_name = tailDependence)]
     pub fn tail_dependence(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
     ) -> Result<f64, JsValue> {
         let correlation = js_f64(&correlation, "correlation")?;
-        Ok(self.inner.tail_dependence(correlation))
-    }
-
-    /// Heuristic stress-correlation proxy for the Random Factor Loading
-    /// copula.
-    ///
-    /// This is **not** the strict copula lower-tail-dependence coefficient
-    /// `λ_L` returned by `tailDependence`. It gauges the extra correlation mass in the high-loading
-    /// tail and vanishes in the Gaussian (`loadingVol = 0`) limit.
-    /// @param correlation - Base asset correlation as a decimal in `[0, 1]`; out-of-range values are clamped to `[0, 1]`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if this copula is not a Random Factor
-    /// Loading model.
-    /// @returns Heuristic extra correlation mass in the high-loading tail; 0 in the Gaussian limit.
-    #[wasm_bindgen(js_name = stressCorrelationProxy)]
-    pub fn stress_correlation_proxy(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
-    ) -> Result<f64, JsValue> {
-        let correlation = js_f64(&correlation, "correlation")?;
-        self.inner
-            .stress_correlation_proxy(correlation)
-            .map_err(to_js_err)
+        self.inner.tail_dependence(correlation).map_err(to_js_err)
     }
 }

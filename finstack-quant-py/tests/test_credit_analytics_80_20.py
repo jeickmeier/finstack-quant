@@ -116,14 +116,14 @@ def test_slice1_revolver_liquidity_step_down_ecf_and_credit_metrics() -> None:
     tl = _floating_term_loan("TLB")
     ecf = EcfSweepSpec(
         cash_measure="ebitda",
-        sweep_percentage=0.50,
+        sweep_fraction=0.50,
         facilities={"named": ["TLB"]},
         deductions=[{"type": "paid_cash_interest"}],
         step_down={
             "metric": "leverage_metric",
             "tiers": [
-                {"max_threshold": 3.0, "sweep_percentage": 0.25},
-                {"max_threshold": 4.0, "sweep_percentage": 0.50},
+                {"max_threshold": 3.0, "sweep_fraction": 0.25},
+                {"max_threshold": 4.0, "sweep_fraction": 0.50},
             ],
         },
     )
@@ -223,7 +223,7 @@ def test_slice2_shared_addback_basket_cap_and_quality_diagnostics() -> None:
     assert norm.total_raw_adjustments == pytest.approx(40.0)
     assert norm.total_applied_adjustments == pytest.approx(25.0)
     assert norm.total_cap_haircut == pytest.approx(15.0)
-    assert norm.addbacks_pct_of_adjusted == pytest.approx(0.20)
+    assert norm.addbacks_share_of_adjusted == pytest.approx(0.20)
     assert len(norm.baskets) == 1
     assert norm.baskets[0]["is_capped"] is True
 
@@ -349,7 +349,7 @@ def test_slice4_capital_structure_upgrades_and_recovery_waterfall() -> None:
                     "valuation": {"kind": "enterprise_value", "amount": {"amount": "600000", "currency": "USD"}},
                 },
             ],
-            "admin_cost_pct": 0.05,
+            "admin_cost_fraction": 0.05,
             "market_prices_pct": {"SENIOR": 100.0, "SUB": 50.0},
         },
     )
@@ -468,7 +468,7 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
         [{"covenant_id": "max_lev", "numerator_node": "debt", "denominator_node": "ebitda"}],
     )
     assert len(cushions) == 1
-    assert cushions[0].ebitda_cushion_pct == pytest.approx(0.20)
+    assert cushions[0].ebitda_cushion_fraction == pytest.approx(0.20)
     assert cushions[0].equity_cure_required is None
 
 
@@ -583,8 +583,8 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
             "ebit_node": "ebit",
             "interest_expense_node": "interest_expense",
             "ati_node": "ebitda",
-            "interest_limit_pct": 0.30,
-            "nol_utilization_cap_pct": 0.80,
+            "interest_limit_fraction": 0.30,
+            "nol_utilization_cap_fraction": 0.80,
             "statutory_tax_rate": 0.25,
             "opening_nol": 50.0,
         },

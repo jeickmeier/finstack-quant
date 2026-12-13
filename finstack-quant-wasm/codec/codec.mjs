@@ -67,31 +67,6 @@ function tree(value, leaf, path = [], ancestors = new Set()) {
 export function createWireCodec(source) {
   const schema = converterSchema(source);
   const structural = structuralSchema(schema);
-  // A branch validator still resolves recursive '#' references to the original
-  // document root, not to the branch being tested.
-  let rootKey = 'codecRoot';
-  while (Object.hasOwn(structural.$defs ?? {}, rootKey)) rootKey += '_';
-  function rebase(node) {
-    if (typeof node === 'boolean') return node;
-    const mapped = mapChildren(node, rebase);
-    if (mapped.$ref === '#') mapped.$ref = `#/$defs/${rootKey}`;
-    return mapped;
-  }
-  const { $defs: definitions, ...rootShape } = rebase(structural);
-  const branchDefinitions = { ...definitions, [rootKey]: rootShape };
-  const validators = new WeakMap();
-  function validatorFor(node) {
-    if (typeof node === 'boolean') return node ? z.any() : z.never();
-    if (!validators.has(node))
-      validators.set(
-        node,
-        z.fromJSONSchema({
-          ...rebase(structuralSchema(node)),
-          $defs: branchDefinitions,
-        })
-      );
-    return validators.get(node);
-  }
   const rootValidator = z.fromJSONSchema(structural);
   /** Whether `value` carries every tag constant `branch` declares (and it declares one). */
   function carriesTag(branch, value) {
@@ -102,62 +77,38 @@ export function createWireCodec(source) {
     );
     return tags.length > 0 && tags.every(([key, property]) => value[key] === property.const);
   }
-  function walk(node, value, path) {
-    if (typeof node === 'boolean') return value;
-    if (node.$ref) {
-      return walk(schemaAt(schema, node.$ref), value, path);
-    }
-    if (value === null) return value;
-    for (const keyword of ['oneOf', 'anyOf']) {
-      if (!node[keyword]) continue;
-      const matches = [];
-      // Failures of the branches whose tag constants the value carries.
-      const tagged = [];
-      for (const branch of node[keyword]) {
-        try {
-          const converted = walk(branch, value, path);
-          const check = validatorFor(branch).safeParse(converted);
-          if (check.success) matches.push(converted);
-          else if (carriesTag(branch, value))
-            tagged.push(
-              new z.ZodError(
-                check.error.issues.map((issue) => ({
-                  ...issue,
-                  path: [...path, ...issue.path],
-                }))
-              )
-            );
-        } catch (error) {
-          if (!(error instanceof z.ZodError || error instanceof TypeError)) throw error;
-          if (carriesTag(branch, value)) tagged.push(error);
+  // The compiled validator already checked each union. On failure, surface the
+  // issues for the selected tag without validating branches a second time.
+  function diagnostics(issues, node, value, prefix = []) {
+    return issues.flatMap((issue) => {
+      const path = [...prefix, ...issue.path];
+      if (issue.code !== 'invalid_union') return [{ ...issue, path }];
+      let shape = node;
+      let input = value;
+      for (const key of issue.path) {
+        if (shape?.$ref) shape = schemaAt(schema, shape.$ref);
+        shape = Array.isArray(input)
+          ? (shape?.prefixItems?.[key] ?? shape?.items)
+          : (shape?.properties?.[key] ?? shape?.additionalProperties);
+        input = input?.[key];
+      }
+      if (shape?.$ref) shape = schemaAt(schema, shape.$ref);
+      const branches = shape?.oneOf ?? shape?.anyOf ?? [];
+      if (branches.length === issue.errors.length) {
+        const tagged = branches.flatMap((branch, i) => (carriesTag(branch, input) ? [i] : []));
+        if (tagged.length === 1) {
+          const i = tagged[0];
+          return diagnostics(issue.errors[i], branches[i], input, path);
         }
       }
-      // A tagged value failing only its own branch reports that branch's issues.
-      if (!matches.length && tagged.length === 1) throw tagged[0];
-      if (!matches.length || (keyword === 'oneOf' && matches.length !== 1))
-        throw wireError(path, `no unambiguous ${keyword} wire representation`);
-      value = matches[0];
-    }
-    if (node.allOf) for (const branch of node.allOf) value = walk(branch, value, path);
-    if (Array.isArray(value))
-      return value.map((item, i) =>
-        walk(node.prefixItems?.[i] ?? node.items ?? true, item, [...path, i])
-      );
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [
-          key,
-          walk(node.properties?.[key] ?? node.additionalProperties ?? true, item, [...path, key]),
-        ])
-      );
-    }
-    return value;
+      return [{ ...issue, path, message: wireError(path, issue.message).message }];
+    });
   }
   function normalize(value) {
-    // Check cycles, unsupported host objects and unsafe numbers before schema recursion.
-    value = walk(schema, tree(value, numeric), []);
-    rootValidator.parse(value);
-    return value;
+    const checked = tree(value, numeric);
+    const result = rootValidator.safeParse(checked);
+    if (!result.success) throw new z.ZodError(diagnostics(result.error.issues, schema, checked));
+    return checked;
   }
   const validator = z.unknown().transform((value, context) => {
     try {

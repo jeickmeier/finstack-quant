@@ -386,7 +386,7 @@ mod tests {
 
         let futures = process.futures_price(t);
         let mean = result.mean.amount();
-        let tol = 4.0 * result.stderr;
+        let tol = 4.0 * result.stderr.unwrap();
         assert!(
             (mean - futures).abs() < tol,
             "E[S_T] = {mean:.4} should match futures {futures:.4} within {tol:.4}"

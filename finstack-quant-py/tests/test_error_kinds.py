@@ -161,38 +161,20 @@ class TestModels:
                 {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
             )
 
-    def test_a_degenerate_cos_range_is_a_computation_failure(self) -> None:
-        # Twin of `COS separates invalid inputs from a degenerate range` in
-        # finstack-quant-wasm/tests/facade/error_kinds.test.mjs: a zero expiry
-        # is an invalid input, a vanishing one collapses the truncation range.
-        assert (
-            models.bs_cos_price(
-                {
-                    "spot": 100.0,
-                    "strike": 100.0,
-                    "rate": 0.05,
-                    "dividend_yield": 0.0,
-                    "time_to_expiry": 0.0,
-                    "option_type": "call",
-                    "volatility": 0.2,
-                },
-                {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
-            )
-            == 0.0
-        )
-        with pytest.raises(RuntimeError, match=r"unrepresentable|unresolved"):
-            models.bs_cos_price(
-                {
-                    "spot": 100.0,
-                    "strike": 100.0,
-                    "rate": 0.05,
-                    "dividend_yield": 0.0,
-                    "time_to_expiry": 5e-324,
-                    "option_type": "call",
-                    "volatility": 0.2,
-                },
-                {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8},
-            )
+    def test_cos_separates_intrinsic_settlement_and_unresolved_variance(self) -> None:
+        market = {
+            "spot": 100.0,
+            "strike": 100.0,
+            "rate": 0.05,
+            "dividend_yield": 0.0,
+            "time_to_expiry": 0.0,
+            "option_type": "call",
+            "volatility": 0.2,
+        }
+        controls = {"initial_terms": 128, "initial_l": 10.0, "price_abs_tol": 1e-8}
+        assert models.bs_cos_price(market, controls) == 0.0
+        with pytest.raises(RuntimeError, match="COS diffusion variance is unresolved"):
+            models.bs_cos_price({**market, "time_to_expiry": 5e-324}, controls)
 
 
 class TestCoreAndAnalytics:

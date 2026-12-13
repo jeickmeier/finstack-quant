@@ -20,6 +20,12 @@ use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
+fn required_fixing(fixing: Option<f64>) -> finstack_quant_core::Result<f64> {
+    fixing.ok_or_else(|| {
+        finstack_quant_core::Error::Validation("missing terminal spot observation".into())
+    })
+}
+
 /// European option payoff.
 ///
 /// Pays `max(S_T - K, 0) * notional` for a call and `max(K - S_T, 0) *
@@ -37,7 +43,7 @@ pub struct European {
     /// Maturity step index
     pub maturity_step: usize,
     /// Terminal spot (accumulated during simulation)
-    terminal_spot: f64,
+    terminal_spot: Option<f64>,
 }
 
 impl European {
@@ -59,8 +65,12 @@ impl European {
             strike,
             notional,
             maturity_step,
-            terminal_spot: 0.0,
+            terminal_spot: None,
         }
+    }
+
+    fn payoff_at(&self, spot: f64) -> f64 {
+        self.option_type.intrinsic(spot, self.strike) * self.notional
     }
 }
 
@@ -81,7 +91,11 @@ impl Payoff for European {
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
-            self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            self.terminal_spot = Some(super::require_finite_state(
+                state.spot(),
+                "SPOT",
+                state.step,
+            )?);
         }
         Ok(())
     }
@@ -91,19 +105,29 @@ impl Payoff for European {
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let intrinsic = self.option_type.intrinsic(self.terminal_spot, self.strike);
-        Money::from_model_value(intrinsic * self.notional, currency)
+        Money::from_model_value(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
     }
 
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let intrinsic = self.option_type.intrinsic(self.terminal_spot, self.strike);
-        super::model_value_amount(intrinsic * self.notional, currency)
+        super::model_value_amount(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
+    }
+
+    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        self.terminal_spot
+            .map(|spot| super::model_value_amount(self.payoff_at(spot), currency))
+            .transpose()
     }
 
     #[inline]
     fn reset(&mut self) {
-        self.terminal_spot = 0.0;
+        self.terminal_spot = None;
     }
 }
 
@@ -127,7 +151,7 @@ pub struct Digital {
     /// Is this a call (true) or put (false)?
     pub is_call: bool,
     /// Terminal spot
-    terminal_spot: f64,
+    terminal_spot: Option<f64>,
 }
 
 impl Digital {
@@ -138,7 +162,7 @@ impl Digital {
             payout,
             maturity_step,
             is_call: true,
-            terminal_spot: 0.0,
+            terminal_spot: None,
         }
     }
 
@@ -149,8 +173,17 @@ impl Digital {
             payout,
             maturity_step,
             is_call: false,
-            terminal_spot: 0.0,
+            terminal_spot: None,
         }
+    }
+
+    fn payoff_at(&self, spot: f64) -> f64 {
+        let hit = if self.is_call {
+            spot > self.strike
+        } else {
+            spot < self.strike
+        };
+        if hit { self.payout } else { 0.0 }
     }
 }
 
@@ -163,15 +196,19 @@ impl Payoff for Digital {
     ///
     /// Captures the terminal spot price at maturity.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the process did not populate a finite `SPOT` state variable
+    /// Returns an error if the process did not populate a finite `SPOT` state variable
     /// (process/payoff wiring bug) — see `require_finite_state`. A
     /// silent 0.0 default would make digital puts always pay.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
-            self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            self.terminal_spot = Some(super::require_finite_state(
+                state.spot(),
+                "SPOT",
+                state.step,
+            )?);
         }
         Ok(())
     }
@@ -181,31 +218,29 @@ impl Payoff for Digital {
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let condition_met = if self.is_call {
-            self.terminal_spot > self.strike
-        } else {
-            self.terminal_spot < self.strike
-        };
-
-        let payoff = if condition_met { self.payout } else { 0.0 };
-        Money::new(payoff, currency)
+        Money::new(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
     }
 
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let condition_met = if self.is_call {
-            self.terminal_spot > self.strike
-        } else {
-            self.terminal_spot < self.strike
-        };
+        super::strict_money_amount(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
+    }
 
-        let payoff = if condition_met { self.payout } else { 0.0 };
-        super::strict_money_amount(payoff, currency)
+    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        self.terminal_spot
+            .map(|spot| super::strict_money_amount(self.payoff_at(spot), currency))
+            .transpose()
     }
 
     #[inline]
     fn reset(&mut self) {
-        self.terminal_spot = 0.0;
+        self.terminal_spot = None;
     }
 }
 
@@ -226,7 +261,7 @@ pub struct Forward {
     /// Is this a long (true) or short (false) position?
     pub is_long: bool,
     /// Terminal spot
-    terminal_spot: f64,
+    terminal_spot: Option<f64>,
 }
 
 impl Forward {
@@ -237,7 +272,7 @@ impl Forward {
             notional,
             maturity_step,
             is_long: true,
-            terminal_spot: 0.0,
+            terminal_spot: None,
         }
     }
 
@@ -248,8 +283,13 @@ impl Forward {
             notional,
             maturity_step,
             is_long: false,
-            terminal_spot: 0.0,
+            terminal_spot: None,
         }
+    }
+
+    fn payoff_at(&self, spot: f64) -> f64 {
+        let diff = spot - self.forward_price;
+        (if self.is_long { diff } else { -diff }) * self.notional
     }
 }
 
@@ -262,15 +302,19 @@ impl Payoff for Forward {
     ///
     /// Captures the terminal spot price at maturity.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the process did not populate a finite `SPOT` state variable
+    /// Returns an error if the process did not populate a finite `SPOT` state variable
     /// (process/payoff wiring bug) — see `require_finite_state`. A
     /// silent 0.0 default would pay ±F × N.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
-            self.terminal_spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            self.terminal_spot = Some(super::require_finite_state(
+                state.spot(),
+                "SPOT",
+                state.step,
+            )?);
         }
         Ok(())
     }
@@ -280,21 +324,29 @@ impl Payoff for Forward {
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let diff = self.terminal_spot - self.forward_price;
-        let payoff = if self.is_long { diff } else { -diff };
-        Money::from_model_value(payoff * self.notional, currency)
+        Money::from_model_value(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
     }
 
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let diff = self.terminal_spot - self.forward_price;
-        let payoff = if self.is_long { diff } else { -diff };
-        super::model_value_amount(payoff * self.notional, currency)
+        super::model_value_amount(
+            self.payoff_at(required_fixing(self.terminal_spot)?),
+            currency,
+        )
+    }
+
+    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        self.terminal_spot
+            .map(|spot| super::model_value_amount(self.payoff_at(spot), currency))
+            .transpose()
     }
 
     #[inline]
     fn reset(&mut self) {
-        self.terminal_spot = 0.0;
+        self.terminal_spot = None;
     }
 }
 
@@ -403,15 +455,32 @@ mod tests {
     }
 
     #[test]
+    fn missing_terminal_fixing_cannot_settle_as_zero_spot() {
+        fn check(mut payoff: impl Payoff) {
+            assert!(payoff.value(Currency::USD).is_err());
+            assert!(payoff.value_amount(Currency::USD).is_err());
+            assert_eq!(payoff.snapshot(Currency::USD).unwrap(), None);
+            payoff.on_event(&mut create_terminal_state(1, 0.0)).unwrap();
+            assert_eq!(payoff.snapshot(Currency::USD).unwrap(), Some(100.0));
+            assert_eq!(payoff.value(Currency::USD).unwrap().amount(), 100.0);
+            payoff.reset();
+            assert!(payoff.value(Currency::USD).is_err());
+        }
+        check(European::new(OptionType::Put, 100.0, 1.0, 1));
+        check(Digital::put(100.0, 100.0, 1));
+        check(Forward::short(100.0, 1.0, 1));
+    }
+
+    #[test]
     fn test_payoff_reset() {
         let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
 
         let mut state = create_terminal_state(10, 110.0);
         call.on_event(&mut state).expect("valid payoff event");
-        assert_eq!(call.terminal_spot, 110.0);
+        assert_eq!(call.terminal_spot, Some(110.0));
 
         call.reset();
-        assert_eq!(call.terminal_spot, 0.0);
+        assert_eq!(call.terminal_spot, None);
     }
 
     #[test]

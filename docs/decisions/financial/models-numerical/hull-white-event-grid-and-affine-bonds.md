@@ -1,7 +1,7 @@
 # MODELS-NUMERICAL-007: Hull–White event-aligned trinomial and affine node bonds
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
+- Implementation status: Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
 - Validation status: Source and callers inspected. Independent exact and Decimal references checked grid admission, conditional moments, curve fitting and the finite-tree versus affine bond distinction. Production pricing, external comparison and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
@@ -235,6 +235,17 @@
 
 These checks exercise the proposed mathematical contracts. Product
 convergence, runtime pricing, hosts and risk remain open.
+
+## Implementation update on 2026-12-12
+
+The current Hull–White grid keeps each distinct in-horizon required
+time and volatility knot exactly. A lookup through `step_at_time` requires a
+finite, exact match. Calibration checks the symmetric child spans before
+allocating node storage. A maximum of 10,000,000 total nodes and 512,000,000
+live bytes applies. The existing interval law, horizon policy and affine
+bond method remain separate from this change.
+
+The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed implementation and evidence
 

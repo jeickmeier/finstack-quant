@@ -185,7 +185,16 @@ fn compounded_sofr_hw_mc_benchmark(
 
     let strike = caplet.strike_f64().expect("valid strike");
     let is_cap = caplet.rate_option_type.is_cap();
+    let mut sampling_times = Vec::new();
+    let mut start = 0.0;
+    for &end in &event_times {
+        let count = config.min_steps_between_events;
+        sampling_times.extend((1..count).map(|i| start + (end - start) * i as f64 / count as f64));
+        start = end;
+    }
     let pricer = Hw1fMcPricer {
+        terminal_time: *event_times.last().expect("payment date"),
+        sampling_times,
         model: FittedHullWhite::new(
             HullWhiteParams::constant(kappa, sigma).unwrap(),
             std::sync::Arc::new(flat_discount_with_tenor("MC", as_of, short_rate, 10.0)),
@@ -1069,15 +1078,15 @@ fn compounded_sofr_hw_moment_match_agrees_with_seeded_mc() {
                 config,
             );
             assert!(
-                2.5758293035489004 * estimate.stderr < budget,
+                2.5758293035489004 * estimate.stderr.expect("sampled estimate") < budget,
                 "RFR MC 99% half-width exceeds {budget}: {}",
-                estimate.stderr
+                estimate.stderr.expect("sampled estimate")
             );
             assert!(
                 (estimate.mean.amount() - analytical).abs() < budget,
                 "steps={steps}, seed={seed}, analytical={analytical}, reference={}, stderr={}",
                 estimate.mean.amount(),
-                estimate.stderr
+                estimate.stderr.expect("sampled estimate")
             );
             values.push(estimate.mean.amount());
         }

@@ -253,10 +253,11 @@ impl RangeAccrualMcPricer {
             .collect::<Result<Vec<_>>>()?;
         let process = GbmProcess::new(GbmParams::new(r, 0.0, sigma)?)
             .with_drift_schedule(std::sync::Arc::new(drift));
-        let mut config =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
         let time_grid = config.build_time_grid(t, &observation_times)?;
 
@@ -272,14 +273,6 @@ impl RangeAccrualMcPricer {
         )?
         .with_observation_multipliers(&observation_multipliers)?;
 
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        config.seed = seed;
         let pricer = PathDependentPricer::new(config);
         let result = pricer.price(
             &process,
@@ -1078,7 +1071,6 @@ mod tests {
                 steps_per_year: 4.0,
                 min_steps: 1,
                 use_parallel: false,
-                use_sobol: false,
                 antithetic: false,
                 ..Default::default()
             },

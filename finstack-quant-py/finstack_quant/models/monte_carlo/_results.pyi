@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.models import Sampling
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
@@ -17,7 +18,20 @@ class ExerciseBoundaryPoint(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import LsmcPricer
-    >>> result = LsmcPricer(128, 0, num_steps=4).price_american({
+    >>> pricer = LsmcPricer({
+    ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
+    ...     "exercise_at_start": True,
+    ...     "training_paths": 128,
+    ...     "num_paths": 128,
+    ...     "seed": "0",
+    ...     "antithetic": True,
+    ...     "use_parallel": False,
+    ...     "basis_degree": 2,
+    ...     "rank_tolerance": 1e-10,
+    ...     "max_iterations": 100,
+    ...     "currency": "USD",
+    ... })
+    >>> result = pricer.price_american({
     ...     "spot": 100.0,
     ...     "strike": 100.0,
     ...     "rate": 0.05,
@@ -26,7 +40,8 @@ class ExerciseBoundaryPoint(_FactoryOnly):
     ...     "time_to_expiry": 1.0,
     ...     "option_type": "put",
     ... })
-    >>> result.exercise_boundary[0].step
+    >>> first = result.exercise_boundary[0]
+    >>> first.step
     1
     """
 
@@ -53,7 +68,8 @@ class ExerciseBoundaryPoint(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import ExerciseBoundaryPoint
         >>> ExerciseBoundaryPoint.from_json(
-        ...     '{"step":1,"time":0.5,"critical_spot":null,"itm_paths":0,"exercised_paths":0,"continuation_coeffs":[]}'
+        ...     '{"step":1,"time":0.5,"critical_spot":null,"itm_paths":0,"itm_groups":0,"exercised_paths":0,'
+        ...     '"continue_only":true,"column_scales":[],"response_scale":null,"rank_ratio":null,"continuation_coeffs":[]}'
         ... ).time
         0.5
         """
@@ -171,7 +187,82 @@ class ExerciseBoundaryPoint(_FactoryOnly):
         Returns
         -------
         list[float]
-            Weights in basis order, empty when the fit was skipped.
+            Weights on scaled strike-centered powers in ascending order, empty for a skipped fit.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def itm_groups(self) -> int:
+        """Read the independent training count.
+
+        Returns
+        -------
+        int
+            Groups with at least one in-the-money leg at this date.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def continue_only(self) -> bool:
+        """Check whether the date is skipped.
+
+        Returns
+        -------
+        bool
+            True when too few independent groups were eligible to fit.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def column_scales(self) -> list[float]:
+        """Read the fitted feature scales.
+
+        Returns
+        -------
+        list[float]
+            Maximum absolute training values in ascending power order, empty on sparse dates.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def response_scale(self) -> float | None:
+        """Read the scale of the continuation targets.
+
+        Returns
+        -------
+        float | None
+            Maximum absolute training response, one for the intercept-only fit or None on sparse dates.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def rank_ratio(self) -> float | None:
+        """Read the scaled singular-value ratio.
+
+        Returns
+        -------
+        float | None
+            Smallest singular value divided by the largest, or None without an SVD.
 
         Notes
         -----
@@ -185,7 +276,20 @@ class LsmcResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import LsmcPricer
-    >>> result = LsmcPricer(128, 0, num_steps=4).price_american({
+    >>> pricer = LsmcPricer({
+    ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
+    ...     "exercise_at_start": True,
+    ...     "training_paths": 128,
+    ...     "num_paths": 128,
+    ...     "seed": "0",
+    ...     "antithetic": True,
+    ...     "use_parallel": False,
+    ...     "basis_degree": 2,
+    ...     "rank_tolerance": 1e-10,
+    ...     "max_iterations": 100,
+    ...     "currency": "USD",
+    ... })
+    >>> result = pricer.price_american({
     ...     "spot": 100.0,
     ...     "strike": 100.0,
     ...     "rate": 0.05,
@@ -286,22 +390,130 @@ class LsmcResult(_FactoryOnly):
         """
         ...
 
+    @property
+    def training_groups(self) -> int:
+        """Read the actual training size.
+
+        Returns
+        -------
+        int
+            Independent groups used to select the policy, zero when no training was needed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def training_simulated_paths(self) -> int:
+        """Count physical training paths.
+
+        Returns
+        -------
+        int
+            Individual trajectories used to fit the policy, including antithetic partners.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def exercised_at_start(self) -> bool:
+        """Check the policy decision at inception.
+
+        Returns
+        -------
+        bool
+            True when the holder exercises at the opening spot.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def deterministic_step(self) -> int | None:
+        """Read the known exercise date.
+
+        Returns
+        -------
+        int | None
+            Grid index of a deterministic exercise, or None for a simulated pricing sample.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def pricing_start(self) -> int | None:
+        """Read the first pricing stream identifier.
+
+        Returns
+        -------
+        int | None
+            Unsigned group ID, or None if pricing required no simulation.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def basis_degree(self) -> int:
+        """Read the requested polynomial degree.
+
+        Returns
+        -------
+        int
+            Maximum power of the strike-centered training feature.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def rank_tolerance(self) -> float:
+        """Read the regression admission threshold.
+
+        Returns
+        -------
+        float
+            Strict lower bound on the ratio of smallest to largest singular value.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
 class MoneyEstimate(_FactoryOnly):
     """
-    Discounted Monte Carlo estimate with money units and confidence bands.
+    Discounted price with money units, sampling design and optional inference.
 
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-    >>> r = EuropeanPricer(10_000, seed=42).price_gbm({
-    ...     "spot": 100,
-    ...     "strike": 100,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
-    ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
-    ...     "option_type": "call",
-    ... })
+    >>> r = EuropeanPricer(10_000, seed=42).price_gbm(
+    ...     {
+    ...         "spot": 100,
+    ...         "strike": 100,
+    ...         "rate": 0.05,
+    ...         "dividend_yield": 0.0,
+    ...         "volatility": 0.2,
+    ...         "time_to_expiry": 1.0,
+    ...         "option_type": "call",
+    ...     },
+    ...     {"type": "times", "times": [0.0, 1.0]},
+    ... )
     >>> r.num_paths
     10000
     """
@@ -329,15 +541,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer, MoneyEstimate
-        >>> priced = EuropeanPricer(10_000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> priced = EuropeanPricer(10_000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> MoneyEstimate.from_json(priced.to_json()).num_paths
         10000
         """
@@ -377,28 +592,45 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(1000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).mean.amount > 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).mean.amount > 0
         True
         """
         ...
 
     @property
-    def stderr(self) -> float:
+    def sampling(self) -> Sampling:
+        """Identify which observations contribute to the estimate.
+
+        Returns
+        -------
+        Sampling
+            Independent paths, antithetic pairs, deterministic pricing or
+            Sobol blocks. Sobol includes the input profile, grid in years,
+            execution mode and descriptive sample standard deviation of
+            replicate means in price units. This accessor does not raise.
+        """
+        ...
+
+    @property
+    def stderr(self) -> float | None:
         """
         Standard error of the discounted mean.
 
         Returns
         -------
-        float
-            Standard error in the same currency units as :attr:`mean`.
+        float or None
+            Standard error in price units, or None for Sobol and deterministic pricing.
 
         Notes
         -----
@@ -408,15 +640,18 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(1000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).stderr >= 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).stderr >= 0
         True
         """
         ...
@@ -424,12 +659,13 @@ class MoneyEstimate(_FactoryOnly):
     @property
     def std_dev(self) -> float | None:
         """
-        Sample standard deviation of path discounted values, if available.
+        Sample standard deviation of independent discounted estimates.
 
         Returns
         -------
         float or None
-            Sample standard deviation, or ``None`` if not captured by the engine.
+            Uses pair averages for antithetic sampling. Returns ``None`` when
+            unavailable, including deterministic and Sobol estimates.
 
         Notes
         -----
@@ -438,14 +674,14 @@ class MoneyEstimate(_FactoryOnly):
         ...
 
     @property
-    def ci_lower(self) -> Money:
+    def ci_lower(self) -> Money | None:
         """
         Lower bound of the 95% confidence interval for the mean.
 
         Returns
         -------
-        Money
-            Lower CI bound.
+        Money or None
+            Lower CI bound, or None for Sobol and deterministic pricing.
 
         Notes
         -----
@@ -454,29 +690,32 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> r.ci_lower.amount <= r.mean.amount
         True
         """
         ...
 
     @property
-    def ci_upper(self) -> Money:
+    def ci_upper(self) -> Money | None:
         """
         Upper bound of the 95% confidence interval for the mean.
 
         Returns
         -------
-        Money
-            Upper CI bound.
+        Money or None
+            Upper CI bound, or None for Sobol and deterministic pricing.
 
         Notes
         -----
@@ -485,15 +724,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... })
+        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... )
         >>> r.ci_upper.amount >= r.mean.amount
         True
         """
@@ -502,10 +744,8 @@ class MoneyEstimate(_FactoryOnly):
     @property
     def num_paths(self) -> int:
         """
-        Number of independent path estimators contributing to the result.
-
-        Equals the configured ``num_paths`` when antithetic variates are off,
-        or half the number of simulated paths when antithetic pairing is on.
+        Number of Philox observations (pairs count once), Sobol replicate
+        means or zero for deterministic pricing.
 
         Returns
         -------
@@ -519,15 +759,18 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(1234, seed=42).price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).num_paths
+        >>> EuropeanPricer(1234, seed=42).price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).num_paths
         1234
         """
         ...
@@ -537,8 +780,8 @@ class MoneyEstimate(_FactoryOnly):
         """
         Total number of simulated sample paths driving the estimator.
 
-        Equals :attr:`num_paths` without variance reduction, or
-        ``2 * num_paths`` when antithetic variates are enabled.
+        Counts both paths in each antithetic pair and all points across
+        Sobol replicates. Deterministic pricing contributes no paths.
 
         Returns
         -------
@@ -636,14 +879,15 @@ class MoneyEstimate(_FactoryOnly):
         """
         ...
 
-    def relative_stderr(self) -> float:
+    def relative_stderr(self) -> float | None:
         """
         Relative standard error (stderr divided by absolute mean amount).
 
         Returns
         -------
-        float
-            Dimensionless relative stderr.
+        float or None
+            Dimensionless ratio, or None for zero mean, unavailable standard
+            error or an unrepresentable ratio.
 
         Notes
         -----
@@ -653,15 +897,18 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> pricer = EuropeanPricer(5000, seed=42)
-        >>> pricer.price_gbm({
-        ...     "spot": 100,
-        ...     "strike": 100,
-        ...     "rate": 0.05,
-        ...     "dividend_yield": 0.0,
-        ...     "volatility": 0.2,
-        ...     "time_to_expiry": 1.0,
-        ...     "option_type": "call",
-        ... }).relative_stderr() >= 0
+        >>> pricer.price_gbm(
+        ...     {
+        ...         "spot": 100,
+        ...         "strike": 100,
+        ...         "rate": 0.05,
+        ...         "dividend_yield": 0.0,
+        ...         "volatility": 0.2,
+        ...         "time_to_expiry": 1.0,
+        ...         "option_type": "call",
+        ...     },
+        ...     {"type": "times", "times": [0.0, 1.0]},
+        ... ).relative_stderr() >= 0
         True
         """
         ...
@@ -689,7 +936,13 @@ class Estimate(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import Estimate
-    >>> # Estimate objects are returned by scalar MC functions.
+    >>> estimate = Estimate.from_json(
+    ...     '{"mean":1.5,"stderr":0.02,"ci_95":[1.46,1.54],"num_paths":10000,"num_simulated_paths":20000}'
+    ... )
+    >>> estimate.ci_lower, estimate.mean, estimate.ci_upper
+    (1.46, 1.5, 1.54)
+    >>> estimate.num_simulated_paths == 2 * estimate.num_paths
+    True
     """
 
     @staticmethod
@@ -772,12 +1025,13 @@ class Estimate(_FactoryOnly):
     @property
     def std_dev(self) -> float | None:
         """
-        Sample standard deviation, if available.
+        Sample standard deviation of independent discounted estimates.
 
         Returns
         -------
         float or None
-            Sample standard deviation or ``None``.
+            Uses pair averages for antithetic sampling. Returns ``None``
+            when the sample deviation was omitted.
 
         Notes
         -----
@@ -978,7 +1232,12 @@ class LrmGreeks(_FactoryOnly):
     ...         "time_to_expiry": 1.0,
     ...         "option_type": "call",
     ...     },
-    ...     num_steps=12,
+    ...     settings={
+    ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+    ...         "averaging": "arithmetic",
+    ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+    ...         "history": [],
+    ...     },
     ... )
     >>> (greeks.price.num_paths, greeks.delta.num_paths, greeks.vega.num_paths)
     (2000, 2000, 2000)
@@ -1020,7 +1279,12 @@ class LrmGreeks(_FactoryOnly):
         ...         "time_to_expiry": 1.0,
         ...         "option_type": "put",
         ...     },
-        ...     num_steps=12,
+        ...     settings={
+        ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...         "averaging": "arithmetic",
+        ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...         "history": [],
+        ...     },
         ... )
         >>> LrmGreeks.from_json(greeks.to_json()).delta.mean == greeks.delta.mean
         True
@@ -1144,7 +1408,12 @@ class LrmGreeks(_FactoryOnly):
         ...         "time_to_expiry": 1.0,
         ...         "option_type": "call",
         ...     },
-        ...     num_steps=12,
+        ...     settings={
+        ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 12},
+        ...         "averaging": "arithmetic",
+        ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        ...         "history": [],
+        ...     },
         ... ).to_pandas()
         >>> list(frame.columns)
         ['mean', 'stderr', 'ci_lower', 'ci_upper']

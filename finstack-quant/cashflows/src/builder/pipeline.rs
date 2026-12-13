@@ -10,24 +10,21 @@ use super::emission::{
     emit_amortization_on, emit_fees_on, emit_fixed_coupons_on, emit_float_coupons_on,
     project_coupon_period_rates,
 };
-use super::orchestrator::{
-    AmortizationSetup, BuildState, PreparedAmortization, apply_principal_event, coupon_periods,
-    initialize_build_state,
-};
+use super::orchestrator::{AmortizationSetup, BuildState, PreparedAmortization, coupon_periods};
 use super::schedule::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use super::specs::{LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec};
-use crate::builder::{Notional, PrincipalExchange};
+use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
 use crate::fixings::ProjectedFixing;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, fixing_series_id};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, InputError};
 use rust_decimal::Decimal;
+use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 use tracing::debug;
 
@@ -49,12 +46,11 @@ pub(in crate::builder) struct CouponEmitCtx {
     pub(in crate::builder) track_neg_amort: bool,
 }
 
-/// Pre-projected single-component rate data cached during `LevelPayment` setup
+/// Floating rate data cached during debt sculpting or level payment setup
 /// so `emit_float_coupons_on` reuses Pass-1 results without re-projecting.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::builder) struct CachedFloatComponent {
     pub(in crate::builder) reset_date: Date,
-    pub(in crate::builder) is_overnight: bool,
     pub(in crate::builder) component_fraction: f64,
     /// `(constrained_index_rate, projected_index_rate)` for the full component `[start, end)`.
     pub(in crate::builder) single_segment_rates: (f64, f64),
@@ -70,7 +66,8 @@ pub(in crate::builder) struct CachedFloatPeriod {
 
 /// Flat arena of Pass-1 floating projections indexed by `(schedule_idx, period_idx)`.
 #[derive(Debug, Default)]
-pub(in crate::builder) struct CachedFloatProjections {
+pub(crate) struct CachedFloatProjections {
+    pub(in crate::builder) projected_fixings: Vec<ProjectedFixing>,
     pub(in crate::builder) schedule_period_bases: Vec<usize>,
     pub(in crate::builder) periods: Vec<CachedFloatPeriod>,
     pub(in crate::builder) components: Vec<CachedFloatComponent>,
@@ -92,42 +89,13 @@ impl CachedFloatProjections {
     }
 }
 
+#[derive(Default)]
 struct PipelineCursors {
     fixed: ScheduleCursor,
     float: ScheduleCursor,
     principal: usize,
     amort_boundary: usize,
-    fee_inline: [usize; 4],
-    fee_overflow: Vec<usize>,
-    fee_len: usize,
-}
-
-impl PipelineCursors {
-    fn new(principal_start: usize, fee_count: usize) -> Self {
-        let fee_overflow = if fee_count > 4 {
-            vec![0; fee_count]
-        } else {
-            Vec::new()
-        };
-        Self {
-            fixed: ScheduleCursor::default(),
-            float: ScheduleCursor::default(),
-            principal: principal_start,
-            amort_boundary: 0,
-            fee_inline: [0; 4],
-            fee_overflow,
-            fee_len: fee_count,
-        }
-    }
-
-    #[inline]
-    fn fee_cursors_mut(&mut self) -> &mut [usize] {
-        if self.fee_len <= 4 {
-            &mut self.fee_inline[..self.fee_len]
-        } else {
-            self.fee_overflow.as_mut_slice()
-        }
-    }
+    fees: SmallVec<[usize; 4]>,
 }
 
 enum FloatInputs<'a> {
@@ -139,35 +107,35 @@ enum FloatInputs<'a> {
     },
 }
 
-impl<'a> FloatInputs<'a> {
-    #[inline]
-    fn as_slices(&self) -> (&[ResolvedFloatPair<'a>], &[usize]) {
-        match self {
+impl FloatInputs<'_> {
+    /// Use the same publication cutoff for sizing and cashflow emission.
+    fn market_view<'a>(
+        &'a self,
+        snapshot: Option<&'a MarketContext>,
+        observation_date: Option<Date>,
+    ) -> ResolvedFloatMarket<'a> {
+        let (entries, schedule_to_entry): (&[ResolvedFloatPair<'_>], &[usize]) = match self {
             Self::Empty => (&[], &[]),
-            Self::Single(one) => (one.as_slice(), &[]),
+            Self::Single(one) => (one, &[]),
             Self::Multi {
                 entries,
                 schedule_to_entry,
-            } => (entries.as_slice(), schedule_to_entry.as_slice()),
+            } => (entries, schedule_to_entry),
+        };
+        // Keep curve-base projection when the caller omitted an explicit valuation date.
+        let observation_date = observation_date.map(|as_of| {
+            snapshot
+                .and_then(MarketContext::get_fixings_known_through)
+                .map_or(as_of, |known| known.max(as_of))
+        });
+        ResolvedFloatMarket {
+            snapshot,
+            observation_date,
+            entries,
+            schedule_to_entry,
+            cached_projections: None,
         }
     }
-}
-
-fn lookup_fixing_series<'a>(
-    ctx: &'a MarketContext,
-    index_id: &str,
-) -> Option<&'a ScalarTimeSeries> {
-    let prefix = FIXING_PREFIX.as_bytes();
-    let total = prefix.len() + index_id.len();
-    if total <= 128 {
-        let mut buf = [0u8; 128];
-        buf[..prefix.len()].copy_from_slice(prefix);
-        buf[prefix.len()..total].copy_from_slice(index_id.as_bytes());
-        if let Ok(key) = std::str::from_utf8(&buf[..total]) {
-            return ctx.get_series(key).ok();
-        }
-    }
-    ctx.get_series(fixing_series_id(index_id)).ok()
 }
 
 fn align_level_payment_rates(
@@ -180,8 +148,8 @@ fn align_level_payment_rates(
         while j < projected_rates.len() && projected_rates[j].accrual_end < b {
             j += 1;
         }
-        if let Some(&rate) = projected_rates.get(j).filter(|p| p.accrual_end == b) {
-            active_rates.push(rate);
+        if let Some(rate) = projected_rates.get(j).filter(|p| p.accrual_end == b) {
+            active_rates.push(rate.clone());
         } else {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "LevelPayment missing projected coupon period for boundary {b}"
@@ -253,77 +221,18 @@ impl CompiledCashFlowPlan {
         state: &mut BuildState,
     ) -> finstack_quant_core::Result<Decimal> {
         let mut funded = Decimal::ZERO;
-        while *cursor < self.principal_events.len() && self.principal_events[*cursor].date < d {
-            *cursor += 1;
-        }
-        while let Some(ev) = self.principal_events.get(*cursor) {
-            if ev.date != d {
+        // Each post-issue event date is included in the sorted action grid.
+        while let Some(event) = self.principal_events.get(*cursor) {
+            debug_assert!(event.date >= d);
+            if event.date != d {
                 break;
             }
+            state.apply_principal_event(
+                event,
+                self.prepayment_application_order,
+                Some(&mut funded),
+            )?;
             *cursor += 1;
-            let bal_before = state.outstanding;
-            let delta = apply_principal_event(ev, &mut state.outstanding, &mut state.flows)?;
-            if ev.kind == CFKind::Notional && delta > Decimal::ZERO {
-                funded = funded.checked_add(delta).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "funding exceeds the supported decimal range".into(),
-                    )
-                })?;
-                state.cumulative_funded =
-                    state.cumulative_funded.checked_add(delta).ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "cumulative funding exceeds the supported decimal range".into(),
-                        )
-                    })?;
-                if let Some(rt) = &mut state.level_payment_runtime {
-                    rt.needs_recalc = true;
-                }
-            } else if ev.kind == CFKind::PrePayment && delta < Decimal::ZERO {
-                let prepay = -delta;
-                state.had_unscheduled_prepayment = true;
-                state.cumulative_prepaid = state
-                    .cumulative_prepaid
-                    .checked_add(prepay)
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "cumulative prepayment exceeds the supported decimal range".into(),
-                        )
-                    })?;
-                match ev
-                    .application_order
-                    .unwrap_or(self.prepayment_application_order)
-                {
-                    PrepaymentApplicationOrder::InverseOrder => {
-                        state.inverse_prepaid =
-                            state.inverse_prepaid.checked_add(prepay).ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(
-                                    "inverse prepayment total exceeds the supported decimal range"
-                                        .into(),
-                                )
-                            })?;
-                    }
-                    PrepaymentApplicationOrder::ForwardOrder => {
-                        state.prepayment_credit_pool = state
-                            .prepayment_credit_pool
-                            .checked_add(prepay)
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(
-                                    "prepayment credit pool exceeds the supported decimal range"
-                                        .into(),
-                                )
-                            })?;
-                    }
-                    PrepaymentApplicationOrder::ProRata => {
-                        if bal_before > Decimal::ZERO {
-                            state.pro_rata_scale *=
-                                (bal_before - prepay).max(Decimal::ZERO) / bal_before;
-                        }
-                        if let Some(rt) = &mut state.level_payment_runtime {
-                            rt.needs_recalc = true;
-                        }
-                    }
-                }
-            }
         }
         if state.outstanding < Decimal::ZERO {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -354,8 +263,7 @@ impl CompiledCashFlowPlan {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(d)
+                .with_principal(cash.checked_neg(), d)
                 .build()?,
             );
             state.outstanding = Decimal::ZERO;
@@ -381,55 +289,41 @@ impl CompiledCashFlowPlan {
                 reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
                 ..
             }
-        );
-        let coupon_summary = if has_fixed || has_float {
+        ) || matches!(self.notional.amort, AmortizationSpec::Sculpted { .. });
+        let mut coupon_summary = PeriodCouponSummary::default();
+        if has_fixed || has_float {
             let mut stock = Money::from_decimal(state.outstanding, ccy);
             let emit_ctx = CouponEmitCtx {
                 date: d,
                 ccy,
                 track_neg_amort,
             };
-            let summary = match (has_fixed, has_float) {
-                (true, false) => emit_fixed_coupons_on(
+            if has_fixed {
+                coupon_summary = emit_fixed_coupons_on(
                     emit_ctx,
                     &self.fixed_schedules,
                     &mut cursors.fixed,
                     &mut stock,
                     state,
-                )?,
-                (false, true) => emit_float_coupons_on(
+                )?;
+            }
+            if has_float {
+                let floating = emit_float_coupons_on(
                     emit_ctx,
                     &self.float_schedules,
                     &mut cursors.float,
                     market,
                     &mut stock,
                     state,
-                )?,
-                (true, true) => {
-                    let mut combined = emit_fixed_coupons_on(
-                        emit_ctx,
-                        &self.fixed_schedules,
-                        &mut cursors.fixed,
-                        &mut stock,
-                        state,
-                    )?;
-                    combined.merge(emit_float_coupons_on(
-                        emit_ctx,
-                        &self.float_schedules,
-                        &mut cursors.float,
-                        market,
-                        &mut stock,
-                        state,
-                    )?)?;
-                    combined
+                )?;
+                if has_fixed {
+                    coupon_summary.merge(floating)?;
+                } else {
+                    coupon_summary = floating;
                 }
-                (false, false) => PeriodCouponSummary::default(),
-            };
+            }
             state.outstanding = stock.amount_decimal();
-            summary
-        } else {
-            PeriodCouponSummary::default()
-        };
+        }
 
         let funded = if self.principal_events.is_empty() {
             Decimal::ZERO
@@ -451,7 +345,7 @@ impl CompiledCashFlowPlan {
             emit_fees_on(
                 d,
                 &self.periodic_fees,
-                cursors.fee_cursors_mut(),
+                &mut cursors.fees,
                 state.outstanding,
                 &state.outstanding_history,
                 ccy,
@@ -523,10 +417,15 @@ impl CompiledCashFlowPlan {
         let first_spec = &first_schedule.spec.rate_spec;
         let first_curve_id = first_spec.forward_curve_id.as_str();
         let first_index_id = first_spec.index_id.as_str();
-        let first_pair = (
-            ctx.get_forward(first_curve_id).ok(),
-            lookup_fixing_series(ctx, first_index_id),
-        );
+        let resolve = |schedule: &FloatSchedule| {
+            (
+                ctx.get_forward(schedule.spec.rate_spec.forward_curve_id.as_str())
+                    .ok(),
+                ctx.get_series(&schedule.term_conventions.fixing_series_id)
+                    .ok(),
+            )
+        };
+        let first_pair = resolve(first_schedule);
         let all_same = self.float_schedules[1..].iter().all(|s| {
             s.spec.rate_spec.forward_curve_id.as_str() == first_curve_id
                 && s.spec.rate_spec.index_id.as_str() == first_index_id
@@ -549,10 +448,7 @@ impl CompiledCashFlowPlan {
                 schedule_to_entry.push(idx);
             } else {
                 let idx = entries.len();
-                entries.push((
-                    ctx.get_forward(key.0).ok(),
-                    lookup_fixing_series(ctx, key.1),
-                ));
+                entries.push(resolve(schedule));
                 seen.insert(key, idx);
                 schedule_to_entry.push(idx);
             }
@@ -563,21 +459,14 @@ impl CompiledCashFlowPlan {
         }
     }
 
-    /// Project exact `(year_fraction, rate)` for every coupon period of this compiled plan.
-    pub(super) fn project_period_rates(
+    /// Project coupon rates and retain the components and fixing records for the sized loan.
+    pub(crate) fn project_period_rates(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        curves: Option<&MarketContext>,
         observation_date: Option<Date>,
-    ) -> finstack_quant_core::Result<Vec<ProjectedPeriodRate>> {
+    ) -> finstack_quant_core::Result<(Vec<ProjectedPeriodRate>, CachedFloatProjections)> {
         let float_inputs = self.floating_market_inputs(curves);
-        let (entries, schedule_to_entry) = float_inputs.as_slices();
-        let market_view = ResolvedFloatMarket {
-            snapshot: curves,
-            observation_date,
-            entries,
-            schedule_to_entry,
-            cached_projections: None,
-        };
+        let market_view = float_inputs.market_view(curves, observation_date);
         project_coupon_period_rates(&self.fixed_schedules, &self.float_schedules, market_view)
     }
 
@@ -596,21 +485,15 @@ impl CompiledCashFlowPlan {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.project(Some(curves), Some(as_of))
+        self.project(Some(curves), Some(as_of), None)
     }
 
     pub(super) fn project(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        curves: Option<&MarketContext>,
         observation_date: Option<Date>,
+        mut cached_float: Option<CachedFloatProjections>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        // A market declaring its fixings known through a later date moves the
-        // publication cutoff there (period-cash replay at the horizon).
-        let observation_date = observation_date.map(|as_of| {
-            curves
-                .and_then(|market| market.get_fixings_known_through())
-                .map_or(as_of, |known| known.max(as_of))
-        });
         let accrual_start = self
             .fixed_schedules
             .iter()
@@ -624,14 +507,13 @@ impl CompiledCashFlowPlan {
             .map(|entry| entry.period.accrual_start)
             .min()
             .unwrap_or(self.issue);
-        let mut state = initialize_build_state(
-            self.issue,
+        let principal_start = self
+            .principal_events
+            .partition_point(|ev| ev.date <= self.issue);
+        let mut state = BuildState::at_issue(
+            self,
             accrual_start,
-            &self.notional,
-            self.dates.len(),
-            &self.principal_events,
-            self.principal_exchange,
-            self.prepayment_application_order,
+            &self.principal_events[..principal_start],
         )?;
         // Fixed fees are emitted once, here. The final canonical sort places
         // them by date, so they need no entries in the date grid.
@@ -642,35 +524,32 @@ impl CompiledCashFlowPlan {
         }
 
         let float_inputs = self.floating_market_inputs(curves);
-        let (entries, schedule_to_entry) = float_inputs.as_slices();
-        let base_market = ResolvedFloatMarket {
-            snapshot: curves,
-            observation_date,
-            entries,
-            schedule_to_entry,
-            cached_projections: None,
-        };
-        let (active_rates, cached_float) =
+        let base_market = float_inputs.market_view(curves, observation_date);
+        let active_rates =
             if let PreparedAmortization::LevelPayment { boundaries, .. } = &self.amort_setup.rule {
-                let (projected_rates, cached) = base_market.project_rates_with_cache(
+                let (projected_rates, cached) = project_coupon_period_rates(
                     &self.fixed_schedules,
                     &self.float_schedules,
-                    &mut state.projected_fixings,
+                    base_market,
                 )?;
-                let aligned = align_level_payment_rates(boundaries, &projected_rates)?;
-                (aligned, cached)
+                cached_float = Some(cached);
+                align_level_payment_rates(boundaries, &projected_rates)?
             } else {
-                (Vec::new(), None)
+                Vec::new()
             };
+        if let Some(cache) = &mut cached_float {
+            state.projected_fixings = std::mem::take(&mut cache.projected_fixings);
+        }
         let market_view = ResolvedFloatMarket {
             cached_projections: cached_float.as_ref(),
             ..base_market
         };
 
-        let principal_start = self
-            .principal_events
-            .partition_point(|ev| ev.date <= self.issue);
-        let mut cursors = PipelineCursors::new(principal_start, self.periodic_fees.len());
+        let mut cursors = PipelineCursors {
+            principal: principal_start,
+            fees: smallvec![0; self.periodic_fees.len()],
+            ..PipelineCursors::default()
+        };
 
         self.process_issue_amortization(&active_rates, &mut cursors.amort_boundary, &mut state)?;
         for &d in self.dates.iter().filter(|&&d| d > self.issue) {

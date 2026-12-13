@@ -840,6 +840,8 @@ class InflationIndex:
 
         Raises
         ------
+        TypeError
+            If *year* or *month* is boolean or lacks a valid integer index.
         KeyError
             If the monthly observation is absent.
         ValueError

@@ -318,9 +318,9 @@ def test_model_ingest_is_rust_from_json() -> None:
 
 
 def test_capital_structure_sub_specs_validate() -> None:
-    with pytest.raises(ValueError, match="sweep_percentage"):
-        EcfSweepSpec(cash_measure="ebitda", sweep_percentage=5.0, facilities="all_eligible").validate()
-    EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible").validate()
+    with pytest.raises(ValueError, match="sweep_fraction"):
+        EcfSweepSpec(cash_measure="ebitda", sweep_fraction=5.0, facilities="all_eligible").validate()
+    EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible").validate()
     with pytest.raises(ValueError, match="elections"):
         PikToggleSpec(liquidity_metric="cash", threshold=1.0, elections=[]).validate()
     PikToggleSpec(

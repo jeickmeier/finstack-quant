@@ -1,6 +1,7 @@
 //! Python bindings for [`finstack_quant_core::dates::Tenor`] and [`finstack_quant_core::dates::TenorUnit`].
 
 use crate::bindings::core::dates::calendar::{extract_business_day_convention, extract_calendar};
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{label_enum, typed_or_label};
 use crate::errors::core_to_py;
@@ -75,7 +76,7 @@ impl PyTenor {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.__init__")]
     #[new]
     #[pyo3(text_signature = "(count, unit)")]
-    fn new(count: u32, unit: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn new(#[pyo3(from_py_with = integer)] count: u32, unit: &Bound<'_, PyAny>) -> PyResult<Self> {
         Tenor::new(count, extract_tenor_unit(unit)?)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -139,7 +140,10 @@ impl PyTenor {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.from_payments_per_year")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, payments)")]
-    fn from_payments_per_year(_cls: &Bound<'_, PyType>, payments: u32) -> PyResult<Self> {
+    fn from_payments_per_year(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] payments: u32,
+    ) -> PyResult<Self> {
         Tenor::from_payments_per_year(payments)
             .map(Self::from_inner)
             .map_err(core_to_py)

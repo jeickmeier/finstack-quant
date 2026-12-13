@@ -8,7 +8,7 @@ use super::{
 };
 use crate::correlation::CopulaSpec;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
-use finstack_quant_core::wire::NonNegativeF64Wire;
+use finstack_quant_core::wire::{ClosedUnitIntervalF64Wire, NonNegativeF64Wire};
 use serde::Deserialize;
 
 /// Stochastic default model specification.
@@ -26,11 +26,15 @@ pub enum StochasticDefaultSpec {
     ///
     /// Uses Li (2000) framework with specified copula.
     Copula {
-        /// Base annual CDR
+        /// Unconditional annual default probability in [0, 1].
+        #[serde(deserialize_with = "deserialize_unit_interval")]
+        #[schemars(with = "ClosedUnitIntervalF64Wire")]
         base_cdr: f64,
         /// Copula specification
         copula_spec: CopulaSpec,
-        /// Asset correlation
+        /// Latent asset correlation in [0, 1].
+        #[serde(deserialize_with = "deserialize_unit_interval")]
+        #[schemars(with = "ClosedUnitIntervalF64Wire")]
         correlation: f64,
     },
 
@@ -66,6 +70,12 @@ pub enum StochasticDefaultSpec {
     },
 }
 
+fn deserialize_unit_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<f64, D::Error> {
+    ClosedUnitIntervalF64Wire::deserialize(deserializer).map(ClosedUnitIntervalF64Wire::into_inner)
+}
+
 fn deserialize_base_hazard<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<f64, D::Error> {
@@ -84,20 +94,29 @@ impl Default for StochasticDefaultSpec {
 
 impl StochasticDefaultSpec {
     /// Create a copula-based default spec with Gaussian copula.
+    ///
+    /// # Arguments
+    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
+    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
     pub fn gaussian_copula(base_cdr: f64, correlation: f64) -> Self {
         StochasticDefaultSpec::Copula {
-            base_cdr: base_cdr.clamp(0.0, 1.0),
+            base_cdr,
             copula_spec: CopulaSpec::Gaussian,
-            correlation: correlation.clamp(0.0, 0.99),
+            correlation,
         }
     }
 
     /// Create a copula-based default spec with Student-t copula.
+    ///
+    /// # Arguments
+    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
+    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
+    /// * `degrees_of_freedom` - Shared Student-t scale degrees of freedom in (2, 1e8].
     pub fn student_t_copula(base_cdr: f64, correlation: f64, degrees_of_freedom: f64) -> Self {
         StochasticDefaultSpec::Copula {
-            base_cdr: base_cdr.clamp(0.0, 1.0),
+            base_cdr,
             copula_spec: CopulaSpec::StudentT { degrees_of_freedom },
-            correlation: correlation.clamp(0.0, 0.99),
+            correlation,
         }
     }
 
@@ -130,6 +149,15 @@ impl StochasticDefaultSpec {
     }
 
     /// Create a factor-correlated default spec.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_spec` - Deterministic default curve validated by [`Self::build`].
+    ///   The first monthly default probability is at seasoning one.
+    /// * `factor_loading` - Systematic loading clamped to `[-1, 1]`. A positive
+    ///   loading raises conditional defaults when the credit factor falls.
+    /// * `cdr_volatility` - Scale of the lognormal shock to the monthly
+    ///   default rate, clamped to `[0, 1]`.
     pub fn factor_correlated(
         base_spec: DefaultModelSpec,
         factor_loading: f64,
@@ -148,13 +176,14 @@ impl StochasticDefaultSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error for invalid copula specs (e.g. Student-t with
-    /// `dof ≤ 2`) instead of silently falling back to a Gaussian copula
-    /// against t-quantile thresholds.
-    ///
+    /// Returns an error for an invalid base curve, intensity or copula
+    /// configuration. Month-specific curve checks run at evaluation.
     pub fn build(&self) -> finstack_quant_core::Result<Option<Box<dyn StochasticDefault>>> {
         Ok(match self {
-            StochasticDefaultSpec::Deterministic(_) => None,
+            StochasticDefaultSpec::Deterministic(base) => {
+                base.validate()?;
+                None
+            }
 
             StochasticDefaultSpec::Copula {
                 base_cdr,
@@ -185,7 +214,7 @@ impl StochasticDefaultSpec {
                 base_spec.clone(),
                 *factor_loading,
                 *cdr_volatility,
-            ))),
+            )?)),
         })
     }
 
@@ -231,6 +260,23 @@ mod tests {
     }
 
     #[test]
+    fn restored_copula_rates_match_build_bounds() {
+        let valid = StochasticDefaultSpec::gaussian_copula(0.02, 0.2);
+        for field in ["base_cdr", "correlation"] {
+            for value in [-0.01, 0.0, 1.0, 1.01] {
+                let mut wire = serde_json::to_value(&valid).unwrap();
+                wire[field] = serde_json::json!(value);
+                let restored = serde_json::from_value::<StochasticDefaultSpec>(wire);
+                if (0.0..=1.0).contains(&value) {
+                    assert!(restored.unwrap().build().is_ok());
+                } else {
+                    assert!(restored.is_err(), "{field}={value}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_invalid_student_t_dof_is_rejected() {
         let err = serde_json::from_str::<StochasticDefaultSpec>(
             r#"{
@@ -268,7 +314,7 @@ mod tests {
             let restored: StochasticDefaultSpec = serde_json::from_value(wire).expect("restore");
             let model = restored.build().expect("build").expect("intensity model");
             let expected = -(-hazard / 12.0).exp_m1();
-            assert_eq!(model.conditional_mdr(0, &[0.0]), expected);
+            assert_eq!(model.conditional_mdr(0, &[0.0]).unwrap(), expected);
             assert_eq!(model.expected_mdr(0).expect("mean"), expected);
         }
 
@@ -341,6 +387,29 @@ mod tests {
     }
 
     #[test]
+    fn factor_correlated_default_rejects_bad_curves_and_preserves_zero() {
+        for base in [
+            DefaultModelSpec::constant_cdr(-0.01),
+            DefaultModelSpec::vector(vec![]),
+        ] {
+            assert!(
+                StochasticDefaultSpec::factor_correlated(base, 0.4, 0.2)
+                    .build()
+                    .is_err()
+            );
+        }
+        let model =
+            StochasticDefaultSpec::factor_correlated(DefaultModelSpec::constant_cdr(0.0), 0.4, 0.2)
+                .build()
+                .unwrap()
+                .unwrap();
+        assert_eq!(model.conditional_mdr(1, &[-2.0]).unwrap(), 0.0);
+        assert_eq!(model.expected_mdr(1).unwrap(), 0.0);
+        assert!(model.conditional_mdr(0, &[]).is_err());
+        assert!(model.expected_mdr(0).is_err());
+    }
+
+    #[test]
     fn test_factor_correlated_spec_builds_model() {
         let spec = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(0.02),
@@ -358,7 +427,7 @@ mod tests {
         assert!(format!("{model:?}").starts_with("FactorCorrelatedDefault"));
         // Canonical convention: low factor = stress, so a negative factor
         // realization must raise the conditional MDR above its expectation.
-        assert!(model.conditional_mdr(12, &[-2.0]) > model.expected_mdr(12).unwrap());
+        assert!(model.conditional_mdr(12, &[-2.0]).unwrap() > model.expected_mdr(12).unwrap());
     }
 
     #[test]
@@ -367,5 +436,10 @@ mod tests {
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().expect("deterministic spec is valid").is_none());
+        assert!(
+            StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(-0.01))
+                .build()
+                .is_err()
+        );
     }
 }

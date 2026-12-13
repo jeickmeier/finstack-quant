@@ -354,7 +354,8 @@ fn test_remaining_forward_variance_uses_surface_when_available() {
         &surface_check,
         t.max(1e-8),
         5_000.0,
-    );
+    )
+    .expect("valid volatility lookup");
 
     // The actual result may be from VIX-style replication or ATM fallback
     assert!(forward > 0.0);

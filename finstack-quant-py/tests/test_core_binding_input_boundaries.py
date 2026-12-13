@@ -138,6 +138,16 @@ def test_statistics_keep_empty_and_non_finite_policies_in_rust() -> None:
         stats.realized_variance(np.array([1.0, np.nan]))
 
 
+def test_mean_preserves_small_terms_after_large_values_cancel() -> None:
+    for residual in (1e-20, -1e-12, 4.0):
+        sample = np.array([1e308, -1e308, residual])
+        for shift in range(3):
+            values = np.roll(sample, shift)
+            assert stats.mean(values) == residual / 3.0
+            assert stats.mean(values[::-1].tolist()) == residual / 3.0
+    assert stats.mean([1e308, 1e308]) == 1e308
+
+
 def test_expected_shortfall_weights_the_boundary_and_preserves_input() -> None:
     data = np.array([1.0, -4.0, -1.0, 2.0])
     assert stats.expected_shortfall(data, 0.625) == pytest.approx(-3.0)
@@ -235,3 +245,162 @@ def test_numpy_integer_money_operands_remain_exact() -> None:
     assert (unit * amount).amount_decimal == Decimal(int(amount))
     assert unit.convert_at_rate("EUR", amount).amount_decimal == Decimal(int(amount))
     assert (Money.from_decimal(Decimal(int(amount)), "USD") / amount).amount_decimal == Decimal(1)
+
+
+def test_cancellation_and_extreme_price_levels() -> None:
+    """Paired rows are exchangeable and log-linear midpoints are geometric means."""
+    from itertools import permutations
+
+    from finstack_quant.core.market_data import PriceCurve
+
+    for rows in permutations([(2.0**54, 0.0), (0.0, 1.0), (1.0, -1.0)]):
+        assert stats.covariance([x for x, _ in rows], [y for _, y in rows]) == -0.5
+    a, b = 1.5 * 2.0**537, 2.0**-537
+    for left, right in [(a, b), (b, a)]:
+        curve = PriceCurve(
+            "P",
+            "2025-01-02",
+            [(0.0, left), (1.0, right)],
+            kind="price",
+            day_count="act_365f",
+            interp="log_linear",
+            extrapolation="flat",
+        )
+        assert curve.price(0.5) == pytest.approx(1.5**0.5, rel=1e-13)
+
+
+@pytest.mark.parametrize("flag", [True, False, np.bool_(True), np.bool_(False)])
+def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
+    """Real-valued inputs must not be coerced to 1.0 or 0.0."""
+    from finstack_quant.core.cashflow import CashFlowAccrual
+    from finstack_quant.core.config import ToleranceConfig
+    from finstack_quant.core.dates import DayCount, DayCountContext
+    from finstack_quant.core.market_data import ForwardCurve, HazardCurve
+    from finstack_quant.core.math import special_functions
+    from finstack_quant.core.rating_scales import RatingLevel
+
+    base = "2025-01-02"
+    hazard = HazardCurve.flat("H", base, 0.02, 0.4, "act_365f")
+    for call in [
+        lambda: HazardCurve.flat("H", base, 0.02, flag, "act_365f"),
+        lambda: HazardCurve.flat("H", base, flag, 0.4, "act_365f"),
+        lambda: HazardCurve.from_dates("H", base, [("2026-01-02", 0.02)], day_count="act_365f", recovery_rate=flag),
+        lambda: HazardCurve.from_dates("H", base, [("2026-01-02", flag)], day_count="act_365f", recovery_rate=0.4),
+        lambda: HazardCurve.from_survival_probs("H", base, [(1.0, 0.98)], flag, "act_365f"),
+        lambda: HazardCurve.from_survival_probs("H", base, [(1.0, flag)], 0.4, "act_365f"),
+        lambda: hazard.with_recovery_rate(flag),
+        lambda: ForwardCurve.from_zero_rates(
+            "F", base, [(1.0, flag), (2.0, 0.04)], "continuous", "act_365f", "linear", "flat"
+        ),
+        lambda: CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), flag),
+        lambda: ToleranceConfig(flag),
+        lambda: RatingLevel("B", flag, 0.0),
+        lambda: stats.quantile([1, 2], flag),
+        lambda: special_functions.norm_cdf(flag),
+    ]:
+        with pytest.raises(TypeError):
+            call()
+    assert special_functions.norm_cdf(0) == special_functions.norm_cdf(np.float64(0)) == 0.5
+
+
+@pytest.mark.parametrize("value", [1, 0.025, np.int64(1), np.float64(0.025)])
+def test_real_inputs_preserve_integer_and_fractional_values(value: float) -> None:
+    import math
+
+    from finstack_quant.core.cashflow import CashFlowAccrual
+    from finstack_quant.core.config import ToleranceConfig
+    from finstack_quant.core.dates import DayCount, DayCountContext
+    from finstack_quant.core.market_data import ForwardCurve, HazardCurve
+
+    base = "2025-01-02"
+    flat = HazardCurve.flat("H", base, value, 0.4, "act_365f")
+    assert flat.hazard_rate(1.0) == value
+    assert flat.with_recovery_rate(value).recovery_rate == value
+    dated = HazardCurve.from_dates("H", base, [("2026-01-02", value)], day_count="act_365f", recovery_rate=value)
+    assert dated.hazard_rate(1.0) == value
+    assert dated.recovery_rate == value
+    survival = HazardCurve.from_survival_probs("H", base, [(1.0, 0.98)], value, "act_365f")
+    assert survival.recovery_rate == value
+    forward = ForwardCurve.from_zero_rates(
+        "F", base, [(1.0, value), (2.0, value)], "continuous", "act_365f", "linear", "flat"
+    )
+    assert forward.df(1.0) == pytest.approx(math.exp(-value))
+    accrual = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), value)
+    assert accrual.projected_index_rate == value
+    assert ToleranceConfig(value).generic_epsilon == value
+
+
+def test_nominal_dates_presence() -> None:
+    """Explicit wire boundaries must be valid for the accrual convention."""
+    import json
+
+    from finstack_quant.core.cashflow import CashFlowAccrual
+    from finstack_quant.core.dates import DayCount, DayCountContext
+
+    base = "2025-01-02"
+    row = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext())
+    wire = json.loads(row.to_json())
+    assert "nominal_dates" not in wire
+    for dates in (None, [], [base], [base, "2025-02-03", "2025-04-02"]):
+        with pytest.raises(ValueError, match=r"nominal|sequence|array"):
+            CashFlowAccrual.from_json(json.dumps({**wire, "nominal_dates": dates}))
+
+
+def test_dated_price_curve_requires_distinct_bus_252_times() -> None:
+    from functools import partial
+
+    from finstack_quant.core.market_data import PriceCurve
+
+    base = "2025-01-02"
+    from_dates = partial(
+        PriceCurve.from_dates,
+        "WTI",
+        base,
+        kind="price",
+        day_count="bus_252",
+        interp="linear",
+        extrapolation="flat",
+    )
+    points = [(base, -1.0), ("2025-02-03", 2.0)]
+    with pytest.raises(ValueError, match="requires a holiday calendar"):
+        from_dates(points)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        from_dates([("2025-01-04", 1.0), ("2025-01-05", 2.0)], calendar_id="nyse")
+    curve = from_dates(points, calendar_id="nyse")
+    assert list(curve.knots) == [0.0, 20 / 252]
+
+
+def test_fx_surface_pair_parsing_respects_rust_spelling() -> None:
+    """Pair strings and tuples share strict currency validation."""
+    from finstack_quant.core.market_data import FxDeltaVolSurface
+
+    for pair in ("EURUSD", "eur/Usd", ("EUR", "USD")):
+        assert FxDeltaVolSurface("F", pair, [1.0], [0.12], [0.01], [0.002]).pair == "EUR/USD"
+    for pair in (" EUR/USD ", "USD/USD", ("EUR", "EUR")):
+        with pytest.raises(ValueError, match=r"currency|CurrencyPair"):
+            FxDeltaVolSurface("F", pair, [1.0], [0.12], [0.01], [0.002])
+
+
+def test_nested_icma_dates_validate_on_both_periods() -> None:
+    """Validate both the component and its original period before restoring an accrual."""
+    import json
+
+    from finstack_quant.core.cashflow import CashFlowAccrual
+    from finstack_quant.core.dates import DayCount, DayCountContext
+
+    dates = ["2025-01-15", "2025-07-15", "2026-01-15"]
+
+    def period(start: str) -> CashFlowAccrual:
+        return CashFlowAccrual(
+            start, "2025-10-15", DayCount.ACT_ACT_ISMA, DayCountContext(frequency="6M"), nominal_dates=dates
+        )
+
+    wire = json.loads(period("2025-03-15").with_coupon_period(period(dates[0])).to_json())
+    assert wire["nominal_dates"] == wire["coupon_period"]["nominal_dates"] == dates
+    assert json.loads(CashFlowAccrual.from_json(json.dumps(wire)).to_json()) == wire
+    for invalid in (None, [], dates[:2], [dates[0], dates[2], dates[1]]):
+        for row in (wire, wire["coupon_period"]):
+            row["nominal_dates"] = invalid
+            with pytest.raises(ValueError, match=r"nominal|sequence|array"):
+                CashFlowAccrual.from_json(json.dumps(wire))
+            row["nominal_dates"] = dates

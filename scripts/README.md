@@ -238,6 +238,7 @@ gives the scoped Rust command that checks current prices against those pins.
 
 | Script | Enforces | Task (tier) |
 | --- | --- | --- |
+| `check_percentage_units.py` | Public numeric fields named pct, percent or percentage must document their percent or per-100 scale. Decimal shares use fraction or share. | pre-commit `rust-percentage-units` (PR) |
 | `check_loc.py` | The Rust source-file size rule: no hand-written Rust file under `src/` over 2000 lines, counted without tests (`#[cfg(test)]` items, `tests.rs`, `tests/`) and generated code; files over 1000 are summarised, `--full` lists them. | pre-commit `rust-loc` (PR) |
 | `check_lint_suppressions.py` | No `#[allow]`/`#[expect]` of `too_many_arguments`, `expect_used`, `unwrap_used`, `dead_code`, `unused_imports` or `missing_docs` in production Rust, and no `*_tests.rs` under `src/`. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-lint-suppressions` (PR) |
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |

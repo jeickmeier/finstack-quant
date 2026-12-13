@@ -22,8 +22,8 @@ api:
 - finstack_quant.core.money.Money
 - finstack_quant.models.bs_cos_price
 - finstack_quant.models.bs_greeks
-- finstack_quant.models.bs_implied_vol
 - finstack_quant.models.bs_price
+- finstack_quant.models.implied_vol
 - finstack_quant.models.volatility.SabrCalibrator
 - finstack_quant.models.volatility.SabrParameters
 - finstack_quant.models.volatility.SabrSmile
@@ -122,7 +122,7 @@ from _shared.analyst_book import build_market
 
 from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
-from finstack_quant.models import bs_cos_price, bs_greeks, bs_greeks_many, bs_implied_vol, bs_price
+from finstack_quant.models import bs_cos_price, bs_greeks, bs_greeks_many, bs_price, implied_vol
 from finstack_quant.valuations.instruments import EquityOption, price_instrument
 
 AS_OF = date(2025, 1, 15)
@@ -231,13 +231,22 @@ def bsm(spot_level: float, time_to_expiry: float) -> dict:
 
 
 analytical = bs_price(bsm(spot, expiry))
+
+iv_controls = dict(
+    max_vol=5.0, vol_tol=1e-13, max_iterations=100, price_abs_tol=0.0, price_rel_tol=1e-9
+)
+spot_model = dict(
+    kind="black_scholes", spot=spot, strike=strike, rate=r, div_yield=q, expiry=expiry, is_call=True
+)
+solved_vol = implied_vol(spot_model, analytical, iv_controls)
+
 cos_price = bs_cos_price(
     bsm(spot, expiry), {"initial_terms": 256, "initial_l": 10.0, "price_abs_tol": 1e-8}
 )
 print({
     "native_price_per_contract": priced.price,
     "closed_form_per_share": analytical,
-    "implied_vol_from_closed_form": bs_implied_vol(spot, strike, r, q, expiry, analytical, True),
+    "implied_vol_from_closed_form": solved_vol,
     "cos_price_per_share": cos_price,
 })
 

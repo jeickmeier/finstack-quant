@@ -361,7 +361,7 @@ fn cds_upfront_quote_rejects_running_spread_bp() {
         },
         pillar: Pillar::Tenor("5Y".parse().expect("tenor")),
         coupon_bp: 500.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
     };
@@ -388,7 +388,7 @@ fn cds_tranche_quote_rejects_running_spread_bp() {
         attachment: 0.03,
         detachment: 0.07,
         maturity: Date::from_calendar_date(2029, Month::June, 20).expect("date"),
-        upfront_pct: -0.025,
+        upfront_fraction: -0.025,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,

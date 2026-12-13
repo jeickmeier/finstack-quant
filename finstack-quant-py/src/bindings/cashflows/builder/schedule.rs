@@ -125,8 +125,7 @@ wire_methods!(
     PyCashFlowSchedule,
     CashFlowSchedule,
     "CashFlowSchedule",
-    module = "finstack_quant.cashflows.builder._schedule",
-    validate
+    module = "finstack_quant.cashflows.builder._schedule"
 );
 
 /// Decode one optional structured cell of a cash-flow frame.

@@ -362,6 +362,117 @@
       ],
       "type": "object"
     },
+    "MetricConvention": {
+      "additionalProperties": false,
+      "description": "Economic interpretation owned by a metric calculator, independent of\nwhether its output can be sized or aggregated in a portfolio.",
+      "properties": {
+        "denominator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricDenominator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Economic base used in normalization, if applicable."
+        },
+        "normalization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricNormalization"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scale of a declared amount, quote or normalized ratio."
+        },
+        "unit": {
+          "$ref": "#/$defs/MetricUnit",
+          "description": "Native unit before any reporting conversion."
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "type": "object"
+    },
+    "MetricDenominator": {
+      "description": "Quantity or reference level underlying a normalized metric.",
+      "oneOf": [
+        {
+          "const": "current_face",
+          "description": "Outstanding principal at the valuation date.",
+          "type": "string"
+        },
+        {
+          "const": "contract_face",
+          "description": "Face value specified by the listed bond contract.",
+          "type": "string"
+        },
+        {
+          "const": "rate_index",
+          "description": "Rate index convention of 100 minus the adjusted rate in percent.",
+          "type": "string"
+        },
+        {
+          "const": "equity_underlying",
+          "description": "Single stock or equity index quoted by the contract.",
+          "type": "string"
+        },
+        {
+          "const": "total_return_index",
+          "description": "Exchange total-return clearing index.",
+          "type": "string"
+        },
+        {
+          "const": "base_currency",
+          "description": "One unit of the FX pair's base currency.",
+          "type": "string"
+        },
+        {
+          "const": "commodity_unit",
+          "description": "One exchange-quoted commodity or price-index unit.",
+          "type": "string"
+        },
+        {
+          "const": "pool_balance",
+          "description": "Current balance of the receivables pool.",
+          "type": "string"
+        },
+        {
+          "const": "collateral_value",
+          "description": "Current collateral including funded accounts and claims.",
+          "type": "string"
+        },
+        {
+          "const": "short_rate_sigma",
+          "description": "Absolute 0.01 change in short-rate model sigma.",
+          "type": "string"
+        },
+        {
+          "const": "market_volatility",
+          "description": "Absolute 0.01 change in market volatility.",
+          "type": "string"
+        },
+        {
+          "const": "annualized_variance",
+          "description": "One unit of annualized variance in squared decimal returns.",
+          "type": "string"
+        },
+        {
+          "const": "no_default_pv",
+          "description": "Present value of the no-default benchmark.",
+          "type": "string"
+        },
+        {
+          "const": "initial_face",
+          "description": "Principal at issuance.",
+          "type": "string"
+        }
+      ]
+    },
     "MetricFailure": {
       "additionalProperties": false,
       "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`].",
@@ -403,6 +514,101 @@
     "MetricId": {
       "description": "Strongly-typed metric identifier.\n\nProvides compile-time validation, autocomplete support, and safe refactoring\nwhen metric names change. Covers bond, IRS, deposit, and risk metrics.\n\nSee unit tests and `examples/` for usage.",
       "type": "string"
+    },
+    "MetricNormalization": {
+      "description": "Scale of the value relative to its denominator. A quote or fraction\nremains unchanged when a portfolio sizes the holding.",
+      "oneOf": [
+        {
+          "const": "amount",
+          "description": "Full instrument amount in the stated currency.",
+          "type": "string"
+        },
+        {
+          "const": "fraction",
+          "description": "Ratio on the unit scale (0.05 is 5%).",
+          "type": "string"
+        },
+        {
+          "const": "per_hundred",
+          "description": "Ratio or quote scaled to a base of 100 (5.0 is 5%).",
+          "type": "string"
+        },
+        {
+          "const": "per_unit",
+          "description": "Quote per single unit of its denominator.",
+          "type": "string"
+        },
+        {
+          "const": "per_vol_point",
+          "description": "Value change for one absolute point of the specified volatility.",
+          "type": "string"
+        },
+        {
+          "const": "index_level",
+          "description": "Index level quoted by the exchange.",
+          "type": "string"
+        }
+      ]
+    },
+    "MetricUnit": {
+      "description": "Unit family of a metric value.\n\nThe classification follows the unit documented on each `MetricId`\nconstant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are\nreported as [`MetricUnit::Currency`]: the value is a currency amount and\nthe bump is part of the metric's definition, not of its unit.",
+      "oneOf": [
+        {
+          "const": "currency",
+          "description": "Amount in the result currency (PV components, currency-per-bump\nsensitivities, Greeks scaled by notional, jump-to-default).",
+          "type": "string"
+        },
+        {
+          "const": "decimal",
+          "description": "Decimal rate, probability, fraction or spread (`0.05` = 5%,\n`0.01` = 100bp).",
+          "type": "string"
+        },
+        {
+          "const": "basis_points",
+          "description": "Basis points (`164.7` = 164.7bp).",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (durations, WAL/WAM, time to maturity, calendar-day counts\nexpressed in years).",
+          "type": "string"
+        },
+        {
+          "const": "percent",
+          "description": "Percent or percentage-point value (`5.0` = 5%), such as a price quoted\nas a percentage of par.",
+          "type": "string"
+        },
+        {
+          "const": "price_points",
+          "description": "Exchange price points in the underlying quote convention.",
+          "type": "string"
+        },
+        {
+          "const": "index_points",
+          "description": "Exchange index points, including rate indices quoted as 100 minus rate.",
+          "type": "string"
+        },
+        {
+          "const": "fx_rate",
+          "description": "Quote currency per one unit of base currency.",
+          "type": "string"
+        },
+        {
+          "const": "currency_per_unit",
+          "description": "Currency for one unit of a quoted commodity or price index.",
+          "type": "string"
+        },
+        {
+          "const": "dimensionless",
+          "description": "Pure number: ratios, multiples, counts, discount factors, flags, epoch\ndays, index levels, and FX rates.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "Custom metric or a standard metric whose unit depends on the producing\ncalculator.",
+          "type": "string"
+        }
+      ]
     },
     "ModelKey": {
       "description": "Pricing model selection for the pricer registry.\n\nDetermines which mathematical model is used to price an instrument.\nEach model has different computational characteristics and accuracy\nprofiles for different instrument types.\n\n# Model Categories\n\n## Analytical Models\n- [`Discounting`](Self::Discounting): Simple present value discounting\n- [`Black76`](Self::Black76): Black-76 formula for options\n- [`Normal`](Self::Normal): Bachelier (normal) model for rate options\n\n## Tree Models\n- [`Tree`](Self::Tree): Binomial/trinomial lattice\n- [`HullWhite1F`](Self::HullWhite1F): Hull-White one-factor short rate\n\n## Credit Models\n- [`HazardRate`](Self::HazardRate): Fractional-recovery hazard-rate pricing\n- [`RatesCredit`](Self::RatesCredit): Joint short-rate and hazard-rate pricing\n- [`TsiveriotisFernandes`](Self::TsiveriotisFernandes): Convertible lattice with\n  spread-discounted cash component\n\n## Monte Carlo Models\n- [`MonteCarloGBM`](Self::MonteCarloGBM): GBM simulation\n- [`MonteCarloHeston`](Self::MonteCarloHeston): Heston stochastic vol\n- [`MonteCarloThreeFactor`](Self::MonteCarloThreeFactor): revolver\n  utilization, short-rate and credit-spread simulation\n\n## Exotic Analytical\n- [`BarrierBSContinuous`](Self::BarrierBSContinuous): Reiner-Rubinstein barriers\n- [`AsianGeometricBS`](Self::AsianGeometricBS): Geometric Asian (exact)\n- [`AsianTurnbullWakeman`](Self::AsianTurnbullWakeman): Arithmetic Asian (approx)\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_core::pricer::ModelKey;\n\n// Select appropriate model for instrument type\nlet model = ModelKey::Discounting;  // For bonds\nlet model = ModelKey::Black76;      // For caps/floors\nlet model = ModelKey::MonteCarloGBM; // For path-dependent exotics\n\n// Parse from string\nlet model: ModelKey = \"black76\".parse().unwrap();\nassert_eq!(model, ModelKey::Black76);\n```",
@@ -568,16 +774,8 @@
       "additionalProperties": false,
       "description": "Reproducibility and convergence diagnostics for a Monte Carlo valuation.",
       "properties": {
-        "antithetic": {
-          "description": "Whether antithetic variates were enabled.",
-          "type": "boolean"
-        },
-        "brownian_bridge": {
-          "description": "Whether Brownian-bridge ordering was enabled for Sobol paths.",
-          "type": "boolean"
-        },
         "estimator_paths": {
-          "description": "Number of independent path estimators contributing to the mean.",
+          "description": "Number of independent path estimators or Sobol replicate means.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -598,6 +796,10 @@
           "$ref": "#/$defs/ModelKey",
           "description": "Registered model used for the simulation."
         },
+        "sampling": {
+          "$ref": "#/$defs/Sampling",
+          "description": "Estimator design, including block diagnostics for Sobol integration."
+        },
         "seed": {
           "$ref": "#/$defs/SeedWire",
           "description": "Deterministic random seed used for the run."
@@ -608,14 +810,13 @@
           "minimum": 0,
           "type": "integer"
         },
-        "sobol": {
-          "description": "Whether Sobol quasi-random sampling was enabled.",
-          "type": "boolean"
-        },
         "standard_error": {
           "description": "Sampling standard error of the discounted PV mean in the result\ncurrency. For LSMC valuations, this measures pricing-path uncertainty\nunder the frozen fitted exercise policy. It excludes regression\napproximation, time-grid discretization, and model error.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "time_grid": {
           "description": "Simulation times in year fractions, including zero and maturity.",
@@ -640,7 +841,6 @@
       },
       "required": [
         "model_key",
-        "standard_error",
         "training_paths",
         "training_simulated_paths",
         "make_whole_training_paths",
@@ -649,9 +849,7 @@
         "simulated_paths",
         "seed",
         "time_grid",
-        "antithetic",
-        "sobol",
-        "brownian_bridge"
+        "sampling"
       ],
       "type": "object"
     },
@@ -914,6 +1112,96 @@
         }
       ]
     },
+    "Sampling": {
+      "description": "Statistical unit of a monetary Monte Carlo estimate.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent pseudorandom trajectories.",
+          "properties": {
+            "type": {
+              "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each independent observation averages an antithetic pair.",
+          "properties": {
+            "type": {
+              "const": "antithetic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Known value with no pricing observations or sampling uncertainty.",
+          "properties": {
+            "type": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Deterministically permuted Sobol blocks, without inferential error bars.",
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/SobolProfile",
+              "description": "Complete replay profile with root seed and block shape."
+            },
+            "replicate_std_dev": {
+              "description": "Sample standard deviation across equal block means in price units.",
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "times": {
+              "description": "Actual grid knots in years from time zero to maturity.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 41,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": {
+              "const": "sobol",
+              "type": "string"
+            },
+            "use_parallel": {
+              "const": false,
+              "description": "Whether evaluation used worker threads. Always false for Sobol.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "profile",
+            "times",
+            "use_parallel",
+            "replicate_std_dev"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SchemaVersion": {
       "description": "Numeric schema revision for contracts whose sole supported revision is v1.",
       "format": "uint32",
@@ -1035,6 +1323,56 @@
           "type": "string"
         }
       ]
+    },
+    "SobolConstruction": {
+      "description": "Assignment of a Sobol point to exact GBM increments.",
+      "oneOf": [
+        {
+          "const": "chronological",
+          "description": "Use one normal coordinate per positive interval in calendar order.",
+          "type": "string"
+        },
+        {
+          "const": "brownian_bridge",
+          "description": "Use the terminal increment first, then split at depth-first index midpoints.",
+          "type": "string"
+        }
+      ]
+    },
+    "SobolProfile": {
+      "additionalProperties": false,
+      "description": "Serial, unpaired Sobol integration with complete equal-size blocks.",
+      "properties": {
+        "construction": {
+          "$ref": "#/$defs/SobolConstruction",
+          "description": "Chronological increments or a terminal-first Brownian bridge."
+        },
+        "points_per_replicate": {
+          "description": "Number of points starting at zero in each block. Must be a power of two.",
+          "format": "uint",
+          "maximum": 4194304,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "replicates": {
+          "description": "Number of separately permuted blocks, between 2 and 16 inclusive.",
+          "format": "uint",
+          "maximum": 16,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Root seed, a decimal u64 string on the wire, including zero."
+        }
+      },
+      "required": [
+        "seed",
+        "replicates",
+        "points_per_replicate",
+        "construction"
+      ],
+      "type": "object"
     },
     "StochasticPricingResult": {
       "additionalProperties": false,
@@ -1633,6 +1971,13 @@
     "meta": {
       "$ref": "#/$defs/ResultsMeta",
       "description": "Calculation metadata and policy stamps.\n\nContains:\n- Numeric mode (Decimal vs f64)\n- Rounding context and precision\n- FX policy for cross-currency calculations\n- Calculation timing information"
+    },
+    "metric_conventions": {
+      "additionalProperties": {
+        "$ref": "#/$defs/MetricConvention"
+      },
+      "description": "Owner-declared normalization and denominator for quotes, amounts and\nratios. Other measures take their unit directly from the metric key.",
+      "type": "object"
     },
     "metric_failure": {
       "anyOf": [

@@ -566,7 +566,7 @@ impl MarginUtilization {
 impl ExcessCollateral {
     /// Export collateral value, requirement, excess, percentage, and flags as one row.
     ///
-    /// Monetary amounts use the collateral currency and `excess_percentage` is a decimal ratio.
+    /// Monetary amounts use the collateral currency and `excess_fraction` is a decimal ratio.
     ///
     /// # Errors
     ///
@@ -577,7 +577,7 @@ impl ExcessCollateral {
                 exact_numbers("collateral_value", [self.collateral_value.amount()]),
                 exact_numbers("required_value", [self.required_value.amount()]),
                 exact_numbers("excess", [self.excess.amount()]),
-                exact_numbers("excess_percentage", [self.excess_percentage()]),
+                exact_numbers("excess_fraction", [self.excess_fraction()]),
                 exact_bools("has_excess", [self.has_excess()]),
                 exact_bools("has_shortfall", [self.has_shortfall()]),
                 exact_text("currency", [self.collateral_value.currency().to_string()]),

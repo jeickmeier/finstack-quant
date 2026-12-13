@@ -290,7 +290,7 @@ class Money:
             native ``usize`` precision type.
         TypeError
             If *decimals*, *show_currency*, or *group* has an unsupported
-            host type (for example a non-integer precision).
+            host type, including a boolean precision.
         """
         ...
 

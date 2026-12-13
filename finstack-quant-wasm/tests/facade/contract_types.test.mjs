@@ -441,12 +441,12 @@ test('namespace results match their published result types', () => {
   declarations.push([
     'lvar_bangia',
     'fq.LvarBangiaScalar',
-    models.liquidity.lvarBangia(-100_000, 0.002, 0.0005, 0.99, 1_000_000),
+    models.liquidity.lvarBangia(-100_000, 1_000_000, 0.002),
   ]);
   declarations.push([
     'risk_budget',
     'fq.RiskBudgetResult',
-    models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100),
+    models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100, 1.2),
   ]);
 
   // portfolio: attribution results and a Monte Carlo valuation.
@@ -653,4 +653,11 @@ test('namespace results match their published result types', () => {
   }
 
   typecheck(declarations);
+});
+
+test('portfolio materialization keeps the imported FX pair bound to its own currency', () => {
+  const { $defs } = schema.get('portfolio_materialization.schema.json', 'bundled');
+  assert.equal($defs.CompositeSpec.properties.fx01_pair.anyOf[0].$ref, '#/$defs/FxPair_');
+  assert.equal($defs.FxPair_.properties.base.$ref, '#/$defs/Currency_');
+  assert.equal($defs.FxPair.properties.base.$ref, '#/$defs/Currency');
 });

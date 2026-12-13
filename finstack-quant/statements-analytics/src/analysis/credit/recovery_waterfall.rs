@@ -82,7 +82,7 @@ pub struct RecoveryWaterfallSpec {
     /// Restructuring and professional fees as a decimal fraction of enterprise
     /// value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
     #[serde(default)]
-    pub admin_cost_pct: f64,
+    pub admin_cost_fraction: f64,
     /// Whether estate cash (`summary_config.cash_node`) is added to
     /// distributable value (default `true`).
     #[serde(default = "default_true")]
@@ -168,7 +168,7 @@ pub struct TrancheRecovery {
     /// Unrecovered deficiency (`claim - recovered`).
     pub shortfall: Money,
     /// `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
-    pub recovery_pct: Option<f64>,
+    pub recovery_fraction: Option<f64>,
     /// `true` when the tranche is partially impaired (`0 < recovered < claim`),
     /// identifying the fulcrum security.
     pub is_fulcrum: bool,
@@ -191,7 +191,7 @@ pub struct RecoveryCaseResult {
     pub case_name: String,
     /// Reorganization enterprise value before fees and cash.
     pub enterprise_value: Money,
-    /// Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+    /// Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
     pub admin_costs: Money,
     /// Estate cash added to distributable value (including retained revolver
     /// draws under `FullDrawCashRetained`).
@@ -204,7 +204,7 @@ pub struct RecoveryCaseResult {
     pub total_recovered: Money,
     /// Aggregate debt recovery fraction (`total_recovered / total_claims`);
     /// `None` when `total_claims == 0`.
-    pub total_recovery_pct: Option<f64>,
+    pub total_recovery_fraction: Option<f64>,
     /// Residual value left for common equity (`distributable_value - total_recovered`).
     pub residual_equity_value: Money,
     /// Identifiers of all fulcrum tranches (`0 < recovered < claim`).
@@ -235,7 +235,7 @@ impl RecoveryWaterfallReport {
     /// [`TableEnvelope`].
     ///
     /// Columns: `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`,
-    /// `recovery_pct`, `shortfall`, `is_fulcrum`, `attachment_multiple`,
+    /// `recovery_fraction`, `shortfall`, `is_fulcrum`, `attachment_multiple`,
     /// `detachment_multiple`, and `equity_cushion_before_impairment`.
     #[must_use]
     pub fn to_table(&self) -> TableEnvelope {
@@ -246,7 +246,7 @@ impl RecoveryWaterfallReport {
         let mut classes = Vec::with_capacity(row_count);
         let mut claims = Vec::with_capacity(row_count);
         let mut recovered = Vec::with_capacity(row_count);
-        let mut recovery_pct = Vec::with_capacity(row_count);
+        let mut recovery_fraction = Vec::with_capacity(row_count);
         let mut shortfall = Vec::with_capacity(row_count);
         let mut is_fulcrum = Vec::with_capacity(row_count);
         let mut attachment_multiple = Vec::with_capacity(row_count);
@@ -261,7 +261,7 @@ impl RecoveryWaterfallReport {
                 classes.push(row.payment_class.clone());
                 claims.push(row.claim.amount());
                 recovered.push(row.recovered.amount());
-                recovery_pct.push(row.recovery_pct);
+                recovery_fraction.push(row.recovery_fraction);
                 shortfall.push(row.shortfall.amount());
                 is_fulcrum.push(row.is_fulcrum);
                 attachment_multiple.push(row.attachment_multiple);
@@ -280,8 +280,8 @@ impl RecoveryWaterfallReport {
                 TableColumn::new("claim", TableColumnData::Float64(claims)),
                 TableColumn::new("recovered", TableColumnData::Float64(recovered)),
                 TableColumn::new(
-                    "recovery_pct",
-                    TableColumnData::NullableFloat64(recovery_pct),
+                    "recovery_fraction",
+                    TableColumnData::NullableFloat64(recovery_fraction),
                 ),
                 TableColumn::new("shortfall", TableColumnData::Float64(shortfall)),
                 TableColumn::new("is_fulcrum", TableColumnData::Boolean(is_fulcrum)),
@@ -320,7 +320,7 @@ impl RecoveryWaterfallReport {
 /// * `model` - Statement model defining the capital structure, payment-class
 ///   seniority, and period plan.
 /// * `spec` - Recovery waterfall specification including valuation cases,
-///   restructuring fee percentage (`admin_cost_pct`), cash inclusion policy,
+///   restructuring fee percentage (`admin_cost_fraction`), cash inclusion policy,
 ///   accrued-interest claim toggle, revolver default draw policy, and optional
 ///   secondary market prices (`% of par`).
 ///
@@ -333,7 +333,7 @@ impl RecoveryWaterfallReport {
 /// # Errors
 ///
 /// Returns [`Error::InvalidInput`] if `cases` is empty or has duplicate/blank
-/// names; `admin_cost_pct` is outside `[0.0, 1.0)`; a market price is negative,
+/// names; `admin_cost_fraction` is outside `[0.0, 1.0)`; a market price is negative,
 /// non-finite, or names an unknown tranche; an `EnterpriseValue` case is
 /// negative or in the wrong currency; an `EbitdaMultiple` case is negative,
 /// non-finite, or lacks positive LTM EBITDA; or the underlying
@@ -348,10 +348,13 @@ pub fn recovery_waterfall(
             "Recovery waterfall requires at least one valuation case",
         ));
     }
-    if !spec.admin_cost_pct.is_finite() || spec.admin_cost_pct < 0.0 || spec.admin_cost_pct >= 1.0 {
+    if !spec.admin_cost_fraction.is_finite()
+        || spec.admin_cost_fraction < 0.0
+        || spec.admin_cost_fraction >= 1.0
+    {
         return Err(Error::invalid_input(format!(
-            "Recovery waterfall admin_cost_pct must be in [0.0, 1.0), got {}",
-            spec.admin_cost_pct
+            "Recovery waterfall admin_cost_fraction must be in [0.0, 1.0), got {}",
+            spec.admin_cost_fraction
         )));
     }
     let mut seen_cases = HashSet::new();
@@ -562,10 +565,10 @@ pub fn recovery_waterfall(
     let total_claims = senior_cumulative;
     let quantum = minor_unit_quantum(currency);
     let decimals = u32::from(currency.decimals());
-    let admin_pct_dec = Decimal::try_from(spec.admin_cost_pct).map_err(|_| {
+    let admin_pct_dec = Decimal::try_from(spec.admin_cost_fraction).map_err(|_| {
         Error::invalid_input(format!(
-            "Recovery waterfall admin_cost_pct '{}' cannot be represented as Decimal",
-            spec.admin_cost_pct
+            "Recovery waterfall admin_cost_fraction '{}' cannot be represented as Decimal",
+            spec.admin_cost_fraction
         ))
     })?;
 
@@ -661,7 +664,7 @@ pub fn recovery_waterfall(
                 let recovered = Money::from_decimal(paid_dec, currency);
                 total_recovered = total_recovered.checked_add(recovered)?;
                 let shortfall = claim_row.total_claim.checked_sub(recovered)?;
-                let recovery_pct = if claim_row.total_claim.amount() > 0.0 {
+                let recovery_fraction = if claim_row.total_claim.amount() > 0.0 {
                     Some(finite_ratio(
                         recovered.amount(),
                         claim_row.total_claim.amount(),
@@ -684,7 +687,7 @@ pub fn recovery_waterfall(
                     claim: claim_row.total_claim,
                     recovered,
                     shortfall,
-                    recovery_pct,
+                    recovery_fraction,
                     is_fulcrum,
                     attachment_multiple: claim_row.attachment_multiple,
                     detachment_multiple: claim_row.detachment_multiple,
@@ -694,7 +697,7 @@ pub fn recovery_waterfall(
         }
 
         let residual_equity_value = distributable_value.checked_sub(total_recovered)?;
-        let total_recovery_pct = if total_claims.amount() > 0.0 {
+        let total_recovery_fraction = if total_claims.amount() > 0.0 {
             Some(finite_ratio(
                 total_recovered.amount(),
                 total_claims.amount(),
@@ -711,7 +714,7 @@ pub fn recovery_waterfall(
             distributable_value,
             total_claims,
             total_recovered,
-            total_recovery_pct,
+            total_recovery_fraction,
             residual_equity_value,
             fulcrum_tranche_ids,
             tranches: tranche_recoveries,
@@ -961,7 +964,7 @@ mod tests {
         summary_config.cash_node = Some("cash".into());
 
         // Claims (DrawnOnly, no accrued): RCF 100, TL 300 (1L = 400 -> 0x-4x), SUB 200 (2L = 4x-6x).
-        // Estate cash = 50, admin_cost_pct = 5%.
+        // Estate cash = 50, admin_cost_fraction = 5%.
         // Case 1 ("3x"): EV = 300, admin = 15, cash = 50 -> distributable = 335.
         //   1L (400 total) gets 335 pro rata: RCF = 83.75, TL = 251.25; both fulcrum; SUB = 0; equity = 0.
         // Case 2 ("5x"): EV = 500, admin = 25, cash = 50 -> distributable = 525.
@@ -984,7 +987,7 @@ mod tests {
                     valuation: ValuationInput::EbitdaMultiple { multiple: 7.0 },
                 },
             ],
-            admin_cost_pct: 0.05,
+            admin_cost_fraction: 0.05,
             include_cash: true,
             include_accrued_interest: false,
             revolver_default_draw: RevolverDefaultDrawPolicy::DrawnOnly,
@@ -1052,7 +1055,7 @@ mod tests {
                     name: "ev_450".into(),
                     valuation: ValuationInput::EnterpriseValue { amount: usd(450.0) },
                 }],
-                admin_cost_pct: 0.0,
+                admin_cost_fraction: 0.0,
                 include_cash: true,
                 include_accrued_interest: include_accrued,
                 revolver_default_draw: policy,

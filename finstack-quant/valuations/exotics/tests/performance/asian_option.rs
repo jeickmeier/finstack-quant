@@ -4,24 +4,20 @@
 //! the single-pass candidate. It is an ignored accuracy panel, never part of a
 //! benchmark callback or a peak-memory measurement.
 
-use super::analytic::seasoned_geometric_asian_control;
-use super::inputs::{
-    asian_drift_and_fixing_multipliers, map_fixings_to_exact_steps, paired_moments,
-};
+use super::inputs::{gbm_schedule, live_inputs, paired_moments};
 use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_models::closed_form::asian_option_price;
 use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
 use finstack_quant_models::monte_carlo::engine::PathCaptureConfig;
-use finstack_quant_models::monte_carlo::payoff::asian::{
-    Asian, AsianFixingHistory, AveragingMethod,
-};
+use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-use finstack_quant_models::types::{OptionMarketParams, OptionType};
+use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::pricer::Pricer;
 
 use super::*;
@@ -343,25 +339,23 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .df_between_dates(as_of, option.expiry)
         .expect("payment DF");
     let rate = -df.ln() / t;
-    let (hist_sum, hist_log, hist_count) = option.accumulated_state(as_of);
+    let (bs, mut params) = live_inputs(&option, &market, as_of).expect("dated inputs");
+    let hist_count = params.observed_fixings.len();
     let mut config =
         finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
             &PathDependentPricerConfig::default(),
             &option.instrument_pricing_overrides,
+            &option.id,
         )
         .expect("merged MC config");
-    config.seed = option
-        .instrument_pricing_overrides
-        .model_config
-        .mc_seed(&option.id);
     config.use_parallel = use_parallel;
     assert_eq!(config.num_paths, case.paths);
     assert_eq!(config.chunk_size, 1_000);
     assert_eq!(config.steps_per_year, 252.0);
     assert_eq!(config.min_steps, 8);
-    assert!(!config.antithetic && !config.use_sobol && !config.use_brownian_bridge);
-    let fixing_grid = map_fixings_to_exact_steps(&option.fixing_dates, option.day_count, as_of, t)
-        .expect("actual pricing grid");
+    assert!(!config.antithetic && config.sobol.is_none());
+    let (fixing_grid, drift, multipliers) =
+        gbm_schedule(&bs, &params.projected_fixings).expect("actual pricing grid");
     assert_eq!(fixing_grid.time_grid.num_steps(), case.exact_steps);
     let grid_bits: Vec<_> = fixing_grid
         .time_grid
@@ -371,11 +365,8 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .collect();
     let times = fixing_grid.future_times();
     let fixing_steps = fixing_grid.fixing_steps.clone();
-    let (drift, multipliers) =
-        asian_drift_and_fixing_multipliers(&option, &market, as_of, 0.0).expect("dated carry");
-    let drift = std::sync::Arc::new(drift);
     let process = GbmProcess::new(GbmParams::new(rate, 0.0, 0.25).expect("GBM parameters"))
-        .with_drift_schedule(std::sync::Arc::clone(&drift));
+        .with_drift_schedule(std::sync::Arc::new(drift));
     let payoff = |method| {
         Asian::with_history(
             option.option_type,
@@ -383,11 +374,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             option.quantity,
             method,
             fixing_steps.clone(),
-            AsianFixingHistory {
-                sum: hist_sum,
-                log_sum: hist_log,
-                count: hist_count,
-            },
+            &params.observed_fixings,
         )
         .expect("Asian payoff")
         .with_fixing_multipliers(&multipliers)
@@ -537,24 +524,8 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     ] {
         close(label, actual, reference);
     }
-    let analytic = seasoned_geometric_asian_control(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: option.strike,
-            rate,
-            volatility: 0.25,
-            time_to_expiry: t,
-            dividend_yield: 0.0,
-            option_type: option.option_type,
-        },
-        df,
-        hist_log,
-        hist_count,
-        &times,
-        Some(drift.as_ref()),
-        Some(&multipliers),
-    )
-    .expect("finite seasoned control");
+    params.averaging = AveragingMethod::Geometric;
+    let analytic = option.quantity * asian_option_price(&params).expect("finite seasoned control");
     let analytic_reference = geometric_oracle(&option, &market, as_of);
     close(
         "independent geometric control",
@@ -569,7 +540,8 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         online_covariance,
         analytic,
         case.paths,
-    );
+    )
+    .expect("valid online control moments");
     let candidate_adjusted = apply_control_variate(
         candidate_mean_x,
         candidate_variance_x,
@@ -578,18 +550,19 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         candidate_covariance,
         analytic,
         candidate.get_count(),
-    );
-    let beta = if batch.var_y > 1e-10 {
+    )
+    .expect("valid candidate control moments");
+    let beta = if batch.var_y > 0.0 {
         batch.covariance / batch.var_y
     } else {
         0.0
     };
-    let online_beta = if online_variance_y > 1e-10 {
+    let online_beta = if online_variance_y > 0.0 {
         online_covariance / online_variance_y
     } else {
         0.0
     };
-    let candidate_beta = if candidate_variance_y > 1e-10 {
+    let candidate_beta = if candidate_variance_y > 0.0 {
         candidate_covariance / candidate_variance_y
     } else {
         0.0
@@ -677,7 +650,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         "fixture": { "instrument": option, "market": market, "as_of": as_of, "model": "MonteCarloGBM" },
         "config": { "seed": config.seed, "num_paths": config.num_paths, "use_parallel": config.use_parallel,
             "chunk_size": config.chunk_size, "steps_per_year": config.steps_per_year, "min_steps": config.min_steps,
-            "antithetic": false, "use_sobol": false, "use_brownian_bridge": false },
+            "antithetic": false, "sobol": null },
         "grid": { "base_steps": case.exact_steps, "actual_steps": case.exact_steps, "times_f64_bits": grid_bits,
             "fixing_steps": fixing_steps, "future_fixing_times": times, "fixing_multipliers": multipliers },
         "counts": { "independent_estimators": case.paths, "distinct_physical_paths": case.paths,

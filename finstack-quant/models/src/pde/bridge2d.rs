@@ -163,7 +163,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("Heston Fourier call price")
@@ -484,7 +483,7 @@ mod tests {
     ) -> f64 {
         let (mut u_full, mut u_int) = terminal_state(pde, grid, maturity);
 
-        let levels = stepper.time_levels(maturity);
+        let levels = stepper.time_levels(maturity).expect("valid time levels");
         let mut buffers = AdiWorkBuffers::for_problem(pde, grid);
         for step in 0..stepper.n_steps() {
             stepper

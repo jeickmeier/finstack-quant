@@ -1095,7 +1095,9 @@ class Bond(_FactoryOnly):
         Returns
         -------
         MertonMcResult
-            Monte Carlo pricing result with clean/dirty prices and path stats.
+            Prices per 100 face, physical path statistics and signed loss
+            fractions. Benchmark diagnostics are ``None`` without a positive
+            no-default PV or explicit benchmark elections for toggle dates.
 
         Raises
         ------

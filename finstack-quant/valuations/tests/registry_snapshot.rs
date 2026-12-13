@@ -40,7 +40,19 @@ fn only_listed_registrations_override_a_keys_canonical_basis() {
         }
     }
     overrides.sort();
-    // Spot equity delta is a share quantity; CDS option theta shortens the
-    // model's time integral instead of rolling the calendar date.
-    assert_eq!(overrides, ["cds_option/theta", "equity/delta"]);
+    // Spot delta is a share quantity. CDS option theta shortens a model integral.
+    // Bond expected loss is a benchmark-relative fraction. The five cash
+    // producers scale with holdings but have different loss horizons and bases.
+    assert_eq!(
+        overrides,
+        [
+            "cds_index/expected_loss",
+            "cds_option/theta",
+            "cds_tranche/expected_loss",
+            "credit_default_swap/expected_loss",
+            "equity/delta",
+            "revolving_credit/expected_loss",
+            "structured_credit/expected_loss",
+        ]
+    );
 }

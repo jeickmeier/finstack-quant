@@ -163,7 +163,9 @@ fn price_estimate(
         )
         .unwrap();
     let standard_error = match &result.details {
-        Some(ValuationDetails::MonteCarlo(details)) => details.standard_error,
+        Some(ValuationDetails::MonteCarlo(details)) => {
+            details.standard_error.expect("sampling error")
+        }
         _ => 0.0,
     };
     (result.value.amount(), standard_error)

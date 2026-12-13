@@ -8,9 +8,9 @@ use wasm_bindgen::prelude::*;
 
 /// Size debt capacity and sculpt a principal repayment schedule to target DSCR without market curves.
 ///
-/// @param request - `SculptingRequest` wire object specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
-/// @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
-/// @throws If `request` fails schema or financial validation (kind `invalid_type` or `validation`).
+/// @param request - Loan terms and CFADS as a wire object or JSON. Use decimal annual rates and annual fees in basis points. Set `constraints.non_negative_principal` to `false` to permit capitalization of unpaid coupon interest (default `true`).
+/// @returns Sized principal, replayable amortization, cashflows and coverage by accrual period. Cash service includes fees earned during that period and excludes `capitalized_interest`.
+/// @throws If the request is malformed (kind `invalid_type`), the terms are infeasible or a shortfall exceeds eligible interest (kind `validation`).
 #[wasm_bindgen(js_name = sculptDebt, unchecked_return_type = "generated.cashflows.SculptedDebtResult")]
 pub fn sculpt_debt_js(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.SculptingRequest | string")]
@@ -23,10 +23,10 @@ pub fn sculpt_debt_js(
 
 /// Size debt capacity and sculpt a principal repayment schedule to target DSCR using market curves.
 ///
-/// @param request - `SculptingRequest` wire object specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
+/// @param request - Loan terms and CFADS as a wire object or JSON. Use decimal annual rates and annual fees in basis points. Set `constraints.non_negative_principal` to `false` to permit capitalization of unpaid coupon interest (default `true`).
 /// @param market - `MarketContext` handle holding forward curves, historical fixings, and optional LLCR discount curve.
-/// @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
-/// @throws If `request` fails validation, a referenced curve is missing (kind `not_found`), or sculpting fails (kind `validation`).
+/// @returns Sized principal, replayable amortization, cashflows and coverage by accrual period. Cash service includes fees earned during that period and excludes `capitalized_interest`.
+/// @throws If the request is malformed (kind `invalid_type`), a referenced curve is missing (kind `not_found`), or the terms are infeasible (kind `validation`).
 #[wasm_bindgen(
     js_name = sculptDebtWithMarket,
     unchecked_return_type = "generated.cashflows.SculptedDebtResult"

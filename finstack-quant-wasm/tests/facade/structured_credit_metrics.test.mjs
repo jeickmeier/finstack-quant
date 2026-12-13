@@ -155,12 +155,14 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
     JSON.stringify(f.market),
     asOf,
     'discounting',
-    ['accrued', 'clean_price', 'dirty_price']
+    ['accrued', 'clean_price', 'dirty_price', 'clean_price_pct', 'dirty_price_pct']
   );
   const accrued = (100_000_000 * 0.06 * 44) / 360;
   assert.ok(Math.abs(result.measures.accrued - accrued) < 1e-6);
-  const clean = result.measures.clean_price;
-  const dirty = result.measures.dirty_price * 1_000_000;
+  const clean = result.measures.clean_price_pct;
+  const dirty = result.measures.dirty_price;
+  assert.ok(Math.abs(result.measures.clean_price - clean * 1_000_000) < 1e-6);
+  assert.ok(Math.abs(result.measures.dirty_price_pct - dirty / 1_000_000) < 1e-10);
   assert.ok(Math.abs(clean * 1_000_000 + accrued - dirty) < 1e-6);
   const id = spec.tranches.tranches[0].id;
   const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
@@ -303,6 +305,27 @@ test('tranche analytics borrow a reusable deal across successful and failed call
       valuations.instruments.trancheScenarioTable(deal, tranche, market, f.as_of, grid),
       first
     );
+  } finally {
+    deal.free();
+  }
+});
+
+test('a paid-down note keeps its cash with null quotes', () => {
+  const f = fixture();
+  const note = f.instrument.instrument.spec.tranches.tranches[0];
+  note.current_balance.amount = '0';
+  const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
+  try {
+    const metrics = valuations.instruments.trancheMetrics(
+      deal,
+      note.id,
+      JSON.stringify(f.market),
+      f.as_of
+    );
+    assert.ok(Number.isFinite(metrics.pv));
+    assert.equal(metrics.clean_price_pct, null);
+    assert.equal(metrics.dirty_price_pct, null);
+    assert.equal(metrics.target_price_pct, null);
   } finally {
     deal.free();
   }

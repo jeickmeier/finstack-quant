@@ -320,7 +320,8 @@ pub fn finite_diff_vega(
         &vol_surface,
         0.5,
         option.strike,
-    );
+    )
+    .expect("valid volatility lookup");
 
     let vol_surface_up = build_flat_vol_surface(base_vol + bump, VOL_ID);
     let mut market_up = market.clone();

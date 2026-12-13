@@ -126,7 +126,7 @@ fn test_ecf_sweep_basic() {
                     crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
                 ],
                 credits: Vec::new(),
-                sweep_percentage: 0.5,
+                sweep_fraction: 0.5,
                 facilities: crate::capital_structure::FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
@@ -317,8 +317,8 @@ mod period_flow_waterfall_integration {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(
+                    .with_principal(
+                        cash.checked_neg(),
                         Date::from_calendar_date(2025, Month::March, 15).expect("valid date"),
                     )
                     .build()
@@ -399,8 +399,7 @@ mod period_flow_waterfall_integration {
                     let cash =
                         Money::new(-1_000_000.0, Currency::USD).expect("valid money fixture");
                     CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(issue)
+                        .with_principal(cash.checked_neg(), issue)
                         .build()
                         .expect("valid cashflow")
                 },

@@ -210,6 +210,7 @@ pub(crate) enum TreeModelChoice {
 ///     VolatilityConvention::Lognormal,
 ///     0.05,
 ///     1.0,
+///     1e-12, 1e-9,
 /// )?;
 ///
 /// // Lognormal vol (20%) at 5% rate → normal vol (100 bp)
@@ -219,6 +220,7 @@ pub(crate) enum TreeModelChoice {
 ///     VolatilityConvention::Normal,
 ///     0.05,
 ///     1.0,
+///     1e-12, 1e-9,
 /// )?;
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```

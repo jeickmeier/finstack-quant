@@ -149,9 +149,9 @@ fn normalization_fixture() -> Value {
                 "id": "management_fee",
                 "name": "Management fee",
                 "value": {
-                    "type": "percentage_of_node",
+                    "type": "fraction_of_node",
                     "node_id": "revenue",
-                    "percentage": 0.01
+                    "fraction": 0.01
                 }
             }
         ]

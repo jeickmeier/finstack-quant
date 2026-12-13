@@ -1,5 +1,49 @@
 {
   "$defs": {
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "OptionModel": {
       "description": "A closed-form model and the option terms it reads.",
       "oneOf": [
@@ -62,13 +106,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "Black-76 on a forward, discounted by `df`.",
+          "description": "Black-76 on a forward in unit premium coordinates.",
           "properties": {
-            "df": {
-              "description": "Discount factor from valuation to payment, positive.",
-              "format": "double",
-              "type": "number"
-            },
             "expiry": {
               "description": "Time to expiry in years.",
               "format": "double",
@@ -97,7 +136,49 @@
             "kind",
             "forward",
             "strike",
-            "df",
+            "expiry",
+            "is_call"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Shifted Black on a forward in unit premium coordinates.",
+          "properties": {
+            "expiry": {
+              "description": "Time to expiry in model years.",
+              "format": "double",
+              "type": "number"
+            },
+            "forward": {
+              "description": "Original forward in price or rate units.",
+              "format": "double",
+              "type": "number"
+            },
+            "is_call": {
+              "description": "True selects a call, false a put.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "shifted_black",
+              "type": "string"
+            },
+            "shift": {
+              "description": "Common signed displacement making both coordinates positive.",
+              "format": "double",
+              "type": "number"
+            },
+            "strike": {
+              "description": "Strike in the forward's units.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "forward",
+            "strike",
+            "shift",
             "expiry",
             "is_call"
           ],
@@ -169,19 +250,24 @@
           "additionalProperties": false,
           "description": "Invert a price to its implied volatility.",
           "properties": {
+            "controls": {
+              "$ref": "#/$defs/IvControls",
+              "description": "Explicit annual volatility search and premium acceptance controls."
+            },
             "kind": {
               "const": "implied_vol",
               "type": "string"
             },
             "price": {
-              "description": "Option price per unit in the model's convention: discounted for\nBlack-Scholes and Black-76, undiscounted for Bachelier.",
+              "description": "Spot premium for Black-Scholes, unit forward premium for every other model.",
               "format": "double",
               "type": "number"
             }
           },
           "required": [
             "kind",
-            "price"
+            "price",
+            "controls"
           ],
           "type": "object"
         }

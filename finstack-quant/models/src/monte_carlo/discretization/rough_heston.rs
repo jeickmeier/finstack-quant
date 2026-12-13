@@ -123,6 +123,8 @@ enum VolterraKernel {
 /// at each step requires access to historical time coordinates.
 #[derive(Debug, Clone)]
 pub struct RoughHestonHybrid {
+    times: Vec<f64>,
+    hurst: f64,
     /// Number of time steps in the grid.
     num_steps: usize,
     /// Precomputed 1 / Γ(α).
@@ -220,7 +222,7 @@ impl RoughHestonHybrid {
             let tri_len = num_steps * (num_steps + 1) / 2;
             let mut kernel_int = Vec::with_capacity(tri_len);
             for step in 0..num_steps {
-                let t_next = times[step] + dt_grid[step];
+                let t_next = times[step + 1];
                 for j in 0..=step {
                     let a = t_next - times[j]; // lag to interval start (> 0)
                     let b = (t_next - times[j + 1]).max(0.0); // lag to interval end
@@ -235,6 +237,8 @@ impl RoughHestonHybrid {
         };
 
         Ok(Self {
+            times: times.to_vec(),
+            hurst,
             num_steps,
             inv_gamma_alpha,
             kernel,
@@ -341,8 +345,20 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
         "rough_heston_hybrid"
     }
 
-    fn expected_num_steps(&self) -> Option<usize> {
-        Some(self.num_steps)
+    fn validate_grid(
+        &self,
+        process: &RoughHestonProcess,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        if self.times.as_slice() != grid.times()
+            || self.hurst.to_bits() != process.params().hurst.get_value().to_bits()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "rough Heston kernel was precomputed for {} steps and H={} and requires identical grid knots and Hurst exponent",
+                self.num_steps, self.hurst
+            )));
+        }
+        Ok(())
     }
 }
 

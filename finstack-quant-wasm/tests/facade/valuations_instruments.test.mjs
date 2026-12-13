@@ -234,6 +234,11 @@ test('RevolvingCredit.priceWithPaths keeps every simulated path of a stochastic 
   const result = facility.priceWithPaths(FLAT_MARKET, '2024-01-15');
   assert.equal(result.path_results.length, 8);
   assert.equal(result.mc_result.estimate.num_simulated_paths, 8);
+  for (const estimate of [result.mc_result.estimate, result.draw_option_cost]) {
+    assert.equal(estimate.sampling.type, 'independent');
+    assert.ok(Number.isFinite(estimate.stderr));
+    assert.equal(estimate.ci_95.length, 2);
+  }
   assert.equal(result.draw_option_cost.mean.currency, 'USD');
   assert.ok(
     result.path_results.every((path) => Number.isFinite(Number(path.draw_option_cost.amount)))
@@ -244,6 +249,28 @@ test('RevolvingCredit.priceWithPaths keeps every simulated path of a stochastic 
       valuations.instruments.RevolvingCredit.example().priceWithPaths(FLAT_MARKET, '2024-01-15'),
     /stochastic/i
   );
+});
+
+test('metricMetadata separates cash, per-face quotes and futures marks', () => {
+  const [cash, quote, vega, futures, chargeOff] = valuations.instruments.metricMetadata([
+    'dirty_price',
+    'dirty_price_pct',
+    'embedded_option_vega',
+    'futures_price',
+    'abs_charge_off',
+  ]);
+  assert.equal(cash.unit, 'currency');
+  assert.equal(quote.unit, 'percent');
+  assert.equal(quote.normalization, 'per_hundred');
+  assert.equal(quote.by_instrument.structured_credit_tranche.denominator, 'current_face');
+  assert.equal(quote.by_instrument.bond.denominator, 'initial_face');
+  assert.equal(vega.denominator, 'short_rate_sigma');
+  assert.equal(chargeOff.unit, 'percent');
+  assert.equal(futures.unit, 'unknown');
+  assert.equal(Object.keys(futures.by_instrument).length, 6);
+  assert.equal(futures.by_instrument.interest_rate_future.unit, 'index_points');
+  assert.equal(futures.by_instrument.bond_future.denominator, 'contract_face');
+  assert.equal(futures.by_instrument.fx_future.unit, 'fx_rate');
 });
 
 test('metricMetadata returns ordered native interpretation for canonical keys', () => {

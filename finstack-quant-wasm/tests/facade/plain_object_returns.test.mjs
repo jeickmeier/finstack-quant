@@ -154,19 +154,17 @@ test('SabrCalibrator surface: withTolerance, withShift, calibrate, params', () =
   assert.ok(fitted.impliedVol(forward, forward, t, 'black_lognormal') > 0);
 });
 
-test('withShift("auto") fits a negative-rate smile with a shift', () => {
+test('withShift preserves the market displacement for negative rates', () => {
   const forward = -0.005;
   const strikes = [-0.015, -0.01, -0.005, 0.0, 0.005];
   const t = 1.0;
   const beta = 0.5;
-  // The documented ladder rounds -min(strike) + 10bp = 1.6% up to 2%.
-  // Synthetic quotes must use that same displacement convention.
   const shifted = new wasm.SabrParameters(0.05, beta, 0.4, -0.1, 0.02);
   const smile = new wasm.SabrSmile(shifted, forward, t, 'shifted_black_lognormal');
   const vols = smile.generateSmile(strikes);
 
   const fitted = new wasm.SabrCalibrator()
-    .withShift('auto')
+    .withShift(0.02)
     .calibrate(forward, strikes, vols, t, beta, 'shifted_black_lognormal');
   const parameters = wasm.SabrParameters.fromJson(JSON.stringify(fitted.parameters));
   assert.equal(typeof parameters.shift, 'number', 'negative-rate fit must carry a shift');

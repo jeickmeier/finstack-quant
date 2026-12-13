@@ -13,8 +13,10 @@ Every contract follows one direction:
 Rust runtime serde type -> JsonSchema derive -> registry -> generated artifact
 ```
 
-A schema root must be a real `Serialize + Deserialize + JsonSchema` type used
-by runtime code. A `*Wire` type is permitted only when serialization or
+Every schema root must be a runtime type with `Serialize + JsonSchema`.
+Inputs and reusable components also require `Deserialize`. Computed outputs
+may omit restoration when listed in the one-way inventory below.
+A `*Wire` type is permitted only when serialization or
 deserialization actually passes through that type because domain storage
 cannot express the wire representation directly.
 
@@ -124,9 +126,11 @@ when empty, and reject `null`.
 
 Some public result and binding-view types are intentionally one-way outputs.
 They are computed from canonical inputs and are never accepted as persisted
-request documents. The current public inventory contains 1 one-way type:
+request documents. The current public inventory contains 5 one-way types.
 
-- optimization output: `PortfolioOptimizationResult`.
+- `PortfolioOptimizationResult` reports portfolio optimization.
+- `ExecutionTrajectory` and `ImpactEstimate` report execution schedules and costs.
+- `LiquidationHorizon` reports capacity and `LvarBangiaScalar` reports stressed VaR.
 
 This list is based on effective trait support and is enforced by
 `uv run python -m scripts.serde_audit`. Adding or removing a one-way output

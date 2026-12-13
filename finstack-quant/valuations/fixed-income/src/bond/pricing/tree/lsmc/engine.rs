@@ -126,8 +126,6 @@ pub(crate) struct BondLsmcResult {
     pub(crate) seed: u64,
     /// Calibrated simulation times in ACT/365F year fractions.
     pub(crate) time_grid: Vec<f64>,
-    /// Whether each independent estimator averaged an antithetic path pair.
-    pub(crate) antithetic: bool,
 }
 
 /// Fit an exercise policy and value it on an independent factor-path stream.
@@ -283,7 +281,6 @@ pub(crate) fn price_bond_lsmc(
         pricing_simulated_paths,
         seed: config.seed,
         time_grid: tree.time_grid()?.to_vec(),
-        antithetic: config.antithetic,
     })
 }
 

@@ -11,9 +11,7 @@
 //! - Altman, E. I. (2005). "An Emerging Market Credit Scoring System for
 //!   Corporate Bonds." *Emerging Markets Review*, 6(4), 311-323.
 
-use serde::{Deserialize, Serialize};
-
-use super::types::{ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone};
 use finstack_quant_core::Result;
 
 /// Input ratios for the original Altman Z-Score (1968).
@@ -25,8 +23,8 @@ use finstack_quant_core::Result;
 ///
 /// Altman, E. I. (1968). "Financial Ratios, Discriminant Analysis and the
 /// Prediction of Corporate Bankruptcy." *Journal of Finance*, 23(4), 589-609. `docs/REFERENCES.md#altman-1968`
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct AltmanZScoreInput {
     /// X1: Working Capital / Total Assets.
     pub working_capital_to_total_assets: f64,
@@ -40,12 +38,23 @@ pub struct AltmanZScoreInput {
     pub sales_to_total_assets: f64,
 }
 
+crate::credit::input::finite_credit_input!(
+    AltmanZScoreInput,
+    [
+        working_capital_to_total_assets,
+        retained_earnings_to_total_assets,
+        ebit_to_total_assets,
+        market_equity_to_total_liabilities,
+        sales_to_total_assets
+    ]
+);
+
 /// Input ratios for the Altman Z'-Score (private firms).
 ///
 /// Replaces market equity with book equity in X4. Coefficients are
 /// re-estimated for the private-firm sample.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct AltmanZPrimeInput {
     /// X1: Working Capital / Total Assets.
     pub working_capital_to_total_assets: f64,
@@ -58,6 +67,17 @@ pub struct AltmanZPrimeInput {
     /// X5: Sales / Total Assets.
     pub sales_to_total_assets: f64,
 }
+
+crate::credit::input::finite_credit_input!(
+    AltmanZPrimeInput,
+    [
+        working_capital_to_total_assets,
+        retained_earnings_to_total_assets,
+        ebit_to_total_assets,
+        book_equity_to_total_liabilities,
+        sales_to_total_assets
+    ]
+);
 
 /// Input ratios for the Altman Z''-Score (non-manufacturing firms).
 ///
@@ -72,8 +92,8 @@ pub struct AltmanZPrimeInput {
 /// - Altman, E. I. (2005). "An Emerging Market Credit Scoring System for
 ///   Corporate Bonds." *Emerging Markets Review*, 6(4), 311-323. (EM-Score
 ///   variant with +3.25 constant.)
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct AltmanZDoublePrimeInput {
     /// X1: Working Capital / Total Assets.
     pub working_capital_to_total_assets: f64,
@@ -84,6 +104,16 @@ pub struct AltmanZDoublePrimeInput {
     /// X4: Book Value of Equity / Book Value of Total Liabilities.
     pub book_equity_to_total_liabilities: f64,
 }
+
+crate::credit::input::finite_credit_input!(
+    AltmanZDoublePrimeInput,
+    [
+        working_capital_to_total_assets,
+        retained_earnings_to_total_assets,
+        ebit_to_total_assets,
+        book_equity_to_total_liabilities
+    ]
+);
 
 /// Compute the original Altman Z-Score (1968).
 ///
@@ -145,20 +175,7 @@ pub struct AltmanZDoublePrimeInput {
 /// * `input` - Finite public-company accounting ratios for the original
 ///   five-factor 1968 Altman Z-Score model.
 pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
-    check_finite(
-        "working_capital_to_total_assets",
-        input.working_capital_to_total_assets,
-    )?;
-    check_finite(
-        "retained_earnings_to_total_assets",
-        input.retained_earnings_to_total_assets,
-    )?;
-    check_finite("ebit_to_total_assets", input.ebit_to_total_assets)?;
-    check_finite(
-        "market_equity_to_total_liabilities",
-        input.market_equity_to_total_liabilities,
-    )?;
-    check_finite("sales_to_total_assets", input.sales_to_total_assets)?;
+    input.validate_finite()?;
 
     let z = 1.2 * input.working_capital_to_total_assets
         + 1.4 * input.retained_earnings_to_total_assets
@@ -214,20 +231,7 @@ pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
 /// * `input` - Finite private-company accounting ratios for the five-factor
 ///   Z' model, including book rather than market equity.
 pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
-    check_finite(
-        "working_capital_to_total_assets",
-        input.working_capital_to_total_assets,
-    )?;
-    check_finite(
-        "retained_earnings_to_total_assets",
-        input.retained_earnings_to_total_assets,
-    )?;
-    check_finite("ebit_to_total_assets", input.ebit_to_total_assets)?;
-    check_finite(
-        "book_equity_to_total_liabilities",
-        input.book_equity_to_total_liabilities,
-    )?;
-    check_finite("sales_to_total_assets", input.sales_to_total_assets)?;
+    input.validate_finite()?;
 
     let z = 0.717 * input.working_capital_to_total_assets
         + 0.847 * input.retained_earnings_to_total_assets
@@ -288,19 +292,7 @@ pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
 /// * `input` - Finite non-manufacturing-company accounting ratios for the
 ///   four-factor constant-free Z'' model.
 pub fn altman_z_double_prime(input: &AltmanZDoublePrimeInput) -> Result<ScoringResult> {
-    check_finite(
-        "working_capital_to_total_assets",
-        input.working_capital_to_total_assets,
-    )?;
-    check_finite(
-        "retained_earnings_to_total_assets",
-        input.retained_earnings_to_total_assets,
-    )?;
-    check_finite("ebit_to_total_assets", input.ebit_to_total_assets)?;
-    check_finite(
-        "book_equity_to_total_liabilities",
-        input.book_equity_to_total_liabilities,
-    )?;
+    input.validate_finite()?;
 
     // Non-EM Z'' has no constant term; the +3.25 constant belongs to the
     // EM-Score variant with cutoffs 5.85/4.35 (implemented in altman_em_score).

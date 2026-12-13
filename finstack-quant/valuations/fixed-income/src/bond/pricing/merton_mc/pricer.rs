@@ -98,15 +98,17 @@ impl SimpleBondMertonMcPricer {
             discount_rate,
         } = merton_mc_time_basis(bond, &disc, as_of, ctx)?;
 
-        // ---- Calibration pass (opt-in) ---------------------------------
+        // Fit and price on the same dated discount knots. Structural drift
+        // still comes from the model, independently of the discount source.
         let mut effective_config = base_config.clone();
+        populate_cashflow_dfs_if_needed(&mut effective_config, &disc, as_of, &schedule, ctx)?;
         let calibration = if let Some(ref cal_spec) = base_config.calibration {
             let cal_output = calibrate_parameter_to_market(
                 bond,
                 market,
                 as_of,
                 discount_rate,
-                base_config,
+                &effective_config,
                 cal_spec,
             )
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
@@ -116,11 +118,6 @@ impl SimpleBondMertonMcPricer {
         } else {
             None
         };
-
-        // Build term-structure discount factors from the curve for cashflow
-        // discounting. The flat `discount_rate` is still used for the Merton
-        // risk-neutral drift.
-        populate_cashflow_dfs_if_needed(&mut effective_config, &disc, as_of, &schedule, ctx)?;
 
         // ---- Full pricing pass -----------------------------------------
         let mc_result = bond
@@ -161,7 +158,9 @@ impl Pricer for SimpleBondMertonMcPricer {
             .map_err(|error| PricingError::from_core(error, ctx.clone()))?;
 
         let mut measures = IndexMap::new();
-        measures.insert(MetricId::ExpectedLoss, mc_result.expected_loss);
+        if let Some(loss) = mc_result.expected_loss {
+            measures.insert(MetricId::ExpectedLoss, loss);
+        }
         measures.insert(
             MetricId::custom("default_rate"),
             mc_result.path_statistics.default_rate,
@@ -176,13 +175,12 @@ impl Pricer for SimpleBondMertonMcPricer {
         );
         measures.insert(MetricId::custom("mc_stderr"), mc_result.standard_error);
         measures.insert(
-            MetricId::custom("unexpected_loss"),
-            mc_result.unexpected_loss,
+            MetricId::custom("path_pv_dispersion_fraction"),
+            mc_result.path_pv_dispersion_fraction,
         );
-        measures.insert(
-            MetricId::custom("expected_shortfall_95"),
-            mc_result.expected_shortfall_95,
-        );
+        if let Some(tail) = mc_result.expected_shortfall_95 {
+            measures.insert(MetricId::custom("expected_shortfall_95"), tail);
+        }
 
         if let Some(cal_output) = calibration {
             measures.insert(
@@ -328,6 +326,48 @@ mod tests {
                     .expect("valid discount curve"),
             )
             .expect("insert market curve")
+    }
+
+    #[test]
+    fn missing_benchmark_omits_loss_measures_and_retains_pv_and_dispersion() {
+        use crate::{PikMode, PikSchedule};
+        let (bond, config) = test_bond_and_config();
+        let config = config
+            .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+                cash_rate: 0.08,
+                pik_rate: 0.08,
+            }))
+            .toggle_model(
+                finstack_quant_models::credit::ToggleExerciseModel::threshold(
+                    finstack_quant_models::credit::CreditStateVariable::Leverage,
+                    0.8,
+                    finstack_quant_models::credit::ThresholdDirection::Above,
+                )
+                .expect("model"),
+            );
+        let market = test_market();
+        let price = |config| {
+            SimpleBondMertonMcPricer
+                .price_dyn(
+                    &bond.clone().with_merton_mc_config(config),
+                    &market,
+                    date!(2025 - 01 - 15),
+                )
+                .expect("valuation")
+        };
+        let missing = price(config.clone());
+        let elected = price(
+            config
+                .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
+                .expect("cash benchmark"),
+        );
+        assert_eq!(missing.value, elected.value);
+        assert!(missing.get_metric("path_pv_dispersion_fraction").is_some());
+        assert!(missing.get_metric("unexpected_loss").is_none());
+        for key in ["expected_loss", "expected_shortfall_95"] {
+            assert!(missing.get_metric(key).is_none());
+            assert!(elected.get_metric(key).is_some());
+        }
     }
 
     /// Merton config with default risk switched off: asset value far above a

@@ -35,21 +35,19 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// typically computed over commodity forward/futures prices for specific
 /// delivery periods.
 ///
-/// # Pricing Models
+/// # Pricing model
 ///
-/// | Averaging | Model | Accuracy |
-/// |-----------|-------|----------|
-/// | Geometric | Kemna-Vorst (1990) with forwards | Exact closed-form |
-/// | Arithmetic | Turnbull-Wakeman (1991) with forwards | ~1% vs Monte Carlo |
+/// The registered `AsianTurnbullWakeman` family uses the averaging method
+/// selected on the contract. Arithmetic pricing fits a lognormal distribution
+/// to the first two moments of the projected contribution, with the realized
+/// contribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric
+/// pricing uses the exact discrete Kemna–Vorst law. Both assume a single
+/// Brownian factor with constant annual volatility and a separate dated
+/// forward for each pending fixing.
 ///
-/// # Forward-Based Averaging
-///
-/// For each future fixing date `t_i`, the forward price `F(t_i)` is read from
-/// the price curve. The average forward is:
-/// ```text
-/// F_avg = (Σ_realized + Σ F(t_i)) / n
-/// ```
-/// where the sum includes both realized fixings and projected forwards.
+/// The contractual average gives every scheduled date equal weight. Realized
+/// arithmetic observations may be signed or zero. Geometric observations
+/// and projected forward levels must be positive.
 #[derive(
     Clone,
     Debug,
@@ -82,7 +80,9 @@ pub struct CommodityAsianOption {
     /// **Note**: These dates should be pre-adjusted for business day conventions.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub fixing_dates: Vec<Date>,
-    /// Already observed fixings for seasoned options (ex-date, price pairs).
+    /// Observed (fixing date, price per unit) pairs, including the valuation
+    /// date when scheduled. Arithmetic prices may be signed or zero.
+    /// Geometric prices must be strictly positive.
     #[builder(default)]
     #[serde(default)]
     #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
@@ -152,8 +152,8 @@ finstack_quant_valuations_core::validate_on_deserialize!(
 impl CommodityAsianOption {
     fn validate_structure(&self) -> finstack_quant_core::Result<()> {
         self.underlying.validate("CommodityAsianOption")?;
-        crate::exotics::asian_option::pricer::moments::validate_asian_fixing_schedule(
-            &crate::exotics::asian_option::pricer::moments::AsianScheduleSpec {
+        crate::exotics::asian_option::pricer::schedule::validate_asian_fixing_schedule(
+            &crate::exotics::asian_option::pricer::schedule::AsianScheduleSpec {
                 label: "CommodityAsianOption",
                 instrument_id: self.id.as_str(),
                 strike: self.strike,
@@ -204,11 +204,8 @@ impl CommodityAsianOption {
 
     /// Validate the realized-fixing history against the fixing schedule.
     ///
-    /// Runs the structural checks of `validate_invariants` (duplicate,
-    /// unscheduled or non-finite past fixings; non-positive geometric
-    /// fixings) and additionally errors when a scheduled `fixing_date <= as_of`
-    /// has no past fixing — a missing past fixing silently deflates `hist_sum`
-    /// and inflates the seasoned effective strike.
+    /// Each observation must be finite, unique and scheduled. Geometric
+    /// fixings must be positive. Every date through valuation must be covered.
     ///
     /// # Arguments
     ///
@@ -234,26 +231,12 @@ impl CommodityAsianOption {
         Ok(())
     }
 
-    /// Get the accumulated state (sum, log_sum, count) from realized fixings.
-    ///
-    /// Only considers fixings that match dates in `fixing_dates` and are on or
-    /// before `as_of`. Non-positive values (allowed for arithmetic averages)
-    /// enter the sum and count but not the log-sum.
+    /// Return the sum and count of pending fixing prices used by forward delta.
     ///
     /// # Arguments
     ///
-    /// * `as_of` - Valuation date; only fixings dated on or before it count.
-    pub fn accumulated_state(&self, as_of: Date) -> (f64, f64, usize) {
-        crate::exotics::asian_option::types::accumulated_state(
-            &self.past_fixings,
-            &self.fixing_dates,
-            as_of,
-        )
-    }
-
-    /// Compute the average forward price for remaining (future) fixing dates.
-    ///
-    /// Returns `(sum_of_forwards, count_of_future_fixings)`.
+    /// * `market` - Supplies `forward_curve_id` in contract currency per commodity unit.
+    /// * `as_of` - Valuation date. Only strictly later fixing dates contribute.
     pub fn future_forwards(
         &self,
         market: &MarketContext,
@@ -377,38 +360,6 @@ finstack_quant_valuations_core::impl_empty_cashflow_provider!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::dates::Date;
-    use time::Month;
-
-    #[test]
-    fn test_accumulated_state() {
-        let fixings = vec![
-            Date::from_calendar_date(2025, Month::January, 31).expect("valid date"),
-            Date::from_calendar_date(2025, Month::February, 28).expect("valid date"),
-            Date::from_calendar_date(2025, Month::March, 31).expect("valid date"),
-        ];
-
-        let mut asian = CommodityAsianOption::example().expect("example");
-        asian.fixing_dates = fixings.clone();
-
-        // No history
-        let (sum, _log_prod, count) = asian.accumulated_state(
-            Date::from_calendar_date(2025, Month::April, 1).expect("valid date"),
-        );
-        assert_eq!(sum, 0.0);
-        assert_eq!(count, 0);
-
-        // Add history
-        asian.past_fixings = vec![(fixings[0], 72.0), (fixings[1], 74.0)];
-
-        // Check at date between Feb and Mar
-        let as_of = Date::from_calendar_date(2025, Month::March, 15).expect("valid date");
-        let (sum, log_prod, count) = asian.accumulated_state(as_of);
-
-        assert_eq!(sum, 146.0);
-        assert_eq!(count, 2);
-        assert!((log_prod - (72.0f64.ln() + 74.0f64.ln())).abs() < 1e-10);
-    }
 
     #[test]
     fn validation_rejects_invalid_fixing_schedule_and_scalars() {

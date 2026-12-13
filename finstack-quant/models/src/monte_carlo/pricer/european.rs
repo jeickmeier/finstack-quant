@@ -12,6 +12,7 @@ use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::payoff::vanilla::European;
 use crate::monte_carlo::process::gbm::GbmProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
+use crate::monte_carlo::simulate::TimeGridSpec;
 use crate::types::OptionMarketParams;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -45,23 +46,17 @@ impl Default for EuropeanPricer {
 impl EuropeanPricer {
     /// Create a pricer with the given path count and defaults for the rest.
     ///
-    /// Defaults are registry-backed seed and parallel settings (which quietly
-    /// degrades to serial when the `parallel` feature is absent).
+    /// Seed and parallelism come from the registry. WASM executes serially.
     ///
     /// # Arguments
     ///
-    /// * `num_paths` - Independent Monte Carlo path estimators; at least two are
-    ///   required to estimate sampling uncertainty.
+    /// * `num_paths` - Independent Monte Carlo estimators in `2..=10_000_000`.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `num_paths` is less than two.
+    /// Returns a validation error when `num_paths` is outside the supported range.
     pub fn new(num_paths: usize) -> Result<Self> {
-        if num_paths < 2 {
-            return Err(finstack_quant_core::Error::Validation(
-                "EuropeanPricer requires at least two independent path estimators".to_string(),
-            ));
-        }
+        crate::monte_carlo::convenience::validate_estimator_count(num_paths)?;
         Ok(Self {
             num_paths,
             ..Self::default()
@@ -77,8 +72,7 @@ impl EuropeanPricer {
 
     /// Enable or disable parallel execution.
     ///
-    /// If the crate is built without the `parallel` feature the underlying
-    /// engine falls back to serial execution regardless of this flag.
+    /// The WASM target executes serially regardless of this flag.
     #[must_use]
     pub fn with_parallel(mut self, parallel: bool) -> Self {
         self.use_parallel = parallel;
@@ -190,58 +184,53 @@ impl EuropeanPricer {
     /// Price a European option under risk-neutral GBM with flat continuous
     /// discounting `exp(-rT)`.
     ///
-    /// This is a scalar-arg convenience for the common binding case where the
-    /// caller supplies raw floats rather than pre-built `GbmProcess` / payoff
-    /// instances.
-    ///
     /// # Arguments
     ///
     /// * `params` - Call/put direction, spot at time `0`, strike in spot units,
     ///   continuously compounded decimal annual rate and dividend yield,
-    ///   decimal annual GBM volatility, and time to expiry in years (also the
-    ///   uniform-grid horizon); see [`OptionMarketParams`].
-    /// * `num_steps` - Number of time-grid steps between `0` and expiry;
-    ///   `None` uses the registry default `convenience.european_pricer.num_steps`.
+    ///   nonnegative annual decimal volatility and positive expiry in years.
+    /// * `time_grid` - Explicit uniform or strictly increasing grid of model
+    ///   years from zero to the exact expiry. A single step is sufficient for
+    ///   this terminal payoff. Zero volatility gives deterministic carry.
     /// * `currency` - Currency stamped on the returned estimate; `None` uses the
     ///   registry default `convenience.default_currency`.
     ///
     /// # Errors
     ///
     /// Returns an error when the embedded registry defaults cannot be loaded,
-    /// GBM parameters fail validation, the uniform grid is invalid, or the
+    /// GBM parameters fail validation, the grid is invalid, or the
     /// underlying engine rejects the run.
     pub fn price_gbm(
         &self,
         params: &OptionMarketParams,
-        num_steps: Option<usize>,
+        time_grid: &TimeGridSpec,
         currency: Option<Currency>,
     ) -> Result<MoneyEstimate> {
-        let &OptionMarketParams {
-            option_type,
-            spot,
-            strike,
-            rate,
-            dividend_yield: div_yield,
-            volatility: vol,
-            time_to_expiry: expiry,
-        } = params;
+        params.validate_allow_zero_vol()?;
         let currency = crate::monte_carlo::convenience::resolve_currency(currency)?;
-        let num_steps = num_steps.unwrap_or(
-            crate::monte_carlo::registry::embedded_defaults()?
-                .convenience
-                .european_pricer
-                .num_steps,
-        );
-        crate::monte_carlo::require_positive_vol(vol)?;
-        let process = crate::monte_carlo::process::gbm::GbmParams::new(rate, div_yield, vol)
-            .map(GbmProcess::new)?;
-        let discount_factor = (-rate * expiry).exp();
-        let payoff = European::new(option_type, strike, 1.0, num_steps);
-        let time_grid = TimeGrid::uniform(expiry, num_steps)?;
+        let process = crate::monte_carlo::process::gbm::GbmParams::new(
+            params.rate,
+            params.dividend_yield,
+            params.volatility,
+        )
+        .map(GbmProcess::new)?;
+        let discount_factor = finstack_quant_core::cashflow::flat_discount_factor(
+            params.rate,
+            params.time_to_expiry,
+        )?;
+        let grid = crate::monte_carlo::convenience::pricing_grid(
+            time_grid,
+            params.time_to_expiry,
+            self.num_paths,
+            false,
+            1,
+            0,
+        )?;
+        let payoff = European::new(params.option_type, params.strike, 1.0, grid.num_steps());
         self.price(
             &process,
-            spot,
-            time_grid,
+            params.spot,
+            grid,
             &payoff,
             currency,
             discount_factor,
@@ -255,6 +244,60 @@ mod tests {
     use crate::monte_carlo::payoff::vanilla::European;
     use crate::monte_carlo::process::gbm::GbmParams;
     use crate::types::OptionType;
+
+    #[test]
+    fn gbm_checks_market_and_grid_before_simulation() {
+        let market = OptionMarketParams {
+            spot: 110.0,
+            strike: 100.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            volatility: 0.0,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        };
+        let pricer = EuropeanPricer::new(12).unwrap();
+        let grid = TimeGridSpec::Times {
+            times: vec![0.0, 0.3, 1.0],
+        };
+        let price = pricer.price_gbm(&market, &grid, None).unwrap();
+        assert_eq!(price.mean.amount(), 10.0);
+        assert_eq!(price.stderr, Some(0.0));
+        for invalid in [
+            OptionMarketParams {
+                spot: -1.0,
+                ..market
+            },
+            OptionMarketParams {
+                strike: 0.0,
+                ..market
+            },
+            OptionMarketParams {
+                volatility: -0.1,
+                ..market
+            },
+            OptionMarketParams {
+                time_to_expiry: 1.5,
+                ..market
+            },
+        ] {
+            assert!(pricer.price_gbm(&invalid, &grid, None).is_err());
+        }
+        for steps in [0, usize::MAX, 100_000_000] {
+            assert!(
+                pricer
+                    .price_gbm(
+                        &market,
+                        &TimeGridSpec::Uniform {
+                            expiry: 1.0,
+                            num_steps: steps
+                        },
+                        None
+                    )
+                    .is_err()
+            );
+        }
+    }
 
     fn grid(t_max: f64, num_steps: usize) -> TimeGrid {
         TimeGrid::uniform(t_max, num_steps).expect("valid grid")
@@ -274,9 +317,23 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 1), &call, Currency::USD, 0.95)
             .expect("minimum-size estimate");
         assert_eq!(estimate.num_paths, 2);
-        assert!(estimate.stderr.is_finite());
-        assert!(estimate.ci_95.0.amount().is_finite());
-        assert!(estimate.ci_95.1.amount().is_finite());
+        assert!(estimate.stderr.expect("standard error").is_finite());
+        assert!(
+            estimate
+                .ci_95
+                .expect("confidence interval")
+                .0
+                .amount()
+                .is_finite()
+        );
+        assert!(
+            estimate
+                .ci_95
+                .expect("confidence interval")
+                .1
+                .amount()
+                .is_finite()
+        );
     }
 
     #[test]
@@ -407,7 +464,10 @@ mod tests {
                         volatility: case.vol,
                         time_to_expiry: case.expiry,
                     },
-                    Some(1),
+                    &TimeGridSpec::Uniform {
+                        expiry: case.expiry,
+                        num_steps: 1,
+                    },
                     Some(Currency::USD),
                 )
                 .expect("pricing should succeed");
@@ -423,13 +483,14 @@ mod tests {
             .expect("valid Black-Scholes inputs");
 
             assert!(
-                result.stderr.is_finite() && result.stderr > 0.0,
+                result.stderr.expect("standard error").is_finite()
+                    && result.stderr.expect("standard error") > 0.0,
                 "{}: expected a finite positive standard error, got {}",
                 case.name,
-                result.stderr
+                result.stderr.expect("standard error")
             );
             let error = (result.mean.amount() - expected).abs();
-            let tolerance = 6.0 * result.stderr;
+            let tolerance = 6.0 * result.stderr.expect("standard error");
             assert!(
                 error <= tolerance,
                 "{}: MC={} BS={} error={} exceeds 6*stderr={}",

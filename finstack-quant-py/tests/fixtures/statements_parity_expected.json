@@ -16,8 +16,8 @@
         "name": "Synergies",
         "value": {
           "node_id": "revenue",
-          "percentage": 0.1,
-          "type": "percentage_of_node"
+          "fraction": 0.1,
+          "type": "fraction_of_node"
         }
       },
       {
@@ -30,8 +30,8 @@
         "name": "Synergies",
         "value": {
           "node_id": "revenue",
-          "percentage": 0.1,
-          "type": "percentage_of_node"
+          "fraction": 0.1,
+          "type": "fraction_of_node"
         }
       },
       {
@@ -43,8 +43,8 @@
         "name": "Synergies",
         "value": {
           "node_id": "revenue",
-          "percentage": 0.1,
-          "type": "percentage_of_node"
+          "fraction": 0.1,
+          "type": "fraction_of_node"
         }
       },
       {
@@ -240,8 +240,8 @@
           "name": "Synergies",
           "value": {
             "node_id": "revenue",
-            "percentage": 0.1,
-            "type": "percentage_of_node"
+            "fraction": 0.1,
+            "type": "fraction_of_node"
           }
         }
       ],
@@ -250,7 +250,7 @@
     },
     "normalize": [
       {
-        "addbacks_pct_of_adjusted": 0.2,
+        "addbacks_share_of_adjusted": 0.2,
         "adjustments": [
           {
             "adjusted_value": 65.0,
@@ -280,7 +280,7 @@
         }
       },
       {
-        "addbacks_pct_of_adjusted": 0.14634146341463414,
+        "addbacks_share_of_adjusted": 0.14634146341463414,
         "adjustments": [
           {
             "adjusted_value": 70.0,
@@ -2453,7 +2453,7 @@
             "baseline": 70.0,
             "comparison": 40.0,
             "metric": "profit",
-            "pct_var": -0.42857142857142855,
+            "variance_fraction": -0.42857142857142855,
             "period": "2025Q2"
           }
         ]

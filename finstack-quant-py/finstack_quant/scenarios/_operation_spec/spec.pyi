@@ -409,7 +409,9 @@ class OperationSpec(_FactoryOnly):
         points : float
             Additive decimal correlation shift (``0.02`` = +0.02).
         detachment_bp : list[int], optional
-            Detachment points (in bp) to target. ``None`` targets all.
+            Unique whole basis points in [0, 10000]. Each must select an exact
+            detachment knot, e.g. 700 targets 7%. ``None`` selects all knots
+            and ``[]`` selects none.
 
         Returns
         -------

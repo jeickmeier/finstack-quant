@@ -1,40 +1,23 @@
-//! Commodity Asian option analytical pricers.
+//! Dated commodity Asian pricing under a single lognormal factor.
 //!
-//! Provides analytical pricing for commodity Asian options using forward prices
-//! from a price curve. Key difference from equity Asian: forward prices are read
-//! from the curve for each fixing date, not derived from spot × exp((r-q)t).
-//!
-//! # Pricing Approach
-//!
-//! 1. For each future fixing date, read F(t_i) from the forward price curve
-//! 2. Compute average forward: `F_avg = (Σ realized + Σ F(t_i)) / n`
-//! 3. For geometric: use Kemna-Vorst with adjusted moments from forwards
-//! 4. For arithmetic: use Turnbull-Wakeman moment-matching with forward prices
-//!
-//! # References
-//!
-//! - Kemna, A. G. Z., & Vorst, A. C. F. (1990). "A Pricing Method for Options
-//!   Based on Average Asset Values." `docs/REFERENCES.md#kemna-vorst-1990`
-//! - Turnbull, S. M., & Wakeman, L. M. (1991). "A Quick Algorithm for Pricing
-//!   European Average Options." `docs/REFERENCES.md#turnbull-wakeman-1991`
+//! The price curve supplies a forward for each pending contractual date.
+//! The shared Asian model prices one unit, discounted at the payment date.
+//! The instrument owns observation eligibility, market selection and quantity.
 
 use crate::commodity::commodity_asian_option::types::CommodityAsianOption;
-#[cfg(test)]
-use crate::exotics::asian_option::pricer::moments::{
-    arithmetic_moments, geometric_moments,
-    price_arithmetic_tw_asian as price_arithmetic_tw_commodity,
-    price_geometric_asian as price_geometric_commodity,
-};
-use crate::exotics::asian_option::pricer::moments::{
-    price_arithmetic_tw_asian, price_geometric_asian,
-};
-use crate::exotics::asian_option::types::{average_intrinsic, realized_average};
+use crate::exotics::asian_option::pricer::schedule::observed_fixings;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Error, Result};
+use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
+#[cfg(test)]
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
+#[cfg(test)]
+use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -45,127 +28,71 @@ pub(crate) fn compute_pv(
     inst: &CommodityAsianOption,
     market: &MarketContext,
     as_of: Date,
-) -> finstack_quant_core::Result<Money> {
+) -> Result<Money> {
     if as_of > inst.expiry {
-        return Ok(Money::from((0_i64, inst.underlying.currency)));
+        return Ok(Money::zero(inst.underlying.currency));
     }
-    let t = inst
-        .day_count
-        .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-
-    // Reject duplicate / date-mismatched / missing past fixings before they
-    // can silently distort the average or the seasoned effective strike
-    // .
     inst.validate_past_fixings(as_of)?;
-
-    let (hist_sum, hist_prod_log, hist_count) = inst.accumulated_state(as_of);
-    let total_fixings = inst.fixing_dates.len();
-    let realized_intrinsic = |count: usize| -> finstack_quant_core::Result<f64> {
-        let average = realized_average(inst.averaging_method, hist_sum, hist_prod_log, count)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "realized Asian option payoff requires at least one observed fixing".into(),
-                )
-            })?;
-        Ok(average_intrinsic(inst.option_type, average, inst.strike))
+    let observed_fixings = observed_fixings(&inst.past_fixings, as_of);
+    let pending = &inst.fixing_dates[observed_fixings.len()..];
+    let model_time = |date| {
+        inst.day_count
+            .year_fraction(as_of, date, DayCountContext::default())
     };
+    let payment_time = model_time(inst.expiry)?;
 
-    let future_count = inst
-        .fixing_dates
-        .iter()
-        .filter(|date| **date > as_of)
-        .count();
-    if future_count == 0 && t > 0.0 {
-        let disc_curve = market.get_discount(inst.discount_curve_id.as_str())?;
-        let payoff = realized_intrinsic(total_fixings)?;
-        return Money::from_model_value(
-            payoff * disc_curve.df_between_dates(as_of, inst.expiry)? * inst.quantity,
-            inst.underlying.currency,
-        );
-    }
-
-    // Handle expired / fully observed options
-    if t <= 0.0 {
-        let intrinsic = realized_intrinsic(hist_count)?;
-        return Money::from_model_value(intrinsic * inst.quantity, inst.underlying.currency);
-    }
-
-    let disc_curve = market.get_discount(inst.discount_curve_id.as_str())?;
-    let df = disc_curve.df_between_dates(as_of, inst.expiry)?;
-
-    let sigma = finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at(
-        &inst.instrument_pricing_overrides.market_quotes,
-        market,
-        inst.vol_surface_id.as_str(),
-        t,
-        inst.strike,
-    )?;
-
-    // Get forward prices for all future fixing dates
-    let price_curve = market.get_price_curve(inst.forward_curve_id.as_str())?;
-    let mut future_forwards: Vec<(f64, f64)> = Vec::new(); // (time_to_fixing, forward_price)
-
-    for &fixing_date in &inst.fixing_dates {
-        if fixing_date > as_of {
-            let t_i =
-                inst.day_count
-                    .year_fraction(as_of, fixing_date, DayCountContext::default())?;
-            if t_i > 0.0 {
-                let fwd = price_curve.price_on_date(fixing_date)?;
-                future_forwards.push((t_i, fwd));
+    let mut projected_fixings = Vec::with_capacity(pending.len());
+    let volatility = if pending.is_empty() {
+        // The realized claim needs no forecast or volatility source.
+        0.0
+    } else {
+        let curve = market.get_price_curve(&inst.forward_curve_id)?;
+        for &date in pending {
+            let time = model_time(date)?;
+            if !time.is_finite() || time <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "CommodityAsianOption '{}' pending fixing {date} requires a positive model time",
+                    inst.id
+                )));
             }
+            projected_fixings.push(AsianProjection {
+                time,
+                forward: curve.price_on_date(date)?,
+            });
         }
-    }
-
-    let future_count = future_forwards.len();
-    if future_forwards
-        .iter()
-        .any(|(_, forward)| !forward.is_finite() || *forward <= 0.0)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CommodityAsianOption '{}' requires finite positive forwards for its lognormal model",
-            inst.id
-        )));
-    }
-
-    // With a validated fixing history, every scheduled date is either realized
-    // (<= as_of) or projected (> as_of). A violation here means an internal
-    // bookkeeping bug (e.g. day-count rounding dropped a future fixing), not
-    // bad user input .
-    if hist_count + future_count != total_fixings {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CommodityAsianOption '{}' fixing bookkeeping mismatch: {hist_count} realized \
-             + {future_count} projected != {total_fixings} scheduled fixings",
-            inst.id
-        )));
-    }
-
-    // Compute price based on averaging method using shared O(m) moment-matching helpers.
-    let price = match inst.averaging_method {
-        AveragingMethod::Geometric => price_geometric_asian(
-            &future_forwards,
+        resolve_sigma_at(
+            &inst.instrument_pricing_overrides.market_quotes,
+            market,
+            inst.vol_surface_id.as_str(),
+            payment_time,
             inst.strike,
-            sigma,
-            df,
-            inst.option_type,
-            hist_prod_log,
-            total_fixings,
-        )?,
-        AveragingMethod::Arithmetic => price_arithmetic_tw_asian(
-            &future_forwards,
-            inst.strike,
-            sigma,
-            df,
-            inst.option_type,
-            hist_sum,
-            total_fixings,
-        )?,
+        )?
     };
 
+    // A day-count collision does not discharge a payment on a later civil date.
+    let payment_df = if as_of == inst.expiry {
+        1.0
+    } else {
+        market
+            .get_discount(&inst.discount_curve_id)?
+            .df_between_dates(as_of, inst.expiry)?
+    };
+    let price = asian_option_price(&AsianPriceParams {
+        strike: inst.strike,
+        option_type: inst.option_type,
+        averaging: inst.averaging_method,
+        volatility,
+        payment_time,
+        payment_df,
+        observed_fixings,
+        projected_fixings,
+    })?;
     Money::from_model_value(price * inst.quantity, inst.underlying.currency)
 }
 
-/// Commodity Asian option analytical pricer (Turnbull-Wakeman / Kemna-Vorst).
+/// The registered `AsianTurnbullWakeman` key uses the contract's averaging method.
+/// Arithmetic uses the two-moment lognormal baseline on projected fixings.
+/// Geometric uses the exact discrete Kemna–Vorst law.
 pub struct CommodityAsianOptionAnalyticalPricer;
 
 impl Pricer for CommodityAsianOptionAnalyticalPricer {
@@ -198,6 +125,32 @@ impl Pricer for CommodityAsianOptionAnalyticalPricer {
     }
 }
 
+/// Prepare the discrete law used by the independent quadrature and moment fixtures.
+#[cfg(test)]
+fn fixture_price(
+    averaging: AveragingMethod,
+    option_type: OptionType,
+    strike: f64,
+    volatility: f64,
+    payment_df: f64,
+    history: &[f64],
+    forwards: &[(f64, f64)],
+) -> Result<f64> {
+    asian_option_price(&AsianPriceParams {
+        strike,
+        option_type,
+        averaging,
+        volatility,
+        payment_time: forwards.last().map_or(0.0, |row| row.0),
+        payment_df,
+        observed_fixings: history.to_vec(),
+        projected_fixings: forwards
+            .iter()
+            .map(|&(time, forward)| AsianProjection { time, forward })
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 #[path = "../../../tests/performance/commodity_asian_option.rs"]
 mod performance_accuracy;
@@ -213,7 +166,6 @@ mod tests {
     };
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
     use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_models::types::OptionType;
     use time::Month;
 
     fn date(year: i32, month: u8, day: u8) -> Date {
@@ -335,11 +287,102 @@ mod tests {
     fn colliding_model_dates_cannot_turn_a_forward_quote_into_a_realized_fixing() {
         let as_of = date(2025, 1, 30);
         let fixing = date(2025, 1, 31);
-        let mut option = base_option(vec![fixing], fixing);
+        let mut option = base_option(vec![as_of, fixing], fixing);
+        option.past_fixings = vec![(as_of, 90.0)];
         option.day_count = DayCount::ThirtyE360;
         let market = build_commodity_market(as_of, 80.0, 0.25, 0.05);
         let error = option.value(&market, as_of).unwrap_err();
-        assert!(error.to_string().contains("observed fixing"), "{error}");
+        assert!(error.to_string().contains("2025-01-31"), "{error}");
+    }
+
+    #[test]
+    fn collapsed_payment_clock_preserves_unpaid_realized_cash() {
+        let today = date(2025, 1, 30);
+        let payment = date(2025, 1, 31);
+        let mut option = base_option(vec![today], payment);
+        option.day_count = DayCount::ThirtyE360;
+        option.past_fixings = vec![(today, -5.0)];
+        option.option_type = OptionType::Put;
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(today)
+            .knots([(0.0, 1.0), (1.0, 0.95)])
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("dated discount");
+        let df = discount.df_between_dates(today, payment).expect("one day");
+        let market = MarketContext::new()
+            .insert(discount)
+            .expect("discount only");
+        assert!(df < 1.0);
+        let pv = option.value(&market, today).expect("fixed cash");
+        assert!((pv.amount() - 80_000.0 * df).abs() < 1e-8);
+        let due = option
+            .value(&MarketContext::new(), payment)
+            .expect("due today");
+        assert!((due.amount() - 80_000.0).abs() < 1e-8);
+    }
+
+    #[test]
+    fn today_is_required_and_arithmetic_history_accepts_signed_levels() {
+        let yesterday = date(2025, 1, 1);
+        let today = date(2025, 1, 2);
+        let future = date(2025, 6, 30);
+        let mut option = base_option(vec![yesterday, today, future], future);
+        option.option_type = OptionType::Put;
+        option.past_fixings = vec![(yesterday, -10.0)];
+        let error = option.value(&MarketContext::new(), today).unwrap_err();
+        assert!(error.to_string().contains("2025-01-02"), "{error}");
+        option.past_fixings.push((today, 0.0));
+        let market = build_commodity_market(today, 80.0, 0.0, 0.0);
+        let pv = option
+            .value(&market, today)
+            .expect("signed arithmetic fixings");
+        assert!((pv.amount() - 1000.0 * (75.0 - 70.0 / 3.0)).abs() < 1e-8);
+        option.averaging_method = AveragingMethod::Geometric;
+        assert!(option.value(&market, today).is_err());
+    }
+
+    #[test]
+    fn nonpositive_pending_forwards_fail_even_for_zero_volatility() {
+        let today = date(2025, 1, 1);
+        let fixing = date(2025, 6, 30);
+        let mut option = base_option(vec![fixing], fixing);
+        for forward in [-5.0, 0.0] {
+            let market = build_commodity_market(today, forward, 0.0, 0.0);
+            for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+                option.averaging_method = method;
+                assert!(
+                    option.value(&market, today).is_err(),
+                    "{method:?}, {forward}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distinct_contract_dates_share_a_positive_model_time_without_losing_a_forward() {
+        let today = date(2025, 1, 1);
+        let a = date(2025, 1, 30);
+        let b = date(2025, 1, 31);
+        let mut option = base_option(vec![a, b], date(2025, 7, 1));
+        option.day_count = DayCount::ThirtyE360;
+        let market = build_contango_market(today, 70.0, 130.0, 0.3, 0.0);
+        let curve = market.get_price_curve("CL-FORWARD").expect("forward curve");
+        let fa = curve.price_on_date(a).expect("first fixing");
+        let fb = curve.price_on_date(b).expect("second fixing");
+        assert!(fb > fa);
+        let expected = finstack_quant_models::closed_form::black76_price(
+            fa.midpoint(fb),
+            option.strike,
+            0.3,
+            29.0 / 360.0,
+            OptionType::Call,
+        )
+        .expect("single lognormal payoff");
+        let pv = option.value(&market, today).expect("tied model times");
+        assert!((pv.amount() - option.quantity * expected).abs() < 1e-8);
     }
 
     #[test]
@@ -390,41 +433,61 @@ mod tests {
     }
 
     #[test]
-    fn test_geometric_vs_arithmetic_ordering() {
-        // Geometric average ≤ Arithmetic average (AM-GM inequality)
-        // So geometric Asian call ≤ arithmetic Asian call
-        let as_of = date(2025, 1, 3);
-        let fixing_dates = vec![
-            date(2025, 2, 28),
-            date(2025, 3, 31),
-            date(2025, 4, 30),
-            date(2025, 5, 31),
-            date(2025, 6, 30),
-        ];
-        let settlement = date(2025, 7, 2);
+    fn seasoned_calls_match_independent_prices_with_dated_forwards_and_payment_lag() {
+        // Independent example in the commodity Asian decision. The model uses
+        // Act/360 while the two dated market curves use Act/365F.
+        use finstack_quant_core::market_data::term_structures::PriceCurveKind;
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 
-        let arith = base_option(fixing_dates.clone(), settlement);
+        let today = date(2025, 1, 1);
+        let after = |days| today + time::Duration::days(days);
+        let mut option = base_option(vec![today, after(90), after(270)], after(360));
+        option.past_fixings = vec![(today, 68.0)];
+        option.strike = 80.0;
+        option.quantity = 600.0;
+        option.day_count = DayCount::Act360;
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.35);
 
-        let mut geom = base_option(fixing_dates, settlement);
-        geom.averaging_method = AveragingMethod::Geometric;
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(today)
+            .knots([(0.0, 1.0), (360.0 / 365.0, 0.984)])
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("payment curve");
+        let forwards = PriceCurve::builder("CL-FORWARD")
+            .kind(PriceCurveKind::Price)
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .base_date(today)
+            .knots([(0.0, 70.0), (90.0 / 365.0, 75.0), (270.0 / 365.0, 92.0)])
+            .build()
+            .expect("forward curve");
+        let market = MarketContext::new()
+            .insert(discount)
+            .expect("discount")
+            .insert(forwards)
+            .expect("forwards");
 
-        let market = build_commodity_market(as_of, 76.0, 0.25, 0.05);
-
-        let arith_pv = arith
-            .value(&market, as_of)
-            .expect("arith should succeed")
-            .amount();
-        let geom_pv = geom
-            .value(&market, as_of)
-            .expect("geom should succeed")
-            .amount();
-
-        assert!(
-            arith_pv >= geom_pv - 0.01 * 1000.0, // allow small tolerance scaled by quantity
-            "Arithmetic {} should be >= geometric {} for calls",
-            arith_pv,
-            geom_pv
-        );
+        for (method, expected) in [
+            (AveragingMethod::Geometric, 1_827.014_796_30),
+            (AveragingMethod::Arithmetic, 2_491.857_910_68),
+        ] {
+            option.averaging_method = method;
+            let pv = option
+                .value(&market, today)
+                .expect("override without a surface");
+            assert_eq!(pv.currency(), Currency::USD);
+            assert!(
+                (pv.amount() - expected).abs() < 1e-6,
+                "{method:?} got {pv:?}"
+            );
+        }
     }
 
     #[test]
@@ -489,8 +552,6 @@ mod tests {
         );
     }
 
-    /// duplicate realized fixings would be double-counted
-    /// by `accumulated_state` and must be rejected.
     #[test]
     fn duplicate_realized_fixing_is_an_error() {
         let as_of = date(2025, 3, 15);
@@ -632,9 +693,16 @@ mod tests {
         let fwds = [(0.25_f64, 80.0_f64), (0.5, 82.0), (0.75, 84.0), (1.0, 86.0)];
         let (strike, sigma, df) = (83.0_f64, 0.30_f64, 0.97_f64);
 
-        let analytic =
-            price_geometric_commodity(&fwds, strike, sigma, df, OptionType::Call, 0.0, fwds.len())
-                .expect("finite geometric commodity price");
+        let analytic = fixture_price(
+            AveragingMethod::Geometric,
+            OptionType::Call,
+            strike,
+            sigma,
+            df,
+            &[],
+            &fwds,
+        )
+        .expect("finite geometric commodity price");
 
         // Kemna-Vorst lognormal moments of G.
         let m = fwds.len() as f64;
@@ -692,14 +760,14 @@ mod tests {
         let hist_prod_log: f64 = [77.0_f64.ln(), 79.0_f64.ln(), 76.0_f64.ln()].iter().sum();
         let total_fixings = 6usize;
 
-        let analytic = price_geometric_commodity(
-            &fwds,
+        let analytic = fixture_price(
+            AveragingMethod::Geometric,
+            OptionType::Call,
             strike,
             sigma,
             df,
-            OptionType::Call,
-            hist_prod_log,
-            total_fixings,
+            &[77.0, 79.0, 76.0],
+            &fwds,
         )
         .expect("finite seasoned geometric price");
 
@@ -744,9 +812,16 @@ mod tests {
 
         // The corrected price must differ materially from the old naive transform.
         let k_adj = ((n * strike.ln() - hist_prod_log) / m).exp();
-        let old_naive =
-            price_geometric_commodity(&fwds, k_adj, sigma, df, OptionType::Call, 0.0, fwds.len())
-                .expect("finite geometric price");
+        let old_naive = fixture_price(
+            AveragingMethod::Geometric,
+            OptionType::Call,
+            k_adj,
+            sigma,
+            df,
+            &[],
+            &fwds,
+        )
+        .expect("finite geometric price");
         assert!(
             (analytic - old_naive).abs() / numeric.max(1.0) > 0.05,
             "fix must materially change the price vs the naive transform: \
@@ -757,23 +832,23 @@ mod tests {
     #[test]
     fn geometric_zero_vol_calls_and_puts_preserve_seasoning() {
         let forwards = [(0.15_f64, 70.0_f64), (0.8, 80.0)];
-        for (historical_log, total_count) in [(0.0, 2), (60.0_f64.ln(), 3)] {
-            let average =
-                ((historical_log + 70.0_f64.ln() + 80.0_f64.ln()) / total_count as f64).exp();
+        for history in [&[][..], &[60.0_f64][..]] {
+            let product = 70.0 * 80.0 * history.iter().product::<f64>();
+            let average = product.powf(1.0 / (history.len() + forwards.len()) as f64);
             for strike in [average - 5.0, average, average + 5.0] {
                 for kind in [OptionType::Call, OptionType::Put] {
                     let payoff = match kind {
                         OptionType::Call => (average - strike).max(0.0),
                         OptionType::Put => (strike - average).max(0.0),
                     };
-                    let value = price_geometric_commodity(
-                        &forwards,
+                    let value = fixture_price(
+                        AveragingMethod::Geometric,
+                        kind,
                         strike,
                         0.0,
                         0.96,
-                        kind,
-                        historical_log,
-                        total_count,
+                        history,
+                        &forwards,
                     )
                     .expect("finite zero-vol price");
                     assert!((value - 0.96 * payoff).abs() < 1e-10);
@@ -792,48 +867,42 @@ mod tests {
     }
 
     #[test]
-    fn arithmetic_asian_zero_vol_calls_and_puts_preserve_seasoning() {
+    fn arithmetic_zero_and_small_volatility_preserve_seasoning() {
         let forwards = [(0.25, 70.0), (0.75, 80.0)];
         let df = 0.96;
-        for (historical_sum, total_count) in [(0.0, 2), (60.0, 3)] {
-            let average = (historical_sum + 150.0) / total_count as f64;
-            for strike in [average - 5.0, average, average + 5.0] {
-                for sigma in [0.0, 1e-10, 1e-5] {
-                    let call = price_arithmetic_tw_asian(
-                        &forwards,
+        for history in [&[][..], &[60.0_f64][..]] {
+            let average =
+                (history.iter().sum::<f64>() + 150.0) / (history.len() + forwards.len()) as f64;
+            for offset in [-5.0_f64, 0.0, 5.0] {
+                let strike = average + offset;
+                let price = |kind, sigma| {
+                    fixture_price(
+                        AveragingMethod::Arithmetic,
+                        kind,
                         strike,
                         sigma,
                         df,
-                        OptionType::Call,
-                        historical_sum,
-                        total_count,
-                    )
-                    .expect("finite call price");
-                    let put = price_arithmetic_tw_asian(
+                        history,
                         &forwards,
-                        strike,
-                        sigma,
-                        df,
-                        OptionType::Put,
-                        historical_sum,
-                        total_count,
                     )
-                    .expect("finite put price");
-                    // At ATM, positive sigma retains a small time value.
-                    let tolerance = if strike == average && sigma > 0.0 {
-                        0.001
-                    } else {
-                        1e-10
-                    };
-                    assert!(
-                        (call - df * (average - strike).max(0.0)).abs() < tolerance,
-                        "call: sigma={sigma}, strike={strike}, price={call}"
-                    );
-                    assert!(
-                        (put - df * (strike - average).max(0.0)).abs() < tolerance,
-                        "put: sigma={sigma}, strike={strike}, price={put}"
-                    );
-                    assert!((call - put - df * (average - strike)).abs() < 1e-10);
+                };
+                for kind in [OptionType::Call, OptionType::Put] {
+                    let intrinsic = df * kind.intrinsic(average, strike);
+                    let deterministic = price(kind, 0.0).expect("deterministic price");
+                    assert!((deterministic - intrinsic).abs() < 1e-10);
+                    for sigma in [1e-10, 1e-5] {
+                        let result = price(kind, sigma);
+                        if offset == 0.0 {
+                            let atm = result.expect("positive ATM time value");
+                            assert!(atm > 0.0 && atm < 0.001);
+                        } else if intrinsic > 0.0 {
+                            assert!(
+                                (result.expect("resolvable ITM value") - intrinsic).abs() < 1e-10
+                            );
+                        } else {
+                            assert!(matches!(result, Err(Error::Internal(_))));
+                        }
+                    }
                 }
             }
         }

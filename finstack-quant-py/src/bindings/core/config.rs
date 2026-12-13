@@ -1,5 +1,6 @@
 //! Python bindings for `finstack_quant_core::config`.
 
+use crate::bindings::dataframe_utils::optional_real;
 use std::collections::BTreeMap;
 
 use crate::bindings::core::currency::extract_currency;
@@ -82,7 +83,7 @@ impl PyToleranceConfig {
     #[new]
     #[pyo3(signature = (generic_epsilon=None))]
     #[pyo3(text_signature = "(generic_epsilon=None)")]
-    fn new(generic_epsilon: Option<f64>) -> PyResult<Self> {
+    fn new(#[pyo3(from_py_with = optional_real)] generic_epsilon: Option<f64>) -> PyResult<Self> {
         let defaults = ToleranceConfig::default();
         ToleranceConfig::new(generic_epsilon.unwrap_or(defaults.generic_epsilon))
             .map(Self::from_inner)

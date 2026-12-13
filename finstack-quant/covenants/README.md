@@ -155,7 +155,7 @@ captured from the effective specification, including window-only covenants.
 |---------|---------|
 | `Default` | — (event of default) |
 | `RateIncrease` | `bp_increase: f64` |
-| `CashSweep` | `sweep_percentage: f64` |
+| `CashSweep` | `sweep_fraction: f64` |
 | `BlockDistributions` | — |
 | `RequireCollateral` | `description: String` |
 | `AccelerateMaturity` | `new_maturity: Date` |

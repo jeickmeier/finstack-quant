@@ -6,6 +6,7 @@ use crate::rates::clock::ModelDiscountCurve;
 use crate::rates::hull_white::{HullWhiteParams, hw_b};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
 
@@ -57,12 +58,20 @@ impl FittedHullWhite {
     ///
     /// * `grid` - Actual event and observation nodes in ACT/365F years since the valuation date.
     pub fn prepare_grid(&self, grid: &TimeGrid) -> Result<Vec<FittedHullWhiteStep>> {
+        if grid.num_steps() > MAX_WORKSPACE_BYTES / size_of::<FittedHullWhiteStep>() {
+            return Err(Error::Validation(format!(
+                "Hull-White step storage exceeds {MAX_WORKSPACE_BYTES} bytes"
+            )));
+        }
         let curve = ModelDiscountCurve::new(self.curve.as_ref(), self.as_of)?;
         let kappa = self.params.kappa;
         let mut state_variance = 0.0;
         let mut state_integral_covariance = 0.0;
         let mut log_df = 0.0;
-        let mut steps = Vec::with_capacity(grid.num_steps());
+        let mut steps = Vec::new();
+        steps
+            .try_reserve_exact(grid.num_steps())
+            .map_err(|_| Error::Internal("Unable to allocate Hull-White grid steps".into()))?;
         for pair in grid.times().windows(2) {
             let (start, end) = (pair[0], pair[1]);
             let decay = (-kappa * (end - start)).exp();

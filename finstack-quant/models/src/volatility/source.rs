@@ -35,7 +35,7 @@ pub enum VolSource {
 }
 
 impl VolSource {
-    /// Resolve the source's quoting convention and interpolated displacement.
+    /// Resolve the source's quoting convention and common displacement.
     ///
     /// Surface metadata determines normal versus Black quotes. SABR cubes
     /// require an explicit output selection through `get_cube_convention`.
@@ -49,7 +49,8 @@ impl VolSource {
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a SABR cube or a non-finite coordinate.
+    /// Returns a validation error for a SABR cube, a non-finite coordinate,
+    /// or contributing grid rows with different displacements.
     pub fn get_convention(&self, expiry: f64, tenor: f64) -> Result<VolatilityConvention> {
         if !expiry.is_finite() || !tenor.is_finite() {
             return Err(Error::Validation(
@@ -144,7 +145,7 @@ impl VolSource {
     /// # Errors
     ///
     /// Returns an input or model validation error for out-of-grid checked
-    /// coordinates, an FX-delta source without an explicit forward, or a failed SABR expansion.
+    /// coordinates, incompatible shifts, a missing FX forward, or a failed SABR expansion.
     pub fn get_vol(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
         match self {
             Self::Surface(surface) => {
@@ -173,7 +174,7 @@ impl VolSource {
     ///
     /// # Arguments
     ///
-    /// * `expiry` - Option expiry in years; finite values are clamped.
+    /// * `expiry` - Positive finite option expiry in years, clamped to the stored range.
     /// * `tenor` - Underlying tenor in years (used by tenor-indexed surfaces and SABR cubes).
     /// * `strike` - Strike in source units; finite grid coordinates are clamped.
     ///
@@ -266,7 +267,7 @@ impl VolSource {
     ///
     /// # Arguments
     ///
-    /// * `expiry` - Option expiry in years; finite values are clamped.
+    /// * `expiry` - Positive finite option expiry in years, clamped to the stored range.
     /// * `tenor` - Underlying tenor in years.
     /// * `strike` - Strike in the same units as the source forward.
     ///
@@ -338,6 +339,19 @@ fn require_black_quotes(quote_type: VolQuoteType) -> Result<()> {
     }
 }
 
+/// A stored shifted-Black quote has one displacement, including between rows.
+fn active_shift(shifts: Option<&[f64]>, lo: usize, hi: usize) -> Result<Option<f64>> {
+    let Some(shifts) = shifts else {
+        return Ok(None);
+    };
+    if shifts[lo].partial_cmp(&shifts[hi]) != Some(std::cmp::Ordering::Equal) {
+        return Err(Error::Validation(
+            "cannot blend volatility quotes with different displacements".into(),
+        ));
+    }
+    Ok(Some(shifts[lo]))
+}
+
 fn grid_convention(
     quote_type: VolQuoteType,
     shifts: Option<&[f64]>,
@@ -348,13 +362,11 @@ fn grid_convention(
         VolQuoteType::Normal => VolatilityConvention::Normal,
         VolQuoteType::BlackLognormal => VolatilityConvention::Lognormal,
         VolQuoteType::ShiftedBlackLognormal => {
-            let shifts = shifts.ok_or_else(|| {
+            let (lo, hi, _) = segment_clamped(axis, coordinate);
+            let shift = active_shift(shifts, lo, hi)?.ok_or_else(|| {
                 Error::Validation("shifted Black quotes are missing displacement metadata".into())
             })?;
-            let (lo, hi, weight) = segment_clamped(axis, coordinate);
-            VolatilityConvention::ShiftedLognormal {
-                shift: (1.0 - weight) * shifts[lo] + weight * shifts[hi],
-            }
+            VolatilityConvention::ShiftedLognormal { shift }
         }
     })
 }
@@ -388,7 +400,18 @@ pub(super) fn segment(axis: &[f64], value: f64) -> Result<(usize, usize, f64)> {
         return Ok((upper - 1, upper - 1, 0.0));
     }
     let lower = upper - 1;
-    let weight = (value - axis[lower]) / (axis[upper] - axis[lower]);
+    let (lo, hi) = (axis[lower], axis[upper]);
+    let width = hi - lo;
+    let weight = if width.is_finite() {
+        (value - lo) / width
+    } else {
+        // Opposite-signed Normal strikes can span more than f64::MAX.
+        finstack_quant_core::math::interp::LinearStrategy::interpolate_segment(
+            (lo, 0.0),
+            (hi, 1.0),
+            value,
+        )?
+    };
     Ok((lower, upper, weight))
 }
 
@@ -433,12 +456,13 @@ pub(super) fn bilinear(q00: f64, q10: f64, q01: f64, q11: f64, t: f64, u: f64) -
 ///
 /// Returns an input error for a non-finite coordinate, for a coordinate outside
 /// the axes of a grid, and for a non-positive expiry on a flat surface; and a
-/// validation error if total-variance interpolation is invalid.
+/// validation error for invalid total variance or different active quote displacements.
 pub fn get_surface_vol(surface: &VolSurface, expiry: f64, strike: f64) -> Result<f64> {
     if surface.is_flat() {
         return flat_surface_level(surface, expiry, strike);
     }
     let (e0, e1, t) = segment(surface.expiries(), expiry)?;
+    active_shift(surface.displacements(), e0, e1)?;
     let (s0, s1, u) = segment(surface.secondary_values(), strike)?;
     interpolate_surface(surface, expiry, (e0, e1, t), (s0, s1, u))
 }
@@ -467,23 +491,27 @@ fn flat_surface_level(surface: &VolSurface, expiry: f64, secondary: f64) -> Resu
 /// # Arguments
 ///
 /// * `surface` - Structurally validated observed volatility grid.
-/// * `expiry` - Option expiry in years; finite values are clamped.
+/// * `expiry` - Positive finite option expiry in years, clamped to the stored range.
 /// * `strike` - Secondary-axis coordinate; finite values are clamped.
-pub fn get_surface_vol_clamped(surface: &VolSurface, expiry: f64, strike: f64) -> f64 {
+///
+/// # Errors
+///
+/// Returns a validation error for invalid coordinates, incompatible displacements
+/// or unresolved interpolation.
+pub fn get_surface_vol_clamped(surface: &VolSurface, expiry: f64, strike: f64) -> Result<f64> {
     if !expiry.is_finite() || expiry <= 0.0 || !strike.is_finite() {
-        return f64::NAN;
+        return Err(Error::Validation(
+            "surface lookup requires a positive finite expiry and finite secondary coordinate"
+                .into(),
+        ));
     }
-    let Some((&emin, &emax)) = surface.expiries().first().zip(surface.expiries().last()) else {
-        return f64::NAN;
-    };
-    let Some((&smin, &smax)) = surface
-        .secondary_values()
-        .first()
-        .zip(surface.secondary_values().last())
-    else {
-        return f64::NAN;
-    };
-    get_surface_vol(surface, expiry.clamp(emin, emax), strike.clamp(smin, smax)).unwrap_or(f64::NAN)
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    get_surface_vol(
+        surface,
+        expiry.clamp(expiries[0], expiries[expiries.len() - 1]),
+        strike.clamp(strikes[0], strikes[strikes.len() - 1]),
+    )
 }
 
 /// Measure closing minus opening implied volatility at a fixed strike or tenor.
@@ -538,12 +566,7 @@ pub fn measure_vol_surface_shift(
             return Ok(None);
         };
         let (lo, hi, _) = segment(surface.expiries(), expiry)?;
-        if shifts[lo].partial_cmp(&shifts[hi]) != Some(std::cmp::Ordering::Equal) {
-            return Err(Error::Validation(
-                "cannot blend volatility quotes with different displacements".into(),
-            ));
-        }
-        Ok(Some(shifts[lo]))
+        active_shift(Some(shifts), lo, hi)
     };
     if displacement(&surface_t0, expiry_t0)? != displacement(&surface_t1, expiry_t1)? {
         return Err(Error::Validation(format!(
@@ -989,6 +1012,7 @@ pub fn get_cube_expiry_slice_vol(
     strike: f64,
 ) -> Result<f64> {
     let (t0, t1, t) = segment(slice.tenors(), tenor)?;
+    active_shift(slice.displacements(), t0, t1)?;
     let (s0, s1, u) = segment(slice.strikes(), strike)?;
     let cols = slice.strikes().len();
     let values = slice.vols();
@@ -1010,14 +1034,16 @@ pub fn get_cube_expiry_slice_vol(
 /// * `tenor` - Underlying tenor in years; finite values are clamped to the stored axis.
 /// * `strike` - Strike in forward-price or rate units; finite values are clamped to the stored axis.
 ///
-/// Non-finite coordinates return NaN.
+/// # Errors
+///
+/// Non-finite coordinates and mixed quote displacements return validation errors.
 pub fn get_cube_expiry_slice_vol_clamped(
     slice: &VolCubeExpirySlice,
     tenor: f64,
     strike: f64,
-) -> f64 {
+) -> Result<f64> {
     if !tenor.is_finite() || !strike.is_finite() {
-        return f64::NAN;
+        return Err(Error::Validation("slice coordinates must be finite".into()));
     }
     get_cube_expiry_slice_vol(
         slice,
@@ -1027,7 +1053,6 @@ pub fn get_cube_expiry_slice_vol_clamped(
             slice.strikes()[slice.strikes().len() - 1],
         ),
     )
-    .unwrap_or(f64::NAN)
 }
 
 fn materialized_displacements(shifts: Vec<Option<f64>>) -> Result<Option<Vec<f64>>> {

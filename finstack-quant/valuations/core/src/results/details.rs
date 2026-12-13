@@ -74,7 +74,7 @@ pub struct MonteCarloValuationDetails {
     /// currency. For LSMC valuations, this measures pricing-path uncertainty
     /// under the frozen fitted exercise policy. It excludes regression
     /// approximation, time-grid discretization, and model error.
-    pub standard_error: f64,
+    pub standard_error: Option<f64>,
     /// Number of independent paths used to fit an exercise or control policy.
     ///
     /// Zero for Monte Carlo engines that do not have a separate training
@@ -97,7 +97,7 @@ pub struct MonteCarloValuationDetails {
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
     #[schemars(with = "u32")]
     pub make_whole_training_simulated_paths: usize,
-    /// Number of independent path estimators contributing to the mean.
+    /// Number of independent path estimators or Sobol replicate means.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
     #[schemars(with = "u32")]
     pub estimator_paths: usize,
@@ -111,12 +111,8 @@ pub struct MonteCarloValuationDetails {
     pub seed: u64,
     /// Simulation times in year fractions, including zero and maturity.
     pub time_grid: Vec<f64>,
-    /// Whether antithetic variates were enabled.
-    pub antithetic: bool,
-    /// Whether Sobol quasi-random sampling was enabled.
-    pub sobol: bool,
-    /// Whether Brownian-bridge ordering was enabled for Sobol paths.
-    pub brownian_bridge: bool,
+    /// Estimator design, including block diagnostics for Sobol integration.
+    pub sampling: finstack_quant_models::monte_carlo::results::Sampling,
 }
 
 #[cfg(test)]
@@ -143,7 +139,7 @@ mod tests {
 
         let mc = MonteCarloValuationDetails {
             model_key: ModelKey::MonteCarloGBM,
-            standard_error: 0.01,
+            standard_error: Some(0.01),
             training_paths: 0,
             training_simulated_paths: 0,
             make_whole_training_paths: 0,
@@ -152,9 +148,7 @@ mod tests {
             simulated_paths: 200,
             seed: 42,
             time_grid: vec![0.0, 1.0],
-            antithetic: true,
-            sobol: false,
-            brownian_bridge: false,
+            sampling: finstack_quant_models::monte_carlo::results::Sampling::Antithetic,
         };
         let mut mc_json = serde_json::to_value(&mc).expect("serialize");
         mc_json["unexpected"] = serde_json::json!(1);

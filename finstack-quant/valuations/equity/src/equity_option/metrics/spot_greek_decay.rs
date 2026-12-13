@@ -74,8 +74,8 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
             option.currency,
         )?;
 
-    let bump_pct = super::spot_bump_decimal(context, option, current_spot)?;
-    let spot_bump = current_spot * bump_pct;
+    let bump_fraction = super::spot_bump_decimal(context, option, current_spot)?;
+    let spot_bump = current_spot * bump_fraction;
 
     let rolled_date = as_of + time::Duration::days(1);
     let h_years = option.day_count.year_fraction(
@@ -97,9 +97,9 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
     )?;
     let rolled = held.as_deref().unwrap_or(option);
     let spot_greek_at = |instrument: &dyn Instrument, date, base_pv: f64| -> Result<f64> {
-        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_pct)?;
+        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
         let pv_up = context.reprice_instrument_raw(instrument, &curves_up, date)?;
-        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_pct)?;
+        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
         let pv_down = context.reprice_instrument_raw(instrument, &curves_down, date)?;
         Ok(match greek {
             SpotGreek::Delta => (pv_up - pv_down) / (2.0 * spot_bump),

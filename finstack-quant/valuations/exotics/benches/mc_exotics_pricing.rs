@@ -68,13 +68,12 @@ fn path_config(
     instrument_id: &InstrumentId,
     antithetic_default: bool,
 ) -> PathDependentPricerConfig {
-    let mut config = merged_path_config(
+    merged_path_config(
         &PathDependentPricerConfig::default().with_antithetic(antithetic_default),
         overrides,
+        instrument_id,
     )
-    .expect("valid MC benchmark configuration");
-    config.seed = overrides.model_config.mc_seed(instrument_id);
-    config
+    .expect("valid MC benchmark configuration")
 }
 
 fn path_config_fields(config: &PathDependentPricerConfig) -> serde_json::Value {
@@ -96,9 +95,8 @@ fn path_config_fields(config: &PathDependentPricerConfig) -> serde_json::Value {
         },
         "steps_per_year": config.steps_per_year,
         "min_steps": config.min_steps,
-        "use_sobol": config.use_sobol,
+        "sobol": config.sobol,
         "antithetic": config.antithetic,
-        "use_brownian_bridge": config.use_brownian_bridge,
     })
 }
 
@@ -470,7 +468,6 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                                             "num_paths": engine.num_paths,
                                             "use_parallel": engine.use_parallel,
                                             "chunk_size": engine.chunk_size,
-                                            "target_ci_half_width": engine.target_ci_half_width,
                                             "antithetic": engine.antithetic,
                                             "path_capture_enabled": engine.path_capture.enabled,
                                             "path_capture_mode": "all",

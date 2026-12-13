@@ -26,20 +26,21 @@ use finstack_quant_valuations_test_support::discount_forward_curves::flat_discou
 use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::sync::Arc;
 
-const SPOT_BUMP_PCT: f64 = 0.01;
-const VOL_BUMP_PCT: f64 = 0.01;
+const SPOT_BUMP_FRACTION: f64 = 0.01;
+const VOL_BUMP_FRACTION: f64 = 0.01;
 
 fn bump_scalar_price(
     context: &MarketContext,
     price_id: &str,
-    bump_pct: f64,
+    bump_fraction: f64,
 ) -> finstack_quant_core::Result<MarketContext> {
     let current = context.get_price(price_id)?;
     let bumped_value = if let Some(v) = current.get_unitless() {
-        MarketScalar::unitless(v * (1.0 + bump_pct))?
+        MarketScalar::unitless(v * (1.0 + bump_fraction))?
     } else if let Some(m) = current.get_price() {
         MarketScalar::price(
-            Money::new(m.amount() * (1.0 + bump_pct), m.currency()).expect("valid money fixture"),
+            Money::new(m.amount() * (1.0 + bump_fraction), m.currency())
+                .expect("valid money fixture"),
         )
     } else {
         panic!("unsupported MarketScalar variant");
@@ -111,7 +112,7 @@ fn equity_delta_fd(
     let pv_up = opt.value(&curves_up, as_of)?.amount();
     let pv_dn = opt.value(&curves_dn, as_of)?.amount();
 
-    // Convert bump_pct into absolute spot bump for denominator.
+    // Convert bump_fraction into absolute spot bump for denominator.
     let spot_scalar = curves.get_price(&opt.spot_id)?;
     let spot = spot_scalar
         .get_unitless()
@@ -151,7 +152,7 @@ fn equity_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()
     // Reference finite differences using the same bump convention:
     // - Spot: ±1% (relative)
     // - Vol: absolute +/- 1 vol point
-    let vol_bump_abs = VOL_BUMP_PCT;
+    let vol_bump_abs = VOL_BUMP_FRACTION;
     let delta_sigma = vol_bump_abs;
 
     let curves_vol_up =
@@ -159,7 +160,7 @@ fn equity_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()
     let curves_vol_dn =
         bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), -vol_bump_abs)?;
 
-    let spot_bump_decimal = SPOT_BUMP_PCT;
+    let spot_bump_decimal = SPOT_BUMP_FRACTION;
     let delta_up = equity_delta_fd(&opt, &curves_vol_up, as_of, spot_bump_decimal)?;
     let delta_dn = equity_delta_fd(&opt, &curves_vol_dn, as_of, spot_bump_decimal)?;
     // Vanna is reported per **vol point** on the σ axis (consistent with
@@ -286,7 +287,7 @@ fn fx_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()> {
 
     // Scalar vanna/volga shift the entire effective volatility quote by one
     // absolute vol point; interpolation must not dilute a nearest-node bump.
-    let delta_sigma = VOL_BUMP_PCT;
+    let delta_sigma = VOL_BUMP_FRACTION;
     let curves_up = bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), delta_sigma)?;
     let curves_dn = bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), -delta_sigma)?;
 

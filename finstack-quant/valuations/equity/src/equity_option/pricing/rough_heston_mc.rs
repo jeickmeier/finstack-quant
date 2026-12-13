@@ -136,19 +136,16 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 params,
             );
 
-        // Build time grid and discretization
+        // Use the exact knots the engine will visit. Recomputing i * t / n
+        // independently can move an interior knot by one binary64 ULP.
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(t, self.num_steps)
-            .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
-        let times: Vec<f64> = (0..=self.num_steps)
-            .map(|i| t * i as f64 / self.num_steps as f64)
-            .collect();
+            .map_err(to_pricing_error)?;
         let disc =
             finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid::new(
-                &times, s.hurst,
+                time_grid.times(),
+                process.params().hurst.get_value(),
             )
-            .map_err(|e| finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone()))?;
+            .map_err(to_pricing_error)?;
 
         // Derive deterministic seed from instrument id
         let seed_val = equity_option
@@ -207,10 +204,10 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             as_of,
             pv,
         );
-        if result.stderr > 0.0 {
+        if let Some(stderr) = result.stderr {
             vr.measures.insert(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                result.stderr,
+                stderr,
             );
         }
         Ok(vr)

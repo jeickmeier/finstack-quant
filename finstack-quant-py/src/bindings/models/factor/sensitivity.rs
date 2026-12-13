@@ -1,6 +1,7 @@
 //! Python bindings for `finstack_quant_factor::SensitivityMatrix`.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, serde_json_to_py};
 use pyo3::prelude::*;
@@ -57,24 +58,14 @@ impl PySensitivityMatrix {
                 .position_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
-            if crate::bindings::dataframe_utils::is_bool_scalar(position_idx) {
-                return Err(crate::errors::type_error(
-                    "position_idx must be an int or str, not bool",
-                ));
-            }
-            position_idx.extract::<usize>()?
+            integer(position_idx)?
         };
         let factor_idx = if let Ok(id) = factor_idx.extract::<String>() {
             self.inner
                 .factor_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
-            if crate::bindings::dataframe_utils::is_bool_scalar(factor_idx) {
-                return Err(crate::errors::type_error(
-                    "factor_idx must be an int or str, not bool",
-                ));
-            }
-            factor_idx.extract::<usize>()?
+            integer(factor_idx)?
         };
         self.inner
             .delta(position_idx, factor_idx)
@@ -83,7 +74,10 @@ impl PySensitivityMatrix {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.factor._sensitivity", "SensitivityMatrix.position_deltas")]
     #[pyo3(text_signature = "($self, position_idx)")]
-    fn position_deltas(&self, position_idx: usize) -> PyResult<Vec<f64>> {
+    fn position_deltas(
+        &self,
+        #[pyo3(from_py_with = integer)] position_idx: usize,
+    ) -> PyResult<Vec<f64>> {
         self.inner
             .position_deltas(position_idx)
             .map(<[f64]>::to_vec)
@@ -92,7 +86,10 @@ impl PySensitivityMatrix {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.factor._sensitivity", "SensitivityMatrix.factor_deltas")]
     #[pyo3(text_signature = "($self, factor_idx)")]
-    fn factor_deltas(&self, factor_idx: usize) -> PyResult<Vec<f64>> {
+    fn factor_deltas(
+        &self,
+        #[pyo3(from_py_with = integer)] factor_idx: usize,
+    ) -> PyResult<Vec<f64>> {
         self.inner.factor_deltas(factor_idx).map_err(core_to_py)
     }
 

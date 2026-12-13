@@ -58,27 +58,8 @@ impl MetricCalculator for DeltaCalculator {
         {
             return greek;
         }
-        let is_cap = option.rate_option_type.is_cap();
-        super::caplet::aggregate_over_caplets(option, context, |c: CapletInputs| {
-            caplet_delta(is_cap, c)
-        })
+        super::caplet::aggregate_over_caplets(option, context, CapletInputs::delta)
     }
-}
-
-/// Model forward delta of one caplet/floorlet coupon, per unit forward rate.
-fn coupon_delta(is_cap: bool, c: &CapletInputs) -> f64 {
-    use crate::cap_floor::pricing::{black, normal};
-    use finstack_quant_models::volatility::VolatilityConvention;
-    match c.convention {
-        VolatilityConvention::Normal => {
-            normal::delta(is_cap, c.strike, c.forward, c.sigma, c.time_to_fixing)
-        }
-        _ => black::delta(is_cap, c.strike, c.forward, c.sigma, c.time_to_fixing),
-    }
-}
-
-fn caplet_delta(is_cap: bool, c: CapletInputs) -> f64 {
-    coupon_delta(is_cap, &c) * c.forward_sensitivity
 }
 
 /// Forward PV01 calculator (per 1bp parallel forward curve bump).
@@ -122,24 +103,6 @@ impl MetricCalculator for GammaCalculator {
         {
             return greek;
         }
-        let is_cap = option.rate_option_type.is_cap();
-        super::caplet::aggregate_over_caplets(option, context, |c: CapletInputs| {
-            caplet_gamma(is_cap, c)
-        })
+        super::caplet::aggregate_over_caplets(option, context, CapletInputs::gamma)
     }
-}
-
-fn caplet_gamma(is_cap: bool, c: CapletInputs) -> f64 {
-    use finstack_quant_models::closed_form::{bachelier_gamma, black_gamma};
-    use finstack_quant_models::volatility::VolatilityConvention;
-    // Forward gamma (per unit forward) is non-negative for long options; for
-    // Bachelier it is n(d) / (σ√T).
-    let gamma = match c.convention {
-        VolatilityConvention::Normal => {
-            bachelier_gamma(c.forward, c.strike, c.sigma, c.time_to_fixing)
-        }
-        _ => black_gamma(c.forward, c.strike, c.sigma, c.time_to_fixing),
-    };
-    gamma * c.forward_sensitivity * c.forward_sensitivity
-        + coupon_delta(is_cap, &c) * c.forward_second_sensitivity
 }

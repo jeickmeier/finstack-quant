@@ -306,12 +306,185 @@ Breaking changes (Rust, Python and WASM):
   the model would have to define. It no longer brings an earnings subtotal
   with it; set a taxonomy or define the subtotal.
 
+### Financial units (breaking)
+
+- Tranche strikes and base-correlation knots use percentage points. Calibration
+  quotes use decimal fractions and scenario selectors use basis points.
+  Loss statistics compare amounts before converting them to reported fractions.
+- Fractional shares, thresholds and proceeds use `fraction` or `share` names in
+  Rust, Python, WASM, tables and serialized values. Amortization fractions use
+  exact decimal strings on the wire. Liability terms depend on the transaction.
+- `clean_price` and `dirty_price` measure settlement cash. The corresponding
+  `_pct` keys quote per 100 of qualified face. Bonds expose
+  `embedded_option_vega` for a +0.01 model sigma move. Futures quote units
+  depend on the contract. See the [metric reference](../docs/INSTRUMENT_METRICS.md).
+- Statement percentage ranges require a matching, nonzero single-cell base.
+  Commodity factor shocks apply relative percentages.
+
+### Models and bindings (breaking)
+
+WASM functions use camelCase. Structured inputs keep the schema field names.
+
+#### Option pricing and volatility
+
+- Pass one `OptionMarketParams` or Python dict to `bs_price`, `bs_greeks` and
+  the barrier, lookback and quanto spot pricers. Supply `spot`,
+  `strike`, `rate`, `dividend_yield`, `volatility`, `time_to_expiry` and
+  `option_type` (`"call"` or `"put"`). Product arguments follow the market.
+  For quantos, use the domestic rate and asset volatility. Rust callers
+  use the checked `quanto_option_price` in place of `quanto_price`.
+- Rust callers use `bs_price(&market)?` for validated spot prices. The
+  spot `d1_d2` helper now requires positive volatility and time. The
+  Carr–Madan option pricing callback returns `Result<f64>`.
+- Replace the Asian spot inputs and fixing count with one `AsianPriceParams`
+  request. Use `asian_option_price(&params)?` in Rust, `asian_option_price(params)`
+  in Python and `models.asianOptionPrice(params)` in WASM. All fields are
+  required. Set `strike`, `option_type`, `averaging` (`"arithmetic"` or
+  `"geometric"`), annual decimal `volatility`, `payment_time` in years and
+  the payment discount factor `payment_df`. Supply `observed_fixings`
+  (realized levels) and `projected_fixings` (ordered `{time, forward}` rows).
+  Include at least one fixing across the two lists. Tied times count
+  separately. The per-unit price includes the payment discount. The
+  zero-count continuous geometric formula has been removed.
+- `black76_price(forward, strike, vol, expiry, is_call)` returns an
+  undiscounted premium. Apply discounting once outside the function.
+  Replace `black_shifted_vega` with `black_shifted_greeks(...).vega` per unit
+  volatility. Check for an absent Greek bundle at zero volatility or expiry.
+- Replace `bs_implied_vol`, `implied_vol_black` and `implied_vol_bachelier`
+  with `models.implied_vol(model, price, controls)`. The model's `kind` selects
+  a discounted `black_scholes` premium or an undiscounted `black76`,
+  `shifted_black` or `bachelier` premium. Supply `max_vol`, `vol_tol`,
+  `max_iterations`, `price_abs_tol` and `price_rel_tol`. For
+  `option_calculation`, pass these controls in `solve` and read `result.vol`.
+- `heston_price(contract, heston)` takes `OptionContractParams` and
+  `HestonParams`. Heston sets its integration controls and reports convergence
+  failures. Set `price_abs_tol` and `price_rel_tol` in
+  `model_config.rough_heston_fourier` for rough Heston. COS pricers require
+  `config` with `initial_terms`, `initial_l` and `price_abs_tol`.
+- Specify the SABR quote convention and the displacement for shifted Black.
+  Replace `strike_from_delta` with
+  `strike_from_atm_delta(delta, is_call, delta_rel_tol)` at ATM volatility.
+  `convert_atm_volatility` requires both premium tolerances.
+- `check_surface(surface, config)` requires one positive forward per expiry
+  for forward-dependent checks. A volatility cap alone needs no forwards.
+  Inspect `report.status` for `incomplete` when adjacent expiries lack a
+  common forward-moneyness interval. Local-volatility diagnostics require
+  `wing_policy` of `"strict"` or `"flat"`. Use `LocalVolSurface.calibrate`
+  for simulation.
+
+#### Monte Carlo and early exercise
+
+- Pass a grid from zero to expiry in model years to
+  `EuropeanPricer.price_gbm(market, time_grid)` and in the required settings
+  for `price_heston(contract, heston, settings)`. Heston and rough Heston
+  paths take only spot in `initial_state` and derive variance from `v0`.
+- `PathDependentPricer.price_asian` and `price_with_lrm_greeks` take
+  `(market, settings)` plus optional currency. Set `time_grid`, `averaging`,
+  `fixings` (grid `step` and `multiplier`) and `history` (use `[]` if empty).
+  The `sobol` profile replaces the sampling switches. Specify the seed,
+  construction, 2–16 replicates and a power of two points per replicate.
+- `MoneyEstimate.num_paths` counts observations, including each antithetic
+  pair or Sobol replicate once. Read `num_simulated_paths` for actual work.
+  Deterministic and Sobol prices have no standard error or confidence
+  interval. Relative standard error is unavailable at a zero mean.
+- `finite_diff_delta` and `finite_diff_gamma` take `GbmEuropeanFdSpec` with
+  market fields, `currency`, `num_paths`, `seed`, `antithetic`, `use_parallel`
+  and `bump_fraction` in (0, 1). Drop `num_steps` and `bump_size`.
+  `FiniteDiffEstimate` reports the actual bump nodes and widths.
+- Replace Rust `LsmcEngine` with `LsmcPricer::new(settings)`. In Python use
+  `LsmcPricer(settings)`. All `LsmcSettings` fields are required, including
+  `time_grid`, `exercise_at_start`, `training_paths`, `num_paths` and the
+  polynomial fit controls. `price_american(market)` values the fitted policy
+  on separate streams. In `price_american_unbiased(market, pricing_start)`,
+  a disjoint starting stream index replaces `pricing_seed`. Rust can reuse
+  a policy via `fit_exercise_policy` and `ExercisePolicy::price`.
+- If present, `MonteCarloResult.run` requires `use_parallel`, `antithetic`,
+  `chunk_size` and `num_steps`. Sobol replay also requires the profile seed.
+  Restored paths must share a complete grid and agree with the sampling
+  design. Reported sample deviations and standard errors must agree on the
+  number of independent groups.
+  Rust `apply_control_variate` returns a `Result` and rejects inconsistent
+  moments or fewer than two observations.
+- Rust `McEngine::price` and `price_with_capture` take `McPricingInputs`,
+  and `simulate_path_fractional` takes `FractionalPath`. Pass a `TimeGrid`
+  to `PathDependentPricer::price` in place of `price_with_grid`. Use
+  `AutocallableParams`, `BarrierOptionParams` and `CliquetCallParams` for the
+  corresponding payoff constructors. Pass realized levels as a slice to
+  `Asian::with_history` and future fixing steps in nondecreasing order.
+  Set the Asian payoff direction, finite strike, signed quantity and
+  averaging method at construction. These terms are now immutable.
+
+#### Credit and factor risk
+
+- Invalid stochastic credit inputs and correlation failures propagate as
+  errors. Replace `CopulaSpec.multi_factor` with
+  `CopulaSpec.two_factor_gaussian(sector_share)` and supply both shocks.
+  Merton losses relative to a benchmark are unavailable without that benchmark.
+- Choose `StructuredCredit.enable_stochastic("per_name")` to simulate individual
+  defaults or `enable_stochastic("conditional_fraction")` to apply conditional
+  default probabilities as fractions. WASM uses `enableStochastic`.
+- For portfolio loss simulations with systematic stochastic recovery, set
+  `PortfolioLossConfig.recovery_factor_index` to the zero-based index of the
+  unscaled common Gaussian factor, including for Student-t. Omit the index
+  for fixed or independent recovery.
+- Replace `ToggleExerciseModel.optimal` with `equity_comparison(params)`.
+  Use `compare_equity(state)` to inspect both amounts. Ties pay cash.
+  `ExchangeOffer` compares `holdout_pv` with `replacement_claims_pv`,
+  `tender_cash_pv` and `equity_pv` for one position, date and currency.
+  Specify `minimum_gain` and read `pv_gain` and `clears_hurdle`.
+- Use `PikMode::split`, `PikMode::toggle` and `PikSchedule::stepped` to
+  validate coupon terms and step order. Rust `PikSchedule::mode_at` returns
+  a `Result`. The WASM factories are `pikModeSplit`, `pikModeToggle` and
+  `pikScheduleStepped`. Dated Merton bond simulations and discounting now
+  share an ACT/365F grid with exact coupon events. Coupon accrual retains
+  its contractual day count. This can change seeded path results.
+- Python `CreditCalibrator.from_dataframe` aligns dated generic spreads to
+  the exact panel dates and rejects missing, extra or duplicate dates.
+  Undated vectors follow panel order.
+- For position risk and stress attribution, provide unique nonblank IDs and
+  `confidence` in (0.5, 1). Budgets require `utilization_threshold`. Use
+  `tail_mass` and each scenario's `weight` for stress averages. Scenarios
+  tied at the boundary share the remaining mass equally.
+- `FactorCovarianceForecast.covariance_at`, `idiosyncratic_vol` and
+  `factor_model_at` require a finite nonnegative year fraction across Rust,
+  Python and WASM. Pass `1.0` for one year or `10.0 / 252.0` for ten trading
+  days on a 252-day basis. The credit hierarchy now requires `horizon_years`.
+  Its covariance covers that horizon, and portfolio risk scales annual
+  issuer variance by the same fraction.
+- Use the WASM factories `creditState`, `collateralPiece`,
+  `factorCovarianceMatrix`, `sviParamsNew` and `localVolSurfaceNew` to run
+  Rust validation when constructing those values.
+
+#### Liquidity and rates
+
+- Supply `TradeParams(quantity, horizon_days, daily_volatility, reference_price)`
+  with signed units and an arrival price per unit. Execution requires
+  explicit impact coefficients. Zero-VaR liquidity ratios are unavailable.
+- Spread stress takes `lvar_bangia(var, position_value, stressed_spread)`.
+  The last argument is a full relative spread. Execution and VaR results are
+  read-only. Zero trades have no basis-point cost. Liquidation returns a tagged
+  horizon, and tiers require four explicit cutoffs.
+- Diebold–Li fitting requires six observations and full rank. Handle missing
+  values in `r_squared` and `r_squared_avg` for undefined fits. Rust
+  `hw1f_term_caplet_price_from_dfs_with_model` takes `TermCapletPeriod`.
+- Rust `HullWhiteTree::bond_price` and rollback callbacks propagate invalid
+  nodes, curve failures and unresolved discount factors as errors.
+- Rust `hw1f_caplet_forward_rate_normal_vol`, `ThetaStepper::time_levels` and
+  `McsStepper::time_levels` return `Result`. PDE time grids reject repeated
+  knots and storage requests above 512,000,000 bytes.
+- Yield PCA requires the complete ordered spectrum on restoration. A truncated
+  view reports shares of full variance. `components_for_threshold` requires a
+  finite fraction in [0, 1]. The largest absolute loading is positive, with
+  ties resolved by tenor order. Scenario generation rejects shocks on
+  unresolved axes and nonfinite results.
+
 ### One declaration per metric key for position sizing
 
-- How a standard metric scales with a holding is declared once per key, in
-  Rust `MetricId::basis`, instead of on each instrument's registration. Two
-  registrations keep an explicit override: spot equity `delta` is a factor
-  quantity, and CDS option `theta` is position-only.
+- Rust `MetricId::basis` declares how a standard metric scales with a holding.
+  Spot equity `delta` is a factor quantity and CDS option `theta` is
+  position-only. The five cash producers of `expected_loss` scale with
+  holdings and stay separate because their loss horizons and bases differ.
+  The Merton bond's `expected_loss` remains a fraction of benchmark PV.
 - Rust `MetricRegistry::register_aggregate_metric` is replaced by
   `register_metric_as`, which takes the overriding aggregation as an option;
   `register_metric` now applies the key's declaration.
@@ -402,16 +575,16 @@ Breaking changes (Rust, Python and WASM):
   at most `18446744073709551615`), as Statements seeds already were. A seed
   written as a JSON number is rejected. A seed spans the full 64-bit range,
   and a JSON number above 2^53 is rounded by JavaScript's `JSON.parse`, so a
-  rounded seed replayed a different simulation. Seed values and every
-  simulated result are unchanged; only the quoting moved. The fields:
+  rounded seed replayed a different simulation. Affected fields include
   `MonteCarloValuationDetails.seed`, `RunMetadata.seed`,
   `PathSimulationSpec.seed`, `PathSamplingMethod` seeds, `GbmEuropeanFdSpec`,
-  `HestonMcSettings`, `Hw1fMcConfig`, `PortfolioLossConfig`,
-  `CommodityMcParams`, `MertonMcCalibrationSpec`, `OasConfig` and
-  `CovenantForecastConfig.random_seed`. The schema type is `SeedWire`; Rust
-  fields stay `u64` behind `finstack_quant_core::wire::{seed, optional_seed}`.
+  `HestonMcSettings`, `LsmcSettings`, `SobolProfile`, `Hw1fMcConfig`,
+  `PortfolioLossConfig`, `CommodityMcParams`, `MertonMcCalibrationSpec`,
+  `OasConfig` and `CovenantForecastConfig.random_seed`. The schema type is
+  `SeedWire`. Rust fields stay `u64` behind
+  `finstack_quant_core::wire::{seed, optional_seed}`.
 - Python typed arguments and getters keep `int` seeds. Dictionaries and JSON
-  text that go to a wire type take the string: `{"num_paths": 4096, "seed": "7"}`.
+  text for wire types use a string such as `"seed": "7"`.
 - WASM returns no `bigint`. Every result is plain JSON data that
   `JSON.stringify` and `JSON.parse` carry exactly; the seed getters of
   `EuropeanPricer`, `PathDependentPricer` and `LsmcPricer` return the decimal
@@ -1035,7 +1208,6 @@ unchanged. Old → new:
 - Parameters with no typed class (336 instrument-builder setters, the pricing-override setters, `ForecastSpec(params=)`, `ScorecardMetric(thresholds=)`, `metric_pricing_overrides`, `transform_panel(spec=)`, `attribute_return_contribution(spec=)`, the comps `subject`, `peer_set` and `dimensions` arguments, the check-suite mappings and specs, and 115 other parameters) → pass the dict; for JSON text, `json.loads(text)`. A string there is a value: where the target is an enum it is still the label (`amortization("bullet")`), and where the target is a structure it raises `ValueError: invalid <name>: invalid type: string ...`
 - `calibrate(envelope_json)`, `dry_run` and `validate_calibration` → `CalibrationEnvelope.from_json(envelope_json)` or the envelope dict; a string raises `TypeError`
 - `FactorModel.from_config(config_json)` → `FactorModel.from_config(FactorModelConfig.from_json(config_json))`
-- `FactorCovarianceForecast.covariance_at('{"n_steps": 4}')`, and the same on `idiosyncratic_vol` and `factor_model_at` → `VolHorizon.n_steps(4)`, `VolHorizon.years(y)`, or `VolHorizon.parse(text)` for a stored descriptor. The labels `"one_step"` and `"unconditional"` are unchanged
 - A JSON array string or a dict where a list of rows is expected (`with_assets`, `hedge_swaps`, CDS index `constituents`, `relative_value_report(universe=)`) is refused: pass the list
 - Covenant `metrics` take a `dict[str, float]` or a pandas Series (`CovenantEngine.evaluate`, `evaluate_and_track`); JSON text raises `TypeError`
 - Reporting tear sheets (`statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `scenario_tearsheet`, `attribution_tearsheet`) and `statements_common.json_or_dict` / `parse_statement` take the typed result or its dict; JSON text raises `TypeError` (load it with the class's `from_json` or `json.loads`). `instrument_tearsheet(definition=)` takes the definition dict; a string there is no longer parsed
@@ -1141,10 +1313,8 @@ not `"3M"`; a date a `datetime.date` or an ISO string, not a
 or dict, not JSON text. The params hook now also encodes `decimal.Decimal`
 and the schedule enums (`BusinessDayConvention`, `StubKind`, `RollRule`,
 `FloatingLegCompounding`, `OvernightIndexConstraintApplication`,
-`FeeAccrualBasis`) as their wire forms. Every
-`to_json()` built from the same inputs is unchanged. Rust defaults added:
-`LiquidityProfile.spread_volatility_kind` (`relative`) and `observation_days`
-(20), `CdsTrancheParams.realized_loss` (0.0); `RecoveryClaim` gains
+`FeeAccrualBasis`) as their wire forms. Rust supplies 0.0 for an omitted
+`CdsTrancheParams.realized_loss`. `RecoveryClaim` gains
 `deny_unknown_fields`; new `CdsTrancheParams::validate`. The statements
 classes follow the same rule: Rust `StagingConfig` and `QualitativeFlags`
 default every omitted field (`StagingConfig::default()`, all flags off) and
@@ -1166,10 +1336,10 @@ floats) instead of a serde parse error.
 
 ### Models: `LiquidityProfile`, `RecoveryClaim` and the scoring inputs read their Rust struct
 
-- Python `LiquidityProfile("ACME", 100.0, 99.95, 100.05, 1e6, 500.0, 0.0)` → `LiquidityProfile(instrument_id="ACME", mid=100.0, bid=99.95, ask=100.05, avg_daily_volume=1e6, avg_trade_size=500.0, spread_volatility=0.0)`
+- Python `LiquidityProfile(instrument_id="ACME", bid=99.95, ask=100.05, avg_daily_volume=1e6, observation_days=20, spread_volatility=None)` derives the midpoint and distinguishes unavailable spread data from measured zero.
 - Python `RecoveryClaim("SEN", "secured", 1, 100.0, 0.0, 0.0, 0.0)` → `RecoveryClaim(id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0)`
 - Python `AltmanZScoreInput`, `AltmanZPrimeInput`, `AltmanZDoublePrimeInput`, `OhlsonOScoreInput`, `ZmijewskiInput`: calls unchanged (already keyword-only); a missing ratio now raises `ValueError` instead of `TypeError`
-- Python `MertonModel.new_with_dynamics`, `hw1f_cap_floor_price` and WASM `hw1fCapFloorPrice`: unchanged (seven inputs)
+- Python `MertonModel` accepts the chosen `AssetDynamics` through the optional `dynamics` argument.
 
 ### Statements: `NodeSpec` is keyword-only
 
@@ -1339,76 +1509,11 @@ name to its quote IDs. Pass the plan and flat market inputs to
 `CalibrationEnvelope(plan, market_data, prior_market=None)`.
 
 `CdsQuote.upfront(params)` and WASM `cdsQuoteUpfront(params)` use the published
-`CdsUpfrontParams` shape with a convention, pillar, coupon, signed upfront
-fraction, upfront basis and recovery rate. `CdsTrancheQuote(params)` also
+`CdsUpfrontParams` shape with a convention, pillar, coupon, signed
+`upfront_fraction`, upfront basis and recovery rate. `CdsTrancheQuote(params)` also
 uses its published wire shape, including `convention: {currency, doc_clause}`.
 `CalibrationEnvelopeError` inherits from `FinstackError` and carries structured
 calibration diagnostics.
-
-### Models: option pricers take one market object in Rust, Python and WASM
-
-The option market inputs travel as one object. Rust `closed_form::bs_greeks`
-takes `(&OptionMarketParams, theta_days_per_year)`. Zero volatility or expiry
-makes Black–Scholes and forward-model Greek bundles unavailable. A price request
-still returns intrinsic value under the applicable discount convention.
-
-`barrier_option_price`, `asian_option_price`, `lookback_option_price`,
-`quanto_option_price`, `quanto_price`, `geometric_asian_price` and
-`arithmetic_asian_tw_price` take `&OptionMarketParams` plus their product
-inputs (for the quanto, `rate` is the domestic rate and `volatility` the asset
-volatility); `geometric_asian_price_times` and
-`arithmetic_asian_tw_price_times` take the new `AsianFixingSchedule`
-(expiry, discount factor, fixing times). `OptionMarketParams`,
-`OptionContractParams`, `GbmEuropeanFdSpec` and `HestonMcSettings` have
-published JSON schemas.
-
-Python passes them as a dict or JSON text, WASM as the schema-typed object or
-JSON text. The `market` keys are `spot, strike, rate, dividend_yield,
-volatility, time_to_expiry, option_type` (`"call"`/`"put"`, replacing `is_call`);
-the finite-difference Greek `spec` takes the same keys plus optional
-`num_paths, seed, num_steps, bump_size, currency`. Black–Scholes COS uses
-`OptionMarketParams`. Variance Gamma and Merton COS share
-`OptionContractParams` and take model dynamics separately. All three COS entry points require `config` with `initial_terms`, `initial_l`
-and `price_abs_tol`. Rough Heston Fourier pricing requires absolute premium and
-relative time-value tolerances in `model_config.rough_heston_fourier`. Heston and rough Heston simulations take only opening
-spot in `initial_state`; both derive opening variance from `v0`. Heston
-pricing uses `OptionContractParams` and separate `HestonParams` with
-`v0, kappa, theta, vol_of_vol, rho`. A non-finite number inside one of these objects is rejected
-when the object is read (Python `ValueError`, WASM `TypeError`). Prices are
-unchanged. Old → new (WASM: the camelCase twin with the same arguments):
-
-- `bs_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, theta_days_per_year)` → `bs_greeks(market, theta_days_per_year)`
-- `barrier_option_price(spot, strike, barrier, rate, div_yield, vol, expiry, direction, knock, is_call)` → `barrier_option_price(market, barrier, direction, knock)`
-- `asian_option_price(spot, strike, rate, div_yield, vol, expiry, num_fixings, averaging, is_call)` → `asian_option_price(market, num_fixings, averaging)`
-- `lookback_option_price(spot, strike, rate, div_yield, vol, expiry, extremum, strike_type, is_call)` → `lookback_option_price(market, extremum, strike_type)`
-- `quanto_option_price(spot, strike, expiry, rate_domestic, rate_foreign, div_yield, vol_asset, vol_fx, correlation, is_call)` → `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
-- `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston, settings)`
-- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, config)`
-- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, config)`
-- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, config)` (WASM `lambda`)
-- `monte_carlo.price_heston(spot, strike, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, expiry, is_call, num_paths, seed, num_steps, currency)` → `price_heston(contract, heston, settings)` (`settings`: optional `num_paths`, `seed`, `num_steps`, `currency`)
-- `monte_carlo.finite_diff_delta` / `finite_diff_gamma(spot, strike, rate, div_yield, vol, expiry, is_call, num_paths, seed, num_steps, bump_size, currency)` → `finite_diff_delta(spec)` / `finite_diff_gamma(spec)`
-- `EuropeanPricer.price_gbm`, `PathDependentPricer.price_asian` and `price_with_lrm_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, num_steps, currency)` → `(market, num_steps, currency)`
-- `LsmcPricer.price_american(spot, …, is_call, currency, num_steps, basis, basis_degree)` → `price_american(market, currency, num_steps, basis, basis_degree)`
-- `LsmcPricer.price_american_unbiased(spot, …, is_call, pricing_seed, currency, num_steps, basis, basis_degree)` → `price_american_unbiased(market, pricing_seed, currency, num_steps, basis, basis_degree)`
-
-### Models: Monte Carlo, payoff and Hull-White caplet entry points take one inputs struct
-
-Rust functions with more than seven inputs now take a struct. `McEngine::price`
-and `price_with_capture` take `engine::McPricingInputs`;
-`engine::simulate_path_fractional` takes `engine::FractionalPath`;
-`LsmcEngine::{price, fit_exercise_policy, price_with_policy, price_unbiased}`
-take `pricer::lsmc::LsmcInputs`; `pricer::heston::price_heston` takes
-`OptionContractParams`, `HestonParams` and optional `HestonMcSettings`; `EuropeanPricer::price_gbm` and
-`PathDependentPricer::{price_asian, price_with_lrm_greeks}` take
-`OptionMarketParams`; `EuropeanPricer::price`, `PathDependentPricer::price` and
-`price_with_lrm_greeks_from_payoff` take a `TimeGrid` (the latter reads its
-score parameters from the process). `PathDependentPricer::price_with_grid` is
-gone (use `price`). `AutocallablePayoff::new`, `BarrierOptionPayoff::new` and
-`CliquetCallPayoff::new` take `AutocallableParams`, `BarrierOptionParams` and
-`CliquetCallParams`; `Asian::with_history` takes `AsianFixingHistory`;
-`hw1f_term_caplet_price_from_dfs_with_model` takes `TermCapletPeriod`. Prices
-are unchanged and Python and WASM signatures do not change.
 
 ### Valuations: field-unit tables move to `results`; the registry catalog to its own file
 
@@ -2786,7 +2891,7 @@ Breaking, with no compatibility path (STATEMENTS-CAPITAL-007).
   replaced by `mandatory_prepayment` and `voluntary_prepayment`, each
   `{"amount": <formula>, "facilities": ...}`. `facilities` is required:
   `"all_eligible"` or `{"named": ["TL-A", ...]}`.
-- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_percentage,
+- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_fraction,
   facilities}`. `ebitda_node`, `taxes_node`, `capex_node`,
   `working_capital_node`, `cash_interest_node` and `target_instrument_id` are
   removed. A deduction or credit is `{"type": "input", "expression": ...}`,

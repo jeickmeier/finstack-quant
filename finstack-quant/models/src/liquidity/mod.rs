@@ -1,45 +1,18 @@
-//! Product-independent liquidity risk metrics and market-impact models.
+//! Position-level liquidity and execution estimates.
 //!
-//! This module provides market microstructure liquidity modeling for traded
-//! positions. It is orthogonal to the balance-sheet liquidity ratios in
-//! `finstack-quant-statements-analytics` and focuses on:
-//!
-//! - **Spread estimation**: Roll (1984) effective spread and Amihud (2002)
-//!   illiquidity ratio from return/volume data.
-//! - **Liquidity-adjusted VaR (LVaR)**: Bangia et al. (1999) framework
-//!   combining exogenous spread costs, endogenous position-size effects,
-//!   and time-to-liquidation horizon adjustments.
-//! - **Market impact models**: Almgren-Chriss (2001) optimal execution with
-//!   permanent/temporary impact decomposition, and Kyle (1985) linear lambda.
-//! - **Portfolio liquidity scoring**: Position-level days-to-liquidate, tier
-//!   classification, and aggregate portfolio liquidity reports.
-//!
-//! # Architecture
-//!
-//! The module is structured in layers:
-//!
-//! 1. **Types** (`types`): `LiquidityProfile`, `LiquidityTier`
-//! 2. **Estimators** (`estimators`): Pure functions on `&[f64]` slices
-//! 3. **LVaR** (`lvar`): Composes with existing VaR numbers
-//! 4. **Impact** (`impact`, `almgren_chriss`, `kyle`): Trade execution cost models
-//!
-//! # Usage
-//!
-//! Estimate the effective spread from a return series, then charge that spread
-//! against an existing VaR number:
+//! Roll estimates relative spread from transaction returns. Amihud uses
+//! cash turnover, while the Kyle proxy uses quantities and an explicit price.
+//! An exogenous full-spread stress adjusts an existing loss-negative VaR.
+//! Execution models report uniform impact costs and score bucketed inventory.
+//! Liquidation horizons use caller-supplied capacity and tier policy.
 //!
 //! ```
 //! use finstack_quant_models::liquidity::{lvar_bangia, roll_effective_spread};
-//!
 //! # fn main() -> finstack_quant_core::Result<()> {
-//! let returns = [0.004, -0.005, 0.006, -0.004, 0.005, -0.006];
-//! let spread = roll_effective_spread(&returns).expect("at least two returns");
-//! assert!(spread > 0.0);
-//!
-//! // VaR uses the loss-sign convention, so it is non-positive.
-//! let result = lvar_bangia(-100_000.0, spread, 0.25 * spread, 0.99, 1_000_000.0)?;
-//! assert!(result.spread_cost >= 0.0);
-//! assert!(result.lvar <= result.var);
+//! let returns = [0.01, -0.01, 0.01, -0.01];
+//! let spread = roll_effective_spread(&returns)?.expect("bid-ask bounce");
+//! let result = lvar_bangia(-1000.0, 100_000.0, spread)?;
+//! assert_eq!(result.lvar_ratio(), Some(2.0));
 //! # Ok(())
 //! # }
 //! ```
@@ -54,7 +27,8 @@ mod types;
 use crate::invalid_input;
 
 pub use types::{
-    LiquidityProfile, LiquidityTier, SpreadVolatilityKind, days_to_liquidate, liquidity_tier,
+    LiquidationHorizon, LiquidityProfile, LiquidityTier, SpreadVolatility, days_to_liquidate,
+    liquidity_tier,
 };
 
 pub use estimators::{amihud_illiquidity, roll_effective_spread};

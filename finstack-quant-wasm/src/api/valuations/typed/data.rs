@@ -24,7 +24,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     AssetPool, CoverageRules, CoverageTestSpec, LiquidationSpec, PenaltyStep, PoolAsset,
     PrepaymentPenalty, Tranche, TrancheCashflows, TrancheStructure, Waterfall,
 };
-use finstack_quant_valuations::instruments::fixed_income::{MertonMcConfig, PikSchedule};
+use finstack_quant_valuations::instruments::fixed_income::{MertonMcConfig, PikMode, PikSchedule};
 use wasm_bindgen::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -87,6 +87,23 @@ impl JsMertonMcConfig {
         Ok(Self {
             inner: self.inner.clone().pik_schedule(schedule),
         })
+    }
+
+    /// Choose the deterministic no-default benchmark on toggle coupon dates.
+    /// @param schedule - Cash or PIK elections as a `PikSchedule` object or JSON string. Stepped schedules start at year zero and increase strictly in model years.
+    /// @returns A copy with the benchmark set. Simulated elections and fixed coupons are unchanged.
+    /// @throws Error - Throws with kind `validation` if the schedule is malformed, incomplete or contains split or toggle elections.
+    #[wasm_bindgen(js_name = benchmarkPikSchedule)]
+    pub fn benchmark_pik_schedule(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.PikSchedule | string")]
+        schedule: JsValue,
+    ) -> Result<JsMertonMcConfig, JsValue> {
+        self.inner
+            .clone()
+            .benchmark_pik_schedule(from_js_json(&schedule, "schedule")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Return a copy with a different number of simulation steps per year.
@@ -212,8 +229,8 @@ impl JsMertonMcConfig {
     /// Return a copy with term-structure discount factors for cashflow discounting.
     ///
     /// Cashflows are then discounted by log-linear interpolation of these
-    /// factors instead of the flat discount rate; the flat rate still drives
-    /// the risk-neutral asset drift.
+    /// factors. The Merton model's risk-free rate drives risk-neutral
+    /// asset drift on either discount basis.
     /// @param dfs - `[yearFraction, discountFactor]` pairs sorted by time, with year fractions measured from the valuation date.
     /// @returns A new configuration; the receiver is not modified.
     /// @throws Error - Throws with kind `validation` if `dfs` is not an array of number pairs.
@@ -229,13 +246,64 @@ impl JsMertonMcConfig {
     }
 }
 
-json_round_trip!(JsMertonMcConfig, MertonMcConfig);
+json_round_trip!(JsMertonMcConfig, MertonMcConfig, validate);
+
+/// Split a coupon between immediate payment and capitalization.
+/// @param cashFraction - Decimal fraction paid in cash, in [0, 1].
+/// @param pikFraction - Decimal fraction capitalized into principal, in [0, 1].
+/// @returns A checked split coupon mode.
+/// @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for invalid fractions or a sum differing from one by more than 1e-10.
+#[wasm_bindgen(js_name = pikModeSplit, unchecked_return_type = "generated.valuations.PikMode")]
+pub fn pik_mode_split(
+    #[wasm_bindgen(js_name = cashFraction, unchecked_param_type = "number")] cash_fraction: JsValue,
+    #[wasm_bindgen(js_name = pikFraction, unchecked_param_type = "number")] pik_fraction: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mode = PikMode::split(
+        js_f64(&cash_fraction, "cashFraction")?,
+        js_f64(&pik_fraction, "pikFraction")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&mode)
+}
+
+/// Specify the two coupon rates available for a PIK election.
+/// @param cashRate - Finite nonnegative annual decimal rate if paid in cash.
+/// @param pikRate - Finite nonnegative annual decimal rate if added to principal.
+/// @returns A checked toggle coupon mode. An exercise rule selects the applicable rate.
+/// @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for negative or non-finite rates.
+#[wasm_bindgen(js_name = pikModeToggle, unchecked_return_type = "generated.valuations.PikMode")]
+pub fn pik_mode_toggle(
+    #[wasm_bindgen(js_name = cashRate, unchecked_param_type = "number")] cash_rate: JsValue,
+    #[wasm_bindgen(js_name = pikRate, unchecked_param_type = "number")] pik_rate: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mode = PikMode::toggle(
+        js_f64(&cash_rate, "cashRate")?,
+        js_f64(&pik_rate, "pikRate")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&mode)
+}
+
+/// Build a PIK schedule with cash payments before the first step.
+/// @param steps - Pairs of strictly ascending finite year fractions from valuation and their coupon modes, as an array or JSON string.
+/// @returns The checked schedule, with each mode in force from its step time inclusive.
+/// @throws Error - Throws with kind `validation` for malformed pairs, invalid modes or non-increasing step times.
+#[wasm_bindgen(js_name = pikScheduleStepped, unchecked_return_type = "generated.valuations.PikSchedule")]
+pub fn pik_schedule_stepped(
+    #[wasm_bindgen(
+        unchecked_param_type = "Array<[number, generated.valuations.PikMode]> | string"
+    )]
+    steps: JsValue,
+) -> Result<JsValue, JsValue> {
+    let schedule = PikSchedule::stepped(from_js_json(&steps, "steps")?).map_err(to_js_err)?;
+    to_js_value(&schedule)
+}
 
 /// The PIK mode in force at a time (mirrors Rust `PikSchedule::mode_at`).
 /// @param schedule - `PikSchedule` plain object or JSON string.
-/// @param t - Time from issue in years.
+/// @param t - Finite year fraction from valuation.
 /// @returns The `PikMode` applying at `t`.
-/// @throws Error - Throws with kind `validation` if `schedule` does not match the `PikSchedule` schema, and kind `invalid_type` if `t` is not a number.
+/// @throws Error - Throws with kind `validation` for an invalid schedule or non-finite time, and kind `invalid_type` if `t` is not a number.
 #[wasm_bindgen(js_name = pikScheduleModeAt, unchecked_return_type = "generated.valuations.PikMode")]
 pub fn pik_schedule_mode_at(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.PikSchedule | string")]
@@ -243,7 +311,7 @@ pub fn pik_schedule_mode_at(
     #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
 ) -> Result<JsValue, JsValue> {
     let schedule: PikSchedule = from_js_json(&schedule, "schedule")?;
-    to_js_value(&schedule.mode_at(js_f64(&t, "t")?))
+    to_js_value(&schedule.mode_at(js_f64(&t, "t")?).map_err(to_js_err)?)
 }
 
 // ---------------------------------------------------------------------------

@@ -18,6 +18,11 @@ import * as wasm from '../../../pkg/finstack_quant_wasm.js';
  * ```
  */
 export const scoring = {
+  altmanZScoreInput: wasm.altmanZScoreInput,
+  altmanZPrimeInput: wasm.altmanZPrimeInput,
+  altmanZDoublePrimeInput: wasm.altmanZDoublePrimeInput,
+  ohlsonOScoreInput: wasm.ohlsonOScoreInput,
+  zmijewskiInput: wasm.zmijewskiInput,
   altmanZScore: wasm.altmanZScore,
   altmanZPrime: wasm.altmanZPrime,
   altmanZDoublePrime: wasm.altmanZDoublePrime,

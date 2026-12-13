@@ -146,13 +146,10 @@ pub fn extract_rate_decimal(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<f64>
     if let Ok(bps) = obj.cast::<crate::bindings::core::types::PyBps>() {
         return Ok(bps.borrow().inner.as_decimal());
     }
-    if is_bool_scalar(obj) {
-        return Err(crate::errors::type_error(format!(
-            "{what}: expected a decimal rate (float, e.g. 0.05 for 5%) or a Rate/Bps \
-             instance, got bool"
-        )));
-    }
-    obj.extract::<f64>().map_err(|_| {
+    extract_real_f64(obj, what).map_err(|err| {
+        if !err.is_instance_of::<pyo3::exceptions::PyTypeError>(obj.py()) {
+            return err;
+        }
         crate::errors::type_error(format!(
             "{what}: expected a decimal rate (float, e.g. 0.05 for 5%) or a Rate/Bps \
              instance, got {}",
@@ -192,13 +189,10 @@ pub fn extract_basis_points(obj: &Bound<'_, PyAny>, what: &str) -> PyResult<f64>
             .as_bp()
             .map_err(crate::errors::core_to_py);
     }
-    if is_bool_scalar(obj) {
-        return Err(crate::errors::type_error(format!(
-            "{what}: expected a spread in basis points (float, e.g. 25.0) or a Bps/Rate \
-             instance, got bool"
-        )));
-    }
-    obj.extract::<f64>().map_err(|_| {
+    extract_real_f64(obj, what).map_err(|err| {
+        if !err.is_instance_of::<pyo3::exceptions::PyTypeError>(obj.py()) {
+            return err;
+        }
         crate::errors::type_error(format!(
             "{what}: expected a spread in basis points (float, e.g. 25.0) or a Bps/Rate \
              instance, got {}",
@@ -359,15 +353,10 @@ pub(crate) fn extract_scale(scale: &Bound<'_, PyAny>, label: &str) -> PyResult<u
 /// Exact input types keep their full precision. Non-representable exact
 /// amounts are rejected instead of converted to binary64.
 pub(crate) fn decimal_from_any(obj: &Bound<'_, PyAny>) -> PyResult<Decimal> {
-    if is_bool_scalar(obj) {
-        return Err(type_error("value cannot be a bool"));
-    }
     if let Some(value) = try_extract_exact_decimal(obj)? {
         return Ok(value);
     }
-    let value: f64 = obj
-        .extract()
-        .map_err(|_| type_error("expected decimal.Decimal, float, int, or str"))?;
+    let value = extract_real_f64(obj, "value")?;
     finstack_quant_core::decimal::f64_to_decimal(value).map_err(|e| {
         value_error(format!(
             "value {value} is not representable as Decimal: {e}"

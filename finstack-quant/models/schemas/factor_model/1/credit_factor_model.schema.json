@@ -101,13 +101,13 @@
         },
         "equity_pct": {
           "default": 1.0,
-          "description": "Default equity spot bump in percent.",
+          "description": "Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).",
           "format": "double",
           "type": "number"
         },
         "fx_pct": {
           "default": 1.0,
-          "description": "Default FX spot bump in percent.",
+          "description": "Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).",
           "format": "double",
           "type": "number"
         },
@@ -241,6 +241,10 @@
           "$ref": "#/$defs/CreditHierarchySpec",
           "description": "Hierarchy specification (level ordering and dimension keys)."
         },
+        "horizon_years": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Finite nonnegative year fraction already applied to the systematic\ncovariance. Portfolio risk applies it once to annual issuer variance."
+        },
         "issuer_betas": {
           "default": [],
           "description": "Issuer beta rows, sorted by `issuer_id`.",
@@ -255,6 +259,7 @@
         }
       },
       "required": [
+        "horizon_years",
         "hierarchy"
       ],
       "type": "object"
@@ -1247,10 +1252,10 @@
     },
     "FactorCovarianceMatrix": {
       "additionalProperties": false,
-      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **annualized (co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
+      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **(co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.\nCredit calibration produces annual covariance. A forecast matrix already\ncovers the requested year fraction. The credit matching config carries\nthat fraction in `horizon_years` for the residual risk calculation.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
       "properties": {
         "data": {
-          "description": "Annualized (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
+          "description": "Horizon (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1351,7 +1356,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/FX, one vol point)."
+          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/commodity/FX, one vol point)."
         },
         "covariance": {
           "$ref": "#/$defs/FactorCovarianceMatrix",
@@ -1899,7 +1904,7 @@
                 },
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Rate and credit factors use additive basis points. Commodity price\ncurves use relative percent (`5` moves a price of `80` to `84`)."
                 }
               },
               "required": [
@@ -2025,7 +2030,7 @@
               "properties": {
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Volatility factors use `Percent` as absolute percentage points\n(`1` shifts decimal volatility from `0.20` to `0.21`)."
                 },
                 "vol_surface_ids": {
                   "description": "Volatility surfaces moved by the factor.",
@@ -2111,6 +2116,12 @@
           "type": "object"
         }
       ]
+    },
+    "NonNegativeF64Wire": {
+      "description": "Finite JSON number greater than or equal to zero.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
     },
     "PanelFrequency": {
       "description": "Observation frequency of a complete, regular credit history panel.\n\nAnnualization used for sample/EWMA variance and Ledoit-Wolf covariance\nis derived from this enum (`252` / `12` / `4`). There is no free\nannualization float.",
@@ -2352,6 +2363,7 @@
             "hierarchy": {
               "levels": []
             },
+            "horizon_years": 1.0,
             "issuer_betas": [
               {
                 "adder_at_anchor": 20.0,

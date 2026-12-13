@@ -538,7 +538,7 @@ fn merton_models_match_external_references() {
                     &mut failures,
                     id,
                     "distance_to_default",
-                    model.distance_to_default(*t),
+                    model.distance_to_default(*t).expect("distance"),
                     expected.distance_to_default,
                     tol,
                     true,

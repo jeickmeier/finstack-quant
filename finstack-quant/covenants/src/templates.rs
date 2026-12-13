@@ -233,7 +233,7 @@ pub fn covenant_template(template: &CovenantTemplate) -> Result<Vec<CovenantSpec
                     "dscr",
                     None,
                     Some(CovenantConsequence::CashSweep {
-                        sweep_percentage: 1.0,
+                        sweep_fraction: 1.0,
                     }),
                 ),
                 template_spec(
@@ -257,7 +257,7 @@ pub fn covenant_template(template: &CovenantTemplate) -> Result<Vec<CovenantSpec
                     "ltv",
                     Some("max_ltv"),
                     Some(CovenantConsequence::CashSweep {
-                        sweep_percentage: 0.5,
+                        sweep_fraction: 0.5,
                     }),
                 ),
             ])

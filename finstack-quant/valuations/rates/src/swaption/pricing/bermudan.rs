@@ -7,6 +7,7 @@ use crate::swaption::{BermudanSwaption, CashSettlementMethod};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
@@ -175,16 +176,15 @@ pub struct BermudanSwaptionPricerConfig {
     pub tree_steps: usize,
     /// Monte Carlo settings for LSMC pricing: path count (overridable per
     /// instrument via `model_config.mc_paths`), seed, antithetic sampling,
-    /// minimum sub-steps between exercise dates and regression basis degree.
+    /// sample splitting and regression basis degree.
     pub mc: Hw1fMcConfig,
     /// Optional number of uniform base intervals for LSMC simulation.
     ///
     /// `Some(n)` requires `n > 0` and builds `n` uniform intervals over the
     /// ACT/365F model horizon, then inserts every contractual exercise time.
     /// The resulting grid can be nonuniform and have more than `n` intervals.
-    /// `None` uses the event-aligned grid controlled by
-    /// `mc.min_steps_between_events`; that setting is ignored when this field
-    /// is `Some`. Hull-White tree pricing does not read this field.
+    /// `None` uses only the origin, exercise dates and terminal time.
+    /// Hull-White tree pricing does not read this field.
     pub mc_base_steps: Option<usize>,
     /// Prepared Hull-White tree for model reuse.
     ///
@@ -207,8 +207,7 @@ impl BermudanSwaptionPricerConfig {
     /// (standard errors of ~0.1-0.5% of option value at 10M notional). For
     /// production pricing requiring tight standard errors (<0.05% of option
     /// value), increase to 250,000 estimators. The regression
-    /// uses a cubic polynomial basis with at least two simulation sub-steps
-    /// between exercise dates.
+    /// uses a cubic polynomial basis at the exercise dates.
     pub const DEFAULT_MC: Hw1fMcConfig = Hw1fMcConfig {
         num_paths: 50_000,
         seed: 42,
@@ -223,18 +222,6 @@ impl BermudanSwaptionPricerConfig {
         exercise_times: &[f64],
         maturity: f64,
     ) -> finstack_quant_core::Result<(TimeGrid, Vec<usize>)> {
-        let Some(base_steps) = self.mc_base_steps else {
-            return build_event_aligned_grid(
-                exercise_times,
-                maturity,
-                self.mc.min_steps_between_events,
-            );
-        };
-        if base_steps == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "LSMC mc_base_steps must be greater than zero".into(),
-            ));
-        }
         let mut previous = 0.0;
         for &time in exercise_times {
             if !time.is_finite() || time <= previous || time > maturity {
@@ -243,6 +230,17 @@ impl BermudanSwaptionPricerConfig {
                 ));
             }
             previous = time;
+        }
+        let Some(base_steps) = self.mc_base_steps else {
+            return build_event_aligned_grid(exercise_times, maturity, &[]);
+        };
+        let nodes = base_steps as u128 + exercise_times.len() as u128 + 1;
+        let bytes = (2 * nodes - 1) * size_of::<f64>() as u128
+            + exercise_times.len() as u128 * size_of::<usize>() as u128;
+        if base_steps == 0 || bytes > MAX_WORKSPACE_BYTES as u128 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LSMC mc_base_steps must be positive and fit the {MAX_WORKSPACE_BYTES} byte grid budget"
+            )));
         }
         let grid = TimeGrid::uniform_with_required_times(maturity, base_steps, exercise_times)?;
         let exercise_indices = exercise_times
@@ -401,15 +399,23 @@ impl BermudanSwaptionPricer {
             let horizon = if let Some(template) = &self.risk_template {
                 let elapsed =
                     finstack_quant_models::rates::clock::model_time(template.as_of, as_of);
+                // Date-derived times are already rebuilt above. Subtracting elapsed
+                // from these same dates can insert a spurious adjacent floating-point knot.
+                let original_exercises = swaption.exercise_times(template.as_of)?;
+                let original_maturity = swaption.time_to_maturity(template.as_of)?;
                 mandatory_times.extend(
                     template
                         .tree
                         .time_grid()
                         .iter()
+                        .filter(|&&time| {
+                            time.to_bits() != original_maturity.to_bits()
+                                && !original_exercises.contains(&time)
+                        })
                         .map(|time| time - elapsed)
                         .filter(|time| *time > 0.0),
                 );
-                (template.tree.time_at_step(template.tree.num_steps()) - elapsed).max(ttm)
+                mandatory_times.iter().copied().fold(ttm, f64::max)
             } else {
                 ttm
             };
@@ -575,10 +581,12 @@ impl BermudanSwaptionPricer {
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
 
-        result.measures.insert(
-            finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-            estimate.stderr,
-        );
+        if let Some(stderr) = estimate.stderr {
+            result.measures.insert(
+                finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
+                stderr,
+            );
+        }
         result.measures.insert(
             finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_num_paths"),
             estimate.num_paths as f64,
@@ -587,15 +595,16 @@ impl BermudanSwaptionPricer {
             finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_seed"),
             self.config.mc.seed as f64,
         );
-        let (ci_low, ci_high) = estimate.ci_95;
-        result.measures.insert(
-            finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_low"),
-            ci_low.amount(),
-        );
-        result.measures.insert(
-            finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_high"),
-            ci_high.amount(),
-        );
+        if let Some((ci_low, ci_high)) = estimate.ci_95 {
+            result.measures.insert(
+                finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_low"),
+                ci_low.amount(),
+            );
+            result.measures.insert(
+                finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_high"),
+                ci_high.amount(),
+            );
+        }
 
         Ok(result)
     }
@@ -855,12 +864,12 @@ mod lsmc_diagnostics_tests {
         let config = BermudanSwaptionPricerConfig::default();
         let times = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5];
         let (grid, indices) = config.lsmc_grid(&times, 5.0).expect("default grid");
-        let (reference, reference_indices) =
-            build_event_aligned_grid(&times, 5.0, config.mc.min_steps_between_events)
-                .expect("event-interval reference");
         assert_eq!(config.mc_base_steps, None);
-        assert_eq!(grid.times(), reference.times());
-        assert_eq!(indices, reference_indices);
+        assert_eq!(
+            grid.times(),
+            &[0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+        );
+        assert_eq!(indices, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
@@ -902,12 +911,22 @@ mod lsmc_diagnostics_tests {
             ..Default::default()
         };
         assert!(zero.lsmc_grid(&[1.0], 2.0).is_err());
+        let oversized = BermudanSwaptionPricerConfig {
+            mc_base_steps: Some(usize::MAX),
+            ..Default::default()
+        };
+        assert!(oversized.lsmc_grid(&[1.0], 2.0).is_err());
         let config = BermudanSwaptionPricerConfig {
             mc_base_steps: Some(64),
             ..Default::default()
         };
         for events in [&[1.0, 0.5][..], &[0.0][..], &[1.0, 1.0][..], &[3.0][..]] {
             assert!(config.lsmc_grid(events, 2.0).is_err());
+            assert!(
+                BermudanSwaptionPricerConfig::default()
+                    .lsmc_grid(events, 2.0)
+                    .is_err()
+            );
         }
     }
 

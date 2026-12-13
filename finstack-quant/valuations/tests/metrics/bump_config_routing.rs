@@ -108,12 +108,14 @@ fn assert_pins(pins: &[(&str, f64, u64)]) {
     );
 }
 
-fn bump_price(market: &MarketContext, id: &str, pct: f64) -> MarketContext {
+fn bump_price(market: &MarketContext, id: &str, bump_fraction: f64) -> MarketContext {
     let current = market.get_price(id).expect("price scalar");
     let bumped = if let Some(v) = current.get_unitless() {
-        MarketScalar::unitless(v * (1.0 + pct)).expect("valid scalar")
+        MarketScalar::unitless(v * (1.0 + bump_fraction)).expect("valid scalar")
     } else if let Some(m) = current.get_price() {
-        MarketScalar::price(Money::new(m.amount() * (1.0 + pct), m.currency()).expect("money"))
+        MarketScalar::price(
+            Money::new(m.amount() * (1.0 + bump_fraction), m.currency()).expect("money"),
+        )
     } else {
         panic!("unsupported MarketScalar variant");
     };

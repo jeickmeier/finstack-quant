@@ -23,6 +23,7 @@
 
 mod dynamic_recovery;
 mod endogenous_hazard;
+pub(crate) mod input;
 pub mod lgd;
 pub mod liability_management;
 pub mod market_anchored;
@@ -48,6 +49,6 @@ pub use merton::report::{
 pub use merton::simulation::SimulatedPaths;
 pub use rating_factors::{RatingFactorTable, moodys_warf_factor};
 pub use toggle_exercise::{
-    CreditState, CreditStateVariable, OptimalToggle, StochasticToggle, ThresholdDirection,
-    ThresholdToggle, ToggleExerciseModel,
+    CreditState, CreditStateInput, CreditStateVariable, EquityComparison, EquityComparisonParams,
+    EquityDecision, StochasticToggle, ThresholdDirection, ThresholdToggle, ToggleExerciseModel,
 };

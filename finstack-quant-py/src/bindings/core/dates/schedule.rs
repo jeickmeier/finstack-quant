@@ -2,6 +2,7 @@
 
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
 use crate::bindings::core::dates::tenor::extract_tenor;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{dates_to_pylist, py_to_date};
 use crate::bindings::macros::{
     label_enum, py_py_getters, tabular_methods, typed_or_label, wire_methods,
@@ -263,13 +264,19 @@ impl PyScheduleBuilder {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.payment_lag_days")]
-    fn payment_lag_days(mut slf: PyRefMut<'_, Self>, lag: i32) -> PyRefMut<'_, Self> {
+    fn payment_lag_days(
+        mut slf: PyRefMut<'_, Self>,
+        #[pyo3(from_py_with = integer)] lag: i32,
+    ) -> PyRefMut<'_, Self> {
         slf.inner = slf.inner.clone().payment_lag_days(lag);
         slf
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.fixing_lag_business_days")]
-    fn fixing_lag_business_days(mut slf: PyRefMut<'_, Self>, lag: i32) -> PyRefMut<'_, Self> {
+    fn fixing_lag_business_days(
+        mut slf: PyRefMut<'_, Self>,
+        #[pyo3(from_py_with = integer)] lag: i32,
+    ) -> PyRefMut<'_, Self> {
         slf.inner = slf.inner.clone().fixing_lag_business_days(lag);
         slf
     }

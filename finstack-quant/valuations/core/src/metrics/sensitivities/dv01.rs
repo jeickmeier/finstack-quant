@@ -492,7 +492,7 @@ impl UnifiedDv01Calculator {
             // across the full curve. Using a finite `prev = 0.0` at the
             // first bucket would produce a rising triangle from t=0 and
             // understate short-end DV01 — see
-            // `BumpSpec::triangular_key_rate_first_bp` for the rationale.
+            // `BumpSpec::triangular_key_rate_bucket_bp` for the rationale.
             let build = |bp: f64| -> BumpSpec {
                 BumpSpec::triangular_key_rate_bucket_bp(
                     buckets[..i].last().copied(),

@@ -192,8 +192,7 @@ fn an_unpaid_coupon_moves_from_accrued_to_arrears_at_its_due_date() {
 fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
     let principal_row = |cash_date: Date, balance_date: Date, cash: f64, delta: f64| {
         CashFlowParams::new(cash_date, None, usd(cash), CFKind::Notional, 0.0, None)
-            .with_principal_delta(usd(delta))
-            .with_principal_date(balance_date)
+            .with_principal(usd(delta), balance_date)
             .build()
             .expect("valid principal row")
     };
@@ -224,8 +223,7 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
             0.0,
             None,
         )
-        .with_principal_delta(usd(5.0))
-        .with_principal_date(date(2025, Month::March, 31))
+        .with_principal(usd(5.0), date(2025, Month::March, 31))
         .build()
         .expect("valid capitalization"),
     ];
@@ -295,8 +293,7 @@ fn principal_cash_and_face_are_reported_on_their_own_dates() {
             0.0,
             None,
         )
-        .with_principal_delta(usd(-amount))
-        .with_principal_date(balance_date)
+        .with_principal(usd(-amount), balance_date)
         .build()
         .expect("valid repayment")
     };

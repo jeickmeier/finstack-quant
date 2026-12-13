@@ -200,6 +200,7 @@ from finstack_quant._wire._common import (
     EndogenousHazardSpec as EndogenousHazardSpec,
     Equity as Equity,
     EquityBridge as EquityBridge,
+    EquityComparison as EquityComparison,
     EquityFuture as EquityFuture,
     EquityFutureOption as EquityFutureOption,
     EquityOption as EquityOption,
@@ -325,7 +326,6 @@ from finstack_quant._wire._common import (
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -729,7 +729,9 @@ class OperationSpecBaseCorrBucketPts(TypedDict):
 
     detachment_bp: NotRequired[list[int] | None]
     """
-    Optional detachment points in basis points (e.g., 300 for 3%).
+    Unique original-pool detachments in whole basis points from 0 through
+    10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
+    Omitting the filter selects all knots and an empty list selects none.
     """
     kind: Literal["base_corr_bucket_pts"]
     points: float
@@ -1699,6 +1701,7 @@ __all__ = [
     "EndogenousHazardSpec",
     "Equity",
     "EquityBridge",
+    "EquityComparison",
     "EquityFuture",
     "EquityFutureOption",
     "EquityOption",
@@ -1828,7 +1831,6 @@ __all__ = [
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
     "OperationSpec",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",

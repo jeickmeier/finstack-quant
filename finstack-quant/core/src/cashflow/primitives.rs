@@ -265,7 +265,7 @@ pub enum CFKind {
 /// Writes the snake_case serde label (`fixed`, `floating`, ...).
 impl std::fmt::Display for CFKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -289,11 +289,7 @@ impl CFKind {
     ///
     /// Returns a validation error if the label is unknown.
     pub fn from_name(name: &str) -> crate::Result<Self> {
-        crate::wire::serde_parse_with_context(
-            "unknown cashflow kind",
-            name,
-            &name.trim().to_ascii_lowercase(),
-        )
+        crate::wire::serde_parse_ascii_lowercase_with_context("unknown cashflow kind", name)
     }
 
     /// Returns `true` for the four ordinary coupon kinds: fixed, floating,
@@ -425,7 +421,7 @@ pub struct CashFlowAccrual {
     pub(super) context: DayCountContextState,
     /// Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Vec<crate::wire::DateWire>")]
+    #[schemars(with = "Vec<crate::wire::DateWire>", length(min = 3))]
     pub(super) nominal_dates: Option<std::sync::Arc<Vec<Date>>>,
 }
 
@@ -441,8 +437,15 @@ struct CashFlowAccrualWire {
     context: DayCountContextState,
     #[serde(default)]
     coupon_period: Option<Box<CashFlowAccrual>>,
-    #[serde(default)]
-    nominal_dates: Vec<Date>,
+    #[serde(default, deserialize_with = "supplied_nominal_dates")]
+    nominal_dates: Option<Vec<Date>>,
+}
+
+// A present field must be an array. Only omission means no nominal periods.
+fn supplied_nominal_dates<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<Date>>, D::Error> {
+    <Vec<Date> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 impl TryFrom<CashFlowAccrualWire> for CashFlowAccrual {
@@ -491,14 +494,7 @@ impl CashFlowAccrual {
         projected_index_rate: Option<f64>,
         context: DayCountContextState,
     ) -> crate::Result<Self> {
-        Self::from_fields(
-            start,
-            end,
-            day_count,
-            projected_index_rate,
-            context,
-            Vec::new(),
-        )
+        Self::from_fields(start, end, day_count, projected_index_rate, context, None)
     }
 
     /// Construct a coupon on an explicit sequence of nominal ICMA periods.
@@ -526,23 +522,13 @@ impl CashFlowAccrual {
         context: DayCountContextState,
         nominal_dates: Vec<Date>,
     ) -> crate::Result<Self> {
-        if day_count != DayCount::ActActIsma {
-            return Err(crate::Error::Validation(
-                "nominal_dates requires ACT/ACT ICMA".into(),
-            ));
-        }
-        if nominal_dates.len() < 3 {
-            return Err(crate::Error::Validation(
-                "multi-period ICMA requires at least three nominal dates".into(),
-            ));
-        }
         Self::from_fields(
             start,
             end,
             day_count,
             projected_index_rate,
             context,
-            nominal_dates,
+            Some(nominal_dates),
         )
     }
 
@@ -552,7 +538,7 @@ impl CashFlowAccrual {
         day_count: DayCount,
         projected_index_rate: Option<f64>,
         context: DayCountContextState,
-        nominal_dates: Vec<Date>,
+        nominal_dates: Option<Vec<Date>>,
     ) -> crate::Result<Self> {
         let accrual = Self {
             start,
@@ -561,7 +547,7 @@ impl CashFlowAccrual {
             projected_index_rate,
             context,
             coupon_period: None,
-            nominal_dates: (!nominal_dates.is_empty()).then(|| std::sync::Arc::new(nominal_dates)),
+            nominal_dates: nominal_dates.map(std::sync::Arc::new),
         };
         accrual.validate()?;
         Ok(accrual)
@@ -975,26 +961,16 @@ impl CashFlowParams {
         }
     }
 
-    /// Set the explicit principal change.
+    /// Record a principal change together with its balance-effective date.
     ///
     /// # Arguments
     ///
-    /// * `delta` - Signed change in outstanding, in the cashflow currency;
-    ///   positive values increase principal and negative values repay it.
+    /// * `delta` - Signed change in outstanding in the cashflow currency. Positive
+    ///   values draw principal, negative values repay it and zero records no change.
+    /// * `date` - Date the balance changes, which can differ from the payment date.
     #[must_use]
-    pub fn with_principal_delta(mut self, delta: Money) -> Self {
+    pub fn with_principal(mut self, delta: Money, date: Date) -> Self {
         self.principal_delta = Some(delta);
-        self
-    }
-
-    /// Set the balance-effective date of the principal change.
-    ///
-    /// # Arguments
-    ///
-    /// * `date` - Contractual balance-effective date; cash still settles on
-    ///   `date`, which may precede or follow it.
-    #[must_use]
-    pub fn with_principal_date(mut self, date: Date) -> Self {
         self.principal_date = Some(date);
         self
     }
@@ -1079,8 +1055,7 @@ impl CashFlow {
     /// Returns the [`Self::validate`] errors for the updated row.
     pub fn with_principal(&self, delta: Money, date: Date) -> crate::Result<Self> {
         CashFlowParams::from(self)
-            .with_principal_delta(delta)
-            .with_principal_date(date)
+            .with_principal(delta, date)
             .build()
     }
 

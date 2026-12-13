@@ -764,8 +764,9 @@ def test_base_correlation_bucket_uses_percent_coordinates_and_preserves_failed_m
         )
 
     assert shock([700], 0.05).market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.50, 0.98]
-    for buckets, change in [([700, 800], 0.01), ([1000], 0.10)]:
-        with pytest.raises(ValueError, match=r"detachment|correlation"):
+    assert shock([], 0.05).market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.45, 0.98]
+    for buckets, change in [([700, 800], 0.01), ([1000], 0.10), ([700, 700], 0.0), ([10_001], 0.0)]:
+        with pytest.raises(ValueError, match=r"detachment|correlation|strike"):
             shock(buckets, change)
     assert market.get_base_correlation("CDX").correlations == [0.20, 0.25, 0.45, 0.98]
 

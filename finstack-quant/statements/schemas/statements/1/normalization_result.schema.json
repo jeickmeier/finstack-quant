@@ -1086,7 +1086,7 @@
     }
   ],
   "properties": {
-    "addbacks_pct_of_adjusted": {
+    "addbacks_share_of_adjusted": {
       "description": "Share of the adjusted metric attributable to applied adjustments\n(`total_applied_adjustments / final_value`) as a decimal fraction when\n`final_value > 0`. `None` when unavailable or when `final_value <= 0`.",
       "format": "double",
       "type": [
@@ -1176,7 +1176,7 @@
           "type": "null"
         }
       ],
-      "description": "Why the period has no adjusted value: the target, a percentage\nreference or a cap base is missing, masked or unavailable. Absent\nwhen the period has a value."
+      "description": "Why the period has no adjusted value: the target, a fraction\nreference or a cap base is missing, masked or unavailable. Absent\nwhen the period has a value."
     },
     "value_type": {
       "$ref": "#/$defs/NodeValueType",

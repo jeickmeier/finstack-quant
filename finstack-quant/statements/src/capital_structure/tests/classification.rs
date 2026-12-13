@@ -19,9 +19,7 @@ fn usd(amount: f64) -> Money {
 fn row(kind: CFKind, date: Date, cash: f64, principal: Option<(f64, Date)>) -> CashFlow {
     let mut params = CashFlowParams::new(date, None, usd(cash), kind, 0.0, None);
     if let Some((delta, on)) = principal {
-        params = params
-            .with_principal_delta(usd(delta))
-            .with_principal_date(on);
+        params = params.with_principal(usd(delta), on);
     }
     params.build().expect("valid cashflow")
 }

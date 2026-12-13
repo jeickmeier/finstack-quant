@@ -14,7 +14,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_core::types::InstrumentId;
 use finstack_quant_models::monte_carlo::engine::McEngine;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
@@ -100,11 +99,8 @@ pub(crate) struct PiecewiseGbmMc<'a> {
     /// Path configuration with the instrument's path-count and antithetic
     /// overrides already merged.
     pub(crate) config: &'a PathDependentPricerConfig,
-    /// Instrument overrides supplying the seed scenario and the target
-    /// confidence-interval half-width.
+    /// Instrument overrides supplying the target confidence-interval half-width.
     pub(crate) overrides: &'a InstrumentPricingOverrides,
-    /// Instrument whose id derives the deterministic seed.
-    pub(crate) instrument_id: &'a InstrumentId,
     /// Simulation grid in model years from `as_of`.
     pub(crate) time_grid: TimeGrid,
     /// Bootstrapped forward-vol / forward-rate process.
@@ -129,11 +125,15 @@ impl PiecewiseGbmMc<'_> {
     ///
     /// Propagates engine and payoff errors.
     pub(crate) fn price<F: Payoff>(self, payoff: &F) -> Result<MoneyEstimate> {
-        let mut engine_config = self.config.engine_config(self.time_grid);
-        engine_config.target_ci_half_width = self.overrides.model_config.mc_target_ci_half_width;
+        if self.config.sobol.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Piecewise GBM requires Philox sampling".into(),
+            ));
+        }
+        let engine_config = self.config.engine_config(self.time_grid);
         let engine = McEngine::new(engine_config);
-        let rng = PhiloxRng::new(self.overrides.model_config.mc_seed(self.instrument_id));
-        engine.price(McPricingInputs {
+        let rng = PhiloxRng::new(self.config.seed);
+        let estimate = engine.price(McPricingInputs {
             rng: &rng,
             process: self.process,
             disc: &PiecewiseExactGbm::new(),
@@ -141,6 +141,11 @@ impl PiecewiseGbmMc<'_> {
             payoff,
             currency: self.currency,
             discount_factor: self.discount_factor,
-        })
+        })?;
+        finstack_quant_valuations_core::instruments::pricing::monte_carlo::check_mc_precision(
+            &estimate,
+            self.overrides.model_config.mc_target_ci_half_width,
+        )?;
+        Ok(estimate)
     }
 }

@@ -2,8 +2,9 @@
 
 use super::MarketContext;
 use crate::dates::Date;
+use crate::decimal::f64_to_decimal;
 use crate::math::interp::exact_f64_eq;
-use crate::types::CurveId;
+use crate::types::{CurveId, TrancheInterval};
 use crate::{Error, InputError, Result};
 use std::sync::Arc;
 
@@ -61,8 +62,6 @@ impl MarketContext {
         .any(|key| key.trim().is_empty())
             || fit.index_version == 0
             || fit.base_date >= fit.maturity
-            || !(0.0..1.0).contains(&fit.attachment)
-            || !(fit.attachment < fit.detachment && fit.detachment <= 1.0)
             || !fit.degrees_of_freedom.is_finite()
             || fit.degrees_of_freedom <= 2.0
             || fit.degrees_of_freedom > crate::math::distributions::MAX_CHI_SQUARED_DF
@@ -73,6 +72,10 @@ impl MarketContext {
                 fit.id
             )));
         }
+        TrancheInterval::from_decimal_fractions(
+            f64_to_decimal(fit.attachment)?,
+            f64_to_decimal(fit.detachment)?,
+        )?;
         if let Some(previous) = self.student_t_fits.get(&fit.id)
             && (previous.index_id != fit.index_id
                 || previous.series != fit.series

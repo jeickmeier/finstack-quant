@@ -1,4 +1,4 @@
-//! Exact strike and premium geometry for down-only sampled smile repair.
+//! Exact call-premium comparisons shared by surface diagnostics and smile repair.
 
 use crate::volatility::arbitrage::{
     ArbitrageReport, ArbitrageType, ArbitrageViolation, CheckCoverage, ViolationLocation,
@@ -9,13 +9,13 @@ use num_traits::{Signed, ToPrimitive, Zero};
 
 fn exact(x: f64) -> Result<Price> {
     Price::from_float(x)
-        .ok_or_else(|| Error::Validation("SABR grid contains a nonfinite value".into()))
+        .ok_or_else(|| Error::Validation("call grid contains a nonfinite value".into()))
 }
 
 fn native(x: &Price) -> Result<f64> {
     x.to_f64()
         .filter(|v| v.is_finite())
-        .ok_or_else(|| Error::Validation("SABR grid value exceeds the native premium range".into()))
+        .ok_or_else(|| Error::Validation("call grid value exceeds the native premium range".into()))
 }
 
 pub(super) struct Target {
@@ -55,9 +55,9 @@ impl Grid {
         prices: &[f64],
         shift: Option<f64>,
     ) -> Result<Self> {
-        if strikes.len() != prices.len() || strikes.len() < 2 {
+        if strikes.len() != prices.len() || strikes.len() + usize::from(shift.is_some()) < 2 {
             return Err(Error::Validation(
-                "SABR requires at least two aligned strikes and premiums".into(),
+                "call grid requires two aligned strikes and premiums including any anchor".into(),
             ));
         }
         let forward = exact(forward)?;
@@ -73,7 +73,7 @@ impl Grid {
             let strike = exact(strike)?;
             if k.last().is_some_and(|prev| *prev >= strike) {
                 return Err(Error::Validation(
-                    "SABR strikes must be strictly ascending inside quote support".into(),
+                    "call strikes must be strictly ascending inside quote support".into(),
                 ));
             }
             k.push(strike);
@@ -91,10 +91,9 @@ impl Grid {
         (&self.forward - &self.strikes[i]).max(Price::zero())
     }
 
-    pub(super) fn report(&self, expiry: f64, tol: f64) -> Result<ArbitrageReport> {
+    pub(super) fn violations(&self, expiry: f64, tol: f64) -> Result<Vec<ArbitrageViolation>> {
         let tol = exact(tol)?;
         let mut violations = Vec::new();
-        let mut coverage = Vec::new();
         let mut record = |kind, i: usize, excess: Price, reason: &str| -> Result<()> {
             if excess > tol {
                 let mut magnitude = native(&excess)?;
@@ -102,19 +101,28 @@ impl Grid {
                     magnitude = magnitude.next_up();
                     if !magnitude.is_finite() {
                         return Err(Error::Validation(
-                            "SABR constraint excess exceeds the native premium range".into(),
+                            "call constraint excess exceeds the native premium range".into(),
                         ));
                     }
                 }
+                let strike = native(&self.strikes[i])?;
+                let location = match kind {
+                    ArbitrageType::VerticalSpread => {
+                        let lower = native(&self.strikes[i - 1])?;
+                        format!("Vertical spread at T={expiry}, K=[{lower}, {strike}]")
+                    }
+                    ArbitrageType::Butterfly => format!("Butterfly at T={expiry}, K={strike}"),
+                    _ => format!("Call premium at T={expiry}, K={strike}"),
+                };
                 violations.push(ArbitrageViolation {
                     violation_type: kind,
                     location: ViolationLocation {
-                        strike: native(&self.strikes[i])?,
+                        strike,
                         expiry,
                         adjacent_expiry: None,
                     },
                     magnitude,
-                    description: reason.into(),
+                    description: format!("{location} {reason} by {magnitude:e}"),
                 });
             }
             Ok(())
@@ -124,14 +132,14 @@ impl Grid {
                 ArbitrageType::PremiumBounds,
                 i,
                 self.intrinsic(i) - &self.calls[i],
-                "Call premium below intrinsic",
+                "falls below intrinsic",
             )?;
             if self.anchor != 0 {
                 record(
                     ArbitrageType::PremiumBounds,
                     i,
                     &self.calls[i] - &self.calls[0],
-                    "Call premium exceeds its support bound",
+                    "exceeds its support bound",
                 )?;
             }
         }
@@ -142,13 +150,13 @@ impl Grid {
                 ArbitrageType::VerticalSpread,
                 i,
                 -&spread,
-                "Call spread has negative cost",
+                "falls below zero",
             )?;
             record(
                 ArbitrageType::VerticalSpread,
                 i,
                 spread - width,
-                "Call spread costs more than its width",
+                "exceeds its strike width",
             )?;
         }
         for i in 1..self.calls.len() - 1 {
@@ -157,9 +165,15 @@ impl Grid {
                 ArbitrageType::Butterfly,
                 i,
                 excess,
-                "Call premium exceeds its neighbors' strike-weighted chord",
+                "exceeds the strike-weighted call premium chord",
             )?;
         }
+        Ok(violations)
+    }
+
+    pub(super) fn report(&self, expiry: f64, tol: f64) -> Result<ArbitrageReport> {
+        let violations = self.violations(expiry, tol)?;
+        let mut coverage = Vec::new();
         for (kind, family, count) in [
             (
                 ArbitrageType::PremiumBounds,

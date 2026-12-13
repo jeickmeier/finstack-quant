@@ -32,13 +32,12 @@ pub(crate) fn price_result_with_context(
     model: &str,
     metrics: Vec<String>,
     extras: PriceExtras,
-) -> Result<ValuationResult, JsValue> {
+) -> finstack_quant_core::Result<ValuationResult> {
     let options =
         extras.into_pricing_options(finstack_quant_calibration::recalibration::pricing_options());
     finstack_quant_valuations::pricer::price_instrument(
         instrument, market, as_of, model, &metrics, options,
     )
-    .map_err(to_js_err)
 }
 
 /// Validate a canonical v1 instrument envelope after optional metric-pricing
@@ -300,7 +299,8 @@ impl PriceRequest {
             self.model.as_deref().unwrap_or("default"),
             self.metrics,
             self.extras,
-        )?;
+        )
+        .map_err(to_js_err)?;
         valuation_result_value(&result)
     }
 }
@@ -417,7 +417,7 @@ pub fn metrics_for_instrument(
 ///   key has a unit only when Rust declares one; one the standard registry holds gets the group
 ///   `"Instrument Specific"`, any other gets no group; malformed or obsolete
 ///   encodings are rejected.
-/// @returns Ordered metadata records preserving original keys, decoded components, the coordinates that order them, native unit families, display groups, and bucket eligibility.
+/// @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
 /// @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
 /// @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
 ///

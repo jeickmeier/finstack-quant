@@ -1,117 +1,263 @@
-//! Finite differences with Common Random Numbers (CRN).
+//! Paired finite differences for a one-dimensional initial spot.
 //!
-//! Computes Greeks by bump-and-revalue using the same random numbers for base
-//! and bumped scenarios. This reduces variance significantly compared with an
-//! independent re-run.
-//!
-//! # CRN invariant
-//!
-//! CRN here relies on a **splittable, counter-based RNG** whose `split(i)`
-//! output depends only on the seed, never on how much of the stream has been
-//! consumed. Philox (the default [`crate::monte_carlo::rng::philox::PhiloxRng`]) satisfies
-//! this; Sobol explicitly does not. These helpers therefore guard at runtime
-//! via [`RandomStream::supports_splitting`] to prevent silent CRN breakage.
-//!
-//! # Reported standard errors are paired
-//!
-//! [`finite_diff_delta_from_inputs`] and [`finite_diff_gamma_from_inputs`] simulate every stencil
-//! point on the same per-path substream and form the finite difference **per
-//! path**:
-//!
-//! ```text
-//! Δ̂ᵢ = (V_up,ᵢ − V_down,ᵢ) / (2h)
-//! Γ̂ᵢ = (V_up,ᵢ − 2·V_base,ᵢ + V_down,ᵢ) / h²
-//! ```
-//!
-//! The estimate is the mean of those per-path differences and the reported
-//! `stderr` is their sample standard error, so it reflects the strong positive
-//! correlation that common random numbers induce between the stencil points.
-//! It is typically one to two orders of magnitude below the bound obtained by
-//! combining the per-valuation standard errors as if the runs were
-//! independent. The paired loop runs serially with a fixed path count;
-//! adaptive stopping and path capture are rejected.
+//! All scenarios replay the same Philox draw slots. The sampling interval
+//! conditions on the represented stencil and excludes discretization, model
+//! and finite-bump errors. A sample with no strike crossings can have zero
+//! realized gamma even when population curvature is positive.
 
-use super::super::engine::{McEngine, NoiseHook, fill_shocks};
+use super::super::engine::{McEngine, NoiseHook, adaptive_chunk_size, dispatch, fill_shocks};
+use crate::monte_carlo::convenience::{check_pricing_work, validate_estimator_count};
+use crate::monte_carlo::estimate::{Estimate, interval_is_resolved, standard_error_matches};
+use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::{
     Discretization, PathState, Payoff, RandomStream, StepInterval, StochasticProcess,
 };
+use crate::types::invalid_input;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::stats::OnlineStats;
+use finstack_quant_core::math::special_functions::student_t_inv_cdf;
+use finstack_quant_core::math::stats::{
+    OnlineStats,
+    exact::{rational, rational_to_f64},
+};
+use finstack_quant_core::money::Money;
+use finstack_quant_core::parallel::try_map_ordered;
+use num_rational::BigRational;
+use num_traits::Zero;
+use serde::{Deserialize, Serialize};
 
-const MIN_SPOT_FOR_BUMP: f64 = 1.0e-12;
-const MIN_BUMP_AMOUNT: f64 = 1.0e-8;
+/// Denominator of a finite spot sensitivity in the specified PV currency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FiniteDiffUnit {
+    /// Endpoint secant over the represented spot interval.
+    CurrencyPerSpot,
+    /// Curvature through the three represented spot nodes.
+    CurrencyPerSpotSquared,
+}
 
-/// Shared Monte Carlo inputs for finite-difference Greek calculations.
-pub struct FiniteDiffInputs<'a, R, P, D, F> {
-    /// Monte Carlo engine that controls paths and time steps.
+impl FiniteDiffUnit {
+    fn scenarios(self) -> usize {
+        match self {
+            Self::CurrencyPerSpot => 2,
+            Self::CurrencyPerSpotSquared => 3,
+        }
+    }
+}
+
+finstack_quant_core::wire_fields! {
+    /// Fixed-sample spot sensitivity and its actual replay geometry and work.
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct FiniteDiffEstimate {
+        /// Mean of complete leg stencils, averaging paired legs within each group.
+        pub mean: f64,
+        /// Sample standard deviation of the independent groups, divisor N − 1.
+        pub std_dev: f64,
+        /// Standard error of the group mean.
+        pub stderr: f64,
+        /// Two-sided 95% Student-t bounds using N − 1 degrees of freedom.
+        pub ci_95: (f64, f64),
+        /// Count of independent Philox groups.
+        pub num_paths: usize,
+        /// Physical paths per spot scenario, including reflected trajectories.
+        pub num_simulated_paths: usize,
+        /// Physical trajectories across all two or three spot scenarios.
+        pub num_valuations: usize,
+        /// Requested decimal relative bump.
+        pub bump_fraction: f64,
+        /// Lower represented spot.
+        pub down_spot: f64,
+        /// Original unbumped spot.
+        pub initial_spot: f64,
+        /// Upper represented spot.
+        pub up_spot: f64,
+        /// Actual distance from the lower node to the original spot.
+        pub down_width: f64,
+        /// Actual distance from the original spot to the upper node.
+        pub up_width: f64,
+        /// PV currency of all payoff legs.
+        pub currency: Currency,
+        /// Sensitivity units, including the spot denominator.
+        pub unit: FiniteDiffUnit,
+        /// Exact time grid in year fractions, including zero and the horizon.
+        pub grid: Vec<f64>,
+        /// Root Philox key as an unsigned decimal string on the wire.
+        #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+        #[serde(with = "finstack_quant_core::wire::seed")]
+        pub seed: u64,
+        /// Whether every primary path was paired with a reflected path.
+        pub antithetic: bool,
+        /// Whether deterministic chunks were scheduled in native parallel mode.
+        pub use_parallel: bool,
+        /// Effective number of independent groups per reduction chunk.
+        pub chunk_size: usize,
+    }
+
+    #[serde(remote = "FiniteDiffEstimate", deny_unknown_fields)]
+    struct EstimateWire;
+}
+
+impl Serialize for FiniteDiffEstimate {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        EstimateWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for FiniteDiffEstimate {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let result = EstimateWire::deserialize(deserializer)?;
+        result.validate().map_err(serde::de::Error::custom)?;
+        Ok(result)
+    }
+}
+
+impl FiniteDiffEstimate {
+    fn validate(&self) -> Result<()> {
+        validate_estimator_count(self.num_paths)?;
+        let legs = self.num_paths * (1 + usize::from(self.antithetic));
+        if self.num_simulated_paths != legs
+            || self.num_valuations != legs * self.unit.scenarios()
+            || !(1..=self.num_paths).contains(&self.chunk_size)
+        {
+            return Err(invalid_input("inconsistent finite-difference work counts"));
+        }
+        let (down, up) = spot_nodes(self.initial_spot, self.bump_fraction)?;
+        if self.down_spot.to_bits() != down.to_bits()
+            || self.up_spot.to_bits() != up.to_bits()
+            || self.down_width.to_bits() != (self.initial_spot - down).to_bits()
+            || self.up_width.to_bits() != (up - self.initial_spot).to_bits()
+        {
+            return Err(invalid_input("inconsistent represented spot stencil"));
+        }
+        validate_grid(&self.grid)?;
+        let (lo, hi) = self.ci_95;
+        if ![self.mean, lo, hi].iter().all(|x| x.is_finite())
+            || !standard_error_matches(self.num_paths, self.std_dev, self.stderr)
+            || !interval_is_resolved(self.mean, self.stderr, self.ci_95)
+        {
+            return Err(invalid_input("unresolved finite-difference uncertainty"));
+        }
+        if self.stderr > 0.0 {
+            let half_width = -student_t_inv_cdf(0.025, (self.num_paths - 1) as f64)? * self.stderr;
+            // Native and WebAssembly quantile functions can differ in the
+            // last places. Apply the cross-host relative tolerance to the
+            // half-width before rounding the two endpoints about the mean.
+            let narrow = half_width * (1.0 - 1e-9);
+            let wide = half_width * (1.0 + 1e-9);
+            if !half_width.is_finite()
+                || !(self.mean - wide..=self.mean - narrow).contains(&lo)
+                || !(self.mean + narrow..=self.mean + wide).contains(&hi)
+            {
+                return Err(invalid_input("inconsistent finite-difference uncertainty"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Shared fixed-budget inputs for a frozen-coefficient spot sensitivity.
+pub struct FiniteDiffInputs<'a, P, D, F> {
+    /// Engine supplying count, explicit grid, pairing and execution mode.
     pub engine: &'a McEngine,
-    /// Splittable random stream used for common random numbers.
-    pub rng: &'a R,
-    /// Stochastic process whose initial state is bumped.
+    /// Root Philox seed. A group ID identifies one independent substream.
+    pub seed: u64,
+    /// One-dimensional process whose initial spot alone is varied.
     pub process: &'a P,
-    /// Discretization scheme compatible with `process`.
+    /// Discretization compatible with the process and grid.
     pub disc: &'a D,
-    /// Payoff evaluated on each simulated path.
+    /// Payoff with a fixed event and uniform draw schedule.
     pub payoff: &'a F,
-    /// Currency tag assigned to simulated payoff amounts.
+    /// Required currency of all realized payoffs.
     pub currency: Currency,
-    /// Discount factor from the payoff horizon to valuation.
+    /// Positive finite PV multiplier applied once to each complete leg.
     pub discount_factor: f64,
 }
 
-/// Guard that the supplied RNG supports deterministic splitting, which is a
-/// prerequisite for CRN across bump-and-revalue calls.
-fn require_splittable_rng<R: RandomStream>(rng: &R, routine: &str) -> Result<()> {
-    if !rng.supports_splitting() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "{routine} requires an RNG that supports deterministic splitting (e.g. PhiloxRng); \
-             the supplied generator reports supports_splitting() = false. Without stream \
-             splitting the bumped and base valuations consume different random numbers and CRN \
-             variance reduction is lost."
-        )));
+fn validate_grid(grid: &[f64]) -> Result<()> {
+    if grid.len() < 2
+        || grid[0] != 0.0
+        || grid.windows(2).any(|w| !w[1].is_finite() || w[1] <= w[0])
+    {
+        return Err(invalid_input(
+            "finite differences require a positive-horizon grid starting at zero",
+        ));
     }
     Ok(())
 }
 
-/// Validate and construct a symmetric central-difference stencil.
-///
-/// `bump_size` is a positive relative spot bump. The absolute bump retains the
-/// historical `1e-8` numerical floor, but the lower state is never clamped:
-/// callers receive a validation error when a symmetric stencil would cross the
-/// supported positive-spot boundary.
-fn validate_central_bump(initial_spot: f64, bump_size: f64) -> Result<(f64, f64, f64, f64)> {
+fn spot_nodes(initial_spot: f64, bump_fraction: f64) -> Result<(f64, f64)> {
     if !initial_spot.is_finite() || initial_spot <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite-difference initial_spot must be finite and positive, got {initial_spot}"
-        )));
+        return Err(invalid_input(
+            "finite-difference initial_spot must be finite and positive",
+        ));
     }
-    if !bump_size.is_finite() || bump_size <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite-difference bump_size must be finite and positive, got {bump_size}"
-        )));
+    if !(0.0 < bump_fraction && bump_fraction < 1.0) {
+        return Err(invalid_input(
+            "finite-difference bump_fraction must be strictly between zero and one",
+        ));
     }
-
-    let h = (initial_spot.abs() * bump_size).max(MIN_BUMP_AMOUNT);
-    if !h.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite-difference bump produced a non-finite stencil: initial_spot={initial_spot}, bump_size={bump_size}, h={h}"
-        )));
-    }
+    let h = initial_spot * bump_fraction;
     let down = initial_spot - h;
     let up = initial_spot + h;
-    if !up.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite-difference bump produced a non-finite upper state: initial_spot={initial_spot}, bump_size={bump_size}, h={h}"
-        )));
+    if !(0.0 < down && down < initial_spot && initial_spot < up && up.is_finite()) {
+        return Err(invalid_input(
+            "finite-difference spot stencil collapsed or left the positive finite range",
+        ));
     }
-    if down < MIN_SPOT_FOR_BUMP {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite-difference central stencil crosses the minimum supported spot {MIN_SPOT_FOR_BUMP:e}: initial_spot={initial_spot}, bump_size={bump_size}, down={down}"
-        )));
+    Ok((down, up))
+}
+
+// Combine the two endpoint contributions with a common exact denominator.
+// Cash is lifted to integer multiples of 10^-28, retaining every stored digit.
+// The base term in gamma is implicit in the two signed differences. All
+// divisions, including the leg average, round only once at group completion.
+struct Stencil {
+    down: BigRational,
+    up: BigRational,
+}
+
+impl Stencil {
+    fn new(unit: FiniteDiffUnit, down: f64, base: f64, up: f64, paired: bool) -> Result<Self> {
+        let scale = BigRational::from_integer((10_i128.pow(28) * (1 + i128::from(paired))).into());
+        let secant = (rational(up - down)? * scale).recip();
+        let (down, up) = match unit {
+            FiniteDiffUnit::CurrencyPerSpot => (-&secant, secant),
+            FiniteDiffUnit::CurrencyPerSpotSquared => {
+                let twice = &secant + &secant;
+                (
+                    &twice / rational(base - down)?,
+                    twice / rational(up - base)?,
+                )
+            }
+        };
+        Ok(Self { down, up })
     }
 
-    Ok((down, initial_spot, up, h))
+    fn observation(&self, legs: &[[Money; 3]]) -> Result<f64> {
+        let cash = |money: Money| {
+            let d = money.amount_decimal();
+            let mantissa = BigRational::from_integer(d.mantissa().into());
+            mantissa.numer() * 10_i128.pow(28 - d.scale())
+        };
+        let mut total = Zero::zero();
+        for &[down, base, up] in legs {
+            let base = cash(base);
+            let down_term = (cash(down) - &base) * self.down.numer() * self.up.denom();
+            let up_term = (cash(up) - base) * self.up.numer() * self.down.denom();
+            total += down_term + up_term;
+        }
+        rational_to_f64(&BigRational::new_raw(
+            total,
+            self.down.denom() * self.up.denom(),
+        ))
+    }
 }
 
 struct ReplayContext<'a, P, D> {
@@ -120,330 +266,383 @@ struct ReplayContext<'a, P, D> {
     process: &'a P,
     disc: &'a D,
     shocks: &'a [f64],
-    uniforms: &'a [f64],
+    uniforms: &'a [Option<f64>],
     currency: Currency,
+    discount_factor: f64,
 }
 
 struct ReplayScratch<F> {
     payoff: F,
-    state: Vec<f64>,
     z_step: Vec<f64>,
     work: Vec<f64>,
     path_state: PathState,
 }
 
-/// Replay one pre-recorded shock/uniform sequence on a single leg.
-#[inline]
 fn replay_single_leg<P, D, F>(
     ctx: &ReplayContext<'_, P, D>,
-    initial_state: &[f64],
-    negate_shocks: bool,
+    spot: f64,
+    reflected: bool,
     scratch: &mut ReplayScratch<F>,
-) -> Result<f64>
+) -> Result<Money>
 where
     P: StochasticProcess,
     D: Discretization<P>,
     F: Payoff,
 {
-    let nf = ctx.process.num_factors();
-    let needs_uniform = !ctx.uniforms.is_empty();
-    scratch.payoff.reset();
-    scratch.state.copy_from_slice(initial_state);
-    if !scratch.work.is_empty() {
-        scratch.work.fill(0.0);
-    }
-    scratch.path_state.reset(0, 0.0);
-    ctx.process
-        .populate_path_state(&scratch.state, &mut scratch.path_state);
-    if needs_uniform {
-        let u = if negate_shocks {
-            1.0 - ctx.uniforms[0]
-        } else {
-            ctx.uniforms[0]
-        };
-        scratch.path_state.set_uniform_random(u);
-    }
-    scratch.payoff.on_event(&mut scratch.path_state)?;
-
-    for (step, (&dt, window)) in ctx.dts.iter().zip(ctx.times.windows(2)).enumerate() {
-        let shock_slice = &ctx.shocks[step * nf..(step + 1) * nf];
-        let z_for_step: &[f64] = if negate_shocks {
-            for (dst, &src) in scratch.z_step.iter_mut().zip(shock_slice.iter()) {
-                *dst = -src;
-            }
-            &scratch.z_step
-        } else {
-            shock_slice
-        };
-        ctx.disc.step_at(
-            StepInterval {
-                index: step,
-                t: window[0],
-                dt,
-            },
-            ctx.process,
-            &mut scratch.state,
-            z_for_step,
-            &mut scratch.work,
-        )?;
-        scratch.path_state.set_step_time(step + 1, window[1]);
-        ctx.process
-            .populate_path_state(&scratch.state, &mut scratch.path_state);
-        if needs_uniform {
-            let u = if negate_shocks {
-                1.0 - ctx.uniforms[step + 1]
-            } else {
-                ctx.uniforms[step + 1]
-            };
-            scratch.path_state.set_uniform_random(u);
-        }
-        scratch.payoff.on_event(&mut scratch.path_state)?;
-    }
-
-    scratch.payoff.value_amount(ctx.currency)
-}
-
-/// Run a paired CRN finite-difference loop, drawing each path's shocks and
-/// uniforms once and replaying them across all `N` initial-state stencil points,
-/// accumulating `combine(&discounted_stencil_values)` directly into `OnlineStats`.
-fn paired_stencil_stats<const N: usize, R, P, D, F>(
-    inputs: &FiniteDiffInputs<'_, R, P, D, F>,
-    initial_states: &[[f64; 1]; N],
-    combine: impl Fn(&[f64; N]) -> f64,
-) -> Result<(f64, f64)>
-where
-    R: RandomStream,
-    P: StochasticProcess,
-    D: Discretization<P> + Clone,
-    F: Payoff,
-{
-    let engine = inputs.engine;
-    let rng = inputs.rng;
-    let process = inputs.process;
-    let disc = inputs.disc;
-    let payoff = inputs.payoff;
-    let currency = inputs.currency;
-    let discount_factor = inputs.discount_factor;
-
-    let cfg = engine.config();
-    engine.validate_rng(rng)?;
-    McEngine::validate_scheme_pairing(process, disc)?;
-    engine.validate_payoff_schedule(payoff)?;
-    for state in initial_states {
-        engine.validate_runtime(process, state, discount_factor, None)?;
-    }
-    if cfg.target_ci_half_width.is_some() || cfg.path_capture.enabled {
-        return Err(finstack_quant_core::Error::Validation(
-            "paired finite-difference Greeks require a fixed path count and disabled path capture"
-                .to_string(),
+    let nf = ctx.shocks.len() / ctx.dts.len();
+    if ctx.process.num_factors() != nf {
+        return Err(invalid_input(
+            "process changed its innovation count during replay",
         ));
     }
-    let (disc, correlation) = engine.prepare_run(process, disc)?;
-    let dim = process.dim();
-    let nf = process.num_factors();
+    scratch.payoff.reset();
+    scratch.work.fill(0.0);
+    let mut state = [spot];
+    for (node, &time) in ctx.times.iter().enumerate() {
+        scratch.path_state.reset(node, time);
+        if node > 0 {
+            let step = node - 1;
+            let shocks = &ctx.shocks[step * nf..node * nf];
+            let z = if reflected {
+                for (dst, &src) in scratch.z_step.iter_mut().zip(shocks) {
+                    *dst = -src;
+                }
+                &scratch.z_step[..]
+            } else {
+                shocks
+            };
+            ctx.disc
+                .step_at_with_state(
+                    StepInterval {
+                        index: step,
+                        t: ctx.times[step],
+                        dt: ctx.dts[step],
+                    },
+                    ctx.process,
+                    &mut state,
+                    z,
+                    &mut scratch.work,
+                    &mut scratch.path_state,
+                )
+                .map_err(|e| invalid_input(format!("node {node}: {e}")))?;
+        }
+        let uniform = ctx.uniforms.get(node).copied().flatten();
+        if scratch.payoff.needs_uniform_at(node) != uniform.is_some() {
+            return Err(invalid_input(format!(
+                "state-dependent uniform demand at node {node}"
+            )));
+        }
+        dispatch(
+            ctx.process,
+            &state,
+            &mut scratch.path_state,
+            &mut scratch.payoff,
+            uniform.map(|u| if reflected { 1.0 - u } else { u }),
+        )
+        .map_err(|e| invalid_input(format!("node {node}: {e}")))?;
+    }
+    let cash = scratch.payoff.value(ctx.currency)?;
+    if cash.currency() != ctx.currency {
+        return Err(invalid_input("payoff currency differs from PV currency"));
+    }
+    cash.checked_mul_f64(ctx.discount_factor)
+}
+
+// A chunk owns one path of draws, one payoff workspace and a running summary.
+// Bound the number of simultaneous chunks independently of the group count.
+const CHUNKS_PER_BATCH: usize = 64;
+
+fn replay_budget(
+    cfg: &crate::monte_carlo::engine::McEngineConfig,
+    factors: usize,
+    uniforms: bool,
+    workspace: usize,
+    workers: usize,
+    scenarios: usize,
+) -> Result<usize> {
+    let steps = cfg.time_grid.num_steps();
+    let nodes = cfg.time_grid.times().len();
+    let overflow = || invalid_input("finite-difference replay work or storage overflow");
+    let shock_slots = steps.checked_mul(factors).ok_or_else(overflow)?;
+    let uniform_bytes = if uniforms {
+        nodes
+            .checked_mul(size_of::<Option<f64>>())
+            .ok_or_else(overflow)?
+    } else {
+        0
+    };
+    // A generic process can allocate its correlation matrix when queried.
+    // Budget the dense input, Schur workspace, pivoted and unpivoted factors,
+    // permutation and column buffer before prepare_run requests the matrix.
+    let correlation_bytes = factors
+        .checked_mul(4 * size_of::<f64>())
+        .and_then(|n| n.checked_add(size_of::<usize>() + size_of::<f64>()))
+        .and_then(|n| n.checked_mul(factors))
+        .ok_or_else(overflow)?;
+    let scratch = shock_slots
+        .checked_add(workspace)
+        .and_then(|n| n.checked_add(factors)) // raw correlation shocks
+        .and_then(|n| n.checked_add(if cfg.antithetic { factors } else { 0 }))
+        .and_then(|n| n.checked_mul(size_of::<f64>()))
+        .and_then(|n| n.checked_add(uniform_bytes))
+        .and_then(|n| n.checked_mul(workers))
+        .and_then(|n| n.checked_add(correlation_bytes))
+        .and_then(|n| n.checked_add(size_of_val(cfg.time_grid.times())))
+        .and_then(|n| n.checked_add(CHUNKS_PER_BATCH * size_of::<Result<OnlineStats>>()))
+        .ok_or_else(overflow)?;
+    let paths = check_pricing_work(
+        cfg.num_paths,
+        steps,
+        cfg.antithetic,
+        factors,
+        uniforms,
+        scratch,
+    )?;
+    let valuations = paths.checked_mul(scenarios).ok_or_else(overflow)?;
+    valuations.checked_mul(nodes).ok_or_else(overflow)?;
+    valuations.checked_mul(shock_slots).ok_or_else(overflow)?;
+    Ok(paths)
+}
+
+fn paired_estimate<P, D, F>(
+    inputs: &FiniteDiffInputs<'_, P, D, F>,
+    initial_spot: f64,
+    bump_fraction: f64,
+    unit: FiniteDiffUnit,
+) -> Result<FiniteDiffEstimate>
+where
+    P: StochasticProcess,
+    D: Discretization<P> + Clone,
+    F: Payoff,
+{
+    let (down, up) = spot_nodes(initial_spot, bump_fraction)?;
+    let engine = inputs.engine;
+    let cfg = engine.config();
+    let process = inputs.process;
+    let payoff = inputs.payoff;
     let times = cfg.time_grid.times();
     let dts = cfg.time_grid.dts();
-    let num_steps = dts.len();
-    let work_size = disc.work_size(process);
-    let needs_uniform = payoff.needs_uniform_random();
-    let antithetic = cfg.antithetic;
-
-    let mut shock_buf = vec![0.0; num_steps * nf];
-    let mut uniform_buf = vec![0.0; if needs_uniform { num_steps + 1 } else { 0 }];
-    let mut z_raw = vec![0.0; if correlation.is_some() { nf } else { 0 }];
-    let mut scratch = ReplayScratch {
-        payoff: payoff.clone(),
-        state: vec![0.0; dim],
-        z_step: vec![0.0; if antithetic { nf } else { 0 }],
-        work: vec![0.0; work_size],
-        path_state: PathState::new(0, 0.0),
+    let nf = process.num_factors();
+    let scenarios = unit.scenarios();
+    let rng = PhiloxRng::new(inputs.seed);
+    if cfg.path_capture.enabled || (cfg.use_parallel && cfg!(target_arch = "wasm32")) {
+        return Err(invalid_input(
+            "paired Greeks require disabled capture and native-only parallel execution",
+        ));
+    }
+    if inputs.discount_factor == 0.0 {
+        return Err(invalid_input("discount_factor must be finite and positive"));
+    }
+    if process.dim() != 1 {
+        return Err(invalid_input(
+            "paired Greeks require a one-dimensional spot process with fixed factors",
+        ));
+    }
+    validate_grid(times)?;
+    engine.validate_rng(&rng)?;
+    McEngine::validate_scheme_pairing(process, inputs.disc)?;
+    engine.validate_payoff_schedule(payoff)?;
+    for spot in [down, initial_spot, up] {
+        engine.validate_runtime(process, &[spot], inputs.discount_factor, None)?;
+        let mut opening = PathState::new(0, 0.0);
+        process.populate_path_state(&[spot], &mut opening);
+        if opening.spot() != Some(spot) {
+            return Err(invalid_input(
+                "initial state must map directly to the spot observable",
+            ));
+        }
+    }
+    let chunk_size = cfg
+        .chunk_size
+        .unwrap_or_else(|| adaptive_chunk_size(cfg.num_paths))
+        .min(cfg.num_paths);
+    let chunks = cfg.num_paths.div_ceil(chunk_size);
+    let workers = if cfg.use_parallel {
+        chunks.min(CHUNKS_PER_BATCH)
+    } else {
+        1
     };
-    let hook = NoiseHook::Correlation(correlation.as_ref());
+    let needs_uniform = (0..times.len()).any(|i| payoff.needs_uniform_at(i));
+    let check = |workspace| replay_budget(cfg, nf, needs_uniform, workspace, workers, scenarios);
+    check(inputs.disc.work_size(process))?;
+    inputs.disc.validate_grid(process, &cfg.time_grid)?;
+    let (disc, correlation) = engine.prepare_run(process, inputs.disc)?;
+    disc.validate_grid(process, &cfg.time_grid)?;
+    let workspace = disc.work_size(process);
+    let num_simulated_paths = check(workspace)?;
+    let stencil = Stencil::new(unit, down, initial_spot, up, cfg.antithetic)?;
+    let currency = inputs.currency;
+    let num_legs = 1 + usize::from(cfg.antithetic);
 
-    let mut stats = OnlineStats::new();
-    let mut stencil_values = [0.0_f64; N];
-
-    for path_id in 0..cfg.num_paths {
-        let mut path_rng = rng.split(path_id as u64).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "RandomStream reports splitting support but split() returned None for paired \
-                 finite-diff Greek"
-                    .to_string(),
-            )
-        })?;
-
-        // Record the full path's correlated shocks and optional uniforms once,
-        // in the exact RNG consumption order of `McEngine`.
-        if needs_uniform {
-            uniform_buf[0] = path_rng.next_u01();
-        }
-        for step in 0..num_steps {
-            fill_shocks(
-                &mut path_rng,
-                &mut shock_buf[step * nf..(step + 1) * nf],
-                &mut z_raw,
-                step,
-                &hook,
-            )?;
-            if needs_uniform {
-                uniform_buf[step + 1] = path_rng.next_u01();
-            }
-        }
-
-        let ctx = ReplayContext {
-            times,
-            dts,
-            process,
-            disc: &disc,
-            shocks: &shock_buf,
-            uniforms: &uniform_buf,
-            currency,
+    let run_chunk = |chunk: usize| -> Result<OnlineStats> {
+        let mut shocks = vec![0.0; dts.len() * nf];
+        let mut uniforms = if needs_uniform {
+            (0..times.len())
+                .map(|i| payoff.needs_uniform_at(i).then_some(0.0))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
         };
-        for (slot, s0) in stencil_values.iter_mut().zip(initial_states.iter()) {
-            let v_p = replay_single_leg(&ctx, s0, false, &mut scratch)?;
-            let payoff_value = if antithetic {
-                let v_a = replay_single_leg(&ctx, s0, true, &mut scratch)?;
-                0.5 * (v_p + v_a)
-            } else {
-                v_p
-            };
-            let discounted = payoff_value * discount_factor;
-            if !discounted.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "non-finite discounted payoff on path {path_id}: payoff={payoff_value}, discount_factor={discount_factor}"
-                )));
+        let mut z_raw = vec![0.0; if correlation.is_some() { nf } else { 0 }];
+        let mut scratch = ReplayScratch {
+            payoff: payoff.clone(),
+            z_step: vec![0.0; if cfg.antithetic { nf } else { 0 }],
+            work: vec![0.0; workspace],
+            path_state: PathState::new(0, 0.0),
+        };
+        let hook = NoiseHook::Correlation(correlation.as_ref());
+        let mut stats = OnlineStats::new();
+        let start = chunk * chunk_size;
+        for group in start..(start + chunk_size).min(cfg.num_paths) {
+            let mut stream = rng
+                .split(group as u64)
+                .ok_or_else(|| invalid_input(format!("Philox split failed for group {group}")))?;
+            if let Some(Some(u)) = uniforms.first_mut() {
+                *u = stream.next_u01();
             }
-            *slot = discounted;
+            for (step, z) in shocks.chunks_exact_mut(nf).enumerate() {
+                fill_shocks(&mut stream, z, &mut z_raw, step, &hook)
+                    .map_err(|e| invalid_input(format!("group {group}, node {}: {e}", step + 1)))?;
+                if let Some(Some(u)) = uniforms.get_mut(step + 1) {
+                    *u = stream.next_u01();
+                }
+            }
+            let ctx = ReplayContext {
+                times,
+                dts,
+                process,
+                disc: &disc,
+                shocks: &shocks,
+                uniforms: &uniforms,
+                currency,
+                discount_factor: inputs.discount_factor,
+            };
+            let mut legs = [[Money::zero(currency); 3]; 2];
+            for (index, (scenario, spot)) in [("down", down), ("base", initial_spot), ("up", up)]
+                .into_iter()
+                .enumerate()
+            {
+                if index == 1 && unit == FiniteDiffUnit::CurrencyPerSpot {
+                    continue;
+                }
+                for (leg, values) in legs[..num_legs].iter_mut().enumerate() {
+                    values[index] =
+                        replay_single_leg(&ctx, spot, leg == 1, &mut scratch).map_err(|e| {
+                            invalid_input(format!(
+                                "group {group}, scenario {scenario}, leg {leg}: {e}"
+                            ))
+                        })?;
+                }
+            }
+            stencil
+                .observation(&legs[..num_legs])
+                .and_then(|value| stats.update(value))
+                .map_err(|e| finstack_quant_core::Error::Internal(format!("group {group}: {e}")))?;
         }
-        stats.update(combine(&stencil_values))?;
+        Ok(stats)
+    };
+    let mut stats = OnlineStats::new();
+    if cfg.use_parallel {
+        for start in (0..chunks).step_by(CHUNKS_PER_BATCH) {
+            let end = (start + CHUNKS_PER_BATCH).min(chunks);
+            for summary in try_map_ordered(start..end, run_chunk)? {
+                stats.merge(&summary)?;
+            }
+        }
+    } else {
+        for chunk in 0..chunks {
+            stats.merge(&run_chunk(chunk)?)?;
+        }
     }
-
-    Ok((
-        stats.get_mean()?.unwrap_or(f64::NAN),
-        stats.get_stderr()?.unwrap_or(f64::NAN),
-    ))
+    let estimate = Estimate::from_stats(&stats)?;
+    let result = FiniteDiffEstimate {
+        mean: estimate.mean,
+        std_dev: estimate
+            .std_dev
+            .ok_or_else(|| invalid_input("missing group sample deviation"))?,
+        stderr: estimate.stderr,
+        ci_95: estimate.ci_95,
+        num_paths: estimate.num_paths,
+        num_simulated_paths,
+        num_valuations: num_simulated_paths * scenarios,
+        bump_fraction,
+        down_spot: down,
+        initial_spot,
+        up_spot: up,
+        down_width: initial_spot - down,
+        up_width: up - initial_spot,
+        currency,
+        unit,
+        grid: times.to_vec(),
+        seed: inputs.seed,
+        antithetic: cfg.antithetic,
+        use_parallel: cfg.use_parallel,
+        chunk_size,
+    };
+    result.validate()?;
+    Ok(result)
 }
 
-/// Compute delta by central finite differences with common random numbers.
-///
-/// ```text
-/// Δ ≈ (V(S₀+h) − V(S₀−h)) / (2h)
-/// ```
-///
-/// Both stencil points are simulated on the same per-path substream, which
-/// requires a splittable RNG (e.g. [`crate::monte_carlo::rng::philox::PhiloxRng`]).
-/// The estimate is the mean of the per-path differences
-/// `(V_up_i − V_down_i) / 2h` and the reported standard error is their paired
-/// sample standard error, which exploits the strong positive correlation
-/// introduced by common random numbers.
-///
-/// Always runs serially (the paired standard error needs a deterministic
-/// per-path order); the engine's `use_parallel` flag is not consulted. When
-/// antithetic sampling is configured, each paired estimator averages the same
-/// two physical paths used by [`McEngine::price`]. Adaptive stopping and path
-/// capture are rejected because this helper needs a fixed set of paired
-/// observations and returns only the Greek summary.
+/// Estimate the endpoint secant with shared draws at both represented spots.
 ///
 /// # Arguments
 ///
-/// * `inputs` - Shared engine, splittable RNG, process, discretization, payoff,
-///   currency, and discount factor used for every paired path valuation.
-/// * `initial_spot` - Finite positive base underlying spot level in the
-///   payoff's price units. The down-bumped state must remain at least `1e-12`.
-/// * `bump_size` - Finite positive relative spot bump, such as `0.01` for one
-///   percent. The absolute bump is `max(|S₀| * bump_size, 1e-8)`.
-///
-/// # Returns
-///
-/// `(delta, stderr)` in the pricing currency per unit of spot, where `stderr`
-/// is the **paired** standard error.
+/// * `inputs` - Frozen model, scheme, grid, payoff, currency, positive
+///   discount factor, Philox seed and explicit fixed-budget settings.
+/// * `initial_spot` - Positive initial underlying price in payoff units.
+/// * `bump_fraction` - Decimal relative bump strictly between zero and one.
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] when `initial_spot` or
-/// `bump_size` is non-finite or non-positive, the symmetric down-bump is below
-/// `1e-12`, the RNG is not splittable, configuration is invalid, or any path
-/// simulation fails (e.g., non-finite payoff).
-pub fn finite_diff_delta_from_inputs<R, P, D, F>(
-    inputs: &FiniteDiffInputs<'_, R, P, D, F>,
+/// Rejects collapsed or non-finite nodes, invalid simulation inputs, unsupported
+/// capture or parallel mode, and unresolved path, discount or sampling arithmetic.
+pub fn finite_diff_delta_from_inputs<P, D, F>(
+    inputs: &FiniteDiffInputs<'_, P, D, F>,
     initial_spot: f64,
-    bump_size: f64,
-) -> Result<(f64, f64)>
+    bump_fraction: f64,
+) -> Result<FiniteDiffEstimate>
 where
-    R: RandomStream,
     P: StochasticProcess,
     D: Discretization<P> + Clone,
     F: Payoff,
 {
-    if inputs.process.dim() != 1 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite_diff_delta_from_inputs requires a 1D spot process (process.dim() == 1, got {})",
-            inputs.process.dim()
-        )));
-    }
-    require_splittable_rng(inputs.rng, "finite_diff_delta_from_inputs")?;
-    let (initial_down, _initial_base, initial_up, h) =
-        validate_central_bump(initial_spot, bump_size)?;
-
-    let initial_states = [[initial_up], [initial_down]];
-    paired_stencil_stats(inputs, &initial_states, |v| (v[0] - v[1]) / (2.0 * h))
+    paired_estimate(
+        inputs,
+        initial_spot,
+        bump_fraction,
+        FiniteDiffUnit::CurrencyPerSpot,
+    )
 }
 
-/// Compute gamma by a second central difference with common random numbers.
-///
-/// ```text
-/// Γ ≈ (V(S₀+h) − 2·V(S₀) + V(S₀−h)) / h²
-/// ```
-///
-/// The estimate is the mean of the per-path second differences
-/// `(V_up_i − 2 V_base_i + V_down_i) / h²` and the reported standard error is
-/// their paired sample standard error. Runs serially under the same
-/// restrictions as [`finite_diff_delta_from_inputs`].
+/// Estimate the nonuniform three-point curvature with shared scenario draws.
 ///
 /// # Arguments
 ///
-/// * `inputs` - Shared engine, splittable RNG, process, discretization, payoff,
-///   currency, and discount factor used for every paired path valuation.
-/// * `initial_spot` - Finite positive base underlying spot level in the
-///   payoff's price units. The down-bumped state must remain at least `1e-12`.
-/// * `bump_size` - Finite positive relative spot bump, such as `0.01` for one
-///   percent. The absolute bump is `max(|S₀| * bump_size, 1e-8)`.
-///
-/// # Returns
-///
-/// `(gamma, stderr)` in the pricing currency per squared unit of spot, where
-/// `stderr` is the **paired** standard error.
+/// * `inputs` - Frozen model, scheme, grid, payoff, currency, positive
+///   discount factor, Philox seed and explicit fixed-budget settings.
+/// * `initial_spot` - Positive initial underlying price in payoff units.
+/// * `bump_fraction` - Decimal relative bump strictly between zero and one.
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for the invalid central
-/// stencils documented by [`finite_diff_delta_from_inputs`], or when path simulation
-/// fails.
-pub fn finite_diff_gamma_from_inputs<R, P, D, F>(
-    inputs: &FiniteDiffInputs<'_, R, P, D, F>,
+/// Rejects invalid nodes, inputs and unresolved arithmetic as in
+/// [`finite_diff_delta_from_inputs`].
+pub fn finite_diff_gamma_from_inputs<P, D, F>(
+    inputs: &FiniteDiffInputs<'_, P, D, F>,
     initial_spot: f64,
-    bump_size: f64,
-) -> Result<(f64, f64)>
+    bump_fraction: f64,
+) -> Result<FiniteDiffEstimate>
 where
-    R: RandomStream,
     P: StochasticProcess,
     D: Discretization<P> + Clone,
     F: Payoff,
 {
-    if inputs.process.dim() != 1 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "finite_diff_gamma_from_inputs requires a 1D spot process (process.dim() == 1, got {})",
-            inputs.process.dim()
-        )));
-    }
-    require_splittable_rng(inputs.rng, "finite_diff_gamma_from_inputs")?;
-    let (initial_down, initial_base, initial_up, h) =
-        validate_central_bump(initial_spot, bump_size)?;
-
-    let initial_states = [[initial_up], [initial_base], [initial_down]];
-    paired_stencil_stats(inputs, &initial_states, |v| {
-        (v[0] - 2.0 * v[1] + v[2]) / (h * h)
-    })
+    paired_estimate(
+        inputs,
+        initial_spot,
+        bump_fraction,
+        FiniteDiffUnit::CurrencyPerSpotSquared,
+    )
 }
 
 #[cfg(test)]
@@ -453,7 +652,6 @@ mod tests {
     use crate::monte_carlo::discretization::exact::ExactGbm;
     use crate::monte_carlo::payoff::vanilla::European;
     use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-    use crate::monte_carlo::rng::philox::PhiloxRng;
     use crate::types::OptionType;
     use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
     use finstack_quant_core::math::time_grid::TimeGrid;
@@ -465,17 +663,110 @@ mod tests {
     const VOLATILITY: f64 = 0.2;
     const EXPIRY: f64 = 1.0;
 
+    #[test]
+    fn decimal_pv_residual_and_tiny_width_survive_until_final_quotient() {
+        let money = |s| Money::from_decimal_str(s, Currency::USD).unwrap();
+        let zero = Money::zero(Currency::USD);
+        let delta = Stencil::new(FiniteDiffUnit::CurrencyPerSpot, 1.0, 2.0, 3.0, false).unwrap();
+        let low = money("1000000000000000000");
+        let high = money("1000000000000000000.01");
+        assert_eq!(low.amount(), high.amount());
+        assert_eq!(delta.observation(&[[low, zero, high]]).unwrap(), 0.005);
+        let gamma = Stencil::new(
+            FiniteDiffUnit::CurrencyPerSpotSquared,
+            1e-163,
+            2e-163,
+            3e-163,
+            false,
+        )
+        .unwrap();
+        let tiny = money("0.0000000000000000000000000001");
+        assert!((gamma.observation(&[[zero, zero, tiny]]).unwrap() / 1e298 - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn reflected_leg_cancellation_happens_before_binary64_conversion() {
+        let zero = Money::zero(Currency::USD);
+        let low = Money::from_decimal_str("1000000000000000000", Currency::USD).unwrap();
+        let high = Money::from_decimal_str("1000000000000000000.01", Currency::USD).unwrap();
+        let paired = Stencil::new(FiniteDiffUnit::CurrencyPerSpot, 1.0, 2.0, 3.0, true).unwrap();
+        assert_eq!(
+            paired
+                .observation(&[[zero, zero, high], [low, zero, zero]])
+                .unwrap(),
+            0.0025
+        );
+        let tiny = Stencil::new(
+            FiniteDiffUnit::CurrencyPerSpot,
+            1e-300,
+            2e-300,
+            3e-300,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            tiny.observation(&[[zero, zero, low], [low, zero, zero]])
+                .unwrap(),
+            0.0
+        );
+    }
+
+    #[test]
+    fn state_dependent_uniform_schedule_fails_at_first_group_and_node() {
+        #[derive(Clone)]
+        struct VariableDraws(bool);
+        impl Payoff for VariableDraws {
+            fn reset(&mut self) {
+                self.0 = false;
+            }
+            fn needs_uniform_random(&self) -> bool {
+                self.0
+            }
+            fn on_event(&mut self, state: &mut PathState) -> Result<()> {
+                self.0 = state.spot().is_some_and(|spot| spot < SPOT);
+                Ok(())
+            }
+            fn value(&self, currency: Currency) -> Result<Money> {
+                Ok(Money::zero(currency))
+            }
+        }
+        let inputs = FiniteDiffInputs {
+            engine: &test_engine(8),
+            seed: 42,
+            process: &GbmProcess::new(GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).unwrap()),
+            disc: &ExactGbm::new(),
+            payoff: &VariableDraws(false),
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        };
+        let error = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("group 0, scenario down, leg 0"), "{error}");
+        assert!(
+            error.contains("state-dependent uniform demand at node 1"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn replay_workspace_is_checked_before_allocation() {
+        let engine = test_engine(2);
+        for workspace in [64_000_000, usize::MAX] {
+            assert!(replay_budget(engine.config(), 1, true, workspace, 1, 3).is_err());
+        }
+        assert!(replay_budget(engine.config(), usize::MAX, false, 0, 1, 2).is_err());
+        assert!(replay_budget(engine.config(), 4_000, false, 0, 1, 2).is_err());
+        assert!(replay_budget(engine.config(), 1, true, 1_000_000, 64, 3).is_err());
+    }
+
     fn test_engine(num_paths: usize) -> McEngine {
         let time_grid = TimeGrid::uniform(EXPIRY, 1).expect("valid time grid");
-        McEngine::new(McEngineConfig {
-            num_paths,
-            time_grid,
-            target_ci_half_width: None,
-            use_parallel: false,
-            chunk_size: None,
-            path_capture: crate::monte_carlo::engine::PathCaptureConfig::default(),
-            antithetic: false,
-        })
+        McEngine::new(
+            McEngineConfig::new(num_paths, time_grid)
+                .parallel(false)
+                .antithetic(false),
+        )
     }
 
     fn bs_call(spot: f64) -> f64 {
@@ -491,9 +782,10 @@ mod tests {
         .expect("valid Black-Scholes inputs")
     }
 
-    fn deterministic_stencil(bump_size: f64) -> (f64, f64) {
-        let (down, base, up, h) =
-            validate_central_bump(SPOT, bump_size).expect("valid central stencil");
+    fn deterministic_stencil(bump_fraction: f64) -> (f64, f64) {
+        let base = SPOT;
+        let h = base * bump_fraction;
+        let (down, up) = (base - h, base + h);
         let up_value = bs_call(up);
         let base_value = bs_call(base);
         let down_value = bs_call(down);
@@ -529,7 +821,7 @@ mod tests {
         );
     }
 
-    fn assert_validation_contains(result: Result<(f64, f64)>, expected: &str) {
+    fn assert_validation_contains(result: Result<FiniteDiffEstimate>, expected: &str) {
         match result {
             Err(finstack_quant_core::Error::Validation(message)) => assert!(
                 message.contains(expected),
@@ -545,17 +837,17 @@ mod tests {
         let mut previous_delta_error = f64::INFINITY;
         let mut previous_gamma_error = f64::INFINITY;
 
-        for bump_size in [0.02, 0.01, 0.005] {
-            let (delta, gamma) = deterministic_stencil(bump_size);
+        for bump_fraction in [0.02, 0.01, 0.005] {
+            let (delta, gamma) = deterministic_stencil(bump_fraction);
             let delta_error = (delta - analytic_delta).abs();
             let gamma_error = (gamma - analytic_gamma).abs();
             assert!(
                 delta_error < previous_delta_error,
-                "delta error did not decrease at bump {bump_size}: {delta_error} >= {previous_delta_error}"
+                "delta error did not decrease at bump {bump_fraction}: {delta_error} >= {previous_delta_error}"
             );
             assert!(
                 gamma_error < previous_gamma_error,
-                "gamma error did not decrease at bump {bump_size}: {gamma_error} >= {previous_gamma_error}"
+                "gamma error did not decrease at bump {bump_fraction}: {gamma_error} >= {previous_gamma_error}"
             );
             previous_delta_error = delta_error;
             previous_gamma_error = gamma_error;
@@ -581,11 +873,11 @@ mod tests {
         let disc = ExactGbm::new();
         let call = European::new(OptionType::Call, STRIKE, EXPIRY, 1);
         let discount_factor = (-RATE * EXPIRY).exp();
-        let bump_size = 0.01;
-        let (reference_delta, reference_gamma) = deterministic_stencil(bump_size);
+        let bump_fraction = 0.01;
+        let (reference_delta, reference_gamma) = deterministic_stencil(bump_fraction);
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: 42,
             process: &gbm,
             disc: &disc,
             payoff: &call,
@@ -593,10 +885,16 @@ mod tests {
             discount_factor,
         };
 
-        let (delta, delta_stderr) =
-            finite_diff_delta_from_inputs(&inputs, SPOT, bump_size).expect("paired delta");
-        let (gamma, gamma_stderr) =
-            finite_diff_gamma_from_inputs(&inputs, SPOT, bump_size).expect("paired gamma");
+        let FiniteDiffEstimate {
+            mean: delta,
+            stderr: delta_stderr,
+            ..
+        } = finite_diff_delta_from_inputs(&inputs, SPOT, bump_fraction).expect("paired delta");
+        let FiniteDiffEstimate {
+            mean: gamma,
+            stderr: gamma_stderr,
+            ..
+        } = finite_diff_gamma_from_inputs(&inputs, SPOT, bump_fraction).expect("paired gamma");
 
         assert_within_reported_error("paired delta", delta, reference_delta, delta_stderr);
         assert_within_reported_error("paired gamma", gamma, reference_gamma, gamma_stderr);
@@ -616,8 +914,9 @@ mod tests {
                 })
                 .expect("stencil valuation")
                 .stderr
+                .expect("independent groups")
         };
-        let (down, base, up, h) = validate_central_bump(SPOT, bump_size).expect("stencil");
+        let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
         let (se_down, se_base, se_up) = (
             stencil_stderr(down),
             stencil_stderr(base),
@@ -639,9 +938,8 @@ mod tests {
     }
 
     #[test]
-    fn estimators_reject_invalid_or_asymmetric_stencils() {
+    fn estimators_reject_invalid_or_collapsed_stencils() {
         let engine = test_engine(8);
-        let rng = PhiloxRng::new(42);
         let gbm = GbmProcess::new(
             GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
         );
@@ -650,7 +948,7 @@ mod tests {
         let discount_factor = (-RATE * EXPIRY).exp();
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: 42,
             process: &gbm,
             disc: &disc,
             payoff: &call,
@@ -662,21 +960,22 @@ mod tests {
             (-1.0, 0.01, "initial_spot"),
             (f64::NAN, 0.01, "initial_spot"),
             (f64::INFINITY, 0.01, "initial_spot"),
-            (SPOT, 0.0, "bump_size"),
-            (SPOT, -0.01, "bump_size"),
-            (SPOT, f64::NAN, "bump_size"),
-            (SPOT, f64::INFINITY, "bump_size"),
-            (f64::MAX, 2.0, "non-finite stencil"),
-            (1e-8, 2.0, "central stencil"),
+            (SPOT, 0.0, "bump_fraction"),
+            (SPOT, -0.01, "bump_fraction"),
+            (SPOT, f64::NAN, "bump_fraction"),
+            (SPOT, f64::INFINITY, "bump_fraction"),
+            (f64::MAX, 0.5, "stencil"),
+            (1e9, 1e-18, "stencil"),
+            (1e-8, 2.0, "bump_fraction"),
         ];
 
-        for (spot, bump_size, expected) in cases {
+        for (spot, bump_fraction, expected) in cases {
             assert_validation_contains(
-                finite_diff_delta_from_inputs(&inputs, spot, bump_size),
+                finite_diff_delta_from_inputs(&inputs, spot, bump_fraction),
                 expected,
             );
             assert_validation_contains(
-                finite_diff_gamma_from_inputs(&inputs, spot, bump_size),
+                finite_diff_gamma_from_inputs(&inputs, spot, bump_fraction),
                 expected,
             );
         }
@@ -684,7 +983,6 @@ mod tests {
 
     #[test]
     fn paired_greeks_preserve_engine_validation() {
-        let rng = PhiloxRng::new(42);
         let gbm =
             crate::monte_carlo::process::gbm::GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY)
                 .map(GbmProcess::new)
@@ -695,12 +993,13 @@ mod tests {
             (1, 1, 1.0, "num_paths"),
             (8, 2, 1.0, "event at step 2"),
             (8, 1, -1.0, "discount_factor"),
+            (8, 1, 0.0, "discount_factor"),
         ] {
             let engine = test_engine(paths);
             let payoff = European::new(OptionType::Call, STRIKE, 1.0, maturity_step);
             let inputs = FiniteDiffInputs {
                 engine: &engine,
-                rng: &rng,
+                seed: 42,
                 process: &gbm,
                 disc: &disc,
                 payoff: &payoff,
@@ -722,7 +1021,6 @@ mod tests {
         use crate::monte_carlo::process::gbm_dividends::GbmWithDividends;
 
         let engine = test_engine(8);
-        let rng = PhiloxRng::new(42);
         let process = crate::monte_carlo::process::gbm::GbmParams::new(RATE, 0.0, VOLATILITY)
             .and_then(|params| GbmWithDividends::new(params, vec![]))
             .unwrap();
@@ -730,7 +1028,7 @@ mod tests {
         let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1);
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: 42,
             process: &process,
             disc: &disc,
             payoff: &payoff,
@@ -760,7 +1058,7 @@ mod tests {
         let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1);
         let inputs = FiniteDiffInputs {
             engine: &engine,
-            rng: &rng,
+            seed: 42,
             process: &process,
             disc: &disc,
             payoff: &payoff,
@@ -769,7 +1067,7 @@ mod tests {
         };
         // The paired estimates must equal the finite difference of the
         // engine's own antithetic prices at the stencil points.
-        let (down, base, up, h) = validate_central_bump(SPOT, 0.01).unwrap();
+        let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
         let price = |spot: f64| {
             engine
                 .price(crate::monte_carlo::engine::McPricingInputs {
@@ -790,19 +1088,19 @@ mod tests {
         let gamma = (v_up - 2.0 * v_base + v_down) / (h * h);
         let delta_paired = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01)
             .unwrap()
-            .0;
+            .mean;
         let gamma_paired = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.01)
             .unwrap()
-            .0;
+            .mean;
         assert!((delta - delta_paired).abs() < 1e-12);
         assert!((gamma - gamma_paired).abs() < 1e-12);
     }
 
     #[test]
-    fn crn_replay_matches_independent_per_path_engine_bits_across_plain_antithetic_and_barrier() {
+    fn crn_replay_matches_independent_engine_across_plain_antithetic_and_barrier() {
         use crate::monte_carlo::engine::{PathInputs, PathScratch};
         use crate::monte_carlo::payoff::barrier::{
-            BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
+            BarrierBridge, BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
         };
         use finstack_quant_core::types::BarrierType;
 
@@ -812,8 +1110,8 @@ mod tests {
         );
         let disc = ExactGbm::new();
         let discount_factor = (-RATE * EXPIRY).exp();
-        let bump_size = 0.01;
-        let (down, base, up, h) = validate_central_bump(SPOT, bump_size).expect("stencil");
+        let bump_fraction = 0.01;
+        let (down, base, up, h) = (99.0, SPOT, 101.0, 1.0);
         let rng = PhiloxRng::new(0xC0DE_51DE);
 
         let barrier_payoff = BarrierOptionPayoff::new(BarrierOptionParams {
@@ -821,10 +1119,10 @@ mod tests {
             barrier: 85.0,
             barrier_type: BarrierType::DownAndOut,
             option_type: OptionType::Call,
-            rebate: Some(2.0),
+            rebate: Some(Money::new(2.0, Currency::USD).unwrap()),
             notional: 1.0,
             maturity_step: 12,
-            sigma: VOLATILITY,
+            bridge: BarrierBridge::Gbm { sigma: VOLATILITY },
             time_grid: &grid,
             monitoring: BarrierMonitoring::Continuous { start_step: 0 },
         });
@@ -832,15 +1130,11 @@ mod tests {
         let european_payoff = European::new(OptionType::Call, STRIKE, EXPIRY, 12);
 
         for antithetic in [false, true] {
-            let engine = McEngine::new(McEngineConfig {
-                num_paths: 64,
-                time_grid: grid.clone(),
-                target_ci_half_width: None,
-                use_parallel: false,
-                chunk_size: None,
-                path_capture: crate::monte_carlo::engine::PathCaptureConfig::default(),
-                antithetic,
-            });
+            let engine = McEngine::new(
+                McEngineConfig::new(64, grid.clone())
+                    .parallel(false)
+                    .antithetic(antithetic),
+            );
             let (prepared_disc, correlation) = engine
                 .prepare_run(&process, &disc)
                 .expect("prepare discretization");
@@ -878,33 +1172,24 @@ mod tests {
             }
             let fd_eu = FiniteDiffInputs {
                 engine: &engine,
-                rng: &rng,
+                seed: 0xC0DE_51DE,
                 process: &process,
                 disc: &disc,
                 payoff: &european_payoff,
                 currency: Currency::USD,
                 discount_factor,
             };
-            let (d_eu, d_eu_se) =
-                finite_diff_delta_from_inputs(&fd_eu, SPOT, bump_size).expect("eu delta");
-            let (g_eu, g_eu_se) =
-                finite_diff_gamma_from_inputs(&fd_eu, SPOT, bump_size).expect("eu gamma");
-            assert_eq!(
-                d_eu.to_bits(),
-                ref_delta_eu.get_mean().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                d_eu_se.to_bits(),
-                ref_delta_eu.get_stderr().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                g_eu.to_bits(),
-                ref_gamma_eu.get_mean().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                g_eu_se.to_bits(),
-                ref_gamma_eu.get_stderr().unwrap().unwrap().to_bits()
-            );
+            let delta =
+                finite_diff_delta_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu delta");
+            let gamma =
+                finite_diff_gamma_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu gamma");
+            // The independent engine takes binary64 views of leg cash before
+            // discounting. The stencil retains the exact stored decimal PVs.
+            for (estimate, reference) in [(delta, ref_delta_eu), (gamma, ref_gamma_eu)] {
+                assert!((estimate.mean - reference.get_mean().unwrap().unwrap()).abs() < 1e-13);
+                assert!((estimate.stderr - reference.get_stderr().unwrap().unwrap()).abs() < 1e-13);
+                assert_eq!(estimate.grid, grid.times());
+            }
 
             // Continuous Barrier check (exercises uniform recording & antithetic 1 - u replay)
             let mut ref_delta_bar = OnlineStats::new();
@@ -932,33 +1217,24 @@ mod tests {
             }
             let fd_bar = FiniteDiffInputs {
                 engine: &engine,
-                rng: &rng,
+                seed: 0xC0DE_51DE,
                 process: &process,
                 disc: &disc,
                 payoff: &barrier_payoff,
                 currency: Currency::USD,
                 discount_factor,
             };
-            let (d_bar, d_bar_se) =
-                finite_diff_delta_from_inputs(&fd_bar, SPOT, bump_size).expect("bar delta");
-            let (g_bar, g_bar_se) =
-                finite_diff_gamma_from_inputs(&fd_bar, SPOT, bump_size).expect("bar gamma");
-            assert_eq!(
-                d_bar.to_bits(),
-                ref_delta_bar.get_mean().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                d_bar_se.to_bits(),
-                ref_delta_bar.get_stderr().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                g_bar.to_bits(),
-                ref_gamma_bar.get_mean().unwrap().unwrap().to_bits()
-            );
-            assert_eq!(
-                g_bar_se.to_bits(),
-                ref_gamma_bar.get_stderr().unwrap().unwrap().to_bits()
-            );
+            let delta =
+                finite_diff_delta_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar delta");
+            let gamma =
+                finite_diff_gamma_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar gamma");
+            // The independent engine takes binary64 views of leg cash before
+            // discounting. The stencil retains the exact stored decimal PVs.
+            for (estimate, reference) in [(delta, ref_delta_bar), (gamma, ref_gamma_bar)] {
+                assert!((estimate.mean - reference.get_mean().unwrap().unwrap()).abs() < 1e-13);
+                assert!((estimate.stderr - reference.get_stderr().unwrap().unwrap()).abs() < 1e-13);
+                assert_eq!(estimate.grid, grid.times());
+            }
         }
     }
 }

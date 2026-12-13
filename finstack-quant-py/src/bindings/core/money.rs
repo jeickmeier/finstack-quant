@@ -13,6 +13,7 @@ use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyType};
 
 use crate::bindings::core::config::{PyFinstackConfig, extract_rounding_mode};
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
+use crate::bindings::dataframe_utils::{extract_real_f64, index_integer, integer, is_bool_scalar};
 use crate::bindings::macros::{py_getters, py_py_getters, wire_methods};
 use crate::errors::{core_to_py, type_error};
 
@@ -72,7 +73,7 @@ fn parse_decimal_text(text: &Bound<'_, PyString>) -> PyResult<rust_decimal::Deci
 pub(crate) fn try_extract_exact_decimal(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<Option<rust_decimal::Decimal>> {
-    if crate::bindings::dataframe_utils::is_bool_scalar(obj) || obj.is_instance_of::<PyFloat>() {
+    if is_bool_scalar(obj) || obj.is_instance_of::<PyFloat>() {
         return Ok(None);
     }
     if let Ok(text) = obj.cast::<PyString>() {
@@ -81,10 +82,7 @@ pub(crate) fn try_extract_exact_decimal(
     if obj.is_instance_of::<PyInt>() || is_python_decimal(obj)? {
         return parse_decimal_text(&obj.str()?).map(Some);
     }
-    if obj.get_type().hasattr("__index__")? {
-        // operator.index validates the integer protocol and returns a Python int;
-        // NumPy signed/unsigned scalars must never pass through binary64.
-        let integer = obj.py().import("operator")?.call_method1("index", (obj,))?;
+    if let Some(integer) = index_integer(obj)? {
         return parse_decimal_text(&integer.str()?).map(Some);
     }
     Ok(None)
@@ -115,17 +113,10 @@ pub(crate) fn is_python_decimal(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// Decimal's 96-bit coefficient or 28-digit scale. A `float` is admitted
 /// through its shortest round-trip decimal text.
 pub(crate) fn money_from_amount(obj: &Bound<'_, PyAny>, ccy: Currency) -> PyResult<Money> {
-    if crate::bindings::dataframe_utils::is_bool_scalar(obj) {
-        return Err(type_error(
-            "Money amount must be float, int, str, or decimal.Decimal",
-        ));
-    }
     if let Some(amount) = try_extract_exact_decimal(obj)? {
         return Ok(Money::from_decimal(amount, ccy));
     }
-    let amount: f64 = obj
-        .extract()
-        .map_err(|_| type_error("Money amount must be float, int, str, or decimal.Decimal"))?;
+    let amount = extract_real_f64(obj, "Money amount")?;
     Money::new(amount, ccy).map_err(core_to_py)
 }
 
@@ -182,7 +173,7 @@ impl PyMoney {
         config: Option<PyRef<'_, PyFinstackConfig>>,
     ) -> PyResult<Self> {
         let ccy = extract_currency(currency)?;
-        if crate::bindings::dataframe_utils::is_bool_scalar(amount)
+        if is_bool_scalar(amount)
             || (!amount.is_instance_of::<PyFloat>() && !amount.is_instance_of::<PyInt>())
         {
             return Err(type_error(
@@ -238,7 +229,7 @@ impl PyMoney {
     #[pyo3(signature = (decimals=None, show_currency=None, group=None, rounding=None))]
     fn format_with(
         &self,
-        decimals: Option<usize>,
+        #[pyo3(from_py_with = integer)] decimals: Option<usize>,
         show_currency: Option<bool>,
         group: Option<&str>,
         rounding: Option<&Bound<'_, PyAny>>,
@@ -312,9 +303,7 @@ impl PyMoney {
         rate: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let target = extract_currency(target)?;
-        if crate::bindings::dataframe_utils::is_bool_scalar(rate)
-            || !rate.is_instance_of::<PyFloat>()
-        {
+        if is_bool_scalar(rate) || !rate.is_instance_of::<PyFloat>() {
             return Err(type_error("convert_at_rate_f64 rate must be a float"));
         }
         self.inner
@@ -396,7 +385,7 @@ impl PyMoney {
                 .map_err(core_to_py)?
                 .into_bound_py_any(py);
         }
-        if !crate::bindings::dataframe_utils::is_bool_scalar(other)
+        if !is_bool_scalar(other)
             && other.is_instance_of::<PyInt>()
             && other.extract::<i64>().ok() == Some(0)
         {

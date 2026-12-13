@@ -382,16 +382,22 @@
       "accruedInterestAmount",
       "aggregateByPeriod",
       "aggregateCashflowsChecked",
+      "amortizationSpecPercentOfOriginalPerPeriod",
+      "amortizationSpecPercentOfRemainingPerPeriod",
       "annualToMonthly",
       "buildCashflowSchedule",
       "calendarYearLadder",
       "couponTypeGetCashFraction",
       "couponTypeGetPikFraction",
+      "defaultModelSpecConstantCdr",
       "defaultModelSpecCumulativeDefaultFraction",
+      "defaultModelSpecCumulativeLoss",
       "defaultModelSpecMdr",
       "defaultModelSpecMdrWithSurvival",
+      "defaultModelSpecSda",
       "defaultModelSpecTiming",
       "defaultModelSpecValidate",
+      "defaultModelSpecVector",
       "exCouponRuleExDate",
       "exCouponRuleIsExCoupon",
       "feeSpecGetAccrualBasis",
@@ -406,14 +412,22 @@
       "materializeFixings",
       "mergeCashflowSchedules",
       "monthlyToAnnual",
+      "notionalNew",
       "notionalPar",
       "notionalValidate",
       "periodAggregationGetAmount",
       "periodAggregationGetPeriod",
+      "prepaymentModelSpecAbs",
+      "prepaymentModelSpecCmbsWithLockout",
+      "prepaymentModelSpecConstantCpr",
+      "prepaymentModelSpecPsa",
       "prepaymentModelSpecSmm",
       "prepaymentModelSpecValidate",
+      "prepaymentModelSpecVector",
       "recoveryModelSpecRecoveryRate",
       "recoveryModelSpecValidate",
+      "recoveryModelSpecWithLag",
+      "recoveryModelSpecWithSeverityVector",
       "scheduleParamsAnnualActact",
       "scheduleParamsEurEstrSwap",
       "scheduleParamsEurGovBond",
@@ -495,6 +509,12 @@
   "cashflows.aggregateCashflowsChecked": {
     "kind": "function"
   },
+  "cashflows.amortizationSpecPercentOfOriginalPerPeriod": {
+    "kind": "function"
+  },
+  "cashflows.amortizationSpecPercentOfRemainingPerPeriod": {
+    "kind": "function"
+  },
   "cashflows.annualToMonthly": {
     "kind": "function"
   },
@@ -510,7 +530,13 @@
   "cashflows.couponTypeGetPikFraction": {
     "kind": "function"
   },
+  "cashflows.defaultModelSpecConstantCdr": {
+    "kind": "function"
+  },
   "cashflows.defaultModelSpecCumulativeDefaultFraction": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecCumulativeLoss": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecMdr": {
@@ -519,10 +545,16 @@
   "cashflows.defaultModelSpecMdrWithSurvival": {
     "kind": "function"
   },
+  "cashflows.defaultModelSpecSda": {
+    "kind": "function"
+  },
   "cashflows.defaultModelSpecTiming": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecValidate": {
+    "kind": "function"
+  },
+  "cashflows.defaultModelSpecVector": {
     "kind": "function"
   },
   "cashflows.exCouponRuleExDate": {
@@ -567,6 +599,9 @@
   "cashflows.monthlyToAnnual": {
     "kind": "function"
   },
+  "cashflows.notionalNew": {
+    "kind": "function"
+  },
   "cashflows.notionalPar": {
     "kind": "function"
   },
@@ -579,16 +614,37 @@
   "cashflows.periodAggregationGetPeriod": {
     "kind": "function"
   },
+  "cashflows.prepaymentModelSpecAbs": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecCmbsWithLockout": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecConstantCpr": {
+    "kind": "function"
+  },
+  "cashflows.prepaymentModelSpecPsa": {
+    "kind": "function"
+  },
   "cashflows.prepaymentModelSpecSmm": {
     "kind": "function"
   },
   "cashflows.prepaymentModelSpecValidate": {
     "kind": "function"
   },
+  "cashflows.prepaymentModelSpecVector": {
+    "kind": "function"
+  },
   "cashflows.recoveryModelSpecRecoveryRate": {
     "kind": "function"
   },
   "cashflows.recoveryModelSpecValidate": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecWithLag": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecWithSeverityVector": {
     "kind": "function"
   },
   "cashflows.scheduleParamsAnnualActact": {
@@ -1977,7 +2033,7 @@
       "eligibleCollateralScheduleIsEligible",
       "eligibleCollateralScheduleUsTreasuries",
       "excessCollateral",
-      "excessCollateralExcessPercentage",
+      "excessCollateralExcessFraction",
       "excessCollateralHasExcess",
       "excessCollateralHasShortfall",
       "exposureProfileValidate",
@@ -2224,7 +2280,7 @@
   "margin.excessCollateral": {
     "kind": "function"
   },
-  "margin.excessCollateralExcessPercentage": {
+  "margin.excessCollateralExcessFraction": {
     "kind": "function"
   },
   "margin.excessCollateralHasExcess": {
@@ -2333,13 +2389,12 @@
       "barrierOptionPrice",
       "black76Greeks",
       "black76Price",
+      "blackShiftedGreeks",
       "blackShiftedPrice",
-      "blackShiftedVega",
       "bsCosPrice",
       "bsGreeks",
       "bsGreeksIsValid",
       "bsGreeksMany",
-      "bsImpliedVol",
       "bsPrice",
       "bsPriceMany",
       "correlation",
@@ -2348,6 +2403,7 @@
       "hestonParams",
       "hestonParamsSatisfiesFeller",
       "hestonPrice",
+      "impliedVol",
       "liquidity",
       "lookbackOptionPrice",
       "mertonJumpCosPrice",
@@ -2381,24 +2437,32 @@
       "RecoverySpec",
       "choleskyCorrelation",
       "correlationBounds",
+      "creditExposure",
       "maxPortfolioLossPaths",
       "nearestCorrelation",
+      "portfolioLossConfig",
       "simulatePortfolioLoss",
       "validateCorrelationMatrix"
     ]
   },
+  "models.correlation.creditExposure": {
+    "kind": "function"
+  },
+  "models.correlation.portfolioLossConfig": {
+    "kind": "function"
+  },
   "models.correlation.CopulaSpec": {
     "kind": "class",
     "constructor": false,
-    "statics": ["fromJson", "gaussian", "multiFactor", "randomFactorLoading", "studentT"],
+    "statics": ["fromJson", "gaussian", "randomFactorLoading", "studentT", "twoFactorGaussian"],
     "methods": ["build", "free", "toJson"],
-    "getters": ["isGaussian", "isMultiFactor", "isRfl", "isStudentT"]
+    "getters": ["isGaussian", "isRfl", "isStudentT", "isTwoFactorGaussian"]
   },
   "models.correlation.Copula": {
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["conditionalDefaultProb", "free", "stressCorrelationProxy", "tailDependence"],
+    "methods": ["conditionalDefaultProb", "free", "tailDependence"],
     "getters": ["modelName", "numFactors"]
   },
   "models.correlation.RecoverySpec": {
@@ -2506,6 +2570,7 @@
       "RatingFactorTable",
       "SimulatedPaths",
       "ToggleExerciseModel",
+      "creditState",
       "lgd",
       "liabilityManagement",
       "mertonReport",
@@ -2593,11 +2658,14 @@
     "methods": ["free", "hazardAfterPikAccrual", "hazardAtLeverage", "toJson"],
     "getters": ["baseHazardRate", "baseLeverage", "kind", "leverageHazardMap"]
   },
+  "models.credit.creditState": {
+    "kind": "function"
+  },
   "models.credit.ToggleExerciseModel": {
     "kind": "class",
     "constructor": false,
-    "statics": ["fromJson", "optimal", "stochastic", "threshold"],
-    "methods": ["free", "shouldPik", "toJson"],
+    "statics": ["equityComparison", "fromJson", "stochastic", "threshold"],
+    "methods": ["compareEquity", "free", "shouldPik", "toJson"],
     "getters": ["kind", "params"]
   },
   "models.credit.RatingFactorTable": {
@@ -2619,6 +2687,7 @@
       "WorkoutCosts",
       "WorkoutLgd",
       "WorkoutLgdBuilder",
+      "collateralPiece",
       "collateralPieceLiquidationValue",
       "seniorityCalibrationIds",
       "seniorityRecoveryStats"
@@ -2680,12 +2749,15 @@
   "models.credit.lgd.seniorityRecoveryStats": {
     "kind": "function"
   },
+  "models.credit.lgd.collateralPiece": {
+    "kind": "function"
+  },
   "models.credit.lgd.collateralPieceLiquidationValue": {
     "kind": "function"
   },
   "models.credit.liabilityManagement": {
     "kind": "namespace",
-    "keys": ["analyzeExchangeOffer", "analyzeLme", "tenderRecommendationHurdle"]
+    "keys": ["analyzeExchangeOffer", "analyzeLme", "exchangeOffer", "lmeTerms"]
   },
   "models.credit.liabilityManagement.analyzeExchangeOffer": {
     "kind": "function"
@@ -2693,7 +2765,10 @@
   "models.credit.liabilityManagement.analyzeLme": {
     "kind": "function"
   },
-  "models.credit.liabilityManagement.tenderRecommendationHurdle": {
+  "models.credit.liabilityManagement.lmeTerms": {
+    "kind": "function"
+  },
+  "models.credit.liabilityManagement.exchangeOffer": {
     "kind": "function"
   },
   "models.credit.migration": {
@@ -2783,7 +2858,10 @@
   },
   "models.credit.pd": {
     "kind": "namespace",
-    "keys": ["MasterScale", "centralTendency", "pitToTtc", "ttcToPit"]
+    "keys": ["MasterScale", "centralTendency", "masterScaleGrade", "pitToTtc", "ttcToPit"]
+  },
+  "models.credit.pd.masterScaleGrade": {
+    "kind": "function"
   },
   "models.credit.pd.MasterScale": {
     "kind": "class",
@@ -2803,7 +2881,10 @@
   },
   "models.credit.recoveryWaterfall": {
     "kind": "namespace",
-    "keys": ["allocateRecovery", "recoveryClaimTotalClaim"]
+    "keys": ["allocateRecovery", "recoveryClaim", "recoveryClaimTotalClaim"]
+  },
+  "models.credit.recoveryWaterfall.recoveryClaim": {
+    "kind": "function"
   },
   "models.credit.recoveryWaterfall.allocateRecovery": {
     "kind": "function"
@@ -2816,12 +2897,32 @@
     "keys": [
       "altmanEmScore",
       "altmanZDoublePrime",
+      "altmanZDoublePrimeInput",
       "altmanZPrime",
+      "altmanZPrimeInput",
       "altmanZScore",
+      "altmanZScoreInput",
       "creditScoreReport",
       "ohlsonOScore",
+      "ohlsonOScoreInput",
+      "zmijewskiInput",
       "zmijewskiScore"
     ]
+  },
+  "models.credit.scoring.altmanZScoreInput": {
+    "kind": "function"
+  },
+  "models.credit.scoring.altmanZPrimeInput": {
+    "kind": "function"
+  },
+  "models.credit.scoring.altmanZDoublePrimeInput": {
+    "kind": "function"
+  },
+  "models.credit.scoring.ohlsonOScoreInput": {
+    "kind": "function"
+  },
+  "models.credit.scoring.zmijewskiInput": {
+    "kind": "function"
   },
   "models.credit.scoring.altmanZScore": {
     "kind": "function"
@@ -2850,6 +2951,7 @@
       "credit",
       "factorCorrelation",
       "factorCovariance",
+      "factorCovarianceMatrix",
       "factorCovarianceRows",
       "factorVariance",
       "risk",
@@ -2861,6 +2963,9 @@
     ]
   },
   "models.factor.factorVariance": {
+    "kind": "function"
+  },
+  "models.factor.factorCovarianceMatrix": {
     "kind": "function"
   },
   "models.factor.factorCovariance": {
@@ -2892,7 +2997,6 @@
       "FactorCovarianceForecast",
       "LevelsAtDate",
       "PeriodDecomposition",
-      "VolHorizon",
       "decomposeLevels",
       "decomposePeriod"
     ]
@@ -2946,13 +3050,6 @@
     "methods": ["covarianceAt", "factorModelAt", "free", "idiosyncraticVol"],
     "getters": []
   },
-  "models.factor.credit.VolHorizon": {
-    "kind": "class",
-    "constructor": false,
-    "statics": ["nSteps", "oneStep", "parse", "years"],
-    "methods": ["free", "toString"],
-    "getters": ["kind", "n", "yearsValue"]
-  },
   "models.factor.credit.decomposeLevels": {
     "kind": "function"
   },
@@ -2964,11 +3061,14 @@
     "keys": [
       "buildStressAttribution",
       "decomposeFactors",
-      "defaultUtilizationThreshold",
       "evaluateRiskBudget",
       "evaluateRiskBudgetFromDecomposition",
       "positionComponentVar",
+      "positionRiskBudget",
       "positionRiskReport",
+      "positionRiskRequest",
+      "positionRiskSourceHistorical",
+      "positionRiskSourceParametric",
       "riskMeasureExpectedShortfall",
       "riskMeasureVar"
     ]
@@ -2997,7 +3097,16 @@
   "models.factor.risk.riskMeasureVar": {
     "kind": "function"
   },
-  "models.factor.risk.defaultUtilizationThreshold": {
+  "models.factor.risk.positionRiskBudget": {
+    "kind": "function"
+  },
+  "models.factor.risk.positionRiskRequest": {
+    "kind": "function"
+  },
+  "models.factor.risk.positionRiskSourceHistorical": {
+    "kind": "function"
+  },
+  "models.factor.risk.positionRiskSourceParametric": {
     "kind": "function"
   },
   "models.factor.schema": {
@@ -3021,20 +3130,22 @@
       "amihudIlliquidity",
       "daysToLiquidate",
       "kyleVolumeProxy",
+      "liquidityProfile",
       "liquidityProfileHalfSpread",
+      "liquidityProfileMid",
       "liquidityProfileRelativeSpread",
       "liquidityProfileRelativeSpreadVolatility",
       "liquidityProfileSpread",
       "liquidityTier",
       "lvarBangia",
       "rollEffectiveSpread",
-      "tradeParamsEffectiveReferencePrice"
+      "tradeParams"
     ]
   },
   "models.liquidity.AlmgrenChrissModel": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson", "fromProfile"],
+    "statics": ["fromJson"],
     "methods": ["estimateCost", "free", "optimalTrajectory", "toJson"],
     "getters": ["delta", "eta", "gamma"]
   },
@@ -3075,7 +3186,13 @@
   "models.liquidity.liquidityProfileRelativeSpreadVolatility": {
     "kind": "function"
   },
-  "models.liquidity.tradeParamsEffectiveReferencePrice": {
+  "models.liquidity.liquidityProfile": {
+    "kind": "function"
+  },
+  "models.liquidity.liquidityProfileMid": {
+    "kind": "function"
+  },
+  "models.liquidity.tradeParams": {
     "kind": "function"
   },
   "models.monteCarlo": {
@@ -3103,14 +3220,14 @@
     "constructor": true,
     "statics": [],
     "methods": ["free", "priceAsian", "priceWithLrmGreeks"],
-    "getters": ["antithetic", "numPaths", "seed", "useBrownianBridge", "useParallel", "useSobol"]
+    "getters": ["antithetic", "numPaths", "seed", "sobol", "useParallel"]
   },
   "models.monteCarlo.LsmcPricer": {
     "kind": "class",
     "constructor": true,
     "statics": [],
     "methods": ["free", "priceAmerican", "priceAmericanUnbiased"],
-    "getters": ["antithetic", "basis", "basisDegree", "numPaths", "seed", "useParallel"]
+    "getters": ["antithetic", "basisDegree", "numPaths", "seed", "trainingPaths", "useParallel"]
   },
   "models.monteCarlo.priceHeston": {
     "kind": "function"
@@ -3147,7 +3264,7 @@
     "constructor": true,
     "statics": ["fromJson"],
     "methods": ["extractFactors", "fit", "fitVar", "forecast", "free", "loadingMatrix", "toJson"],
-    "getters": ["factors", "lambda", "mu", "phi", "qCov", "tenors"]
+    "getters": ["factors", "intercept", "lambda", "longRunMean", "phi", "qCov", "tenors"]
   },
   "models.rates.dtsm.YieldPca": {
     "kind": "class",
@@ -3227,11 +3344,7 @@
       "SabrSmile",
       "calibrateLocalVol",
       "calibrateSvi",
-      "checkButterflyGrid",
-      "checkCalendarSpreadGrid",
-      "checkLocalVolDensityGrid",
       "checkSurface",
-      "checkSurfaceGrid",
       "convertAtmVolatility",
       "deltaToStrike",
       "getCubeExpirySliceVol",
@@ -3242,10 +3355,9 @@
       "getFxDeltaVol",
       "getSurfaceVol",
       "getSurfaceVolClamped",
-      "impliedVolBachelier",
-      "impliedVolBlack",
       "localVolFromImpliedVol",
       "localVolFromImpliedVolSmoothed",
+      "localVolSurfaceNew",
       "localVolValue",
       "materializeCubeExpirySlice",
       "materializeCubeTenorSlice",
@@ -3253,6 +3365,7 @@
       "strikeToDelta",
       "sviDurrlemanG",
       "sviImpliedVol",
+      "sviParamsNew",
       "sviTotalVariance"
     ]
   },
@@ -3296,7 +3409,7 @@
       "generateSmile",
       "impliedVol",
       "repairArbitrage",
-      "strikeFromDelta",
+      "strikeFromAtmDelta",
       "validateNoArbitrage"
     ],
     "getters": ["forward", "timeToExpiry"]
@@ -3331,16 +3444,16 @@
   "models.volatility.getFxDeltaVol": {
     "kind": "function"
   },
-  "models.volatility.impliedVolBachelier": {
-    "kind": "function"
-  },
-  "models.volatility.impliedVolBlack": {
-    "kind": "function"
-  },
   "models.volatility.localVolFromImpliedVol": {
     "kind": "function"
   },
   "models.volatility.localVolFromImpliedVolSmoothed": {
+    "kind": "function"
+  },
+  "models.volatility.localVolSurfaceNew": {
+    "kind": "function"
+  },
+  "models.volatility.sviParamsNew": {
     "kind": "function"
   },
   "models.volatility.localVolValue": {
@@ -3358,19 +3471,7 @@
   "models.volatility.sviDurrlemanG": {
     "kind": "function"
   },
-  "models.volatility.checkButterflyGrid": {
-    "kind": "function"
-  },
-  "models.volatility.checkCalendarSpreadGrid": {
-    "kind": "function"
-  },
-  "models.volatility.checkLocalVolDensityGrid": {
-    "kind": "function"
-  },
   "models.volatility.checkSurface": {
-    "kind": "function"
-  },
-  "models.volatility.checkSurfaceGrid": {
     "kind": "function"
   },
   "models.volatility.getSurfaceVol": {
@@ -3430,7 +3531,7 @@
   "models.bsGreeksIsValid": {
     "kind": "function"
   },
-  "models.bsImpliedVol": {
+  "models.impliedVol": {
     "kind": "function"
   },
   "models.black76Price": {
@@ -3448,7 +3549,7 @@
   "models.blackShiftedPrice": {
     "kind": "function"
   },
-  "models.blackShiftedVega": {
+  "models.blackShiftedGreeks": {
     "kind": "function"
   },
   "models.barrierOptionPrice": {
@@ -5032,7 +5133,10 @@
       "metricMetadata",
       "metricsForInstrument",
       "nativePvByPeriod",
+      "pikModeSplit",
+      "pikModeToggle",
       "pikScheduleModeAt",
+      "pikScheduleStepped",
       "poolAssetFixedRateBond",
       "poolAssetFloatingRateLoan",
       "poolReport",
@@ -9499,6 +9603,7 @@
     "statics": ["fromJson"],
     "methods": [
       "barrierCrossing",
+      "benchmarkPikSchedule",
       "calibration",
       "cashflowDfs",
       "dynamicRecovery",
@@ -9511,6 +9616,15 @@
       "toggleModel"
     ],
     "getters": []
+  },
+  "valuations.instruments.pikModeSplit": {
+    "kind": "function"
+  },
+  "valuations.instruments.pikModeToggle": {
+    "kind": "function"
+  },
+  "valuations.instruments.pikScheduleStepped": {
+    "kind": "function"
   },
   "valuations.instruments.pikScheduleModeAt": {
     "kind": "function"

@@ -4,7 +4,7 @@
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::Date;
-use finstack_quant_models::correlation::{Copula, CopulaSpec};
+use finstack_quant_models::correlation::CopulaSpec;
 use std::sync::{Arc, OnceLock};
 
 // Pricing Model Constants
@@ -68,8 +68,8 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 /// copulas selected through [`CopulaSpec`]. Recovery is the index (or
 /// per-issuer) recovery rate.
 ///
-/// The copula instance is constructed and validated at pricer creation and
-/// reused for the pricer's lifetime. Gaussian, RFL, and multi-factor expected
+/// Validate the family at construction and prepare each correlation once
+/// per factor integral. Gaussian, RFL, and two-factor Gaussian expected
 /// losses use adaptive integration over every conditioning factor with explicit
 /// tail and convergence budgets. Student-t compares two shared-scale quadratures and rejects unresolved prices.
 ///
@@ -80,7 +80,8 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 pub struct CdsTranchePricer {
     pub(super) copula_spec: CopulaSpec,
     pub(super) fixed_correlation: Option<f64>,
-    pub(super) copula: Arc<dyn Copula>,
+    #[cfg(test)]
+    pub(super) conditional_pd_calls: Option<Arc<std::sync::atomic::AtomicUsize>>,
     /// Lazily prepared 32- and 64-node positive chi-squared scale rules.
     pub(super) student_t_rules: Arc<OnceLock<Result<StudentTScaleRules>>>,
 }
@@ -113,17 +114,6 @@ pub(super) struct ElWdPoint {
     /// Cumulative expected senior-side recovery WRITEDOWN as a fraction of
     /// tranche notional. `el_fraction + wd_fraction ≤ 1`.
     pub(super) wd_fraction: f64,
-}
-
-/// Effective tranche structure after realized losses and recoveries.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct EffectiveStructure {
-    /// Attachment re-normalized to the surviving pool, in `[0, 1]`.
-    pub(super) eff_attach: f64,
-    /// Detachment re-normalized to the surviving pool, in `[0, 1]`.
-    pub(super) eff_detach: f64,
-    /// Surviving pool fraction `1 − defaulted_notional` (NOT `1 − loss`).
-    pub(super) pool_factor: f64,
 }
 
 /// Where to discount a projected tranche cashflow.

@@ -1,6 +1,7 @@
 {
   "$defs": {
     "MasterScaleGrade": {
+      "additionalProperties": false,
       "description": "A single grade in a master scale.",
       "properties": {
         "central_pd": {

@@ -37,9 +37,9 @@ class CreditExposure:
         Parameters
         ----------
         id : str
-            Stable obligor or position identifier retained in simulation output.
+            Unique nonempty UTF-8 identifier with no surrounding whitespace. The simulator uses it to select stable default and recovery streams.
         notional : float
-            Positive exposure-at-default amount in the portfolio loss currency.
+            Nonnegative exposure-at-default amount in the portfolio loss currency.
         default_probability : float
             Marginal default probability over the simulation horizon in ``[0, 1]``.
         lgd : float
@@ -47,11 +47,14 @@ class CreditExposure:
             model overrides it.
         factor_loadings : Sequence[float]
             Systematic-factor sensitivities aligned with the selected copula's
-            factor dimensions.
+            factor dimensions. The simulation requires the exact sum of the
+            squared binary64 loadings to be at most one.
 
-        Notes
-        -----
-        Construction does not raise; arguments are stored as supplied.
+        Raises
+        ------
+        ValueError
+            If any monetary amount, probability, loss fraction or loading is nonfinite.
+            The simulator checks economic ranges and dimensions.
         """
         ...
     @property
@@ -235,14 +238,21 @@ class PortfolioLossConfig:
             VaR and expected-shortfall confidence level in the open interval
             ``(0, 1)``.
         copula : CopulaSpec
-            Dependence model and factor configuration for correlated defaults.
+            Gaussian or Student-t dependence model for correlated defaults.
         recovery_factor_index : int or None, default None
             Zero-based coordinate of the unscaled common Gaussian vector. Required
             for stochastic recovery with nonzero systematic loading. Omit otherwise.
 
-        Notes
-        -----
-        Construction does not raise; arguments are stored as supplied.
+        Raises
+        ------
+        TypeError
+            If a path count, seed or recovery index is a Boolean or lacks the integer index protocol.
+        OverflowError
+            If a path count or recovery index exceeds the unsigned platform range,
+            or the seed is outside the unsigned 64-bit range.
+        ValueError
+            If confidence is nonfinite. The simulator checks the path budget,
+            confidence interval and compatibility with the portfolio.
         """
         ...
     @property
@@ -432,13 +442,16 @@ class PortfolioLossResult(_FactoryOnly):
         PortfolioLossResult
             Losses with the nearest-rank VaR at ``confidence`` and the expected
             shortfall over exactly the worst ``1 - confidence`` probability
-            mass (fractional weight on the boundary observation).
+            mass. The rank and boundary weight use the exact stored float.
+            At confidence 0.9, nine zeros and one loss of 100 give VaR and ES of 100.
 
         Raises
         ------
         ValueError
-            If ``losses`` is empty, a loss is non-finite or negative, or
+            If the sample is empty or exceeds ``MAX_PORTFOLIO_LOSS_PATHS``, a loss is non-finite or negative, or
             ``confidence`` is outside ``(0, 1)``.
+        RuntimeError
+            If allocation fails or a positive statistic cannot be represented.
 
         Examples
         --------
@@ -540,12 +553,13 @@ class PortfolioLossResult(_FactoryOnly):
         """
         Compute tranche loss statistics over this simulated loss distribution.
 
-        Each path's pool loss fraction ``L = loss / pool_notional`` maps through
-        the standard tranche loss function
-        ``clamp(L - attachment, 0, detachment - attachment) / (detachment - attachment)``,
-        where the boundaries in the formula are fractions. The resulting
-        distribution is aggregated at this result's own
-        :attr:`confidence`.
+        For a 0–3% equity tranche, pass ``0.0, 3.0``. The result reports
+        ``attachment=0.0`` and ``detachment=0.03``. Each path's loss is
+        compared with the exact boundary amounts
+        ``pool_notional * attach_pct / 100`` and
+        ``pool_notional * detach_pct / 100`` before rounding. Losses strictly
+        above the lower boundary breach the tranche. Losses at or above
+        the upper boundary fully write it down.
 
         Parameters
         ----------
@@ -570,7 +584,11 @@ class PortfolioLossResult(_FactoryOnly):
         ------
         ValueError
             If a boundary lies outside ``[0, 100]``, ``attach_pct >= detach_pct``,
-            or ``pool_notional`` is not finite and strictly positive.
+            the boundaries collapse as fractions, the pool is nonpositive or
+            nonfinite, or a loss exceeds the pool amount.
+        RuntimeError
+            If a required nonzero output is unrepresentable or the sorting
+            workspace cannot be allocated.
         """
         ...
 
@@ -916,12 +934,12 @@ class TrancheLossStatistics(_FactoryOnly):
     @property
     def prob_attachment_breached(self) -> float:
         """
-        Share of paths whose pool loss fraction strictly exceeds the attachment.
+        Measure the frequency of a loss above the exact attachment amount.
 
         Returns
         -------
         float
-            Share of paths whose pool loss fraction strictly exceeds the attachment.
+            Share of paths whose pool loss strictly exceeds the attachment amount.
 
         Notes
         -----
@@ -932,12 +950,12 @@ class TrancheLossStatistics(_FactoryOnly):
     @property
     def prob_full_writedown(self) -> float:
         """
-        Share of paths whose pool loss fraction reaches or exceeds the detachment.
+        Measure the frequency of a loss reaching the exact detachment amount.
 
         Returns
         -------
         float
-            Share of paths whose pool loss fraction reaches or exceeds the detachment.
+            Share of paths whose pool loss reaches or exceeds the detachment amount.
 
         Notes
         -----
@@ -1356,13 +1374,17 @@ def simulate_portfolio_loss(
     Losses are positive amounts. VaR is the nearest-rank empirical quantile at
     ``config.confidence``; expected shortfall averages exactly the worst
     ``1 - config.confidence`` probability mass, with fractional boundary weight.
-    When supplied, the recovery model determines each defaulted name's loss severity.
+    Each path uses separate Philox streams for mixing, factor coordinates,
+    and each literal exposure ID's default and recovery draws. Reordering rows,
+    inserting a zero exposure or changing severity preserves the default draws.
+    Recovery severity uses the complementary sigmoid before rounding recovery.
 
     Parameters
     ----------
     exposures : Sequence[CreditExposure] or pandas.DataFrame or polars.DataFrame or Any
         Obligors to simulate, each with exposure, marginal PD, LGD, and factor
-        loadings compatible with ``config.copula``. A pandas/Polars DataFrame
+        loadings compatible with ``config.copula``. The exact sum of squared
+        binary64 loadings per name must be at most one. A pandas/Polars DataFrame
         or Arrow table's columns are the ``CreditExposure`` field names:
         ``id``, ``notional``, ``default_probability``, ``lgd`` and
         ``factor_loadings`` (a list per name).
@@ -1387,12 +1409,14 @@ def simulate_portfolio_loss(
     ValueError
         If a DataFrame record does not match ``CreditExposure``; the path count or
         confidence level is invalid; the copula is not a
-        supported Gaussian, two-factor Gaussian, or Student-t model; exposure identifiers are blank
+        supported Gaussian or Student-t model; exposure identifiers are blank, padded,
         or duplicated; notionals, probabilities, LGDs, or factor loadings are
         non-finite or outside their supported ranges; factor-loading dimensions
         differ or a loading norm exceeds one; the recovery factor index is
         missing, extraneous, or outside a nonempty pool's factor vector; or simulation cannot produce
-        finite loss statistics.
+        finite loss amounts.
+    RuntimeError
+        If allocation or statistical aggregation fails.
 
     Examples
     --------

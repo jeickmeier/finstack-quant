@@ -157,6 +157,10 @@ impl CheyetteRoughEuler {
 }
 
 impl Discretization<CheyetteRoughVolProcess> for CheyetteRoughEuler {
+    fn coupled_noise_slots(&self) -> Option<(usize, usize)> {
+        Some((1, 2))
+    }
+
     fn prepare(&mut self, process: &CheyetteRoughVolProcess, time_grid: &TimeGrid) {
         let num_steps = time_grid.num_steps();
         if num_steps == 0 {

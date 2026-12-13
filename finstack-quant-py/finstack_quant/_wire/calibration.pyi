@@ -77,6 +77,7 @@ from finstack_quant._wire._common import (
     MarketDataTarget as MarketDataTarget,
     MarketScalar as MarketScalar,
     NelsonSiegelModel as NelsonSiegelModel,
+    OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     OvernightProjection as OvernightProjection,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
@@ -345,11 +346,12 @@ class CalibrationStepBaseCorrelation(TypedDict):
     """
     Day count convention for synthetic tranche premium accrual.
     """
-    detachment_points: NotRequired[list[float]]
+    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
     """
-    Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-    for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-    every quote must match one point and every point must be quoted.
+    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+    every quote must match one point and every point must be quoted. Distinct
+    fractions must also resolve to distinct percentage-point curve knots.
     """
     discount_curve_id: Id
     """
@@ -374,10 +376,8 @@ class CalibrationStepBaseCorrelation(TypedDict):
     """
     notional: NotRequired[float]
     """
-    Notional used to price synthetic tranches during calibration.
-
-    Calibration can be expressed in upfront % terms, so this is typically left
-    as unit-notional unless you have a specific reason to change it.
+    Positive original pool notional in the pool currency, defaulting to one.
+    Each tranche receives the pool amount times its exact fractional width.
     """
     series: int
     """
@@ -962,40 +962,40 @@ class MarketDatumFxVolSurface(TypedDict):
 
     atm_vols: list[float]
     """
-    ATM delta-neutral straddle vols per expiry.
+    Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
     """
     bf_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta arithmetic smile butterfly per expiry.
+    Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
     """
     bf_25d: list[float]
     """
-    25-delta arithmetic smile butterfly per expiry.
+    25-delta arithmetic smile butterflies per expiry (decimal).
     """
     expiries: list[float]
     """
-    Expiry times in years.
+    Strictly increasing positive expiry times in years.
     """
     expiry_clock: NotRequired[VolatilityClock | None]
     """
-    Optional volatility clock translating calendar expiry dates to `expiries`.
+    Optional volatility clock translating calendar expiry dates into numeric expiry times.
     """
     id: Id
     """
-    Surface identifier.
+    Unique non-empty surface identifier.
     """
     kind: Literal["fx_vol_surface"]
     pair: CurrencyPair
     """
-    Currency pair (`base/quote`) matching quoted FX forward orientation.
+    Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
     """
     rr_10d: NotRequired[list[float] | None]
     """
-    Optional 10-delta risk reversal per expiry.
+    Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
     """
     rr_25d: list[float]
     """
-    25-delta risk reversal per expiry.
+    25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
     """
 
 class MarketDatumVolCube(TypedDict):
@@ -2157,11 +2157,12 @@ class StepParamsBaseCorrelation(TypedDict):
     """
     Day count convention for synthetic tranche premium accrual.
     """
-    detachment_points: NotRequired[list[float]]
+    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
     """
-    Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`
-    for 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,
-    every quote must match one point and every point must be quoted.
+    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+    every quote must match one point and every point must be quoted. Distinct
+    fractions must also resolve to distinct percentage-point curve knots.
     """
     discount_curve_id: Id
     """
@@ -2186,10 +2187,8 @@ class StepParamsBaseCorrelation(TypedDict):
     """
     notional: NotRequired[float]
     """
-    Notional used to price synthetic tranches during calibration.
-
-    Calibration can be expressed in upfront % terms, so this is typically left
-    as unit-notional unless you have a specific reason to change it.
+    Positive original pool notional in the pool currency, defaulting to one.
+    Each tranche receives the pool amount times its exact fractional width.
     """
     series: int
     """
@@ -3454,7 +3453,7 @@ class CdsQuoteCdsUpfront(TypedDict):
     """
     Whether the fraction is a clean quote or actual buyer cash at settlement.
     """
-    upfront_pct: float
+    upfront_fraction: float
     """
     Signed upfront fraction of notional (0.01 is 1%).
     """
@@ -3471,7 +3470,7 @@ class CdsTrancheQuoteDict(TypedDict):
 
     attachment: float
     """
-    Attachment point (decimal, e.g. 0.03).
+    Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
     """
     convention: CdsConventionKey
     """
@@ -3487,7 +3486,8 @@ class CdsTrancheQuoteDict(TypedDict):
     """
     detachment: float
     """
-    Detachment point (decimal, e.g. 0.07).
+    Original-pool detachment as a decimal fraction above attachment and at most 1,
+    e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
     """
     fit_tolerance: float
     """
@@ -3521,7 +3521,7 @@ class CdsTrancheQuoteDict(TypedDict):
     """
     Whether the signed upfront is clean or actual buyer settlement cash.
     """
-    upfront_pct: float
+    upfront_fraction: float
     """
     Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
     """
@@ -3559,7 +3559,7 @@ class CdsUpfrontParams(TypedDict):
     """
     Whether the amount is a clean quote or actual cash at settlement.
     """
-    upfront_pct: float
+    upfront_fraction: float
     """
     Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
     """
@@ -4078,7 +4078,7 @@ class MarketDatumCdsUpfront(TypedDict):
     """
     Whether the fraction is a clean quote or actual buyer cash at settlement.
     """
-    upfront_pct: float
+    upfront_fraction: float
     """
     Signed upfront fraction of notional (0.01 is 1%).
     """
@@ -4090,7 +4090,7 @@ class MarketDatumCdsTrancheQuote(TypedDict):
 
     attachment: float
     """
-    Attachment point (decimal, e.g. 0.03).
+    Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
     """
     convention: CdsConventionKey
     """
@@ -4106,7 +4106,8 @@ class MarketDatumCdsTrancheQuote(TypedDict):
     """
     detachment: float
     """
-    Detachment point (decimal, e.g. 0.07).
+    Original-pool detachment as a decimal fraction above attachment and at most 1,
+    e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
     """
     fit_tolerance: float
     """
@@ -4141,7 +4142,7 @@ class MarketDatumCdsTrancheQuote(TypedDict):
     """
     Whether the signed upfront is clean or actual buyer settlement cash.
     """
-    upfront_pct: float
+    upfront_fraction: float
     """
     Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
     """
@@ -4320,7 +4321,7 @@ MarketQuoteCdsUpfront = TypedDict(
         "recovery_rate": float,
         "type": Literal["cds_upfront"],
         "upfront_basis": CdsUpfrontBasis,
-        "upfront_pct": float,
+        "upfront_fraction": float,
     },
 )
 
@@ -4341,7 +4342,7 @@ MarketQuoteCdsTranche = TypedDict(
         "series": int,
         "settlement_date": DateWire,
         "upfront_basis": CdsUpfrontBasis,
-        "upfront_pct": float,
+        "upfront_fraction": float,
     },
 )
 
@@ -5031,6 +5032,7 @@ __all__ = [
     "MarketScalar",
     "NelsonSiegelModel",
     "NsVariant",
+    "OpenUnitIntervalF64Wire",
     "OvernightProjection",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",

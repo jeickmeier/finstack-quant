@@ -11,10 +11,8 @@ use crate::{Error, Result};
 /// JSON Schema dialect used by generated Finstack contracts.
 pub const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 
-/// Runtime serde contract that may own a generated JSON Schema artifact.
-///
-/// Requiring all three traits prevents schema-only shadow roots from entering
-/// a registry: every root must be serializable, deserializable, and derivable.
+/// Bidirectional contract for inputs and reusable schema components.
+/// Computed outputs require only serialization and a derived schema.
 pub trait SerdeSchema: Serialize + DeserializeOwned + JsonSchema {}
 
 impl<T> SerdeSchema for T where T: Serialize + DeserializeOwned + JsonSchema {}
@@ -94,7 +92,7 @@ pub const COMMON_SCHEMA_DEFINITIONS: &[ExternalSchemaDefinition] = &[
 ///
 /// Returns [`Error::Internal`] if schemars output cannot be serialized as a
 /// JSON object.
-pub(super) fn generated_schema<T: SerdeSchema>(
+pub(super) fn generated_schema<T: Serialize + JsonSchema>(
     schema_base: &str,
     filename: &str,
     title: &str,
@@ -195,13 +193,35 @@ impl SchemaArtifact {
         description: &'static str,
     ) -> Self {
         Self {
+            kind: SchemaKind::Component,
+            generator: generate_artifact::<T>,
+            ..Self::output::<T>(relative_path, id, title, description)
+        }
+    }
+
+    /// Register an emitted document without exposing a restore path for derived results.
+    ///
+    /// # Arguments
+    ///
+    /// * `relative_path` - Destination path relative to the owning crate.
+    /// * `id` - Canonical absolute JSON Schema identifier.
+    /// * `title` - Stable human-readable schema title.
+    /// * `description` - Stable description of the emitted data.
+    #[must_use]
+    pub const fn output<T: Serialize + JsonSchema>(
+        relative_path: &'static str,
+        id: &'static str,
+        title: &'static str,
+        description: &'static str,
+    ) -> Self {
+        Self {
             relative_path,
             id,
             title,
             description,
             summary: "",
-            kind: SchemaKind::Component,
-            generator: generate_artifact::<T>,
+            kind: SchemaKind::Output,
+            generator: generate_output::<T>,
             type_name: <T as JsonSchema>::schema_name,
             examples: empty_examples,
             packager: no_op_packager,
@@ -210,8 +230,8 @@ impl SchemaArtifact {
 
     /// Declare this artifact a root document callers author or read.
     ///
-    /// Registration defaults to [`SchemaKind::Component`], so only roots need
-    /// to say so.
+    /// Bidirectional registration defaults to [`SchemaKind::Component`].
+    /// An output-only registration cannot generate input or component schemas.
     ///
     /// # Arguments
     ///
@@ -450,7 +470,22 @@ pub(super) fn collapse_single_branch_unions(value: &mut Value) {
     });
 }
 
-pub(super) fn generate_artifact<T: SerdeSchema>(artifact: &SchemaArtifact) -> Result<Value> {
+// The public kind is metadata. Reassigning it cannot supply the missing
+// Deserialize bound of an input or a component registration.
+fn generate_output<T: Serialize + JsonSchema>(artifact: &SchemaArtifact) -> Result<Value> {
+    if artifact.kind != SchemaKind::Output {
+        return Err(Error::Internal(format!(
+            "output-only schema {} cannot be registered as {}",
+            artifact.id,
+            artifact.kind.as_str()
+        )));
+    }
+    generate_artifact::<T>(artifact)
+}
+
+pub(super) fn generate_artifact<T: Serialize + JsonSchema>(
+    artifact: &SchemaArtifact,
+) -> Result<Value> {
     let (schema_base, filename) = artifact.id.rsplit_once('/').ok_or_else(|| {
         Error::Internal(format!(
             "schema id must contain a filename: {}",

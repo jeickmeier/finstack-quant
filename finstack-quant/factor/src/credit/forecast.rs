@@ -1,339 +1,102 @@
-//! Credit factor covariance and idiosyncratic-volatility forecasts.
-//!
-//! Sample and EWMA variance models are supported. `OneStep` maps to the
-//! calibrated annualized variance unchanged (both models have a flat variance
-//! term structure, so this is also the long-run variance);
-//! `NSteps(n)` means `n` annualized model periods and multiplies variance by
-//! `n`; fractional calendar horizons use `Years(y)` or parser input
-//! `{"n_steps": N, "periods_per_year": P}`. `VolHorizon::Custom` is
-//! not exposed, so PyO3 / WASM bindings do not need to serialize arbitrary
-//! scaling callables.
-//!
-//! # Reuse
-//!
-//! - Σ(t, h) is the calibrated [`CreditFactorModel::config`] covariance
-//!   multiplied by the horizon in years, preserving its ridge or shrinkage estimator.
-//! - Per-issuer idiosyncratic vol is sourced from
-//!   [`super::hierarchy::VolState::idiosyncratic`].
-//! - The factor universe is taken straight from
-//!   [`CreditFactorModel`]`.config.factors` in canonical order.
+//! Flat variance forecasts for the calibrated annual covariance and issuer residuals.
 
-use crate::credit::hierarchy::{CreditFactorModel, VolModel};
-use crate::{FactorCovarianceMatrix, FactorModelConfig, RiskMeasure};
+use crate::credit::hierarchy::CreditFactorModel;
+use crate::{FactorCovarianceMatrix, FactorModelConfig, MatchingConfig, RiskMeasure};
 use finstack_quant_core::types::IssuerId;
+use finstack_quant_core::validation::validate_f64_non_negative;
 use finstack_quant_core::{Error, Result};
 
-/// Forecast horizon used to scale a calibrated `Sample` or `Ewma` vol estimate.
-///
-/// Supports annualized period counts and explicit fractional-year
-/// horizons. The `Custom` variant from the design spec is not
-/// exposed, so PyO3 / WASM bindings do not need to serialize arbitrary
-/// scaling callables.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum VolHorizon {
-    /// One-period horizon. Returns the calibrated annualized variance
-    /// unchanged; for the sample and EWMA (martingale) variance models this
-    /// is also the long-run variance.
-    OneStep,
-    /// `n` annualized model periods. Variance scales linearly with `n`; vol
-    /// therefore scales as `sqrt(n)` after the variance → vol conversion.
-    /// `n = 0` returns zero variance.
-    NSteps(usize),
-    /// Fractional-year horizon. For example, 10 trading days from annualized
-    /// variances should use `Years(10.0 / 252.0)` rather than `NSteps(10)`.
-    Years(f64),
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct YearsHorizonSpec {
-    years: f64,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NStepsHorizonSpec {
-    n_steps: u64,
-    #[serde(default)]
-    periods_per_year: Option<f64>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum HorizonObjectSpec {
-    Years(YearsHorizonSpec),
-    NSteps(NStepsHorizonSpec),
-}
-
-impl VolHorizon {
-    /// Parse a horizon descriptor string into a [`VolHorizon`].
-    ///
-    /// Shared by the PyO3 and WASM binding crates so the accepted vocabulary
-    /// stays in lockstep.
-    ///
-    /// Accepted forms (leading/trailing whitespace is trimmed):
-    /// - `"one_step"` → [`VolHorizon::OneStep`]
-    /// - a JSON object string `'{"n_steps": N}'` → [`VolHorizon::NSteps`]
-    /// - a JSON object string `'{"years": Y}'` → [`VolHorizon::Years`]
-    /// - a JSON object string `'{"n_steps": N, "periods_per_year": P}'`
-    ///   → [`VolHorizon::Years`] with `Y = N / P` (MO-20)
-    ///
-    /// # Arguments
-    ///
-    /// * `s` - Horizon keyword or JSON descriptor. `N` counts non-negative whole
-    ///   periods; `Y` is a finite non-negative year fraction; `P` is the finite,
-    ///   positive number of observation periods per year used to convert `N`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for an unrecognized descriptor, unknown or
-    /// conflicting JSON fields, or an invalid year fraction, period count, or
-    /// periods-per-year value.
-    pub fn parse(s: &str) -> Result<VolHorizon> {
-        match s.trim() {
-            "one_step" => Ok(VolHorizon::OneStep),
-            other => {
-                let spec: HorizonObjectSpec = serde_json::from_str(other).map_err(|_| {
-                    Error::Validation(format!(
-                        "invalid horizon {other:?}: expected \"one_step\", {{\"years\": Y}}, or \
-                         {{\"n_steps\": N}}"
-                    ))
-                })?;
-                match spec {
-                    HorizonObjectSpec::Years(YearsHorizonSpec { years }) => Self::years(years),
-                    HorizonObjectSpec::NSteps(NStepsHorizonSpec {
-                        n_steps,
-                        periods_per_year: Some(periods_per_year),
-                    }) => {
-                        if !(periods_per_year.is_finite() && periods_per_year > 0.0) {
-                            return Err(Error::Validation(format!(
-                                "invalid horizon object {other:?}: periods_per_year must be \
-                                 finite and positive"
-                            )));
-                        }
-                        #[allow(clippy::cast_precision_loss)]
-                        let years = n_steps as f64 / periods_per_year;
-                        Self::years(years)
-                    }
-                    HorizonObjectSpec::NSteps(NStepsHorizonSpec {
-                        n_steps,
-                        periods_per_year: None,
-                    }) => {
-                        let steps = usize::try_from(n_steps).map_err(|_| {
-                            Error::Validation(format!(
-                                "invalid horizon object {other:?}: n_steps {n_steps} exceeds \
-                                 usize::MAX"
-                            ))
-                        })?;
-                        Ok(VolHorizon::NSteps(steps))
-                    }
-                }
-            }
-        }
-    }
-
-    /// Build a fractional-year horizon, rejecting values a forecast cannot
-    /// scale by.
-    ///
-    /// # Arguments
-    ///
-    /// * `years` - Horizon length in years (for example `10.0 / 252.0` for
-    ///   ten trading days); must be finite and non-negative.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `years` is NaN, infinite or negative.
-    pub fn years(years: f64) -> Result<VolHorizon> {
-        if years.is_finite() && years >= 0.0 {
-            Ok(VolHorizon::Years(years))
-        } else {
-            Err(Error::Validation(
-                "years must be finite and non-negative".to_owned(),
-            ))
-        }
-    }
-
-    /// Canonical descriptor string of this horizon: the inverse of `parse`.
-    ///
-    /// `"one_step"`, `{"n_steps": N}` or `{"years": Y}`.
-    #[must_use]
-    pub fn descriptor(self) -> String {
-        match self {
-            Self::OneStep => "one_step".to_owned(),
-            Self::NSteps(n) => format!("{{\"n_steps\": {n}}}"),
-            Self::Years(years) => format!("{{\"years\": {years}}}"),
-        }
-    }
-
-    /// Variant label: `"one_step"`, `"n_steps"` or `"years"`.
-    #[must_use]
-    pub fn kind(self) -> &'static str {
-        match self {
-            Self::OneStep => "one_step",
-            Self::NSteps(_) => "n_steps",
-            Self::Years(_) => "years",
-        }
-    }
-
-    /// Validated multiplier for annualized variances and covariances.
-    fn variance_scale(self) -> finstack_quant_core::Result<f64> {
-        let scale = match self {
-            Self::OneStep => 1.0,
-            // `n as f64` is exact for the small `n` we expect here. Casting
-            // is intentional and lossless within usize values that fit in
-            // f64 mantissa precision (53 bits ≈ 9e15).
-            #[allow(clippy::cast_precision_loss)]
-            Self::NSteps(n) => n as f64,
-            Self::Years(years) => years,
-        };
-        if !scale.is_finite() || scale < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Forecast horizon must be finite and non-negative".into(),
-            ));
-        }
-        Ok(scale)
-    }
-}
-
-/// Vol-forecast view over a calibrated [`CreditFactorModel`].
-///
-/// The forecaster is a thin borrow over the model — it does no allocation
-/// beyond what the requested horizon demands and does not mutate the
-/// underlying artifact.
+/// Borrow a calibrated credit factor model for forecasts in fractional years.
 pub struct FactorCovarianceForecast<'a> {
     model: &'a CreditFactorModel,
 }
 
 impl<'a> FactorCovarianceForecast<'a> {
-    /// Wrap a calibrated credit factor model for vol forecasting.
+    /// Wrap a calibrated credit factor model for volatility forecasting.
     ///
     /// # Arguments
     ///
-    /// * `model` - Calibrated artifact whose systematic covariance estimator
-    ///   and issuer variance estimates are preserved when scaling horizons.
+    /// * `model` - Annual calibration whose covariance estimator and issuer
+    ///   variance estimates are preserved when scaling horizons.
     #[must_use]
     pub fn new(model: &'a CreditFactorModel) -> Self {
         Self { model }
     }
 
-    /// Scale the calibrated factor covariance matrix to the requested horizon.
-    ///
-    /// Sample and EWMA forecasts have flat variance term structures. Every
-    /// calibrated covariance entry is multiplied by the horizon in years,
-    /// preserving ridge regularization and Ledoit-Wolf shrinkage. `OneStep`
-    /// returns the calibrated annualized covariance unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when:
-    /// - the calibrated covariance axes do not match `config.factors`,
-    /// - the horizon is negative or non-finite,
-    /// - the resulting matrix fails PSD validation in
-    ///   [`FactorCovarianceMatrix::new`].
+    /// Scale the calibrated covariance, retaining ridge and shrinkage adjustments.
+    /// Sample and EWMA forecasts both use a flat variance rate.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Non-negative variance horizon; `Years(y)` uses calendar
-    ///   years and `NSteps(n)` uses whole annualized periods, not panel observations.
-    pub fn covariance_at(
-        &self,
-        horizon: VolHorizon,
-    ) -> finstack_quant_core::Result<FactorCovarianceMatrix> {
-        let factor_ids: Vec<_> = self
-            .model
-            .config
-            .factors
-            .iter()
-            .map(|f| f.id.clone())
-            .collect();
-        let scale = horizon.variance_scale()?;
+    /// * `years` - Finite nonnegative year fraction. Ten business days on a
+    ///   252-day basis uses `10.0 / 252.0`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid horizons, nonannual calibration, mismatched factor axes
+    /// and invalid or nonfinite scaled covariance.
+    pub fn covariance_at(&self, years: f64) -> Result<FactorCovarianceMatrix> {
+        validate_f64_non_negative(years, "forecast years")?;
+        self.model.validate()?;
         let covariance = &self.model.config.covariance;
-        if covariance.factor_ids() != factor_ids.as_slice() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FactorCovarianceForecast: calibrated covariance factor axes do not match \
-                     config.factors (got {} covariance ids, {} config factors)",
-                covariance.n_factors(),
-                factor_ids.len()
-            )));
-        }
-        let data = covariance
-            .as_slice()
-            .iter()
-            .map(|entry| entry * scale)
-            .collect();
-        FactorCovarianceMatrix::new(factor_ids, data)
+        let data = covariance.as_slice().iter().map(|v| v * years).collect();
+        FactorCovarianceMatrix::new(covariance.factor_ids().to_vec(), data)
     }
 
-    /// Idiosyncratic vol (std dev) for a specific issuer at the requested
-    /// horizon.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when the issuer is not present in
-    /// `VolState::idiosyncratic`, the horizon is negative or non-finite, or the
-    /// scaled variance is negative or non-finite.
+    /// Return the issuer's residual spread standard deviation in basis points.
     ///
     /// # Arguments
     ///
-    /// * `issuer_id` - Calibrated issuer identifier to look up; missing issuers
-    ///   return a validation error rather than zero risk.
-    /// * `horizon` - Non-negative horizon scaling annualized bp-squared
-    ///   variance; the returned standard deviation is in spread basis points.
-    pub fn idiosyncratic_vol(
-        &self,
-        issuer_id: &IssuerId,
-        horizon: VolHorizon,
-    ) -> finstack_quant_core::Result<f64> {
-        let model = self
-            .model
-            .vol_state
-            .idiosyncratic
-            .get(issuer_id)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "FactorCovarianceForecast: no idiosyncratic vol model for issuer {}",
-                    issuer_id.as_str()
-                ))
-            })?;
-        let scale = horizon.variance_scale()?;
-        let variance = match model {
-            // Both Sample and Ewma use the same horizon scaling
-            // (see covariance_at for rationale).
-            VolModel::Sample { variance } | VolModel::Ewma { variance } => scale * variance,
-        };
-        if !variance.is_finite() || variance < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FactorCovarianceForecast: invalid idiosyncratic variance {variance} for \
-                     issuer {}",
-                issuer_id.as_str()
+    /// * `issuer_id` - Issuer with a calibrated annual residual variance in bp².
+    /// * `years` - Finite nonnegative year fraction applied to variance before
+    ///   taking its square root.
+    ///
+    /// # Errors
+    ///
+    /// Rejects missing issuer state, invalid horizons and invalid annual or
+    /// scaled variances, including malformed issuer state at zero years.
+    pub fn idiosyncratic_vol(&self, issuer_id: &IssuerId, years: f64) -> Result<f64> {
+        validate_f64_non_negative(years, "forecast years")?;
+        self.model.validate_annual_basis()?;
+        let variance = self.model.annual_issuer_variance(issuer_id)? * years;
+        if !variance.is_finite() {
+            return Err(Error::Validation(format!(
+                "invalid idiosyncratic variance {variance} for issuer {issuer_id}"
             )));
         }
         Ok(variance.sqrt())
     }
 
-    /// Build a factor-model config using `Σ(t, h)` at the given
-    /// horizon and requested risk measure.
+    /// Build a validated portfolio configuration for the requested horizon.
+    ///
+    /// Systematic covariance is already scaled. Matching rows retain annual
+    /// issuer volatilities and carry the horizon for portfolio residual risk.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Non-negative covariance horizon. `Years(y)` scales the
-    ///   annualized covariance by `y`; `NSteps(n)` represents `n` whole years.
-    /// * `risk_measure` - Variance, volatility, VaR, or expected-shortfall
-    ///   measure to store in the returned configuration. The measure is applied
-    ///   by downstream decomposition and does not change covariance scaling.
+    /// * `years` - Finite nonnegative year fraction for both variance components.
+    /// * `risk_measure` - Measure applied after combining the two components.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when [`Self::covariance_at`] fails.
+    /// Rejects an invalid calibration or risk measure, missing or inconsistent
+    /// issuer state, or a horizon that cannot produce finite variances.
     pub fn factor_model_at(
         &self,
-        horizon: VolHorizon,
+        years: f64,
         risk_measure: RiskMeasure,
-    ) -> finstack_quant_core::Result<FactorModelConfig> {
-        let covariance = self.covariance_at(horizon)?;
+    ) -> Result<FactorModelConfig> {
+        let covariance = self.covariance_at(years)?;
         let mut config = self.model.config.clone();
+        let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
+            return Err(Error::Validation(
+                "credit forecast requires a calibrated credit hierarchy".into(),
+            ));
+        };
+        credit.horizon_years = years;
         config.covariance = covariance;
         config.risk_measure = risk_measure;
+        config.validate()?;
         Ok(config)
     }
 }
@@ -444,12 +207,8 @@ mod tests {
     fn covariance_forecast_is_psd_and_scales_by_horizon() {
         let model = fixture_model();
         let forecast = FactorCovarianceForecast::new(&model);
-        let one = forecast
-            .covariance_at(VolHorizon::OneStep)
-            .expect("one-step covariance");
-        let four = forecast
-            .covariance_at(VolHorizon::NSteps(4))
-            .expect("four-step covariance");
+        let one = forecast.covariance_at(1.0).expect("annual covariance");
+        let four = forecast.covariance_at(4.0).expect("four-year covariance");
 
         for (actual, expected) in one.as_slice().iter().zip([0.04, 0.02, 0.02, 0.04]) {
             assert!((actual - expected).abs() < 1e-12);
@@ -514,13 +273,9 @@ mod tests {
             })?;
             let forecast = FactorCovarianceForecast::new(&model);
             assert!((model.config.covariance.variance_at(0) - expected).abs() < 1e-10);
-            for (horizon, scale) in [
-                (VolHorizon::OneStep, 1.0),
-                (VolHorizon::Years(0.25), 0.25),
-                (VolHorizon::NSteps(2), 2.0),
-            ] {
+            for years in [0.0, 0.25, 1.0, 2.0] {
                 assert!(
-                    (forecast.covariance_at(horizon)?.variance_at(0) - scale * expected).abs()
+                    (forecast.covariance_at(years)?.variance_at(0) - years * expected).abs()
                         < 1e-10
                 );
             }
@@ -539,29 +294,44 @@ mod tests {
         for years in [-1.0, f64::NAN, f64::INFINITY] {
             assert!(
                 FactorCovarianceForecast::new(&model)
-                    .covariance_at(VolHorizon::Years(years))
+                    .covariance_at(years)
                     .is_err()
             );
         }
     }
 
+    fn issuer_fixture(vol: f64) -> (CreditFactorModel, IssuerId) {
+        let mut model: CreditFactorModel = serde_json::from_str(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let MatchingConfig::CreditHierarchical(credit) = &mut model.config.matching else {
+            unreachable!("canonical credit config")
+        };
+        let issuer = model.issuer_betas[0].issuer_id.clone();
+        model.issuer_betas[0].adder_vol_annualized = vol;
+        credit.issuer_betas[0].adder_vol_annualized = vol;
+        model.vol_state.idiosyncratic.insert(
+            issuer.clone(),
+            VolModel::Sample {
+                variance: vol.powi(2),
+            },
+        );
+        (model, issuer)
+    }
+
     #[test]
     fn idiosyncratic_forecast_uses_issuer_state() {
-        let mut model = fixture_model();
-        let issuer = IssuerId::new("ACME");
-        model
-            .vol_state
-            .idiosyncratic
-            .insert(issuer.clone(), VolModel::Sample { variance: 0.09 });
+        let (model, issuer) = issuer_fixture(0.3);
         let forecast = FactorCovarianceForecast::new(&model);
 
         let vol = forecast
-            .idiosyncratic_vol(&issuer, VolHorizon::NSteps(4))
+            .idiosyncratic_vol(&issuer, 4.0)
             .expect("issuer forecast");
         assert!((vol - 0.6).abs() < 1e-12);
         assert!(
             forecast
-                .idiosyncratic_vol(&IssuerId::new("MISSING"), VolHorizon::OneStep)
+                .idiosyncratic_vol(&IssuerId::new("MISSING"), 1.0)
                 .is_err()
         );
     }
@@ -570,30 +340,138 @@ mod tests {
     /// is an error, so hosts need no output check of their own.
     #[test]
     fn idiosyncratic_forecast_rejects_overflowing_horizon() {
-        let mut model = fixture_model();
-        let issuer = IssuerId::new("ACME");
-        model
-            .vol_state
-            .idiosyncratic
-            .insert(issuer.clone(), VolModel::Sample { variance: 1e308 });
+        let (model, issuer) = issuer_fixture(1e154);
         let forecast = FactorCovarianceForecast::new(&model);
         let error = forecast
-            .idiosyncratic_vol(&issuer, VolHorizon::NSteps(10))
+            .idiosyncratic_vol(&issuer, 10.0)
             .expect_err("1e308 * 10 overflows to inf");
         assert!(error.to_string().contains("invalid idiosyncratic variance"));
     }
 
     #[test]
-    fn horizon_parser_accepts_fractional_years_and_rejects_invalid_input() {
-        assert_eq!(
-            VolHorizon::parse(r#"{"n_steps": 10, "periods_per_year": 252}"#)
-                .expect("valid fractional horizon"),
-            VolHorizon::Years(10.0 / 252.0)
+    fn inconsistent_issuer_state_is_rejected_on_restore_and_forecast() {
+        let mut model: CreditFactorModel = serde_json::from_str(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let issuer = model.issuer_betas[0].issuer_id.clone();
+        model.vol_state.idiosyncratic.insert(
+            issuer.clone(),
+            VolModel::Sample {
+                variance: 999_999.0,
+            },
         );
-        assert!(VolHorizon::parse(r#"{"years": -0.1}"#).is_err());
-        assert!(VolHorizon::parse(r#"{"years": 1.0, "n_steps": 5}"#).is_err());
-        assert!(VolHorizon::parse(r#"{"n_steps": 5, "periods_per_year": "abc"}"#).is_err());
-        assert!(VolHorizon::parse(r#"{"years": 1.0, "extra": 1}"#).is_err());
-        assert!(VolHorizon::parse("unknown").is_err());
+        let bad_json = serde_json::to_string(&model).unwrap();
+        assert!(CreditFactorModel::from_json(&bad_json).is_err());
+        assert!(serde_json::from_str::<CreditFactorModel>(&bad_json).is_err());
+        let forecast = FactorCovarianceForecast::new(&model);
+        assert!(forecast.idiosyncratic_vol(&issuer, 1.0).is_err());
+        assert!(
+            forecast
+                .factor_model_at(1.0, RiskMeasure::Variance)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn annual_source_is_required_for_both_forecasts_and_restoration() {
+        let mut model: CreditFactorModel = serde_json::from_str(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let MatchingConfig::CreditHierarchical(credit) = &mut model.config.matching else {
+            unreachable!("canonical credit config")
+        };
+        credit.horizon_years = 0.25;
+        let issuer = &model.issuer_betas[0].issuer_id;
+        let forecast = FactorCovarianceForecast::new(&model);
+        assert!(forecast.idiosyncratic_vol(issuer, 1.0).is_err());
+        assert!(forecast.covariance_at(1.0).is_err());
+        assert!(CreditFactorModel::from_json(&serde_json::to_string(&model).unwrap()).is_err());
+    }
+
+    #[test]
+    fn portfolio_config_requires_a_single_finite_credit_horizon() {
+        let model: CreditFactorModel = serde_json::from_str(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let mut config = model.config;
+        let MatchingConfig::CreditHierarchical(mut credit) = config.matching else {
+            unreachable!("canonical credit config")
+        };
+        // A zero horizon with the fixture's nonzero annual covariance is inconsistent.
+        for years in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            credit.horizon_years = years;
+            config.matching = MatchingConfig::CreditHierarchical(credit.clone());
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("horizon_years")
+            );
+        }
+        credit.horizon_years = 1.0;
+        let mut other = credit.clone();
+        other.issuer_betas.clear();
+        other.horizon_years = 0.25;
+        config.matching = MatchingConfig::Cascade(vec![
+            MatchingConfig::CreditHierarchical(credit),
+            MatchingConfig::CreditHierarchical(other),
+        ]);
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("horizon_years")
+        );
+    }
+
+    #[test]
+    fn factor_model_at_preserves_annual_issuer_data_and_carries_horizon() -> Result<()> {
+        let (mut model, issuer) = issuer_fixture(10.0);
+        model
+            .vol_state
+            .idiosyncratic
+            .insert(issuer.clone(), VolModel::Ewma { variance: 100.0 });
+        let forecast = FactorCovarianceForecast::new(&model);
+        for years in [0.0, 10.0 / 252.0, 0.25, 1.0] {
+            let config = forecast.factor_model_at(years, RiskMeasure::Variance)?;
+            let matching = config.matching.credit_configs()[0];
+            assert_eq!(matching.horizon_years, years);
+            assert_eq!(matching.issuer_betas[0].adder_vol_annualized, 10.0);
+            assert_eq!(
+                config.covariance.variance_at(0),
+                model.config.covariance.variance_at(0) * years
+            );
+            assert!(
+                (forecast.idiosyncratic_vol(&issuer, years)?.powi(2) - 100.0 * years).abs() < 1e-12
+            );
+        }
+        assert!(
+            forecast
+                .factor_model_at(1.0, RiskMeasure::VaR { confidence: 1.0 })
+                .is_err()
+        );
+        model.vol_state.idiosyncratic.remove(&issuer);
+        assert!(
+            FactorCovarianceForecast::new(&model)
+                .factor_model_at(0.0, RiskMeasure::Variance)
+                .is_err()
+        );
+        for variance in [-1.0, 99.0, f64::INFINITY] {
+            model
+                .vol_state
+                .idiosyncratic
+                .insert(issuer.clone(), VolModel::Sample { variance });
+            assert!(
+                FactorCovarianceForecast::new(&model)
+                    .factor_model_at(0.0, RiskMeasure::Variance)
+                    .is_err()
+            );
+        }
+        Ok(())
     }
 }

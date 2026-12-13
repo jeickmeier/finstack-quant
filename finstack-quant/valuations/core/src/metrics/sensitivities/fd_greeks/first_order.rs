@@ -37,10 +37,10 @@ impl MetricCalculator for GenericFdDelta {
         let current_spot = current_spot(&context.curves, spot_id, "delta")?;
 
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
-        let bump_pct = defaults.spot_bump_decimal;
+        let bump_fraction = defaults.spot_bump_decimal;
 
         // Use the same effective bump in the market and denominator.
-        let bump = effective_spot_bump(current_spot, bump_pct);
+        let bump = effective_spot_bump(current_spot, bump_fraction);
 
         // Common Random Numbers: same seed for all scenarios ensures variance reduction.
         let seeded_instrument = clone_with_crn_seed(context.instrument.as_ref())?;

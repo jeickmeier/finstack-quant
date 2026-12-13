@@ -5,8 +5,8 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, DayCount, DayCountContextState, GridMode, Schedule, ScheduleBuilder,
-    ScheduleSpec, StubKind, Tenor, TenorUnit,
+    BusinessDayConvention, DayCount, DayCountContextState, GridMode, Schedule, ScheduleSpec,
+    StubKind, Tenor, TenorUnit,
 };
 use finstack_quant_core::explain::ExplainOpts;
 use finstack_quant_core::{Error, InputError};
@@ -96,7 +96,7 @@ fn schedule_spec_builds_expected_dates() {
     assert!(!json.contains("\"allow_missing_calendar\""));
     let restored: ScheduleSpec = serde_json::from_str(&json).unwrap();
     assert_eq!(restored, spec);
-    let schedule = ScheduleBuilder::from(restored).build().unwrap();
+    let schedule = Schedule::from_spec(restored).unwrap();
     assert_eq!(schedule.get_dates().len(), 7);
 
     // Cross-check with builder directly
@@ -128,6 +128,7 @@ fn wire_schedules_reject_off_grid_anchors() {
     spec.grid = GridMode::EndOfMonth;
     assert!(spec.validate().is_err());
     assert!(serde_json::from_value::<ScheduleSpec>(serde_json::to_value(&spec).unwrap()).is_err());
+    assert!(Schedule::from_spec(spec).is_err());
 }
 
 #[test]
@@ -214,7 +215,7 @@ fn builder_to_spec_matches_build_semantics() {
     let spec = builder.to_spec().unwrap();
     assert_eq!(spec.grid, GridMode::QuarterlyImm);
     assert_eq!(
-        ScheduleBuilder::from(spec).build().unwrap().get_dates(),
+        Schedule::from_spec(spec).unwrap().get_dates(),
         builder.build().unwrap().get_dates()
     );
 

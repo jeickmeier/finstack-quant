@@ -9,6 +9,19 @@ await init({
 
 const correlation = models.correlation;
 
+test('tranche percentage inputs produce fractions and exact amount comparisons', () => {
+  const result = correlation.PortfolioLossResult.fromLosses([30_000], 0.99);
+  const equity = result.trancheLossStatistics(0, 3, 1_000_000);
+  assert.equal(equity.detachment, 0.03);
+  assert.equal(equity.tranche_notional, 30_000);
+  assert.equal(equity.prob_full_writedown, 1);
+  assert.throws(() => result.trancheLossStatistics(0, 3, 29_999), /pool/);
+  result.free();
+  const below = correlation.PortfolioLossResult.fromLosses([0.03], 0.99);
+  assert.equal(below.trancheLossStatistics(0, 3, 1).prob_full_writedown, 0);
+  below.free();
+});
+
 /** The Rust `js_uint` boundary rejection for a count that is not a whole u32. */
 const invalidCount = (name) => (error) => {
   assert.ok(error instanceof TypeError, `expected a TypeError, got ${error}`);
@@ -126,4 +139,17 @@ test('exposure JSON cannot bypass checked construction', () => {
     models.credit.lgd.EadCalculator.fromJson('{"drawn":100,"undrawn":20,"ccf":{"ccf":0.75}}').ead,
     115
   );
+});
+
+test('checked copula parameters, layouts and endpoint probabilities', () => {
+  const { CopulaSpec } = correlation;
+  assert.throws(() => CopulaSpec.randomFactorLoading(0.75));
+  const spec = CopulaSpec.twoFactorGaussian(0.25);
+  const model = spec.build();
+  assert.equal(model.tailDependence(1), 1);
+  assert.equal(model.conditionalDefaultProb(0, [-8, -8], 0.99), 0);
+  assert.throws(() => model.tailDependence(-0.1));
+  assert.throws(() => model.conditionalDefaultProb(0.2, [0], 0.2));
+  model.free();
+  spec.free();
 });

@@ -311,7 +311,7 @@ impl GbmProcess {
     /// `(r − q)·Δt`, removing the per-fixing forward bias on a non-flat rate
     /// curve. The instantaneous [`StochasticProcess::drift`] (used by generic
     /// Euler / Milstein schemes) keeps the constant `(r − q)` rate, so a
-    /// schedule should be paired with `ExactGbm`.
+    /// schedule requires `ExactGbm`.
     pub fn with_drift_schedule(mut self, schedule: Arc<DriftSchedule>) -> Self {
         self.id = NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
         self.drift_schedule = Some(schedule);
@@ -345,6 +345,14 @@ impl GbmProcess {
 }
 
 impl StochasticProcess for GbmProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        self.drift_schedule.as_ref().map(|_| "exact_gbm")
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -443,6 +451,10 @@ impl MultiGbmProcess {
 }
 
 impl StochasticProcess for MultiGbmProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
     fn dim(&self) -> usize {
         self.params.len()
     }

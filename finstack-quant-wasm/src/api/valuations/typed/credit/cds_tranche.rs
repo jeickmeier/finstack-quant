@@ -161,7 +161,7 @@ setters!(JsCdsTrancheBuilder, "CdsTrancheBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         attach_pct as attachPct: "number" => js_f64,
         /// Set the detachment point.
-        /// @param value - Detachment point quoted in percent (`3.0` for a 0-3% tranche).
+        /// @param value - Detachment in percentage points (`0.5` for 0.5%, `3.0` for 3%).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         detach_pct as detachPct: "number" => js_f64,

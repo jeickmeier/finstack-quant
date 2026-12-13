@@ -272,8 +272,7 @@ impl FxSwap {
                             0.0,
                             None,
                         )
-                        .with_principal_delta(delta)
-                        .with_principal_date(date)
+                        .with_principal(delta, date)
                         .build()
                     },
                 )

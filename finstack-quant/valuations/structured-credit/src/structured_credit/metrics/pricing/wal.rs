@@ -188,8 +188,7 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(draw)
-                .with_principal_date(maturity)
+                .with_principal(draw, maturity)
                 .build()
                 .expect("valid draw")
             },
@@ -213,8 +212,8 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(Money::from((-80_i64, Currency::USD)))
-                .with_principal_date(
+                .with_principal(
+                    Money::from((-80_i64, Currency::USD)),
                     Date::from_calendar_date(2025, Month::December, 29).expect("valid date"),
                 )
                 .build()
@@ -230,8 +229,8 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(
+                .with_principal(
+                    cash.checked_neg(),
                     Date::from_calendar_date(2027, Month::January, 1).expect("valid date"),
                 )
                 .build()
@@ -277,8 +276,8 @@ mod tests {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(
+                .with_principal(
+                    cash.checked_neg(),
                     Date::from_calendar_date(2026, Month::January, 1).expect("valid date"),
                 )
                 .build()
@@ -295,8 +294,8 @@ mod tests {
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::from((-500_i64, Currency::USD)))
-            .with_principal_date(
+            .with_principal(
+                Money::from((-500_i64, Currency::USD)),
                 Date::from_calendar_date(2030, Month::January, 1).expect("valid date"),
             )
             .build()

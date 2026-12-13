@@ -432,12 +432,17 @@ impl MarketContext {
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
     /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
-    /// # let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-    /// #     .expiries(&[0.25, 0.5, 1.0])
-    /// #     .atm_vols(&[0.08, 0.085, 0.09])
-    /// #     .rr_25d(&[0.01, 0.012, 0.015])
-    /// #     .bf_25d(&[0.005, 0.006, 0.007])
-    /// #     .build()
+    /// # let surface = FxDeltaVolSurface::from_params(finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+    /// #     id: "EURUSD-DELTA-VOL".into(),
+    /// #     pair,
+    /// #     expiries: vec![0.25, 0.5, 1.0],
+    /// #     atm_vols: vec![0.08, 0.085, 0.09],
+    /// #     rr_25d: vec![0.01, 0.012, 0.015],
+    /// #     bf_25d: vec![0.005, 0.006, 0.007],
+    /// #     rr_10d: None,
+    /// #     bf_10d: None,
+    /// #     expiry_clock: None,
+    /// # })
     /// #     .expect("surface should build");
     /// # let mut ctx = MarketContext::new();
     /// # ctx.insert_fx_delta_vol_surface_mut(surface);

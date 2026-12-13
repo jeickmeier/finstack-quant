@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "AsianProjection": {
+      "additionalProperties": false,
+      "description": "One future observation under the pricing measure of the payment.",
+      "properties": {
+        "forward": {
+          "description": "Positive expected fixing level, including carry and contractual scaling.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "time": {
+          "description": "Strictly positive time from valuation in model years, no later than payment.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "forward"
+      ],
+      "type": "object"
+    },
+    "AveragingMethod": {
+      "description": "Asian averaging method.\n\nSerialized as `\"arithmetic\"` / `\"geometric\"`; this is the single definition\nshared by the Monte Carlo payoffs and the `averaging_method` wire field of\nthe Asian option instruments.",
+      "oneOf": [
+        {
+          "const": "arithmetic",
+          "description": "Arithmetic average: (1/n) Σ S_i",
+          "type": "string"
+        },
+        {
+          "const": "geometric",
+          "description": "Geometric average: (Π S_i)^(1/n)",
+          "type": "string"
+        }
+      ]
+    },
+    "OptionType": {
+      "description": "Option payoff direction used by analytical and numerical model engines.",
+      "oneOf": [
+        {
+          "const": "call",
+          "description": "Call option.",
+          "type": "string"
+        },
+        {
+          "const": "put",
+          "description": "Put option.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/asian_price_params.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Observed levels, projected forwards and payment terms for a discrete Asian option.",
+  "properties": {
+    "averaging": {
+      "$ref": "#/$defs/AveragingMethod",
+      "description": "Arithmetic or geometric average, with equal weight for every supplied slot."
+    },
+    "observed_fixings": {
+      "description": "Realized levels, finite for arithmetic averaging and strictly positive for geometric.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "option_type": {
+      "$ref": "#/$defs/OptionType",
+      "description": "Call on the average or put on the average."
+    },
+    "payment_df": {
+      "description": "Positive deterministic discount factor from payment to valuation. May exceed one.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "payment_time": {
+      "description": "Nonnegative payment horizon from valuation in the same model years as fixing times.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "projected_fixings": {
+      "description": "Future observations in nondecreasing time order. Tied times share a Brownian shock.",
+      "items": {
+        "$ref": "#/$defs/AsianProjection"
+      },
+      "type": "array"
+    },
+    "strike": {
+      "description": "Positive strike in the same units as the observed and projected levels.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "volatility": {
+      "description": "Annualized relative volatility as a nonnegative decimal, common to all future levels.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    }
+  },
+  "required": [
+    "strike",
+    "option_type",
+    "averaging",
+    "volatility",
+    "payment_time",
+    "payment_df",
+    "observed_fixings",
+    "projected_fixings"
+  ],
+  "title": "AsianPriceParams",
+  "type": "object"
+}

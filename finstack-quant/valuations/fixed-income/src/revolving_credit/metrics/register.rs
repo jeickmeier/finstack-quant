@@ -74,7 +74,7 @@ pub(crate) fn register_revolving_credit_metrics(
             ("draw_option_cost", DrawOptionCostCalculator),
             ("price_from_dm", super::quotes::PriceFromDmCalculator),
             ("exposure_at_default", super::exposure::ExposureAtDefaultCalculator),
-            ("expected_loss", super::exposure::ExpectedLossCalculator),
+            ("expected_loss", super::exposure::ExpectedLossCalculator, PositionOnly),
         ]
     }
 

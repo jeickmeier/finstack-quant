@@ -274,7 +274,7 @@
       "attachment": 0.0,
       "detachment": 0.03,
       "maturity": "2031-06-20",
-      "upfront_pct": 0.6683840994,
+      "upfront_fraction": 0.6683840994,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",
@@ -294,7 +294,7 @@
       "attachment": 0.03,
       "detachment": 0.07,
       "maturity": "2031-06-20",
-      "upfront_pct": 0.2868463538,
+      "upfront_fraction": 0.2868463538,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",
@@ -314,7 +314,7 @@
       "attachment": 0.07,
       "detachment": 0.1,
       "maturity": "2031-06-20",
-      "upfront_pct": 0.1068773173,
+      "upfront_fraction": 0.1068773173,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",
@@ -334,7 +334,7 @@
       "attachment": 0.1,
       "detachment": 0.15,
       "maturity": "2031-06-20",
-      "upfront_pct": 0.0241734717,
+      "upfront_fraction": 0.0241734717,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",
@@ -354,7 +354,7 @@
       "attachment": 0.15,
       "detachment": 0.3,
       "maturity": "2031-06-20",
-      "upfront_pct": -0.0322877182,
+      "upfront_fraction": -0.0322877182,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",

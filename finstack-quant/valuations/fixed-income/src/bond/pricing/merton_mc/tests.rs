@@ -1,10 +1,154 @@
 use super::*;
-use crate::MertonMcCalibrationSpec;
+use crate::{MertonMcCalibrationSpec, PikSchedule};
 use finstack_quant_models::credit::ThresholdDirection;
 use finstack_quant_models::credit::{
     AssetDynamics, CreditStateVariable, DynamicRecoverySpec, EndogenousHazardSpec,
     MertonBarrierType, MertonModel, ToggleExerciseModel,
 };
+
+#[test]
+fn merton_coupon_before_a_terminal_default_survives_a_coarse_grid() {
+    // At the six-month coupon V = 120 exp(-0.1) > 100, at maturity V < 100.
+    // The first coupon must not be extinguished by a later terminal default.
+    let model = MertonModel::new(120.0, 1e-8, 100.0, -0.2, None, None, None).unwrap();
+    let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
+    let run = MertonMcRun {
+        num_paths: 2,
+        seed: 42,
+        antithetic: false,
+    };
+    let result = MertonMcEngine::price(100.0, 0.08, 1.0, 2, &config, &run, 0.0).unwrap();
+    assert_eq!(result.path_statistics.default_rate, 1.0);
+    assert!((result.dirty_price_pct - 44.0).abs() < 1e-12);
+}
+
+#[test]
+fn tail_uses_exact_fractional_leg_mass_and_signed_loss_on_face() {
+    // The worst 1.05 legs contribute 80 plus 0.05 × 40 in currency.
+    let mut sample = [100.0; 21];
+    sample[19] = 60.0;
+    sample[20] = 20.0;
+    let tail = MertonMcEngine::tail_loss_95(&mut sample, 100.0, 100.0).expect("tail");
+    assert_eq!(tail, 82.0 / 105.0);
+    for count in [2, 19, 20, 21, 40, 41] {
+        let mut tied = vec![110.0; count];
+        assert_eq!(
+            MertonMcEngine::tail_loss_95(&mut tied, 90.0, 80.0).expect("signed gain"),
+            -0.25
+        );
+        assert_eq!(
+            MertonMcEngine::tail_loss_95(&mut tied, 110.0, 80.0).expect("zero"),
+            0.0
+        );
+    }
+    let mut huge = [f64::MAX; 40];
+    assert_eq!(
+        MertonMcEngine::tail_loss_95(&mut huge, f64::MAX * 0.5, f64::MAX)
+            .expect("weighted PV sum overflows but tail fraction is representable"),
+        -0.5
+    );
+}
+
+#[test]
+fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
+    use finstack_quant_core::table::TableColumnData;
+    let config = MertonMcConfig::new(test_merton(), 0.4)
+        .expect("valid config")
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+            cash_rate: 0.1,
+            pik_rate: 0.1,
+        }))
+        .toggle_model(
+            ToggleExerciseModel::threshold(
+                CreditStateVariable::Leverage,
+                0.8,
+                ThresholdDirection::Above,
+            )
+            .expect("rule"),
+        );
+    let run = MertonMcRun {
+        num_paths: 21,
+        seed: 42,
+        antithetic: false,
+    };
+    let price = |cfg: &MertonMcConfig| MertonMcEngine::price(80.0, 0.1, 2.0, 1, cfg, &run, 0.0);
+    let result = price(&config).expect("price without benchmark");
+    let wire = serde_json::to_value(&result).expect("serialize");
+    let table = result.to_table().expect("table");
+    for field in [
+        "expected_loss",
+        "expected_shortfall_95",
+        "effective_spread_bp",
+    ] {
+        assert_eq!(wire.get(field), Some(&serde_json::Value::Null));
+        let column = table
+            .columns
+            .iter()
+            .find(|c| c.name == field)
+            .expect("column");
+        assert_eq!(column.data, TableColumnData::NullableFloat64(vec![None]));
+    }
+    let mut retired = wire;
+    retired["unexpected_loss"] = 0.0.into();
+    assert!(serde_json::from_value::<MertonMcResult>(retired).is_err());
+    let elected = config
+        .clone()
+        .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Pik))
+        .expect("deterministic elections");
+    let with_reference = price(&elected).expect("explicit benchmark");
+    assert_eq!(result.dirty_price_pct, with_reference.dirty_price_pct);
+    assert_eq!(
+        result.path_pv_dispersion_fraction,
+        with_reference.path_pv_dispersion_fraction
+    );
+    let expected = 1.0 - result.dirty_price_pct / 121.0;
+    assert!((with_reference.expected_loss.expect("loss") - expected).abs() < 1e-14);
+    assert!(with_reference.expected_shortfall_95.is_some());
+    assert!(
+        config
+            .clone()
+            .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+                cash_rate: 0.08,
+                pik_rate: 0.08
+            }))
+            .is_err()
+    );
+    assert!(
+        config
+            .benchmark_pik_schedule(PikSchedule::Stepped(vec![(2.0, PikMode::Cash)]))
+            .is_err()
+    );
+}
+
+#[test]
+fn physical_leg_tail_and_dispersion_stay_separate_from_antithetic_group_error() {
+    // Matched assets and barrier with zero log drift produce one default
+    // per antithetic pair. The benchmark is discounted par.
+    let model = MertonModel::new(
+        100.0,
+        0.2,
+        100.0,
+        0.02,
+        None,
+        Some(MertonBarrierType::Terminal),
+        None,
+    )
+    .expect("model");
+    let config = MertonMcConfig::new(model, 0.4)
+        .expect("config")
+        .cashflow_dfs(vec![(1.0, 0.95)]);
+    let run = MertonMcRun {
+        num_paths: 21,
+        seed: 42,
+        antithetic: true,
+    };
+    let result = MertonMcEngine::price(80.0, 0.0, 1.0, 1, &config, &run, 0.0).expect("price");
+    assert_eq!(result.path_statistics.default_rate, 0.5);
+    assert!((result.expected_loss.expect("loss") - 0.30).abs() < 1e-14);
+    assert!((result.expected_shortfall_95.expect("tail") - 0.57).abs() < 1e-14);
+    assert!((result.path_pv_dispersion_fraction - 0.285 * (42.0_f64 / 41.0).sqrt()).abs() < 1e-14);
+    assert!(result.standard_error < 1e-14);
+}
 
 fn test_merton() -> MertonModel {
     MertonModel::new(
@@ -137,8 +281,8 @@ fn dynamic_recovery_lowers_pik_price() {
 #[test]
 fn toggle_price_between_cash_and_pik() {
     let toggle = ToggleExerciseModel::threshold(
-        CreditStateVariable::HazardRate,
-        0.10,
+        CreditStateVariable::Leverage,
+        0.8,
         ThresholdDirection::Above,
     )
     .expect("finite threshold");
@@ -159,7 +303,10 @@ fn toggle_price_between_cash_and_pik() {
     };
     let config_toggle = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle))
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.08,
+        }))
         .toggle_model(toggle);
     let config_toggle_run = MertonMcRun {
         num_paths: 5000,
@@ -198,7 +345,7 @@ fn toggle_price_between_cash_and_pik() {
 fn coupon_schedule_handles_stub_and_aligned_maturities() {
     // 4.6y semi-annual: 10 coupons, the first 0.1y away and paying a full
     // half-year coupon; the last lands exactly at maturity.
-    let sched = MertonMcEngine::coupon_schedule(4.6, 2);
+    let sched: Vec<_> = MertonMcEngine::coupon_schedule(4.6, 2).unwrap().collect();
     assert_eq!(sched.len(), 10);
     let (t_first, accrual_first) = sched[0];
     assert!((t_first - 0.1).abs() < 1e-9, "first coupon time: {t_first}");
@@ -214,11 +361,31 @@ fn coupon_schedule_handles_stub_and_aligned_maturities() {
     assert!((accrual_last - 0.5).abs() < 1e-12);
 
     // Aligned 5.0y semi-annual: 10 full coupons at 0.5, 1.0, …, 5.0.
-    let aligned = MertonMcEngine::coupon_schedule(5.0, 2);
+    let aligned = MertonMcEngine::coupon_schedule(5.0, 2).unwrap();
     assert_eq!(aligned.len(), 10);
-    for (i, &(t, accrual)) in aligned.iter().enumerate() {
+    for (i, (t, accrual)) in aligned.enumerate() {
         assert!((t - 0.5 * (i + 1) as f64).abs() < 1e-9);
         assert!((accrual - 0.5).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn synthetic_coupon_is_due_when_maturity_exceeds_one_period_by_one_ulp() {
+    let model = MertonModel::new(1e9, 1e-8, 100.0, 0.0, None, None, None).unwrap();
+    let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
+    let run = MertonMcRun {
+        num_paths: 2,
+        seed: 3,
+        antithetic: false,
+    };
+    for (horizon, dirty) in [
+        (1.0_f64.next_down(), 108.0),
+        (1.0, 108.0),
+        (1.0_f64.next_up(), 116.0),
+    ] {
+        let price = MertonMcEngine::price(100.0, 0.08, horizon, 1, &config, &run, 0.0).unwrap();
+        assert!((price.dirty_price_pct - dirty).abs() < 1e-12);
+        assert!((price.clean_price_pct - 108.0).abs() < 1e-12);
     }
 }
 
@@ -281,10 +448,10 @@ fn stub_maturity_mc_matches_risk_free_pv_without_default_risk() {
         // risk off, the two legs must agree (shared coupon schedule,
         // grid ending exactly at maturity).
         assert!(
-            result.expected_loss.abs() < 1e-6,
+            result.expected_loss.expect("deterministic benchmark").abs() < 1e-6,
             "default-free MC price must equal the risk-free PV at maturity \
              {maturity}: expected_loss = {}",
-            result.expected_loss
+            result.expected_loss.expect("deterministic benchmark")
         );
     }
 }
@@ -335,25 +502,46 @@ fn path_statistics_reasonable() {
 #[test]
 fn pik_schedule_mode_at_uniform() {
     let s = PikSchedule::Uniform(PikMode::Pik);
-    assert_eq!(s.mode_at(0.0), PikMode::Pik);
-    assert_eq!(s.mode_at(5.0), PikMode::Pik);
+    assert_eq!(s.mode_at(0.0).unwrap(), PikMode::Pik);
+    assert_eq!(s.mode_at(5.0).unwrap(), PikMode::Pik);
 }
 
 #[test]
 fn pik_schedule_mode_at_stepped() {
     let s = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);
-    assert_eq!(s.mode_at(0.5), PikMode::Pik);
-    assert_eq!(s.mode_at(1.9), PikMode::Pik);
-    assert_eq!(s.mode_at(2.0), PikMode::Cash);
-    assert_eq!(s.mode_at(5.0), PikMode::Cash);
+    assert_eq!(s.mode_at(0.5).unwrap(), PikMode::Pik);
+    assert_eq!(s.mode_at(1.9).unwrap(), PikMode::Pik);
+    assert_eq!(s.mode_at(2.0).unwrap(), PikMode::Cash);
+    assert_eq!(s.mode_at(5.0).unwrap(), PikMode::Cash);
 }
 
 #[test]
 fn pik_schedule_stepped_toggle_then_cash() {
-    let s = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);
-    assert_eq!(s.mode_at(1.0), PikMode::Toggle);
-    assert_eq!(s.mode_at(2.9), PikMode::Toggle);
-    assert_eq!(s.mode_at(3.0), PikMode::Cash);
+    let s = PikSchedule::Stepped(vec![
+        (
+            0.0,
+            PikMode::Toggle {
+                cash_rate: 0.08,
+                pik_rate: 0.08,
+            },
+        ),
+        (3.0, PikMode::Cash),
+    ]);
+    assert_eq!(
+        s.mode_at(1.0).unwrap(),
+        PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.08
+        }
+    );
+    assert_eq!(
+        s.mode_at(2.9).unwrap(),
+        PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.08
+        }
+    );
+    assert_eq!(s.mode_at(3.0).unwrap(), PikMode::Cash);
 }
 
 #[test]
@@ -461,15 +649,21 @@ fn stepped_schedule_pik_then_cash() {
 fn toggle_window_then_cash() {
     // Toggle for first 3 years, mandatory cash after.
     let toggle = ToggleExerciseModel::threshold(
-        CreditStateVariable::HazardRate,
-        0.10,
+        CreditStateVariable::Leverage,
+        0.8,
         ThresholdDirection::Above,
     )
     .expect("finite threshold");
     let config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Stepped(vec![
-            (0.0, PikMode::Toggle),
+            (
+                0.0,
+                PikMode::Toggle {
+                    cash_rate: 0.08,
+                    pik_rate: 0.08,
+                },
+            ),
             (3.0, PikMode::Cash),
         ]))
         .toggle_model(toggle);
@@ -489,44 +683,187 @@ fn toggle_window_then_cash() {
 }
 
 #[test]
-fn toggle_without_model_falls_back_to_cash() {
-    // PikMode::Toggle but no toggle_model → should behave like cash
-    let config_toggle_no_model = MertonMcConfig::new(test_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle));
-    let config_toggle_no_model_run = MertonMcRun {
-        num_paths: 2500,
+fn merton_checks_origin_and_terminal_touches_before_coupon_elections() {
+    let run = MertonMcRun {
+        num_paths: 2,
         seed: 42,
-        antithetic: true,
+        antithetic: false,
     };
-    let config_cash =
-        MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
-    let config_cash_run = MertonMcRun {
-        num_paths: 2500,
-        seed: 42,
-        antithetic: true,
-    };
+    for (barrier, growth, expected_time) in [
+        (MertonBarrierType::Terminal, 0.0, 1.0),
+        (
+            MertonBarrierType::FirstPassage {
+                barrier_growth_rate: 0.0,
+            },
+            1.0,
+            0.0,
+        ),
+    ] {
+        let model =
+            MertonModel::new(100.0, 1e-20, 100.0, growth, None, Some(barrier), None).unwrap();
+        let config = MertonMcConfig::new(model, 0.4)
+            .unwrap()
+            .steps_per_year(1)
+            .barrier_crossing(BarrierCrossing::Discrete)
+            .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
+        let result = MertonMcEngine::price(100.0, 0.1, 1.0, 1, &config, &run, 0.0).unwrap();
+        assert_eq!(result.path_statistics.default_rate, 1.0);
+        assert_eq!(result.path_statistics.avg_default_time, expected_time);
+        assert_eq!(result.dirty_price_pct, 40.0);
+        assert_eq!(result.path_statistics.pik_exercise_rate, 0.0);
+    }
+}
 
-    let toggle_result = MertonMcEngine::price(
-        100.0,
-        0.08,
-        5.0,
-        2,
-        &config_toggle_no_model,
-        &config_toggle_no_model_run,
-        0.04,
+#[test]
+fn merton_rejects_overflow_before_reporting_survival() {
+    let run = MertonMcRun {
+        num_paths: 2,
+        seed: 42,
+        antithetic: false,
+    };
+    let model = MertonModel::new(100.0, 0.2, 80.0, 1000.0, None, None, None).unwrap();
+    let cfg = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
+    assert!(MertonMcEngine::price(100.0, 0.1, 1.0, 1, &cfg, &run, 0.0).is_err());
+    let cfg = MertonMcConfig::new(test_merton(), 0.4)
+        .unwrap()
+        .steps_per_year(0);
+    assert!(MertonMcEngine::price(100.0, 0.1, 1.0, 1, &cfg, &run, 0.0).is_err());
+}
+
+#[test]
+fn active_toggle_requires_a_rule_and_its_selected_inputs() {
+    let config = MertonMcConfig::new(test_merton(), 0.4)
+        .expect("model")
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.10,
+        }));
+    let run = MertonMcRun {
+        num_paths: 2,
+        seed: 42,
+        antithetic: true,
+    };
+    let price = |cfg: &MertonMcConfig| MertonMcEngine::price(100.0, 0.08, 1.0, 1, cfg, &run, 0.04);
+    assert!(price(&config).is_err());
+    for variable in [
+        CreditStateVariable::HazardRate,
+        CreditStateVariable::DistanceToDefault,
+    ] {
+        let rule = ToggleExerciseModel::threshold(variable, 0.01, ThresholdDirection::Above)
+            .expect("rule");
+        assert!(price(&config.clone().toggle_model(rule)).is_err());
+    }
+    let nested = ToggleExerciseModel::equity_comparison(
+        finstack_quant_models::credit::EquityComparisonParams {
+            seed: 42,
+            stream: u64::MAX,
+            paths: 2,
+            steps: 1,
+            work_budget: 2,
+            horizon: 1.0,
+            asset_vol: 0.2,
+            risk_free_rate: 0.04,
+        },
     )
-    .expect("ok");
-    let cash_result =
-        MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_cash, &config_cash_run, 0.04)
-            .expect("ok");
+    .expect("comparison");
+    assert!(price(&config.clone().toggle_model(nested)).is_err());
+    // The inner grid alone fits by one f64. It cannot coexist even with
+    // one worker's outer path, so reject it before drawing or allocating.
+    let oversized = ToggleExerciseModel::equity_comparison(
+        finstack_quant_models::credit::EquityComparisonParams {
+            seed: 43,
+            stream: 0,
+            paths: 1,
+            steps: 31_999_999,
+            work_budget: 31_999_999,
+            horizon: 1.0,
+            asset_vol: 0.2,
+            risk_free_rate: 0.04,
+        },
+    )
+    .expect("inner grid fits independently");
+    let error = price(&config.clone().toggle_model(oversized)).unwrap_err();
+    assert!(error.to_string().contains("storage limit"));
+    let overlapping = ToggleExerciseModel::equity_comparison(
+        finstack_quant_models::credit::EquityComparisonParams {
+            seed: run.seed,
+            stream: 0,
+            paths: 2,
+            steps: 1,
+            work_budget: 2,
+            horizon: 1.0,
+            asset_vol: 0.2,
+            risk_free_rate: 0.04,
+        },
+    )
+    .expect("comparison");
+    assert!(price(&config.toggle_model(overlapping)).is_err());
+}
 
-    assert!(
-        (toggle_result.clean_price_pct - cash_result.clean_price_pct).abs() < 1e-10,
-        "Toggle without model should equal cash: toggle={}, cash={}",
-        toggle_result.clean_price_pct,
-        cash_result.clean_price_pct,
+#[test]
+fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
+    let config = MertonMcConfig::new(
+        MertonModel::new(1000.0, 0.01, 1.0, 0.0, None, None, None).expect("solvent"),
+        0.4,
+    )
+    .expect("model")
+    .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+        cash_rate: 0.08,
+        pik_rate: 0.03,
+    }))
+    .toggle_model(
+        ToggleExerciseModel::equity_comparison(
+            finstack_quant_models::credit::EquityComparisonParams {
+                seed: 42,
+                stream: 42,
+                paths: 2,
+                steps: 2,
+                work_budget: 4,
+                horizon: 1.0,
+                asset_vol: 0.0,
+                risk_free_rate: 0.0,
+            },
+        )
+        .expect("comparison"),
+    )
+    .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
+    .expect("benchmark");
+    let run = MertonMcRun {
+        num_paths: 2,
+        seed: 42,
+        antithetic: true,
+    };
+    let result =
+        MertonMcEngine::price(100.0, 0.04, 1.0, 1, &config, &run, 0.0).expect("comparison price");
+    assert_eq!(result.average_pik_fraction, 1.0);
+    assert!((result.dirty_price_pct - 103.0).abs() < 1e-10);
+    assert!((result.expected_loss.expect("loss") - (1.0 - 103.0 / 108.0)).abs() < 1e-12);
+}
+
+#[test]
+fn logistic_half_probability_reflects_every_antithetic_election() {
+    let config = MertonMcConfig::new(
+        MertonModel::new(1000.0, 0.01, 1.0, 0.0, None, None, None).expect("solvent"),
+        0.4,
+    )
+    .expect("model")
+    .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+        cash_rate: 0.08,
+        pik_rate: 0.03,
+    }))
+    .toggle_model(
+        ToggleExerciseModel::stochastic(CreditStateVariable::Leverage, 0.0, 0.0)
+            .expect("half probability"),
     );
+    let run = MertonMcRun {
+        num_paths: 7,
+        seed: 42,
+        antithetic: true,
+    };
+    let result =
+        MertonMcEngine::price(100.0, 0.04, 1.0, 1, &config, &run, 0.0).expect("logistic price");
+    assert_eq!(result.average_pik_fraction, 0.5);
+    assert!((result.dirty_price_pct - 105.5).abs() < 1e-10);
 }
 
 #[test]
@@ -770,7 +1107,7 @@ fn antithetic_se_uses_pair_averages() {
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
 
     // Naive SE treating all legs as i.i.d.
-    let naive_se = result.unexpected_loss * 100.0 / (result.num_paths as f64).sqrt();
+    let naive_se = result.path_pv_dispersion_fraction * 100.0 / (result.num_paths as f64).sqrt();
     assert!(
         result.standard_error > 0.0 && (result.standard_error - naive_se).abs() > 1e-12,
         "pair-aware SE ({}) should differ from naive per-leg SE ({naive_se})",
@@ -813,9 +1150,13 @@ fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
     assert!(
-        result.effective_spread_bp.abs() < 0.1,
+        result
+            .effective_spread_bp
+            .expect("deterministic benchmark")
+            .abs()
+            < 0.1,
         "default-free bond must imply ~zero spread on the curve basis, got {} bp",
-        result.effective_spread_bp
+        result.effective_spread_bp.expect("deterministic benchmark")
     );
 }
 
@@ -890,9 +1231,9 @@ fn effective_spread_positive_for_risky_bond() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
     assert!(
-        result.effective_spread_bp > 0.0,
+        result.effective_spread_bp.expect("deterministic benchmark") > 0.0,
         "Risky bond should have positive effective spread, got {}",
-        result.effective_spread_bp
+        result.effective_spread_bp.expect("deterministic benchmark")
     );
 }
 

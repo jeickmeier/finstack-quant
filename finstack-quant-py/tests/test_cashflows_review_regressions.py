@@ -109,6 +109,19 @@ def _coupon_schedule(flow: CashFlow) -> CashFlowSchedule:
     )
 
 
+def test_cashflow_rejects_late_reset_on_json_and_pickle_restore() -> None:
+    flow = CashFlow(dt.date(2025, 7, 1), Money(25, "USD"), "fixed", accrual_factor=0.5)
+    restore, (payload,) = flow.__reduce__()
+    invalid = json.dumps({**json.loads(payload), "reset_date": "2025-07-02"})
+    for decode in (CashFlow.from_json, restore):
+        with pytest.raises(ValueError, match="reset_date must not be after payment date"):
+            decode(invalid)
+    schedule = json.loads(_coupon_schedule(flow).to_json())
+    schedule["flows"][0]["reset_date"] = "2025-07-02"
+    with pytest.raises(ValueError, match="reset_date must not be after payment date"):
+        CashFlowSchedule.from_json(json.dumps(schedule))
+
+
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
 @pytest.mark.parametrize("field", ["rate", "projected_index_rate"])
 def test_nonfinite_coupon_rates_never_construct(invalid: float, field: str) -> None:

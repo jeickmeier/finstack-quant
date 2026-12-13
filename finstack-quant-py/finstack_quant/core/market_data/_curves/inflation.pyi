@@ -247,6 +247,8 @@ class InflationCurve:
             Annualized inflation rate as a decimal.
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If times are non-finite or not increasing, CPI levels are
             non-positive/non-finite, or the annualized rate is non-finite.

@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! ECF     = cash_measure - sum(deductions) + sum(credits)
-//! Request = sweep_percentage x ECF     when ECF is positive, otherwise zero
+//! Request = sweep_fraction x ECF     when ECF is positive, otherwise zero
 //! ```
 //!
 //! Every term is a money amount in the pool currency. An `Input` term is a

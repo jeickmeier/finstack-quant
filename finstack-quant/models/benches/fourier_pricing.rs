@@ -7,9 +7,7 @@
 //!   `merton_jump_cos_price`, and `vg_cos_price` invoked independently per strike
 //!   with `CosConfig::new(64, 10.0, 1e-8)`.
 //! - **Heston Fourier scalar batches** (`closed_form::heston_price`):
-//!   each strike invokes the scalar API independently, including its adaptive
-//!   grid construction and characteristic-function precomputation. This does
-//!   not measure the internal shared-strip implementation.
+//!   each strike includes cutoff selection and fixed-cutoff quadrature.
 //!
 //! Fixtures and financial checks run only for selected Criterion cases, before
 //! timing. The COS timers return their full price vector; Heston consumes a single
@@ -17,7 +15,7 @@
 //! batch output allocation.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_models::closed_form::{HestonFourierSettings, bs_price, heston_price};
+use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::fourier::cos::{
     CosConfig, bs_cos_price, merton_jump_cos_price, vg_cos_price,
 };
@@ -56,50 +54,6 @@ fn validate_call_prices(spot: f64, strikes: &[f64], prices: &[f64], r: f64, q: f
     );
 }
 
-/// Compare fixture landmarks with a deliberately wider, finer initial grid.
-fn validate_heston_convergence(
-    spot: f64,
-    strikes: &[f64],
-    prices: &[f64],
-    time: f64,
-    params: &HestonProcessParams,
-) {
-    // This is a grid-convergence control using the canonical CF and checked
-    // adaptive driver, not an independent Heston implementation. Three
-    // landmarks bound untimed setup work even for the 256-strike case.
-    let settings = HestonFourierSettings::new(400.0, 800, 16)
-        .expect("valid Heston convergence-control settings");
-    let mut landmarks = vec![0, strikes.len() / 2, strikes.len() - 1];
-    landmarks.dedup();
-    for index in landmarks {
-        let strike = strikes[index];
-        let reference = {
-            let dynamics = params;
-            heston_price(
-                &finstack_quant_models::types::OptionContractParams {
-                    spot,
-                    strike,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: time,
-                    option_type: finstack_quant_models::types::OptionType::Call,
-                },
-                &dynamics.model,
-                Some(&settings),
-            )
-        }
-        .expect("converged Heston landmark reference");
-        assert!(reference.is_finite(), "non-finite Heston reference");
-        // Both drivers require 1e-9 discounted-spot agreement between grids;
-        // leave one order of magnitude for their different starting grids.
-        assert!(
-            (prices[index] - reference).abs() <= 1e-8 * spot,
-            "Heston grid disagreement at K={strike}: {} vs {reference}",
-            prices[index]
-        );
-    }
-}
-
 /// Check a resolved-grid reference and the independent Black-Scholes limit.
 fn validate_heston_controls() {
     let params = HestonProcessParams::new(0.05, 0.0, 2.0, 0.04, 0.3, -0.7, 0.04)
@@ -118,7 +72,6 @@ fn validate_heston_controls() {
                 option_type: finstack_quant_models::types::OptionType::Call,
             },
             &dynamics.model,
-            None,
         )
     }
     .expect("converged Heston short-expiry control");
@@ -141,7 +94,6 @@ fn validate_heston_controls() {
                 option_type: finstack_quant_models::types::OptionType::Call,
             },
             &dynamics.model,
-            None,
         )
     }
     .expect("converged near-deterministic Heston control");
@@ -428,14 +380,12 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                                 option_type: finstack_quant_models::types::OptionType::Call,
                             },
                             &dynamics.model,
-                            None,
                         )
                     }
                     .expect("valid Heston preflight price")
                 })
                 .collect();
             validate_call_prices(spot, &strikes, &prices, params.r, params.q, time);
-            validate_heston_convergence(spot, &strikes, &prices, time, &params);
             validate_heston_controls();
             let repeat_first = heston_price(
                 &OptionContractParams {
@@ -447,7 +397,6 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                     option_type: OptionType::Call,
                 },
                 &params.model,
-                None,
             )
             .expect("valid Heston repeat price");
             assert_eq!(
@@ -472,7 +421,6 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                                     option_type: finstack_quant_models::types::OptionType::Call,
                                 },
                                 &dynamics.model,
-                                None,
                             )
                         }
                         .expect("Heston Fourier call price"),
@@ -494,7 +442,6 @@ fn bench_heston_fourier_scalar_batch(c: &mut Criterion) {
                                     option_type: finstack_quant_models::types::OptionType::Call,
                                 },
                                 &dynamics.model,
-                                None,
                             )
                         }
                         .expect("Heston Fourier call price");

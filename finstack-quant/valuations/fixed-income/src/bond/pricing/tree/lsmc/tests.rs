@@ -929,7 +929,9 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
     spec.schedule.payment_lag_days = 2;
     bond.cashflow_spec = CashflowSpec::amortizing(
         bond.cashflow_spec,
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 },
+        AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(25, 2),
+        },
     );
     let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     let effective = time::macros::date!(2025 - 04 - 15);
@@ -984,15 +986,13 @@ fn explicit_principal_delta_preserves_movements_paid_on_redemption_date() {
         0.0,
         None,
     )
-    .with_principal_delta(Money::from((25_i64, Currency::USD)))
-    .with_principal_date(effective)
+    .with_principal(Money::from((25_i64, Currency::USD)), effective)
     .build()
     .expect("valid cashflow");
     let redemption = {
         let cash = Money::from((125_i64, Currency::USD));
         CashFlowParams::new(payment, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(payment)
+            .with_principal(cash.checked_neg(), payment)
             .build()
             .expect("valid cashflow")
     };

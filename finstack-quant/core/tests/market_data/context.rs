@@ -868,7 +868,7 @@ fn inflation_key_rate_bump_preserves_curve_metadata() {
         .expect("insert market curve")
         .bump([MarketBump::InflationCurve {
             id: CurveId::from("US-CPI"),
-            spec: BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 25.0),
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 25.0),
         }])
         .unwrap();
 
@@ -1067,15 +1067,19 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         &[0.03],
     )
     .unwrap();
-    let fx_delta = FxDeltaVolSurface::builder(
-        "EURUSD-DELTA-VOL",
-        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+    let fx_delta = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-DELTA-VOL".into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+            expiries: vec![0.25, 1.0],
+            atm_vols: vec![0.08, 0.09],
+            rr_25d: vec![0.01, 0.015],
+            bf_25d: vec![0.005, 0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: None,
+        },
     )
-    .expiries(&[0.25, 1.0])
-    .atm_vols(&[0.08, 0.09])
-    .rr_25d(&[0.01, 0.015])
-    .bf_25d(&[0.005, 0.007])
-    .build()
     .unwrap();
 
     let mut ctx = MarketContext::new()
@@ -1130,15 +1134,19 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
         .replace_fx_delta_vol_surfaces_mut([(
             CurveId::from("GBPUSD-DELTA-VOL"),
             Arc::new(
-                FxDeltaVolSurface::builder(
-                    "GBPUSD-DELTA-VOL",
-                    CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
+                FxDeltaVolSurface::from_params(
+                    finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                        id: "GBPUSD-DELTA-VOL".into(),
+                        pair: CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
+                        expiries: vec![0.25, 1.0],
+                        atm_vols: vec![0.07, 0.08],
+                        rr_25d: vec![0.01, 0.012],
+                        bf_25d: vec![0.004, 0.006],
+                        rr_10d: None,
+                        bf_10d: None,
+                        expiry_clock: None,
+                    },
                 )
-                .expiries(&[0.25, 1.0])
-                .atm_vols(&[0.07, 0.08])
-                .rr_25d(&[0.01, 0.012])
-                .bf_25d(&[0.004, 0.006])
-                .build()
                 .unwrap(),
             ),
         )])
@@ -1352,7 +1360,7 @@ fn market_context_bumps_inflation_triangular_key_rate_branch() {
     let bumped = ctx
         .bump([MarketBump::InflationCurve {
             id: CurveId::from("USD-CPI"),
-            spec: BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 1.0), // 1bp => +0.0001 fraction
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 1.0), // 1bp => +0.0001 fraction
         }])
         .unwrap();
     let bumped_inf = bumped.get_inflation_curve("USD-CPI").unwrap();
@@ -1661,7 +1669,7 @@ fn market_context_bump_more_curve_types_and_error_paths() {
     assert!(
         ctx.bump([MarketBump::VolSurface {
             id: CurveId::from("EQ-VOL"),
-            spec: BumpSpec::triangular_key_rate_bp(0.25, 0.5, 1.0, 1.0),
+            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.25), 0.5, Some(1.0), 1.0),
         }])
         .is_err()
     );
@@ -1728,6 +1736,52 @@ fn curve_storage_arc_from_impls_and_curve_type_coverage() {
     let s_bc: CurveStorage = Arc::clone(&bc).into();
     assert!(Arc::ptr_eq(s_bc.base_correlation().unwrap(), &bc));
     assert_eq!(s_bc.curve_type(), "BaseCorrelation");
+}
+
+#[test]
+fn market_bump_filters_reject_typos_and_allow_intentional_omission() {
+    use serde_json::{from_value, json};
+
+    let mut input = json!({"type": "vol_bucket_pct", "vol_surface_id": "EQ-VOL", "pct": 10.0});
+    let all = from_value::<MarketBump>(input.clone()).unwrap();
+    for typo in ["expiry", "secondary_value"] {
+        let mut malformed = input.clone();
+        malformed[typo] = json!([1.0]);
+        let err = from_value::<MarketBump>(malformed).unwrap_err();
+        assert!(err.to_string().contains(typo), "{err}");
+    }
+    input["expiries"] = json!([1.0]);
+    let one_row = from_value::<MarketBump>(input).unwrap();
+    let ctx = MarketContext::new().insert_surface(sample_vol_surface());
+    for (bump, first_multiplier) in [(all, 1.1), (one_row, 1.0)] {
+        let bumped = ctx.bump([bump]).unwrap();
+        let surface = bumped.get_surface("EQ-VOL").unwrap();
+        assert!((surface_node(&surface, 0.5, 1.0) - 0.21 * first_multiplier).abs() < 1e-14);
+        assert!((surface_node(&surface, 1.0, 1.0) - 0.19 * 1.1).abs() < 1e-14);
+    }
+
+    let malformed = json!({
+        "type": "base_corr_bucket_pts", "surface_id": "CDX-BC",
+        "detachment": [3.0], "points": 0.01
+    });
+    assert!(
+        from_value::<MarketBump>(malformed)
+            .unwrap_err()
+            .to_string()
+            .contains("detachment")
+    );
+    let mut nested = serde_json::to_value(MarketBump::DiscountCurve {
+        id: "OIS".into(),
+        spec: BumpSpec::triangular_key_rate_bucket_bp(Some(1.0), 2.0, None, 1.0),
+    })
+    .unwrap();
+    nested["spec"]["bump_type"]["triangular_key_rate"]["next_buket"] = json!(3.0);
+    assert!(
+        from_value::<MarketBump>(nested)
+            .unwrap_err()
+            .to_string()
+            .contains("next_buket")
+    );
 }
 
 #[test]
@@ -1946,7 +2000,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
             );
         }
     }
-    let spec = BumpSpec::triangular_key_rate_bp(6.0, 5.0, 10.0, 100.0);
+    let spec = BumpSpec::triangular_key_rate_bucket_bp(Some(6.0), 5.0, Some(10.0), 100.0);
     assert!(curve.apply_bump(spec).is_err());
     assert!(
         context
@@ -2087,6 +2141,27 @@ fn overnight_replacement_respects_explicit_and_conditioned_roles() {
             index_id: index.into(),
         })
     };
+    for alias in ["PROJ", "OIS"] {
+        let original = MarketContext::new().insert(linked(alias, "SOFR")).unwrap();
+        for days in [0, 30] {
+            let date = sample_base_date() + time::Duration::days(days);
+            let conditioned = original.condition(date).unwrap();
+            let source = conditioned.get_discount("OIS").unwrap();
+            assert_eq!(source.base_date(), date);
+            assert_eq!(source.rate_calibration().is_some(), days == 0);
+            assert_eq!(
+                conditioned.get_overnight_projection_source(&alias.into()),
+                Some(source.id())
+            );
+            if alias != "OIS" {
+                let projected = conditioned.get_forward(alias).unwrap();
+                assert_eq!(projected.base_date(), date);
+                assert_eq!(projected.rate_calibration(), source.rate_calibration());
+                let expected = (source.df(0.5).unwrap() / source.df(1.0).unwrap() - 1.0) / 0.5;
+                assert!((projected.rate_between(0.5, 1.0, 0.5).unwrap() - expected).abs() < 1e-14);
+            }
+        }
+    }
     let mut market = MarketContext::new()
         .insert(linked("PROJ", "SOFR"))
         .unwrap()

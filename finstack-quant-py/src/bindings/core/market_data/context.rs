@@ -1,5 +1,6 @@
 //! Python bindings for [`finstack_quant_core::market_data::context::MarketContext`].
 
+use crate::bindings::dataframe_utils::real;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -38,7 +39,7 @@ pub struct PyDiscounting {
 #[pymethods]
 impl PyDiscounting {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "Discounting.df")]
-    fn df(&self, t: f64) -> PyResult<f64> {
+    fn df(&self, #[pyo3(from_py_with = real)] t: f64) -> PyResult<f64> {
         self.inner.df(t).map_err(core_to_py)
     }
 

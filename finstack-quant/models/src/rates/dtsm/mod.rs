@@ -70,6 +70,7 @@ mod diebold_li;
 mod pca;
 /// Shared types: YieldPanel, FactorTimeSeries, YieldForecast.
 mod types;
+mod var;
 
 pub use diebold_li::{DieboldLi, nelson_siegel_yields};
 pub use pca::{YieldPca, YieldPcaView};

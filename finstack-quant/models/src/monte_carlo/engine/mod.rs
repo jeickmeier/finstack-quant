@@ -11,7 +11,7 @@
 //! - reusable serial and parallel path loops
 //! - deterministic path-to-stream mapping for reproducibility
 //! - online mean / variance estimation via Welford's algorithm
-//! - optional early stopping on a target 95% confidence-interval half-width
+//! - fixed budgets for price and sampling uncertainty
 //! - optional path capture for visualization and diagnostics
 //! - [`simulate_path_fractional`], a per-path loop that injects pre-generated
 //!   fractional noise for rough-volatility schemes the generic engine rejects
@@ -24,10 +24,8 @@
 //! - estimates require at least two independent observations; each antithetic
 //!   pair contributes one observation
 //! - parallel execution requires an RNG with deterministic stream splitting
-//! - auto-stopping via `target_ci_half_width` is currently serial-only
 //! - path capture cannot be combined with antithetic pairing
-//! - sampled path capture uses deterministic Bernoulli sampling, so the number
-//!   of captured paths is an expected count, not an exact count
+//! - fixed-size capture retains the lowest ranked physical IDs in ascending ID order
 //!
 //! # Conventions
 //!
@@ -59,5 +57,8 @@ pub use fractional::{FractionalPath, simulate_path_fractional};
 pub use path_capture::{PathCaptureConfig, PathCaptureMode};
 pub use pricing::{McEngine, McPricingInputs};
 
-pub(crate) use pricing::{PathInputs, PathScratch, build_correlation_factor, parallel_path_chunks};
-pub(crate) use simulation::{NoiseHook, fill_shocks, run_path_loop};
+pub(crate) use pricing::{
+    DiscountedGroup, PathInputs, PathScratch, adaptive_chunk_size, build_correlation_factor,
+    parallel_path_chunks,
+};
+pub(crate) use simulation::{NoiseHook, dispatch, fill_shocks, run_path_loop};

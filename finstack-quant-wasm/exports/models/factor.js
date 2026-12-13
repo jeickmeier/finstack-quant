@@ -28,7 +28,6 @@ const credit = {
   LevelsAtDate: wasm.LevelsAtDate,
   PeriodDecomposition: wasm.PeriodDecomposition,
   FactorCovarianceForecast: wasm.FactorCovarianceForecast,
-  VolHorizon: wasm.VolHorizon,
   decomposeLevels: wasm.decomposeLevels,
   decomposePeriod: wasm.decomposePeriod,
 };
@@ -44,7 +43,7 @@ const credit = {
  * import init, { models } from "finstack-quant-wasm";
  * await init();
  * const report = models.factor.risk.positionRiskReport({
- *   position_ids: ["A", "B"],
+ *   position_ids: ["A", "B"], confidence: 0.95,
  *   source: { kind: "parametric", weights: [0.6, 0.4], covariance: [[0.04, 0.01], [0.01, 0.09]] },
  * });
  * console.log(report.decomposition.portfolio_var, report.stress); // ..., null
@@ -59,7 +58,10 @@ const risk = {
   decomposeFactors: wasm.decomposeFactors,
   riskMeasureExpectedShortfall: wasm.riskMeasureExpectedShortfall,
   riskMeasureVar: wasm.riskMeasureVar,
-  defaultUtilizationThreshold: wasm.defaultUtilizationThreshold,
+  positionRiskBudget: wasm.positionRiskBudget,
+  positionRiskRequest: wasm.positionRiskRequest,
+  positionRiskSourceHistorical: wasm.positionRiskSourceHistorical,
+  positionRiskSourceParametric: wasm.positionRiskSourceParametric,
 };
 
 /**
@@ -86,6 +88,7 @@ const risk = {
  */
 export const factor = {
   factorVariance: wasm.factorVariance,
+  factorCovarianceMatrix: wasm.factorCovarianceMatrix,
   factorCovariance: wasm.factorCovariance,
   factorCorrelation: wasm.factorCorrelation,
   factorCovarianceRows: wasm.factorCovarianceRows,

@@ -17,23 +17,37 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 use finstack_quant_models::pde::{Grid1D, Grid2D, HestonPde, McsStepper, Solver2D};
-use finstack_quant_models::types::OptionType;
+use finstack_quant_models::types::{OptionContractParams, OptionType};
+use finstack_quant_models::volatility::heston::HestonParams;
 
-/// Reject an unstable PDE result rather than returning an arbitrage-violating
-/// European option value. Only floating-point roundoff at a bound is removed.
-fn checked_pde_value(value: f64, upper_bound: f64) -> finstack_quant_core::Result<f64> {
-    let roundoff = 128.0 * f64::EPSILON * upper_bound.abs().max(1.0);
-    if !value.is_finite()
-        || !upper_bound.is_finite()
-        || upper_bound < 0.0
-        || value < -roundoff
-        || value > upper_bound + roundoff
+/// Check the unscaled option on the same fixing clock as the PDE.
+fn checked_pde_value(
+    value: f64,
+    contract: &OptionContractParams,
+) -> finstack_quant_core::Result<f64> {
+    let t = contract.time_to_expiry;
+    let prepaid = contract.spot * (-contract.dividend_yield * t).exp();
+    let discounted_strike = contract.strike * (-contract.rate * t).exp();
+    if !prepaid.is_finite()
+        || prepaid <= 0.0
+        || !discounted_strike.is_finite()
+        || discounted_strike <= 0.0
     {
+        return Err(finstack_quant_core::Error::Validation(
+            "Heston option bounds are unrepresentable".into(),
+        ));
+    }
+    let lower = contract.option_type.intrinsic(prepaid, discounted_strike);
+    let upper = match contract.option_type {
+        OptionType::Call => prepaid,
+        OptionType::Put => discounted_strike,
+    };
+    if !(lower..=upper).contains(&value) {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Heston PDE result {value} violates European option bounds [0, {upper_bound}]; refine or change the numerical grid"
+            "Heston PDE result {value} violates European option bounds [{lower}, {upper}]"
         )));
     }
-    Ok(value.clamp(0.0, upper_bound))
+    Ok(value)
 }
 
 /// Sinh-concentrated axis on `[lower, upper]` with a node exactly at `node`.
@@ -56,14 +70,19 @@ fn sinh_axis_through(
     n: usize,
     (center, intensity): (f64, f64),
     node: f64,
-) -> finstack_quant_core::Result<Grid1D> {
+) -> finstack_quant_core::Result<(Grid1D, usize)> {
+    if n < 3 || !lower.is_finite() || !upper.is_finite() || !(lower..upper).contains(&node) {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid Heston PDE axis or query node".into(),
+        ));
+    }
     let d = intensity * (upper - lower);
     let to_xi = |x: f64| ((x - center) / d).asinh();
     let (xi_lower, xi_node, xi_upper) = (to_xi(lower), to_xi(node), to_xi(upper));
-    let last = n.saturating_sub(1);
+    let last = n - 1;
     // Index of `node`: its share of the transformed range, kept off both
     // edges unless it is the lower edge itself.
-    let split = if node > lower && last >= 2 {
+    let split = if node > lower {
         let share = (xi_node - xi_lower) / (xi_upper - xi_lower);
         ((share * last as f64).round() as usize).clamp(1, last - 1)
     } else {
@@ -87,7 +106,7 @@ fn sinh_axis_through(
     if let Some(at_node) = points.get_mut(split) {
         *at_node = node;
     }
-    Grid1D::from_points(points)
+    Ok((Grid1D::from_points(points)?, split))
 }
 
 /// Equity option pricer using 2D ADI PDE (Modified Craig-Sneyd) with Heston
@@ -128,140 +147,142 @@ impl EquityOptionHestonPdePricer {
                 ModelInputs::Settled(pv) => return Ok(pv),
                 ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
             };
-        let ccy = inst.currency;
-
-        // Source production Heston parameters from explicit market scalars.
-        // Validation is still enforced inside `HestonParams::new`.
-        let cf_params =
-            finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(
-                market,
-            )
-            .map_err(|e| {
-                PricingError::model_failure_with_context(
-                    e.to_string(),
-                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
-                )
-            })?;
-        let theta_v = cf_params.theta;
-        let v0 = cf_params.v0;
-
-        let is_call = matches!(inst.option_type, OptionType::Call);
-
-        let pde = HestonPde {
-            r,
-            q,
-            kappa: cf_params.kappa,
-            theta_v: cf_params.theta,
-            vol_of_vol: cf_params.vol_of_vol,
-            rho: cf_params.rho,
+        let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
+        let contract = OptionContractParams {
+            spot,
+            rate: r,
+            dividend_yield: q,
+            time_to_expiry: t,
             strike: inst.strike,
-            is_call,
+            option_type: inst.option_type,
         };
+        let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(market)
+            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+        let price = self
+            .price_unit(&contract, &params)
+            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+        Money::from_model_value(price * inst.quantity, inst.currency)
+            .map_err(|error| PricingError::from_core(error, context))
+    }
 
-        let mean_reversion_fraction = -(-cf_params.kappa * t).exp_m1();
-        let initial_variance_weight = mean_reversion_fraction / cf_params.kappa;
-        let mean_integrated_variance =
-            v0 * initial_variance_weight + theta_v * (t - initial_variance_weight).max(0.0);
-        // High accepted v0 also widens the log-spot distribution. A fixed
-        // 10x upper spot boundary remains visible after mesh refinement in
-        // those states. Keep at least six integrated-volatility standard
-        // deviations, preserving the original local concentration scale.
-        let log_tail = 6.0 * mean_integrated_variance.sqrt();
-        let x_min = spot.ln() + 0.05_f64.ln().min(-log_tail);
-        let x_max = spot.ln() + 10.0_f64.ln().max(log_tail);
-        let x_intensity = 0.1 * 200.0_f64.ln() / (x_max - x_min);
-        // Both axes carry a node at the point the price is read from.
-        let gx = sinh_axis_through(
-            (x_min, x_max),
-            self.space_points_x,
-            (spot.ln(), x_intensity),
-            spot.ln(),
-        )
-        .map_err(|e| {
-            PricingError::model_failure_with_context(
-                e.to_string(),
-                PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
-            )
-        })?;
-        // Include the attainable zero boundary and the *actual* initial state.
-        // Bound the CIR variance on [0,T]: e(1-e) increases until e=1/2,
-        // while (1-e)^2 increases throughout. The mean stays between v0 and
-        // theta; six standard deviations above both provide a tail margin.
-        // exp_m1 retains accuracy
-        // for short maturities and slow mean reversion.
-        let initial_variance_factor = if mean_reversion_fraction <= 0.5 {
-            mean_reversion_fraction * (1.0 - mean_reversion_fraction)
-        } else {
-            0.25
-        };
-        // Divide the small exponential factors first: sigma²/kappa can
-        // overflow for valid near-zero kappa even though the variance has a
-        // finite continuous limit.
-        let variance_bound = cf_params.vol_of_vol.powi(2)
-            * (v0 * (initial_variance_factor / cf_params.kappa)
-                + 0.5
-                    * theta_v
-                    * (mean_reversion_fraction / cf_params.kappa)
-                    * mean_reversion_fraction);
-        let v_min = 0.0;
-        let v_max = 1.5_f64
-            .max(5.0 * theta_v)
-            .max(v0.max(theta_v) + 6.0 * variance_bound.sqrt())
-            .max(1.5 * v0);
-        let gv = sinh_axis_through(
-            (v_min, v_max),
-            self.space_points_v,
-            (theta_v.min(v0), 0.025),
-            v0,
-        )
-        .map_err(|e| {
-            PricingError::model_failure_with_context(
-                e.to_string(),
-                PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
-            )
-        })?;
-
-        if !v_max.is_finite() || !(gv.x_min() <= v0 && v0 < gv.x_max()) {
-            return Err(PricingError::model_failure_with_context(
-                "Heston initial variance is outside the finite PDE domain",
-                PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
+    fn price_unit(
+        &self,
+        contract: &OptionContractParams,
+        params: &HestonParams,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::Error;
+        contract.validate()?;
+        params.validate()?;
+        let t = contract.time_to_expiry;
+        if t <= 0.0 {
+            return Err(Error::Validation(
+                "live Heston PDE requires positive fixing time".into(),
             ));
         }
-        let grid = Grid2D::new(gx, gv);
+        if params.vol_of_vol == 0.0 {
+            // The common Heston entry point evaluates the deterministic
+            // integrated-variance Black expectation without Fourier inversion.
+            return checked_pde_value(
+                finstack_quant_models::closed_form::heston_price(contract, params)?,
+                contract,
+            );
+        }
 
-        // MCS with implicit split start-up: two pairs of halfsteps damp the
-        // payoff-kink error before the second-order MCS scheme takes over
-        // (In 't Hout & Foulon 2010) — the configuration the tight-tolerance
-        // bridge2d reference tests use.
-        let solver = Solver2D::new(grid, McsStepper::with_damping(2, self.time_steps));
-
-        let solution = solver.solve(&pde, t).map_err(|e| {
-            PricingError::model_failure_with_context(
-                e.to_string(),
-                PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
-            )
-        })?;
-        let upper_bound = if is_call {
-            spot * (-q * t).exp()
+        let HestonParams {
+            v0,
+            theta,
+            kappa,
+            vol_of_vol,
+            rho,
+        } = *params;
+        let r = contract.rate;
+        let q = contract.dividend_yield;
+        let x = kappa * t;
+        let d = -(-x).exp_m1();
+        // Stable complement of (1 - exp(-x)) / x when reversion is slow.
+        let theta_weight = if x < 1e-4 {
+            x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
         } else {
-            inst.strike * (-r * t).exp()
+            1.0 - d / x
         };
-        let price = checked_pde_value(solution.interpolate(spot.ln(), v0), upper_bound).map_err(
-            |error| {
-                PricingError::from_core(
-                    error,
-                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D),
-                )
-            },
+        let integrated = v0 * (d / kappa) + theta * (t * theta_weight);
+        let drift = (r - q) * t;
+        let margin = drift.abs() + 0.5 * integrated;
+        let log_tail = 6.0 * integrated.sqrt();
+        let log_spot = contract.spot.ln();
+        let log_strike = contract.strike.ln();
+        let x_min = log_spot.min(log_strike) - 20.0_f64.ln().max(log_tail) - margin;
+        let x_max = log_spot.max(log_strike) + 10.0_f64.ln().max(log_tail) + margin;
+        if !integrated.is_finite()
+            || integrated <= 0.0
+            || !margin.is_finite()
+            || [log_spot, log_strike, log_spot + drift]
+                .iter()
+                .any(|&x| !(x_min < x && x < x_max))
+        {
+            return Err(Error::Validation(
+                "unrepresentable Heston PDE log-spot domain".into(),
+            ));
+        }
+        let x_intensity = 0.1 * 200.0_f64.ln() / (x_max - x_min);
+        let (gx, i) = sinh_axis_through(
+            (x_min, x_max),
+            self.space_points_x,
+            (log_spot, x_intensity),
+            log_spot,
         )?;
 
-        Money::from_model_value(price * inst.quantity, ccy).map_err(|error| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(
-                error,
-                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(inst)
-                    .model(ModelKey::PdeAdi2D),
-            )
-        })
+        // Separate maxima of the two CIR variance terms. Form the standard
+        // deviation directly to avoid squaring a large volatility.
+        let a = if d <= 0.5 { d * (1.0 - d) } else { 0.25 };
+        let sd = vol_of_vol
+            * (v0.sqrt() * (a / kappa).sqrt())
+                .hypot((0.5 * theta).sqrt() * (d / kappa).sqrt() * d.sqrt());
+        let v_max = 1.5_f64
+            .max(5.0 * theta)
+            .max(1.5 * v0)
+            .max(v0.max(theta) + 6.0 * sd);
+        if !sd.is_finite() || !v_max.is_finite() || v_max <= v0 {
+            return Err(Error::Validation(
+                "unrepresentable Heston PDE variance domain".into(),
+            ));
+        }
+        let (gv, j) = sinh_axis_through(
+            (0.0, v_max),
+            self.space_points_v,
+            (theta.min(v0), 0.025),
+            v0,
+        )?;
+
+        // Work in log(S_t) - (r-q)t. This keeps the initial query at log(S)
+        // and removes deterministic transport exactly, avoiding large drift
+        // error on wide grids. The terminal strike and price scale transform
+        // by exp(-(r-q)T) and exp(-qT), respectively.
+        let strike = contract.strike * (-drift).exp();
+        if !strike.is_finite() || strike <= 0.0 || !(x_min < strike.ln() && strike.ln() < x_max) {
+            return Err(Error::Validation(
+                "unrepresentable carry-adjusted Heston strike".into(),
+            ));
+        }
+
+        // Retain the zero-variance equation qualified on 2026-11-25 in
+        // scripts/golden/quantlib/pde.py. Linear extrapolation there lost
+        // second-order convergence for the Feller-violating reference case.
+        let pde = HestonPde {
+            r: 0.0,
+            q: 0.0,
+            kappa,
+            theta_v: theta,
+            vol_of_vol,
+            rho,
+            strike,
+            is_call: contract.option_type == OptionType::Call,
+        };
+        let grid = Grid2D::new(gx, gv);
+        let index = i * grid.ny() + j;
+        let solver = Solver2D::new(grid, McsStepper::with_damping(2, self.time_steps));
+        let solution = solver.solve(&pde, t)?;
+        checked_pde_value(solution.values[index] * (-q * t).exp(), contract)
     }
 }
 
@@ -377,19 +398,77 @@ mod tests {
     }
 
     #[test]
-    fn heston_pde_rejects_unstable_prices() {
-        for value in [f64::NAN, f64::INFINITY, -1e48, 100.01] {
-            assert!(checked_pde_value(value, 100.0).is_err());
+    fn heston_pde_rejects_any_violation_of_the_unit_price_bounds() {
+        let contract = OptionContractParams {
+            spot: 100.0,
+            strike: 80.0,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            option_type: OptionType::Call,
+            time_to_expiry: 1.0,
+        };
+        for value in [
+            f64::NAN,
+            f64::INFINITY,
+            20.0_f64.next_down(),
+            100.0_f64.next_up(),
+        ] {
+            assert!(checked_pde_value(value, &contract).is_err());
         }
-        assert!(checked_pde_value(1.0, f64::INFINITY).is_err());
-        assert!(checked_pde_value(1.0, -1.0).is_err());
-        for value in [0.0, 7.5, 100.0] {
-            assert_eq!(checked_pde_value(value, 100.0).expect("valid price"), value);
+        for value in [20.0, 75.0, 100.0] {
+            assert_eq!(checked_pde_value(value, &contract).unwrap(), value);
         }
-        assert_eq!(
-            checked_pde_value(-f64::EPSILON, 100.0).expect("roundoff"),
-            0.0
-        );
+    }
+
+    #[test]
+    fn heston_pde_domain_covers_high_carry_and_the_put_mirror() {
+        let params = HestonParams::new(0.01, 1.0, 0.01, 0.1, 0.0).unwrap();
+        let pricer = EquityOptionHestonPdePricer::default();
+        for (option_type, strike, rate) in [
+            (OptionType::Call, 1200.0, 0.30),
+            (OptionType::Put, 4.0, -0.36),
+        ] {
+            let contract = OptionContractParams {
+                spot: 100.0,
+                strike,
+                rate,
+                dividend_yield: 0.0,
+                time_to_expiry: 10.0,
+                option_type,
+            };
+            let price = pricer.price_unit(&contract, &params).unwrap();
+            let lower = option_type.intrinsic(100.0, strike * (-rate * 10.0).exp());
+            assert!(
+                price >= lower && lower > 40.0,
+                "price={price}, lower={lower}"
+            );
+            let reference =
+                finstack_quant_models::closed_form::heston_price(&contract, &params).unwrap();
+            assert!(
+                (price - reference).abs() < 0.05,
+                "price={price}, reference={reference}"
+            );
+        }
+    }
+
+    #[test]
+    fn heston_pde_uses_the_deterministic_integrated_variance_limit_before_grid_setup() {
+        let params = HestonParams::new(0.0, 1.0, 0.04, 0.0, -0.7).unwrap();
+        let contract = OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.02,
+            dividend_yield: 0.01,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Put,
+        };
+        let pricer = EquityOptionHestonPdePricer {
+            time_steps: 0,
+            ..Default::default()
+        };
+        let reference =
+            finstack_quant_models::closed_form::heston_price(&contract, &params).unwrap();
+        assert_eq!(pricer.price_unit(&contract, &params).unwrap(), reference);
     }
 
     fn variance_market(v0: f64) -> MarketContext {
@@ -424,7 +503,6 @@ mod tests {
                     option_type: finstack_quant_models::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("Fourier reference")
@@ -503,11 +581,14 @@ mod tests {
     /// regenerate the fixture, before comparing with the reference.
     #[test]
     fn heston_pde_golden_refinement_prices_are_recorded() {
-        for (refinement, recorded) in [(1, 44_217.744_307_717), (2, 44_215.286_346_738)] {
-            let price = golden_case_price(refinement);
+        let prices = [1, 2].map(golden_case_price);
+        for (price, recorded) in prices
+            .into_iter()
+            .zip([44_218.504_263_822, 44_215.367_933_487])
+        {
             assert!(
                 (price - recorded).abs() < 1e-6,
-                "refinement {refinement}: {price:.12} differs from the recorded {recorded}"
+                "observed refinements {prices:?}, expected {recorded}, got {price:.12}"
             );
         }
     }

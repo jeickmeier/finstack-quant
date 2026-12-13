@@ -470,7 +470,7 @@
         }
       },
       "coupon_bp": 100.0,
-      "upfront_pct": 0.01,
+      "upfront_fraction": 0.01,
       "recovery_rate": 0.4
     },
     "option_vol": {
@@ -549,7 +549,7 @@
       "fit_tolerance": 0.001,
       "detachment": 0.07,
       "maturity": "2031-05-08",
-      "upfront_pct": 0.0425,
+      "upfront_fraction": 0.0425,
       "coupon_bp": 100.0,
       "convention": {
         "currency": "USD",

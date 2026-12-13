@@ -37,7 +37,9 @@ fn m1_hull_white_node_bond_uses_centered_state() {
         let shift = 0.5 * (sigma * (1.0 - (-kappa).exp()) / kappa).powi(2);
         let variance = sigma.powi(2) * (1.0 - (-2.0 * kappa).exp()) / (2.0 * kappa);
         let expected = (0.85 / 0.98) * (-b * shift - 0.5 * b * b * variance).exp();
-        let actual = tree.bond_price(step, middle, 3.0, &curve);
+        let actual = tree
+            .bond_price(step, middle, 3.0, &curve)
+            .expect("valid node bond");
         assert!(
             (actual - expected).abs() < 1e-12,
             "steps={steps}, actual={actual}, expected={expected}"
@@ -89,7 +91,9 @@ fn m1_scheduled_hw_bond_matches_integrated_ou_moments() {
         }
         let expected =
             (-0.03_f64).exp() * (-b(1.0) * covariance - 0.5 * b(1.0).powi(2) * variance).exp();
-        let actual = tree.bond_price(step, tree.num_nodes(step) / 2, 3.0, &curve);
+        let actual = tree
+            .bond_price(step, tree.num_nodes(step) / 2, 3.0, &curve)
+            .expect("valid node bond");
         assert!(
             (actual - expected).abs() < 1e-11,
             "kappa={kappa}: actual={actual}, expected={expected}"
@@ -292,10 +296,16 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
         )
         .expect("tree");
         let terminal: Vec<_> = (0..tree.num_nodes(tree.num_steps()))
-            .map(|j| (tree.bond_price(tree.num_steps(), j, maturity, &curve) - strike).max(0.0))
+            .map(|j| {
+                (tree
+                    .bond_price(tree.num_steps(), j, maturity, &curve)
+                    .expect("valid node bond")
+                    - strike)
+                    .max(0.0)
+            })
             .collect();
         let actual = tree
-            .backward_induction(&terminal, |_, _| {})
+            .backward_induction(&terminal, |_, _| Ok(()))
             .expect("rollback");
         errors.push((actual - expected).abs());
     }
@@ -338,7 +348,10 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
     .expect("tree");
     let last = tree.num_steps();
     let bonds: Vec<f64> = (0..tree.num_nodes(last))
-        .map(|j| tree.bond_price(last, j, maturity, &curve))
+        .map(|j| {
+            tree.bond_price(last, j, maturity, &curve)
+                .expect("valid node bond")
+        })
         .collect();
     let bond_vol = sigma * (1.0 - (-kappa * (maturity - expiry)).exp()) / kappa
         * ((1.0 - (-2.0 * kappa * expiry).exp()) / (2.0 * kappa)).sqrt();
@@ -358,7 +371,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         let mut smoothed = vec![0.0; exercise.len()];
         smoothed_max(&mut smoothed, &exercise);
         let price = |terminal: &[f64]| {
-            tree.backward_induction(terminal, |_, _| {})
+            tree.backward_induction(terminal, |_, _| Ok(()))
                 .expect("rollback")
         };
         plain_errors.push(price(&plain) - exact);

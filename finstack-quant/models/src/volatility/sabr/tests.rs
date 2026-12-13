@@ -346,7 +346,7 @@ fn test_sabr_atm_stability() {
 }
 
 #[test]
-fn test_sabr_auto_shift_calibration() {
+fn explicit_normal_shift_allows_cross_zero_additive_dynamics() {
     let forward = -0.002; // Negative forward
     let strikes = vec![-0.005, -0.002, 0.0, 0.002, 0.005];
     let reference = SabrParameters::normal(0.01, 0.5, -0.2).expect("valid parameters");
@@ -363,7 +363,8 @@ fn test_sabr_auto_shift_calibration() {
 
     let calibrator = SabrCalibrator::new().with_tolerance(1e-6);
     let params = calibrator
-        .with_shift(SabrShift::Auto)
+        .with_shift(Some(-0.001))
+        .unwrap()
         .calibrate(
             forward,
             &strikes,
@@ -376,7 +377,7 @@ fn test_sabr_auto_shift_calibration() {
         .parameters;
 
     assert!(params.is_shifted());
-    assert!(params.shift().expect("Shift should be Some") > 0.0);
+    assert_eq!(params.shift(), Some(-0.001));
 
     for &strike in &strikes {
         let vol = params.implied_vol(forward, strike, time_to_expiry, VolQuoteType::Normal);
@@ -795,12 +796,19 @@ fn test_sabr_validate_inputs_covers_standard_and_shifted_branches() {
     let standard_rate_err = standard
         .validate_inputs(-0.01, 0.02, 1.0)
         .expect_err("unshifted SABR should reject non-positive rates");
-    assert!(standard_rate_err.to_string().contains("positive rates"));
+    assert!(
+        standard_rate_err
+            .to_string()
+            .contains("effective rates must be positive")
+    );
 
     let shifted =
         SabrParameters::new_with_shift(0.2, 0.5, 0.3, -0.2, 0.02).expect("valid shifted params");
     assert!(shifted.validate_inputs(-0.005, 0.0, 1.0).is_ok());
 
+    let additive =
+        SabrParameters::new_with_shift(0.01, 0.0, 0.0, 0.0, f64::MAX).expect("finite shift");
+    assert!(additive.validate_inputs(0.01, f64::MAX, 1.0).is_err());
     let shifted_rate_err = shifted
         .validate_inputs(-0.03, -0.02, 1.0)
         .expect_err("effective non-positive shifted rates should fail");
@@ -1191,7 +1199,7 @@ fn test_sabr_calibrate_recovers_known_smile() {
 /// delta-neutral point `F·exp(σ²T/2)` — slightly above the forward, not at
 /// it (N⁻¹(0.5) = 0, leaving only the σ²T/2 convexity term).
 #[test]
-fn test_sabr_strike_from_delta_half_delta_is_delta_neutral_strike() {
+fn test_sabr_strike_from_atm_delta_half_delta_is_delta_neutral_strike() {
     let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("valid params");
     let forward = 100.0;
     let expiry = 1.0;
@@ -1201,10 +1209,10 @@ fn test_sabr_strike_from_delta_half_delta_is_delta_neutral_strike() {
     let smile = SabrSmile::new(model, forward, expiry, VolQuoteType::BlackLognormal);
 
     let call_strike = smile
-        .strike_from_delta(0.5, true)
+        .strike_from_atm_delta(0.5, true, 1e-10)
         .expect("call strike should compute");
     let put_strike = smile
-        .strike_from_delta(0.5, false)
+        .strike_from_atm_delta(0.5, false, 1e-10)
         .expect("put strike should compute");
 
     let expected = forward * (0.5 * atm_vol * atm_vol * expiry).exp();
@@ -1212,14 +1220,14 @@ fn test_sabr_strike_from_delta_half_delta_is_delta_neutral_strike() {
     assert!((put_strike - expected).abs() < 1e-12);
 }
 
-/// Round-trip at Δ=0.25: the strike returned by `strike_from_delta` must
+/// Round-trip at Δ=0.25: the strike returned by `strike_from_atm_delta` must
 /// reproduce the requested forward delta under Black-76 with the same vol,
 /// and land on the correct side of the forward (25Δ call above, 25Δ put
 /// below). Regression for the inverted formula `K = F·exp(N⁻¹(Δ)·σ√T)`,
 /// which put the 25Δ call strike *below* the forward with an actual delta
 /// of ~0.78.
 #[test]
-fn test_sabr_strike_from_delta_round_trip_at_25_delta() {
+fn test_sabr_strike_from_atm_delta_round_trip_at_25_delta() {
     use finstack_quant_core::math::special_functions::norm_cdf;
 
     let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("valid params");
@@ -1235,7 +1243,7 @@ fn test_sabr_strike_from_delta_round_trip_at_25_delta() {
         |strike: f64| ((forward / strike).ln() + 0.5 * atm_vol * atm_vol * expiry) / sigma_sqrt_t;
 
     let call_strike = smile
-        .strike_from_delta(0.25, true)
+        .strike_from_atm_delta(0.25, true, 1e-10)
         .expect("call strike should compute");
     assert!(
         call_strike > forward,
@@ -1248,7 +1256,7 @@ fn test_sabr_strike_from_delta_round_trip_at_25_delta() {
     );
 
     let put_strike = smile
-        .strike_from_delta(0.25, false)
+        .strike_from_atm_delta(0.25, false, 1e-10)
         .expect("put strike should compute");
     assert!(
         put_strike < forward,
@@ -1550,7 +1558,9 @@ fn normal_and_shifted_delta_strikes_follow_active_vol_convention() {
     let normal = SabrParameters::normal(0.008, 0.0, 0.0).expect("normal");
     assert!(normal.supports_negative_rates());
     let smile = SabrSmile::new(normal, -0.002, 1.0, VolQuoteType::Normal);
-    let strike = smile.strike_from_delta(0.25, true).expect("normal strike");
+    let strike = smile
+        .strike_from_atm_delta(0.25, true, 1e-10)
+        .expect("normal strike");
     assert!((strike - (-0.002 + 0.008 * 0.6744897501960817)).abs() < 1e-12);
     let shifted = SabrSmile::new(
         SabrParameters::new_with_shift(0.2, 1.0, 0.0, 0.0, 0.03).expect("shifted"),
@@ -1566,11 +1576,11 @@ fn normal_and_shifted_delta_strikes_follow_active_vol_convention() {
     );
     assert!(
         (shifted
-            .strike_from_delta(0.25, true)
+            .strike_from_atm_delta(0.25, true, 1e-10)
             .expect("shifted strike")
             + 0.03
             - unshifted
-                .strike_from_delta(0.25, true)
+                .strike_from_atm_delta(0.25, true, 1e-10)
                 .expect("Black strike"))
         .abs()
             < 1e-12
@@ -1578,17 +1588,27 @@ fn normal_and_shifted_delta_strikes_follow_active_vol_convention() {
 }
 
 #[test]
-fn sabr_shift_keyword_round_trips_through_from_str_and_display() {
-    assert_eq!("auto".parse::<SabrShift>().expect("auto"), SabrShift::Auto);
-    for bad in ["AUTO", "none", "0.02", ""] {
-        let err = bad
-            .parse::<SabrShift>()
-            .expect_err("only \"auto\" is a keyword");
-        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
-    }
-    assert_eq!(SabrShift::Auto.to_string(), "auto");
-    assert_eq!(SabrShift::None.to_string(), "none");
-    assert_eq!(SabrShift::Fixed(0.02).to_string(), "0.02");
+fn shifted_black_requires_an_explicit_finite_shift_even_at_zero() {
+    let forward = 0.03;
+    let strikes = [0.025, forward, 0.035];
+    let quotes = SabrSmile::new(
+        SabrParameters::rates_default(),
+        forward,
+        1.0,
+        VolQuoteType::BlackLognormal,
+    )
+    .generate_smile(&strikes)
+    .unwrap();
+    let fit = |shift, quote_type| {
+        SabrCalibrator::new()
+            .with_shift(shift)?
+            .calibrate(forward, &strikes, &quotes, 1.0, 0.5, quote_type)
+    };
+    assert!(fit(None, VolQuoteType::ShiftedBlackLognormal).is_err());
+    assert!(fit(Some(f64::NAN), VolQuoteType::ShiftedBlackLognormal).is_err());
+    assert!(fit(Some(0.0), VolQuoteType::BlackLognormal).is_err());
+    let fit = fit(Some(0.0), VolQuoteType::ShiftedBlackLognormal).unwrap();
+    assert_eq!(fit.parameters.shift(), Some(0.0));
 }
 
 #[test]

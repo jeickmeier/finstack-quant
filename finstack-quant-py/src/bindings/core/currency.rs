@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::macros::{py_getters, typed_or_label, wire_methods};
 use finstack_quant_core::currency::Currency;
 use pyo3::IntoPyObjectExt;
@@ -43,7 +44,10 @@ impl PyCurrency {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.from_numeric")]
     #[classmethod]
     #[pyo3(text_signature = "($cls, code)")]
-    fn from_numeric(_cls: &Bound<'_, PyType>, code: u16) -> PyResult<Self> {
+    fn from_numeric(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] code: u16,
+    ) -> PyResult<Self> {
         Currency::try_from(code)
             .map(Self::from_inner)
             .map_err(crate::errors::core_to_py)

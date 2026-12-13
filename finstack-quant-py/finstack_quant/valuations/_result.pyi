@@ -407,9 +407,11 @@ class ValuationResult(_FactoryOnly):
             sensitivities such as ``dv01``, ``cs01``, ``vega``), ``"decimal"``
             (``ytm``, ``z_spread``, ``par_rate``, probabilities),
             ``"basis_points"`` (``par_spread``), ``"years"`` (durations, WAL),
-            ``"percent"``, ``"dimensionless"`` (ratios, counts, discount
-            factors) or ``"unknown"`` (custom metrics). Composite keys inherit
-            their base metric's unit.
+            ``"percent"`` (5.0 means 5%), ``"dimensionless"`` (ratios, counts,
+            discount factors), or ``"unknown"`` (undeclared units). Futures
+            contract marks resolve to ``"price_points"``, ``"index_points"``,
+            ``"fx_rate"`` or ``"currency_per_unit"`` according to the producer.
+            Composite keys inherit their base metric's unit.
 
         Notes
         -----

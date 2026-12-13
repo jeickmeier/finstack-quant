@@ -17,7 +17,7 @@
     },
     "CommodityAsianOption": {
       "additionalProperties": false,
-      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing Models\n\n| Averaging | Model | Accuracy |\n|-----------|-------|----------|\n| Geometric | Kemna-Vorst (1990) with forwards | Exact closed-form |\n| Arithmetic | Turnbull-Wakeman (1991) with forwards | ~1% vs Monte Carlo |\n\n# Forward-Based Averaging\n\nFor each future fixing date `t_i`, the forward price `F(t_i)` is read from\nthe price curve. The average forward is:\n```text\nF_avg = (Σ_realized + Σ F(t_i)) / n\n```\nwhere the sum includes both realized fixings and projected forwards.",
+      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing model\n\nThe registered `AsianTurnbullWakeman` family uses the averaging method\nselected on the contract. Arithmetic pricing fits a lognormal distribution\nto the first two moments of the projected contribution, with the realized\ncontribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric\npricing uses the exact discrete Kemna–Vorst law. Both assume a single\nBrownian factor with constant annual volatility and a separate dated\nforward for each pending fixing.\n\nThe contractual average gives every scheduled date equal weight. Realized\narithmetic observations may be signed or zero. Geometric observations\nand projected forward levels must be positive.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -78,7 +78,7 @@
         },
         "past_fixings": {
           "default": [],
-          "description": "Already observed fixings for seasoned options (ex-date, price pairs).",
+          "description": "Observed (fixing date, price per unit) pairs, including the valuation\ndate when scheduled. Arithmetic prices may be signed or zero.\nGeometric prices must be strictly positive.",
           "items": {
             "maxItems": 2,
             "minItems": 2,

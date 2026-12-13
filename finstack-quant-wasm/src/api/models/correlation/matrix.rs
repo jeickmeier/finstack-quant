@@ -12,6 +12,30 @@ use finstack_quant_core::math::probability::{self, CorrelatedBernoulli};
 use finstack_quant_models::correlation::{self as corr, CreditExposure, PortfolioLossConfig};
 use wasm_bindgen::prelude::*;
 
+/// Check the numeric fields for one credit exposure.
+/// @param input - One obligor as an object or JSON text. Use a common-currency notional, decimal default probability and LGD, and an array of systematic factor loadings.
+/// @returns The finite exposure. The simulator checks identity, ranges and factor dimensions.
+/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+#[wasm_bindgen(js_name = creditExposure, unchecked_return_type = "generated.models.CreditExposure")]
+pub fn credit_exposure(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.CreditExposure | string")]
+    input: JsValue,
+) -> Result<JsValue, JsValue> {
+    crate::utils::to_js_value(&from_js_json::<CreditExposure>(&input, "input")?)
+}
+
+/// Check the numeric controls for a portfolio loss simulation.
+/// @param input - Settings as an object or JSON text with a path count, decimal-string seed, fractional confidence, copula and optional zero-based recovery factor index.
+/// @returns The parsed settings. The simulator checks the budget, confidence range and recovery compatibility.
+/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+#[wasm_bindgen(js_name = portfolioLossConfig, unchecked_return_type = "generated.models.PortfolioLossConfig")]
+pub fn portfolio_loss_config(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PortfolioLossConfig | string")]
+    input: JsValue,
+) -> Result<JsValue, JsValue> {
+    crate::utils::to_js_value(&from_js_json::<PortfolioLossConfig>(&input, "input")?)
+}
+
 /// Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
 ///
 /// Returns `[rho_min, rho_max]`.
@@ -145,7 +169,8 @@ impl JsPortfolioLossResult {
     ///
     /// VaR is the nearest-rank loss quantile at `confidence`; expected
     /// shortfall averages exactly the worst `1 - confidence` probability
-    /// mass, with fractional weight on the boundary observation.
+    /// mass. Rank and boundary weight use the exact stored binary64 confidence.
+    /// At 0.9, nine zeros and one loss of 100 give VaR and ES of 100.
     /// @param losses - Loss-positive path losses in one caller-defined unit, one entry per simulated path, as a `number[]` or `Float64Array`.
     /// @param confidence - Loss-positive VaR and expected-shortfall confidence strictly between 0 and 1.
     /// @returns A `PortfolioLossResult` handle.
@@ -153,8 +178,9 @@ impl JsPortfolioLossResult {
     /// # Errors
     ///
     /// Throws a `TypeError` if `losses` is not an array of numbers, and a
-    /// `validation` error if the distribution is empty, a loss is non-finite
-    /// or negative, or `confidence` is outside `(0, 1)`.
+    /// `validation` error if the sample is empty or exceeds `maxPortfolioLossPaths()`,
+    /// a loss is non-finite or negative, or `confidence` is outside `(0, 1)`.
+    /// A `computation` error indicates allocation failure or an unrepresentable statistic.
     #[wasm_bindgen(js_name = fromLosses)]
     pub fn from_losses(
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] losses: JsValue,
@@ -169,26 +195,22 @@ impl JsPortfolioLossResult {
 
     /// Tranche loss statistics for one attachment/detachment pair.
     ///
-    /// `attachment` and `detachment` are **fractions** of pool notional in
-    /// `[0, 1]` — a 0-3% equity tranche is `(0.0, 0.03)`, not `(0.0, 3.0)`.
-    /// Each path's pool loss fraction `L = loss / poolNotional` maps through
-    /// `clamp(L - attachment, 0, width) / width`, and the resulting
-    /// distribution is aggregated at this result's own `confidence`.
+    /// Pass `(0, 3)` for a 0–3% tranche. The result reports the boundaries
+    /// as fractions `(0, 0.03)`. Each loss strictly above the exact amount
+    /// `poolNotional * attachPct / 100` breaches the tranche. A loss at or
+    /// above `poolNotional * detachPct / 100` fully writes it down.
     ///
     /// Returns an object with `attachment`, `detachment`, `tranche_notional`,
     /// `expected_loss_fraction`, `expected_loss_amount`, `var_fraction`,
     /// `var_amount`, `expected_shortfall_fraction`, `expected_shortfall_amount`,
     /// `prob_attachment_breached`, and `prob_full_writedown`.
-    /// @param attachPct - Lower tranche boundary in percentage points of pool notional from 0 through 100.
+    /// @param attachPct - Lower tranche boundary in percentage points of pool notional in [0, 100).
     /// @param detachPct - Upper tranche boundary in percentage points of pool notional, above attachPct and at most 100.
     /// @param poolNotional - Total pool notional, finite and strictly positive, in the same unit as the losses.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the tranche boundaries are invalid,
-    /// `poolNotional` is not finite and positive, or a derived statistic is
-    /// non-finite.
     /// @returns The tranche notional, expected loss, VaR, expected shortfall, and breach probabilities.
+    /// @throws A validation error for invalid or indistinguishable boundaries,
+    /// invalid pool notional, or any loss above the pool amount. A computation
+    /// error indicates an unrepresentable result or a failed allocation.
     #[wasm_bindgen(js_name = trancheLossStatistics, unchecked_return_type = "TrancheLossStatistics")]
     pub fn tranche_loss_statistics(
         &self,
@@ -342,9 +364,11 @@ pub fn cholesky_correlation(
 
 /// Simulate the portfolio credit-loss distribution under a factor copula.
 ///
-/// Paths use the deterministic path-indexed Philox scheme, so equal inputs
-/// give equal losses in every host.
-/// @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text; all in one currency.
+/// Philox streams depend on role and literal identity. Reordering exposures,
+/// adding a zero exposure or changing recovery preserves default draws.
+/// IDs must be unique nonempty strings with no surrounding whitespace.
+/// Use a Gaussian or Student-t copula. Losses accumulate in UTF-8 ID order.
+/// @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text, all in one currency. The exact sum of squared binary64 loadings per name must be at most one.
 /// @param config - `PortfolioLossConfig` object or JSON: `num_paths` (1 to `maxPortfolioLossPaths()`), `seed`, `confidence` in `(0, 1)` and `copula` (a `CopulaSpec` in JSON form, for example `CopulaSpec.gaussian().toJson()` parsed).
 /// @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, each defaulted name uses its sampled recovery. Stochastic recovery with nonzero systematic loading requires `config.recovery_factor_index` to select the zero-based raw Gaussian coordinate, including for Student-t. Omit this index for constant or independent severity.
 /// @returns The simulated `PortfolioLossResult` handle.

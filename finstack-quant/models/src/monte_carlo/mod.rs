@@ -94,7 +94,6 @@ pub mod traits;
 
 pub mod control_variate;
 pub mod convenience;
-pub(crate) use convenience::require_positive_vol;
 pub mod engine;
 pub(crate) mod generated_defaults;
 pub mod greeks;
@@ -108,13 +107,3 @@ pub mod simulate;
 #[cfg(test)]
 #[path = "tests/process_params_serialization.rs"]
 mod mc_process_params_serialization;
-
-/// Compiles the crate `README.md` Rust samples as doctests.
-///
-/// The README is *not* included in the rendered crate documentation — this
-/// item exists only under `cfg(doctest)` so that every ` ```rust ` block in the
-/// README is compiled and run by `cargo test --doc`. Without it those samples
-/// are dead text and rot silently on any API change.
-#[cfg(doctest)]
-#[doc = include_str!("../../README.md")]
-struct ReadmeDoctests;

@@ -176,6 +176,7 @@ pub struct ReplayStep {
 
 /// Aggregate statistics across the full replay.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReplaySummary {
     /// First date in the timeline.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -203,7 +204,7 @@ pub struct ReplaySummary {
     /// peak can host the deepest relative loss). `0.0` when no positive peak
     /// ever existed: a percentage decline from a non-positive portfolio value
     /// is not meaningful.
-    pub max_mtm_drawdown_pct: f64,
+    pub max_mtm_drawdown_fraction: f64,
     /// Date of the peak before the maximum (dollar-selected) drawdown.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub max_mtm_drawdown_peak_date: Date,
@@ -214,12 +215,12 @@ pub struct ReplaySummary {
     /// `None` when no positive peak ever produced a decline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    pub max_mtm_drawdown_pct_peak_date: Option<Date>,
+    pub max_mtm_drawdown_fraction_peak_date: Option<Date>,
     /// Date of the trough of the maximum percentage-selected drawdown.
     /// `None` when no positive peak ever produced a decline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    pub max_mtm_drawdown_pct_trough_date: Option<Date>,
+    pub max_mtm_drawdown_fraction_trough_date: Option<Date>,
 }
 
 /// Full output of a replay run.
@@ -670,9 +671,9 @@ fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
     // contemporaneous peak the decline fell from, and only positive peaks
     // participate: a "percentage of a non-positive value" is not meaningful,
     // so if no positive peak ever existed the percentage reports 0.0.
-    let mut max_dd_pct = 0.0_f64;
-    let mut max_dd_pct_peak_date: Option<Date> = None;
-    let mut max_dd_pct_trough_date: Option<Date> = None;
+    let mut max_dd_fraction = 0.0_f64;
+    let mut max_dd_fraction_peak_date: Option<Date> = None;
+    let mut max_dd_fraction_trough_date: Option<Date> = None;
 
     for step in steps {
         let val = step.valuation.total_base_currency.amount();
@@ -687,11 +688,11 @@ fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
             max_dd_trough_date = step.date;
         }
         if peak_value > 0.0 {
-            let dd_pct = dd / peak_value;
-            if dd_pct > max_dd_pct {
-                max_dd_pct = dd_pct;
-                max_dd_pct_peak_date = Some(peak_date);
-                max_dd_pct_trough_date = Some(step.date);
+            let dd_fraction = dd / peak_value;
+            if dd_fraction > max_dd_fraction {
+                max_dd_fraction = dd_fraction;
+                max_dd_fraction_peak_date = Some(peak_date);
+                max_dd_fraction_trough_date = Some(step.date);
             }
         }
     }
@@ -704,11 +705,11 @@ fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
         end_value,
         total_mtm_pnl,
         max_mtm_drawdown: Money::from_model_value(max_dd, start_value.currency())?,
-        max_mtm_drawdown_pct: max_dd_pct,
+        max_mtm_drawdown_fraction: max_dd_fraction,
         max_mtm_drawdown_peak_date: max_dd_peak_date,
         max_mtm_drawdown_trough_date: max_dd_trough_date,
-        max_mtm_drawdown_pct_peak_date: max_dd_pct_peak_date,
-        max_mtm_drawdown_pct_trough_date: max_dd_pct_trough_date,
+        max_mtm_drawdown_fraction_peak_date: max_dd_fraction_peak_date,
+        max_mtm_drawdown_fraction_trough_date: max_dd_fraction_trough_date,
     })
 }
 
@@ -744,7 +745,7 @@ mod tests {
     /// understates the drawdown (Bacon, *Practical Portfolio Performance
     /// Measurement*, drawdown is peak-relative).
     #[test]
-    fn drawdown_pct_uses_contemporaneous_peak_not_final_global_peak() {
+    fn drawdown_fraction_uses_contemporaneous_peak_not_final_global_peak() {
         let steps = vec![
             synthetic_step(date!(2024 - 01 - 01), 100.0),
             synthetic_step(date!(2024 - 01 - 02), 50.0),
@@ -757,7 +758,7 @@ mod tests {
         // Largest dollar decline is 100 -> 50 = 50.
         assert_eq!(summary.max_mtm_drawdown.amount(), 50.0);
         // Its percentage is 50/100 = 50%, NOT 50/200 = 25%.
-        assert_eq!(summary.max_mtm_drawdown_pct, 0.5);
+        assert_eq!(summary.max_mtm_drawdown_fraction, 0.5);
         assert_eq!(summary.max_mtm_drawdown_peak_date, date!(2024 - 01 - 01));
         assert_eq!(summary.max_mtm_drawdown_trough_date, date!(2024 - 01 - 02));
     }
@@ -768,7 +769,7 @@ mod tests {
     /// 50% (from the 100 peak). Selecting the trough on dollar decline and
     /// then reporting its ratio understates the percentage drawdown.
     #[test]
-    fn max_mtm_drawdown_pct_is_selected_independently_of_dollar_drawdown() {
+    fn max_mtm_drawdown_fraction_is_selected_independently_of_dollar_drawdown() {
         let steps = vec![
             synthetic_step(date!(2024 - 01 - 01), 100.0),
             synthetic_step(date!(2024 - 01 - 02), 50.0),
@@ -783,13 +784,13 @@ mod tests {
         assert_eq!(summary.max_mtm_drawdown_peak_date, date!(2024 - 01 - 03));
         assert_eq!(summary.max_mtm_drawdown_trough_date, date!(2024 - 01 - 04));
         // Percentage-selected drawdown: 100 -> 50 = 50%.
-        assert_eq!(summary.max_mtm_drawdown_pct, 0.5);
+        assert_eq!(summary.max_mtm_drawdown_fraction, 0.5);
         assert_eq!(
-            summary.max_mtm_drawdown_pct_peak_date,
+            summary.max_mtm_drawdown_fraction_peak_date,
             Some(date!(2024 - 01 - 01))
         );
         assert_eq!(
-            summary.max_mtm_drawdown_pct_trough_date,
+            summary.max_mtm_drawdown_fraction_trough_date,
             Some(date!(2024 - 01 - 02))
         );
     }
@@ -816,7 +817,7 @@ mod tests {
     /// Percentage drawdown is 0.0 when no positive peak exists; dollar
     /// drawdown is still reported.
     #[test]
-    fn minor16_drawdown_pct_is_zero_when_no_positive_peak_exists() {
+    fn minor16_drawdown_fraction_is_zero_when_no_positive_peak_exists() {
         let steps = vec![
             synthetic_step(date!(2024 - 01 - 01), -100.0),
             synthetic_step(date!(2024 - 01 - 02), -150.0),
@@ -825,8 +826,8 @@ mod tests {
         let summary = compute_summary(&steps).expect("summary computes");
 
         assert_eq!(summary.max_mtm_drawdown.amount(), 50.0);
-        assert_eq!(summary.max_mtm_drawdown_pct, 0.0);
-        assert_eq!(summary.max_mtm_drawdown_pct_peak_date, None);
-        assert_eq!(summary.max_mtm_drawdown_pct_trough_date, None);
+        assert_eq!(summary.max_mtm_drawdown_fraction, 0.0);
+        assert_eq!(summary.max_mtm_drawdown_fraction_peak_date, None);
+        assert_eq!(summary.max_mtm_drawdown_fraction_trough_date, None);
     }
 }

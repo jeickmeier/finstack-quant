@@ -26,7 +26,7 @@ use finstack_quant_core::types::CurveId;
 ///   well above 1e-8, so the floor rarely activates for normal equities.
 /// - **FX rates** (typically 0.5-200): 1% bump on a 0.01 rate = 1e-4, still safe.
 /// - **Fractional shares or near-zero prices**: The floor activates to prevent
-///   instability when spot × bump_pct would be dangerously small.
+///   instability when spot × bump_fraction would be dangerously small.
 ///
 /// # Limitations
 ///
@@ -65,8 +65,9 @@ pub(super) struct SpotBump {
 /// than [`MIN_ABSOLUTE_BUMP`]. In that case the relative bump is increased so
 /// the market scenario and finite-difference denominator use the same move.
 #[inline]
-pub(super) fn effective_spot_bump(spot: f64, bump_pct: f64) -> SpotBump {
-    let signed_relative = bump_pct.signum() * (spot * bump_pct).abs().max(MIN_ABSOLUTE_BUMP) / spot;
+pub(super) fn effective_spot_bump(spot: f64, bump_fraction: f64) -> SpotBump {
+    let signed_relative =
+        bump_fraction.signum() * (spot * bump_fraction).abs().max(MIN_ABSOLUTE_BUMP) / spot;
     SpotBump {
         relative: signed_relative,
         absolute: (spot * signed_relative).abs(),
@@ -194,8 +195,8 @@ pub(super) fn eval_raw_with_scratch_bumps(
         Some((_, bump_abs)) => bumped_volatility_override_dyn(instrument, bump_abs, false)?,
         None => None,
     };
-    let price_token = if let Some((spot_id, bump_pct)) = spot_bump {
-        Some(scratch.apply_price_bump_fraction_in_place(spot_id, bump_pct)?)
+    let price_token = if let Some((spot_id, bump_fraction)) = spot_bump {
+        Some(scratch.apply_price_bump_fraction_in_place(spot_id, bump_fraction)?)
     } else {
         None
     };

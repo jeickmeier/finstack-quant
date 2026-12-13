@@ -436,6 +436,23 @@ class TestCdsIndex:
 
 
 class TestCdsTranche:
+    @pytest.mark.parametrize("detach_pct", [0.5, 1.0, 1e-10])
+    def test_literal_subpercent_detachment(self, detach_pct: float) -> None:
+        params = CdsTrancheParams(
+            index_name="CDX.NA.IG",
+            series=42,
+            index_version=1,
+            copula={"type": "explicit", "spec": {"type": "gaussian"}},
+            attach_pct=0.0,
+            detach_pct=detach_pct,
+            notional=Money(1.0, USD),
+            maturity="2029-12-20",
+            coupon_bp=100.0,
+            credit_events=[],
+        )
+        tranche = CdsTranche.standard("CDX-THIN", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+        assert CdsTranche.from_json(tranche.to_json()).detach_pct == detach_pct
+
     def test_standard_and_example(self) -> None:
         params = CdsTrancheParams.gaussian_mezzanine_tranche(
             "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)

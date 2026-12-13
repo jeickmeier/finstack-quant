@@ -875,7 +875,7 @@ pub(crate) fn execute_waterfall(
                         };
 
                         // Determine whether an inline or covenant cash trap is active for this reserve.
-                        let inline_trap_pct = match &reserve.cash_trap {
+                        let inline_trap_fraction = match &reserve.cash_trap {
                             Some(trap) => {
                                 let triggered = match &trap.trigger {
                                     CashTrapTrigger::MinPaidDscr {
@@ -898,17 +898,18 @@ pub(crate) fn execute_waterfall(
                                         eval_bool(context, condition, &mut warnings)?
                                     }
                                 };
-                                if triggered { trap.trap_percentage } else { 0.0 }
+                                if triggered { trap.trap_fraction } else { 0.0 }
                             }
                             None => 0.0,
                         };
-                        let covenant_trap_pct = state
+                        let covenant_trap_fraction = state
                             .active_covenant_flags
                             .trapped_reserves
                             .get(&Some(reserve.id.clone()))
                             .copied()
                             .unwrap_or(0.0);
-                        let effective_trap_pct = inline_trap_pct.max(covenant_trap_pct);
+                        let effective_trap_fraction =
+                            inline_trap_fraction.max(covenant_trap_fraction);
 
                         // 1. Replenish reserve up to target, or release excess when allowed and untrapped.
                         if bal.amount_decimal() < target.amount_decimal() {
@@ -926,7 +927,7 @@ pub(crate) fn execute_waterfall(
                             }
                         } else if bal.amount_decimal() > target.amount_decimal()
                             && reserve.release_excess
-                            && effective_trap_pct == 0.0
+                            && effective_trap_fraction == 0.0
                         {
                             let release = bal.checked_sub(target)?;
                             bal = target;
@@ -935,10 +936,12 @@ pub(crate) fn execute_waterfall(
                         }
 
                         // 2. Apply cash trap if triggered (sweeping to facilities or trapping in reserve).
-                        if effective_trap_pct > 0.0 {
+                        if effective_trap_fraction > 0.0 {
                             let mut excess = spendable_excess(remaining_cash, min_cash)?;
                             if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
-                                let to_trap = excess.checked_mul_f64(effective_trap_pct)?.round(
+                                let to_trap = excess
+                                    .checked_mul_f64(effective_trap_fraction)?
+                                    .round(
                                     u32::from(cash_currency.decimals()),
                                     finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
                                 )?;
@@ -1203,16 +1206,16 @@ pub(crate) fn execute_waterfall(
                     None => true,
                 };
             if gate_open {
-                let untargeted_trap_pct = state
+                let untargeted_trap_fraction = state
                     .active_covenant_flags
                     .trapped_reserves
                     .get(&None)
                     .copied()
                     .unwrap_or(0.0);
-                if untargeted_trap_pct > 0.0
+                if untargeted_trap_fraction > 0.0
                     && excess.amount_decimal() > rust_decimal::Decimal::ZERO
                 {
-                    let trapped = excess.checked_mul_f64(untargeted_trap_pct)?.round(
+                    let trapped = excess.checked_mul_f64(untargeted_trap_fraction)?.round(
                         u32::from(cash_currency.decimals()),
                         finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
                     )?;

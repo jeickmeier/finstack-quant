@@ -516,6 +516,7 @@ pub fn calendar_by_id_strict(id: &str) -> crate::Result<&'static dyn HolidayCale
         return joint_calendar(id);
     }
     super::calendars_generated::registry::calendar_by_id(id)
+        .map(|cal| cal as &dyn HolidayCalendar)
         .ok_or_else(|| crate::Error::calendar_not_found_with_suggestions(id, available_calendars()))
 }
 
@@ -537,11 +538,9 @@ pub fn calendar_by_id_strict(id: &str) -> crate::Result<&'static dyn HolidayCale
 /// Returns `InputError::CalendarNotFound` (with suggestions) when `id` or any
 /// `+`-joined member is not a built-in calendar.
 pub fn canonical_calendar_id(id: &str) -> crate::Result<String> {
-    let calendar = calendar_by_id_strict(id)?;
-    Ok(match calendar.metadata() {
-        Some(metadata) => metadata.id.to_string(),
-        None => joint_members(id).join("+"),
-    })
+    calendar_by_id_strict(id)?
+        .calendar_id()
+        .ok_or_else(|| crate::Error::Internal("registered calendar missing identifier".into()))
 }
 
 /// Members of a `+`-joined calendar id: trimmed, lower-cased, sorted, de-duplicated.
@@ -554,41 +553,6 @@ pub(super) fn joint_members(id: &str) -> Vec<String> {
     parts.sort_unstable();
     parts.dedup();
     parts
-}
-
-/// Resolve a canonical lowercase built-in calendar id to its concrete static [`Calendar`](super::types::Calendar).
-pub(super) fn builtin_calendar(id: &str) -> Option<&'static super::types::Calendar> {
-    use super::calendars_generated as g;
-    match id {
-        "asx" => Some(&g::ASX),
-        "auce" => Some(&g::AUCE),
-        "brbd" => Some(&g::BRBD),
-        "bse" => Some(&g::BSE),
-        "cato" => Some(&g::CATO),
-        "chzh" => Some(&g::CHZH),
-        "defr" => Some(&g::DEFR),
-        "eurex" => Some(&g::EUREX),
-        "ficc_gsd" => Some(&g::FICC_GSD),
-        "gblo" => Some(&g::GBLO),
-        "hkex" => Some(&g::HKEX),
-        "hkhk" => Some(&g::HKHK),
-        "jpto" => Some(&g::JPTO),
-        "jpx" => Some(&g::JPX),
-        "nerc" => Some(&g::NERC),
-        "nse" => Some(&g::NSE),
-        "nyse" => Some(&g::NYSE),
-        "nzau" => Some(&g::NZAU),
-        "sgsi" => Some(&g::SGSI),
-        "sifma" => Some(&g::SIFMA),
-        "six" => Some(&g::SIX),
-        "sofr" => Some(&g::SOFR),
-        "sse" => Some(&g::SSE),
-        "target2" => Some(&g::TARGET2),
-        "tsx" => Some(&g::TSX),
-        "usny" => Some(&g::USNY),
-        "weekends_only" => Some(&g::WEEKENDS_ONLY),
-        _ => None,
-    }
 }
 
 type JointCalendarMap = std::sync::RwLock<crate::FxHashMap<String, &'static dyn HolidayCalendar>>;
@@ -722,13 +686,7 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
             StackJointKey::Single(len) => {
                 drop(guard);
                 if let Ok(single) = core::str::from_utf8(&key_buf[..len]) {
-                    return super::calendars_generated::registry::calendar_by_id(single)
-                        .ok_or_else(|| {
-                            crate::Error::calendar_not_found_with_suggestions(
-                                single,
-                                available_calendars(),
-                            )
-                        });
+                    return calendar_by_id_strict(single);
                 }
             }
             StackJointKey::Joint(len) => {
@@ -751,38 +709,19 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
         )));
     }
     let parts = joint_members(id);
-    if parts.is_empty() {
-        return Err(crate::Error::calendar_not_found_with_suggestions(
-            id,
-            available_calendars(),
-        ));
-    }
-    let mut builtin_members: Vec<&'static super::types::Calendar> = Vec::with_capacity(parts.len());
-    let mut trait_members: Vec<&'static dyn HolidayCalendar> = Vec::with_capacity(parts.len());
-    let mut all_builtin = true;
-    for part in &parts {
-        if let Some(cal) = builtin_calendar(part) {
-            builtin_members.push(cal);
-            trait_members.push(cal);
-        } else if let Some(cal) = super::calendars_generated::registry::calendar_by_id(part) {
-            all_builtin = false;
-            trait_members.push(cal);
-        } else {
-            return Err(crate::Error::calendar_not_found_with_suggestions(
-                part,
-                available_calendars(),
-            ));
-        }
-    }
-    if let [single] = trait_members.as_slice() {
+    let members = parts
+        .iter()
+        .map(|part| {
+            super::calendars_generated::registry::calendar_by_id(part).ok_or_else(|| {
+                crate::Error::calendar_not_found_with_suggestions(part, available_calendars())
+            })
+        })
+        .collect::<crate::Result<Vec<_>>>()?;
+    if let [single] = members.as_slice() {
         return Ok(*single);
     }
     let key = parts.join("+");
-    let composite = if all_builtin {
-        super::composite::CompositeCalendar::try_new_builtin(&builtin_members)?
-    } else {
-        super::composite::CompositeCalendar::try_new(&trait_members)?
-    };
+    let composite = super::composite::CompositeCalendar::try_new(members)?;
     let mut interned = joint_calendars()
         .write()
         .map_err(|_| crate::Error::Internal("joint calendar cache lock poisoned".into()))?;
@@ -805,37 +744,9 @@ pub const WEEKENDS_ONLY_ID: &str = "weekends_only";
 #[cfg(test)]
 mod serde_tests {
     use super::*;
-    use crate::dates::{DateExt, create_date};
+    use crate::dates::create_date;
     use time::Month;
     use time::macros::date;
-
-    struct Jan29Holiday;
-    struct Jan30And31Holidays;
-
-    impl HolidayCalendar for Jan29Holiday {
-        fn is_holiday(&self, date: Date) -> crate::Result<bool> {
-            Ok(date.year() == 2025 && date.month() == Month::January && date.day() == 29)
-        }
-
-        fn is_business_day(&self, date: Date) -> crate::Result<bool> {
-            Ok(!date.is_weekend() && !self.is_holiday(date).expect("calendar lookup"))
-        }
-    }
-
-    impl HolidayCalendar for Jan30And31Holidays {
-        fn is_holiday(&self, date: Date) -> crate::Result<bool> {
-            Ok(date.year() == 2025
-                && date.month() == Month::January
-                && matches!(date.day(), 30 | 31))
-        }
-
-        fn is_business_day(&self, date: Date) -> crate::Result<bool> {
-            Ok(!date.is_weekend() && !self.is_holiday(date).expect("calendar lookup"))
-        }
-    }
-
-    static JAN_29_HOLIDAY: Jan29Holiday = Jan29Holiday;
-    static JAN_30_AND_31_HOLIDAYS: Jan30And31Holidays = Jan30And31Holidays;
 
     #[test]
     fn test_business_day_convention_serde_roundtrip() {
@@ -926,8 +837,8 @@ mod serde_tests {
     #[test]
     fn all_builtin_calendars_resolve_to_concrete_calendar() {
         for &id in available_calendars() {
-            let cal = builtin_calendar(id);
-            assert!(cal.is_some(), "missing builtin_calendar mapping for {id}");
+            let cal = super::super::calendars_generated::registry::calendar_by_id(id);
+            assert!(cal.is_some(), "missing generated calendar for {id}");
             assert_eq!(cal.map(|c| c.id), Some(id));
         }
     }
@@ -997,9 +908,29 @@ mod serde_tests {
 
     #[test]
     fn modified_following_is_evaluated_on_the_union_calendar() {
-        let members: [&dyn HolidayCalendar; 2] = [&JAN_29_HOLIDAY, &JAN_30_AND_31_HOLIDAYS];
-        let joint = crate::dates::calendar::composite::CompositeCalendar::try_new(&members)
-            .expect("non-empty composite");
+        use crate::dates::calendar::types::Calendar;
+        const FIRST: Calendar = Calendar::new(
+            "first",
+            "First",
+            false,
+            &[],
+            &[(None, None)],
+            &[(date!(2025 - 01 - 29), false)],
+        );
+        const LAST: Calendar = Calendar::new(
+            "last",
+            "Last",
+            false,
+            &[],
+            &[(None, None)],
+            &[
+                (date!(2025 - 01 - 30), false),
+                (date!(2025 - 01 - 31), false),
+            ],
+        );
+        let joint =
+            crate::dates::calendar::composite::CompositeCalendar::try_new(vec![&FIRST, &LAST])
+                .expect("non-empty composite");
 
         let date = create_date(2025, Month::January, 29).unwrap();
         let adjusted = adjust(date, BusinessDayConvention::ModifiedFollowing, &joint)

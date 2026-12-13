@@ -36,9 +36,9 @@ pub(super) fn cash_greeks(context: &mut MetricContext) -> Result<CashGreeks> {
     )?;
     let notional = option.notional.amount();
     let cash = CashGreeks {
-        delta: greeks.delta * notional * inputs.annuity,
-        gamma: greeks.gamma * notional * inputs.annuity,
-        vega: greeks.vega / config::VOL_PCT_SCALE * notional * inputs.annuity,
+        delta: greeks.get_delta() * notional * inputs.annuity,
+        gamma: greeks.get_gamma() * notional * inputs.annuity,
+        vega: greeks.get_vega() / config::VOL_PCT_SCALE * notional * inputs.annuity,
     };
     context.set_ext(cash);
     Ok(cash)

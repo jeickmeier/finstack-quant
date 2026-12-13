@@ -2,9 +2,9 @@
 
 Examples
 --------
->>> from finstack_quant.models.factor.risk import DEFAULT_UTILIZATION_THRESHOLD
->>> DEFAULT_UTILIZATION_THRESHOLD
-1.2
+>>> from finstack_quant.models.factor.risk import PositionRiskBudget
+>>> PositionRiskBudget([1.0], utilization_threshold=1.1).utilization_threshold
+1.1
 """
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ from finstack_quant.models.factor.risk._stress import (
 )
 
 __all__ = [
-    "DEFAULT_UTILIZATION_THRESHOLD",
     "FactorContribution",
     "PositionBudgetEntry",
     "PositionEsContribution",
@@ -68,7 +67,3 @@ __all__ = [
     "position_component_var",
     "position_risk_report",
 ]
-
-DEFAULT_UTILIZATION_THRESHOLD: float
-"""Default ``actual / target`` utilization ratio (``1.2``) above which
-``evaluate_risk_budget`` flags a breach."""

@@ -67,6 +67,7 @@ RISK_METRICS = (
     "delta",
     "gamma",
     "vega",
+    "embedded_option_vega",
     "rho",
     "theta",
     "pv01",
@@ -232,7 +233,7 @@ def _borrower_loan() -> TermLoan:
         .yield_basis("act_360")
         .quote_compounding("quarterly")
         .stub("none")
-        .amortization({"percent_of_original_per_period": {"pct": 0.025}})
+        .amortization({"percent_of_original_per_period": {"fraction": "0.025"}})
         .discount_curve_id("USD-OIS")
         .attributes({
             "tags": ["leveraged-loan"],
@@ -547,7 +548,7 @@ def expected_metrics(stage: str = "base") -> dict[str, tuple[str, ...]]:
     Returns:
         Position IDs mapped to required scalar or qualified-series families.
         Inapplicable families are omitted, never represented as invented zeros.
-        Straight-bond vega is applicable and correctly evaluates to zero.
+        Straight bonds report zero embedded option vega.
 
     Raises:
         ValueError: If the stage is unknown.
@@ -556,7 +557,7 @@ def expected_metrics(stage: str = "base") -> dict[str, tuple[str, ...]]:
     False
     """
     families: dict[type, tuple[str, ...]] = {
-        Bond: ("dv01", "bucketed_dv01", "cs01", "vega", "theta"),
+        Bond: ("dv01", "bucketed_dv01", "cs01", "embedded_option_vega", "theta"),
         Deposit: ("dv01", "bucketed_dv01", "theta"),
         InterestRateSwap: ("dv01", "bucketed_dv01", "pv01", "theta"),
         EquityOption: ("dv01", "bucketed_dv01", "delta", "gamma", "vega", "rho", "theta"),

@@ -215,6 +215,7 @@ from finstack_quant._wire._common import (
     EndogenousHazardSpec as EndogenousHazardSpec,
     Equity as Equity,
     EquityBridge as EquityBridge,
+    EquityComparison as EquityComparison,
     EquityFuture as EquityFuture,
     EquityFutureOption as EquityFutureOption,
     EquityOption as EquityOption,
@@ -374,12 +375,12 @@ from finstack_quant._wire._common import (
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
     NelsonSiegelModel as NelsonSiegelModel,
+    NonNegativeF64Wire as NonNegativeF64Wire,
     Notional as Notional,
     NotionalExchange as NotionalExchange,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -955,7 +956,7 @@ class AttributionInputsDict(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class AttributionOptions(TypedDict):
@@ -1053,7 +1054,7 @@ class AttributionOptions(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class AttributionResultEnvelopeDict(TypedDict):
@@ -1183,7 +1184,7 @@ class AttributionSpec(TypedDict):
     """
     tolerance_pct: NotRequired[float | None]
     """
-    Percentage tolerance for residual validation (optional)
+    Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).
     """
 
 class ReturnContributionSpec(TypedDict):
@@ -1441,6 +1442,7 @@ __all__ = [
     "EndogenousHazardSpec",
     "Equity",
     "EquityBridge",
+    "EquityComparison",
     "EquityFuture",
     "EquityFutureOption",
     "EquityOption",
@@ -1604,12 +1606,12 @@ __all__ = [
     "NdfFixingSource",
     "NdfQuoteConvention",
     "NelsonSiegelModel",
+    "NonNegativeF64Wire",
     "Notional",
     "NotionalExchange",
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",

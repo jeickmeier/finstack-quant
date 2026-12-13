@@ -409,8 +409,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                     // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
                     let cash = *amount;
                     CashFlowParams::new(*date, None, cash, CFKind::Amortization, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(*date)
+                        .with_principal(cash.checked_neg(), *date)
                         .build()?
                 });
             }
@@ -428,8 +427,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                     )
                     // A noncash write-down: zero cash and an explicit balance decrease on its event
                     // date (record CORE-CONVENTIONS-015 #4, #6).
-                    .with_principal_delta(amount.checked_neg())
-                    .with_principal_date(*date)
+                    .with_principal(amount.checked_neg(), *date)
                     .build()?,
                 );
             }
@@ -447,8 +445,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                     // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
                     let cash = amount.checked_neg();
                     CashFlowParams::new(*date, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(*date)
+                        .with_principal(cash.checked_neg(), *date)
                         .build()?
                 });
             }

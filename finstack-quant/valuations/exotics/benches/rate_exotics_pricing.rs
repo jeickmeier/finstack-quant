@@ -174,12 +174,12 @@ fn capture_range(
 ) {
     record::capture(case, || {
         let mc = (model == ModelKey::MonteCarloGBM).then(|| {
-            let mut config = merged_path_config(
+            let config = merged_path_config(
                 &PathDependentPricerConfig::default(),
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )
             .expect("capture range accrual configuration");
-            config.seed = inst.instrument_pricing_overrides.model_config.mc_seed(&inst.id);
             let final_date = inst.terms.payment_date.unwrap_or_else(|| {
                 *inst.terms.observation_dates.last().expect("observation schedule")
             });
@@ -222,9 +222,8 @@ fn capture_range(
                     },
                     "steps_per_year": config.steps_per_year,
                     "min_steps": config.min_steps,
-                    "use_sobol": config.use_sobol,
+                    "sobol": config.sobol,
                     "antithetic": config.antithetic,
-                    "use_brownian_bridge": config.use_brownian_bridge,
                 },
                 "seed": config.seed,
                 "independent_estimators": config.num_paths,

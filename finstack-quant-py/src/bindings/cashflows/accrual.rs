@@ -9,7 +9,6 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyType};
 
 use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
-use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{py_getters, wire_methods};
@@ -103,20 +102,13 @@ pub struct PyAccrualConfig {
 impl PyAccrualConfig {
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.__init__")]
     #[new]
-    #[pyo3(
-        signature = (ex_coupon=None, frequency=None),
-        text_signature = "(ex_coupon=None, frequency=None)"
-    )]
-    fn new(
-        ex_coupon: Option<PyRef<'_, PyExCouponRule>>,
-        frequency: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
-        Ok(Self {
+    #[pyo3(signature = (ex_coupon=None), text_signature = "(ex_coupon=None)")]
+    fn new(ex_coupon: Option<PyRef<'_, PyExCouponRule>>) -> Self {
+        Self {
             inner: AccrualConfig {
                 ex_coupon: ex_coupon.map(|r| r.inner.clone()),
-                frequency: frequency.map(extract_tenor).transpose()?,
             },
-        })
+        }
     }
 }
 
@@ -134,9 +126,6 @@ py_getters!(PyAccrualConfig("AccrualConfig", module = "finstack_quant.cashflows.
         .ex_coupon
         .clone()
         .map(|inner| PyExCouponRule { inner });
-
-
-    frequency -> Option<PyTenor> = s.inner.frequency.map(PyTenor::from_inner);
 });
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex")]

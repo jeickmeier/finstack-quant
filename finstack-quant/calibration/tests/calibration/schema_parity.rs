@@ -77,7 +77,7 @@ fn published_quote_examples_pass_domain_validation() {
                 .unwrap_or_else(|error| panic!("{file}: {error}"));
             if class == "cds_tranche" {
                 assert_eq!(
-                    example["upfront_pct"], 0.0425,
+                    example["upfront_fraction"], 0.0425,
                     "4.25% is a decimal fraction"
                 );
             }

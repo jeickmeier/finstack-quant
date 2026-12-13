@@ -3,11 +3,11 @@
 use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_string, js_string};
 use std::sync::Arc;
 
+use super::curve_args::js_compounding;
 use crate::utils::wire::js_date;
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::ForwardCurve as RustForwardCurve;
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
@@ -237,7 +237,7 @@ impl JsForwardCurve {
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Flat `[t0, z0, t1, z1, …]` array: times in years and decimal zero rates.
-    /// @param compounding - Compounding convention label for the zero rates.
+    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
     /// @param dayCount - Explicit curve day-count convention label.
     /// @param interp - Explicit interpolation style label.
     /// @param extrapolation - Explicit tail extrapolation policy label.
@@ -246,7 +246,7 @@ impl JsForwardCurve {
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
         #[wasm_bindgen(js_name = "baseDate", unchecked_param_type = "string")] base_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] points: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] compounding: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
         #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] interp: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
@@ -254,9 +254,7 @@ impl JsForwardCurve {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
-        let compounding = js_string(&compounding, "compounding")?
-            .parse::<Compounding>()
-            .map_err(to_js_err)?;
+        let compounding = js_compounding(&compounding)?;
         let day_count = js_string(&day_count, "dayCount")?
             .parse::<DayCount>()
             .map_err(to_js_err)?;

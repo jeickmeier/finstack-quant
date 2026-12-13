@@ -2,6 +2,8 @@
 
 use super::results::{PyLrmGreeks, PyLsmcResult, PyMoneyEstimate};
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::dataframe_utils::integer;
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde, serde_to_py};
 use crate::bindings::macros::py_getters;
 use crate::bindings::models::closed_form::option_market;
 use crate::bindings::pydoc::pydoc;
@@ -29,8 +31,8 @@ impl PyEuropeanPricer {
     #[new]
     #[pyo3(signature = (num_paths=None, seed=None, use_parallel=None))]
     fn new(
-        num_paths: Option<usize>,
-        seed: Option<u64>,
+        #[pyo3(from_py_with = integer)] num_paths: Option<usize>,
+        #[pyo3(from_py_with = integer)] seed: Option<u64>,
         use_parallel: Option<bool>,
     ) -> PyResult<Self> {
         convenience::european_pricer(num_paths, seed, use_parallel)
@@ -39,18 +41,19 @@ impl PyEuropeanPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.price_gbm")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, time_grid, currency=None))]
     fn price_gbm(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        time_grid: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
+        let time_grid = py_to_serde(py, time_grid, "TimeGridSpec")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_gbm(&market, num_steps, ccy))
+        py.detach(|| pricer.price_gbm(&market, &time_grid, ccy))
             .map(PyMoneyEstimate::from_inner)
             .map_err(core_to_py)
     }
@@ -87,73 +90,82 @@ impl PyPathDependentPricer {
     #[new]
     #[pyo3(signature = (
         num_paths=None, seed=None, use_parallel=None,
-        antithetic=None, use_sobol=None, use_brownian_bridge=None,
+        antithetic=None, sobol=None,
     ))]
     fn new(
-        num_paths: Option<usize>,
-        seed: Option<u64>,
+        py: Python<'_>,
+        #[pyo3(from_py_with = integer)] num_paths: Option<usize>,
+        #[pyo3(from_py_with = integer)] seed: Option<u64>,
         use_parallel: Option<bool>,
         antithetic: Option<bool>,
-        use_sobol: Option<bool>,
-        use_brownian_bridge: Option<bool>,
+        sobol: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         convenience::path_dependent_pricer(
             num_paths,
             seed,
             use_parallel,
             antithetic,
-            use_sobol,
-            use_brownian_bridge,
+            opt_py_to_serde(py, sobol, "SobolProfile")?,
         )
         .map(|inner| Self { inner })
         .map_err(core_to_py)
     }
 
+    #[getter]
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.sobol")]
+    fn sobol<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.config().sobol)
+    }
+
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_asian")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, settings, currency=None))]
     fn price_asian(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        settings: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
+        let settings = py_to_serde(py, settings, "AsianMcSettings")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_asian(&market, num_steps, ccy))
+        py.detach(|| pricer.price_asian(&market, &settings, ccy))
             .map(PyMoneyEstimate::from_inner)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_with_lrm_greeks")]
-    #[pyo3(signature = (market, num_steps=None, currency=None))]
+    #[pyo3(signature = (market, settings, currency=None))]
     fn price_with_lrm_greeks(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
+        settings: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyLrmGreeks> {
         let market = option_market(market)?;
+        let settings = py_to_serde(py, settings, "AsianMcSettings")?;
         let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
-        py.detach(|| pricer.price_with_lrm_greeks(&market, num_steps, ccy))
+        py.detach(|| pricer.price_with_lrm_greeks(&market, &settings, ccy))
             .map(PyLrmGreeks::from_inner)
             .map_err(core_to_py)
     }
 
-    fn __repr__(&self) -> String {
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         let config = self.inner.config();
-        format!(
-            "PathDependentPricer(num_paths={}, seed={}, use_parallel={}, antithetic={}, use_sobol={}, use_brownian_bridge={})",
+        if config.sobol.is_some() {
+            let profile = self.sobol(py)?.repr()?.extract::<String>()?;
+            return Ok(format!("PathDependentPricer(sobol={profile})"));
+        }
+        Ok(format!(
+            "PathDependentPricer(num_paths={}, seed={}, use_parallel={}, antithetic={})",
             config.num_paths,
             config.seed,
             py_bool(config.use_parallel),
             py_bool(config.antithetic),
-            py_bool(config.use_sobol),
-            py_bool(config.use_brownian_bridge),
-        )
+        ))
     }
 }
 
@@ -162,8 +174,6 @@ py_getters!(PyPathDependentPricer("PathDependentPricer", module = "finstack_quan
     seed -> u64 = s.inner.config().seed;
     use_parallel -> bool = s.inner.config().use_parallel;
     antithetic -> bool = s.inner.config().antithetic;
-    use_sobol -> bool = s.inner.config().use_sobol;
-    use_brownian_bridge -> bool = s.inner.config().use_brownian_bridge;
 });
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer")]
@@ -180,110 +190,45 @@ pub struct PyLsmcPricer {
 impl PyLsmcPricer {
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.__init__")]
     #[new]
-    #[pyo3(signature = (
-        num_paths=None,
-        seed=None,
-        use_parallel=None,
-        num_steps=None,
-        basis=None,
-        basis_degree=None,
-        antithetic=None,
-    ))]
-    fn new(
-        num_paths: Option<usize>,
-        seed: Option<u64>,
-        use_parallel: Option<bool>,
-        num_steps: Option<usize>,
-        basis: Option<&str>,
-        basis_degree: Option<usize>,
-        antithetic: Option<bool>,
-    ) -> PyResult<Self> {
-        LsmcPricer::new(
-            num_paths,
-            seed,
-            use_parallel,
-            num_steps,
-            basis,
-            basis_degree,
-            antithetic,
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
+    fn new(py: Python<'_>, settings: &Bound<'_, PyAny>) -> PyResult<Self> {
+        LsmcPricer::new(py_to_serde(py, settings, "LsmcSettings")?)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american")]
-    #[pyo3(signature = (market, num_steps=None, currency=None, basis=None, basis_degree=None))]
-    fn price_american(
-        &self,
-        py: Python<'_>,
-        market: &Bound<'_, PyAny>,
-        num_steps: Option<usize>,
-        currency: Option<&Bound<'_, PyAny>>,
-        basis: Option<&str>,
-        basis_degree: Option<usize>,
-    ) -> PyResult<PyLsmcResult> {
+    fn price_american(&self, py: Python<'_>, market: &Bound<'_, PyAny>) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        let currency = currency.map(extract_currency).transpose()?;
-        py.detach(|| {
-            self.inner
-                .price_american(&market, num_steps, currency, basis, basis_degree)
-        })
-        .map(PyLsmcResult::from_inner)
-        .map_err(core_to_py)
+        py.detach(|| self.inner.price_american(&market))
+            .map(PyLsmcResult::from_inner)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american_unbiased")]
-    #[pyo3(signature = (
-        market, pricing_seed, num_steps=None, currency=None, basis=None, basis_degree=None,
-    ))]
     fn price_american_unbiased(
-        slf: PyRef<'_, Self>,
+        &self,
+        py: Python<'_>,
         market: &Bound<'_, PyAny>,
-        pricing_seed: u64,
-        num_steps: Option<usize>,
-        currency: Option<&Bound<'_, PyAny>>,
-        basis: Option<&str>,
-        basis_degree: Option<usize>,
+        #[pyo3(from_py_with = integer)] pricing_start: u64,
     ) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        let currency = currency.map(extract_currency).transpose()?;
-        let pricer = &slf.inner;
-        slf.py()
-            .detach(|| {
-                pricer.price_american_unbiased(
-                    &market,
-                    pricing_seed,
-                    num_steps,
-                    currency,
-                    basis,
-                    basis_degree,
-                )
-            })
+        py.detach(|| self.inner.price_american_unbiased(&market, pricing_start))
             .map(PyLsmcResult::from_inner)
             .map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "LsmcPricer(num_paths={}, seed={}, use_parallel={}, antithetic={}, num_steps={}, basis='{}', basis_degree={})",
-            self.inner.pricer().config().num_paths,
-            self.inner.pricer().config().seed,
-            py_bool(self.inner.pricer().config().use_parallel),
-            py_bool(self.inner.pricer().config().antithetic),
-            self.inner.num_steps(),
-            self.inner.basis().as_str(),
-            self.inner.basis_degree(),
-        )
+        format!("LsmcPricer({:?})", self.inner.settings())
     }
 }
 
 py_getters!(PyLsmcPricer("LsmcPricer", module = "finstack_quant.models.monte_carlo._pricers") |s| {
-    num_paths -> usize = s.inner.pricer().config().num_paths;
-    seed -> u64 = s.inner.pricer().config().seed;
-    use_parallel -> bool = s.inner.pricer().config().use_parallel;
-    antithetic -> bool = s.inner.pricer().config().antithetic;
-    basis -> &'static str = s.inner.basis().as_str();
-    basis_degree -> usize = s.inner.basis_degree();
+    training_paths -> usize = s.inner.settings().training_paths;
+    num_paths -> usize = s.inner.settings().num_paths;
+    seed -> u64 = s.inner.settings().seed;
+    use_parallel -> bool = s.inner.settings().use_parallel;
+    antithetic -> bool = s.inner.settings().antithetic;
+    basis_degree -> usize = s.inner.settings().basis_degree;
 });
 
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -1,6 +1,7 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
 //!
 use super::path_capture::PathCaptureConfig;
+use crate::monte_carlo::simulate::MAX_STORED_VALUES;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
@@ -9,8 +10,8 @@ pub const MAX_NUM_PATHS: usize = 10_000_000;
 
 /// Maximum number of paths that diagnostics capture may retain in memory.
 ///
-/// Captured paths store every retained path point, state vector, payoff snapshot,
-/// and diagnostic cashflow. Keep this separate from [`MAX_NUM_PATHS`] so
+/// Captured paths store each retained path point, its raw state vector and any
+/// requested payoff snapshot. Keep this separate from [`MAX_NUM_PATHS`] so
 /// production pricing can run many paths without accidentally retaining the
 /// full simulation in memory.
 pub const MAX_CAPTURED_PATHS: usize = 100_000;
@@ -35,13 +36,6 @@ pub struct McEngineConfig {
     pub num_paths: usize,
     /// Time grid for discretization
     pub time_grid: TimeGrid,
-    /// Optional target CI half-width for auto-stopping.
-    ///
-    /// Auto-stopping is an optional-stopping rule conditioned on the running
-    /// confidence interval, so the stopped estimator carries a small bias;
-    /// a 5 000-sample warm-up keeps the half-width estimate stable before
-    /// the rule is evaluated. Serial-only.
-    pub target_ci_half_width: Option<f64>,
     /// Use parallel execution (requires an RNG that supports deterministic
     /// stream splitting, e.g. `PhiloxRng`; rayon support is always compiled
     /// in).
@@ -79,7 +73,6 @@ impl McEngineConfig {
         Self {
             num_paths,
             time_grid,
-            target_ci_half_width: None,
             use_parallel: defaults.use_parallel,
             chunk_size: None,
             path_capture: PathCaptureConfig::default(),
@@ -98,9 +91,25 @@ impl McEngineConfig {
     ///
     /// # Errors
     ///
-    /// Returns the time-grid validation error for an invalid horizon or step count.
+    /// Returns a validation error for an invalid horizon, step count or grid
+    /// requiring more than 512,000,000 bytes.
     pub fn uniform(num_paths: usize, t_max: f64, num_steps: usize) -> Result<Self> {
+        Self::check_grid_storage(num_steps, 0)?;
         Ok(Self::new(num_paths, TimeGrid::uniform(t_max, num_steps)?))
+    }
+
+    /// Charge knots and interval lengths before allocating the uniform grid.
+    /// While merging events, the base interval lengths are still live and
+    /// every supplied time is reserved before sorting and deduplication.
+    pub(in crate::monte_carlo) fn check_grid_storage(steps: usize, events: usize) -> Result<()> {
+        let merged_steps = steps as u128 + events as u128;
+        let base_intervals = if events == 0 { 0 } else { steps as u128 };
+        if 2 * merged_steps + 1 + base_intervals > MAX_STORED_VALUES as u128 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo grid storage exceeds the pricing budget".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Install path-capture configuration.

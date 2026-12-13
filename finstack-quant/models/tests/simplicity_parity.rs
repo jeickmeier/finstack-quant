@@ -253,7 +253,8 @@ fn value_checked_matches_value_clamped_on_interior() {
     ];
     for (e, k) in test_pts {
         let a = finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();
-        let b = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, e, k);
+        let b = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, e, k)
+            .expect("valid volatility lookup");
         assert!(
             (a - b).abs() < 1e-15,
             "interior bilinear mismatch at (e={e}, k={k}): checked={a}, clamped={b}",

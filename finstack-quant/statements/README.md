@@ -565,7 +565,7 @@ loan with a call schedule cannot be elected, because prepayments are at par.
 The ECF sweep is authored term by term: `ECF = cash_measure - deductions +
 credits`, where each term is a formula in the waterfall currency or the cash
 interest, fees or scheduled principal that earlier priorities actually paid.
-Nothing is deducted unless it is listed. `sweep_percentage` applies to positive
+Nothing is deducted unless it is listed. `sweep_fraction` applies to positive
 ECF. A rung pays the least of its request, the remaining cash and the elected
 facilities' principal, and `CapitalStructureCashflows.prepayments` records the
 requested, paid and unpaid amounts. A negative request is an error. Sizing,

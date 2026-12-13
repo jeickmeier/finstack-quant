@@ -132,28 +132,18 @@ impl YtmCalculator {
 
 impl MetricCalculator for YtmCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let dirty_price = context.computed_metric(&MetricId::DirtyPrice)?;
-
+        let dirty_amount = context.computed_metric(&MetricId::DirtyPrice)?;
         let quote = super::super::quote::SettlementQuote::from_context(context)?;
-        let flows = context.require_cashflows()?;
-
-        // Convert price points back to currency using original notional.
-        let notional = crate::structured_credit::metrics::pricing::prices::quote_notional(context)?;
-        let target_value = quote
-            .external_target(
-                context.instrument_as::<crate::structured_credit::StructuredCredit>()?,
-            )?
-            .unwrap_or(notional * (dirty_price / 100.0));
-
-        let settlement = super::super::quote::settlement_date(
-            context.instrument_as::<crate::structured_credit::StructuredCredit>()?,
-            context.as_of,
-        )?;
-        let (periods_per_year, day_count) = Self::compounding_basis(
-            context,
-            context.instrument_as::<crate::structured_credit::StructuredCredit>()?,
-        )?;
-        solve_yield(flows, settlement, target_value, periods_per_year, day_count)
+        let deal = super::super::metric_deal(context)?;
+        let target_value = quote.external_target(deal)?.unwrap_or(dirty_amount);
+        let (periods_per_year, day_count) = Self::compounding_basis(context, deal)?;
+        solve_yield(
+            context.require_cashflows()?,
+            quote.settlement,
+            target_value,
+            periods_per_year,
+            day_count,
+        )
     }
 
     fn dependencies(&self) -> &[MetricId] {

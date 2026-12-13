@@ -23,14 +23,11 @@ use finstack_quant_models::monte_carlo::engine::{
 };
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::monte_carlo::pricer::basis::PolynomialBasis;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
-use finstack_quant_models::monte_carlo::pricer::lsmc::{
-    AmericanExercise, LsmcConfig, LsmcEngine, LsmcInputs,
-};
+use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
-    PathDependentPricer, PathDependentPricerConfig,
+    PathDependentPricer, PathDependentPricerConfig, SobolConstruction, SobolProfile,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::process::heston::HestonProcess;
@@ -40,6 +37,7 @@ use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
 };
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::monte_carlo::traits::Discretization;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
@@ -55,7 +53,6 @@ fn serial_config(num_paths: usize, num_steps: usize) -> McEngineConfig {
         .parallel(false)
         .antithetic(false)
         .path_capture(PathCaptureConfig::new());
-    config.target_ci_half_width = None;
     config.chunk_size = None;
     config
 }
@@ -108,42 +105,47 @@ fn bench_european_pricer(c: &mut Criterion) {
 fn bench_lsmc_pricer(c: &mut Criterion) {
     let mut group = c.benchmark_group("lsmc_pricer");
     let num_estimators = 5_000;
-    group.throughput(Throughput::Elements((2 * num_estimators) as u64));
+    group.throughput(Throughput::Elements((4 * num_estimators) as u64));
     group.bench_with_input(
-        BenchmarkId::new("estimators", "5000_physical_paths_10000"),
+        BenchmarkId::new("estimators", "5000_per_stage_physical_paths_20000"),
         &num_estimators,
         |b, &n| {
-            let process = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM"));
-            let exercise = AmericanExercise::new(OptionType::Put, 100.0).expect("valid strike");
-            let basis = PolynomialBasis::new(2).expect("valid regression basis");
-            // Monthly Bermudan exercise excludes valuation-date exercise.
-            let num_steps = 12;
-            let exercise_dates: Vec<usize> = (1..=num_steps).collect();
-            let config = LsmcConfig::new(n, exercise_dates, num_steps)
-                .expect("valid LSMC config")
-                .with_seed(42)
-                .with_parallel(false)
-                .with_antithetic(true);
-            let pricer = LsmcEngine::new(config);
-            let inputs = LsmcInputs {
-                process: &process,
-                initial_spot: 100.0,
-                time_to_maturity: 1.0,
-                num_steps,
-                exercise: &exercise,
-                basis: &basis,
-                discount_rate: 0.05,
+            let pricer = LsmcPricer::new(LsmcSettings {
+                time_grid: TimeGridSpec::Uniform {
+                    expiry: 1.0,
+                    num_steps: 12,
+                },
+                exercise_at_start: false,
+                training_paths: n,
+                num_paths: n,
+                seed: 42,
+                antithetic: true,
+                use_parallel: false,
+                basis_degree: 2,
+                rank_tolerance: 1e-10,
+                max_iterations: 100,
+                currency: Currency::USD,
+            })
+            .expect("monthly Bermudan grid");
+            let market = finstack_quant_models::types::OptionMarketParams {
+                spot: 100.0,
+                strike: 100.0,
+                rate: 0.05,
+                dividend_yield: 0.02,
+                volatility: 0.20,
+                time_to_expiry: 1.0,
+                option_type: OptionType::Put,
             };
             let price = || {
                 pricer
-                    .price(&inputs, Currency::USD)
-                    .expect("LSMC pricing should succeed")
+                    .price_american(&market)
+                    .expect("LSMC pricing")
+                    .estimate
             };
             let checked = price();
             check_estimate(&checked, n, 2 * n);
             check_repeat(&checked, &price());
-            // Smoke envelope for sampling, tree convergence and the in-sample
-            // fitted policy; existing tighter LSMC tests remain authoritative.
+            // Allow for policy approximation and tree convergence in this smoke test.
             check_against_reference(&checked, monthly_bermudan_put_reference(), 0.05);
             b.iter(price);
         },
@@ -220,7 +222,6 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
                     option_type: finstack_quant_models::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("converged Heston Fourier reference");
@@ -342,7 +343,7 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
     ];
     for (id, steps, points, irregular, bridge) in cases {
         // Units are dependent Sobol points, not IID estimators. Each case uses
-        // sixteen independent scrambles, with 256 or 1024 points per scramble.
+        // sixteen fixed-seed permutations, with 256 or 1024 points per scramble.
         group.throughput(Throughput::Elements(points as u64));
         group.bench_function(id, |b| {
             let process = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM"));
@@ -362,19 +363,15 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                 path_capture: PathCaptureConfig::new(),
                 steps_per_year: 252.0,
                 min_steps: 8,
-                use_sobol: true,
                 antithetic: false,
-                use_brownian_bridge: bridge,
+                sobol: Some(SobolProfile {
+                    seed: 42, replicates: 16, points_per_replicate: points/16,
+                    construction: if bridge { SobolConstruction::BrownianBridge } else { SobolConstruction::Chronological }
+                }),
             };
             config
                 .validate()
                 .expect("supported frozen Sobol configuration");
-            assert!(
-                config
-                    .engine_config(TimeGrid::uniform(1.0, steps).expect("grid"))
-                    .target_ci_half_width
-                    .is_none()
-            );
             let pricer = PathDependentPricer::new(config);
             let price = || {
                 // Keep construction of the consumed grid inside the full price
@@ -401,8 +398,11 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                     .expect("supported Sobol Asian price")
             };
             let checked = price();
-            check_estimate(&checked, points, points);
-            assert!(checked.stderr > 0.0);
+            assert_eq!((checked.num_paths,checked.num_simulated_paths),(16,points));
+            assert_eq!(checked.mean.currency(),Currency::USD);
+            assert!(checked.mean.amount().is_finite() && checked.mean.amount()>0.0);
+            assert!(checked.stderr.is_none() && checked.ci_95.is_none() && checked.std_dev.is_none());
+            assert!(matches!(checked.sampling, finstack_quant_models::monte_carlo::results::Sampling::Sobol { replicate_std_dev, .. } if replicate_std_dev > 0.0));
             drop(checked);
             b.iter(|| black_box(price()));
         });

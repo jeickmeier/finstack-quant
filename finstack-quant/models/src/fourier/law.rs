@@ -29,6 +29,23 @@ fn exp_remainder(x: f64) -> f64 {
     }
 }
 
+/// The COS exponent, moment bounds and cumulant center all use half
+/// variance. A subnormal is usable only if it preserves the input scale.
+pub(super) fn diffusion_variance(sigma: f64, t: f64) -> Result<f64> {
+    let sd = sigma * t.sqrt();
+    let variance = sd * sd;
+    if sigma > 0.0
+        && t > 0.0
+        && variance < 2.0 * f64::MIN_POSITIVE
+        && (sd == 0.0
+            || variance.sqrt().to_bits() != sd.to_bits()
+            || ((0.5 * variance) * 2.0).to_bits() != variance.to_bits())
+    {
+        return Err(numerical("COS diffusion variance is unresolved"));
+    }
+    Ok(variance)
+}
+
 impl Law {
     pub(super) fn merton(
         t: f64,
@@ -47,10 +64,7 @@ impl Law {
                 "Merton requires nonnegative finite volatilities and lambda (jump intensity) and finite mean",
             ));
         }
-        let variance = (sigma * t.sqrt()).powi(2);
-        if sigma > 0.0 && t > 0.0 && variance == 0.0 {
-            return Err(numerical("positive Merton variance is unrepresentable"));
-        }
+        let variance = diffusion_variance(sigma, t)?;
         if lambda == 0.0 || (mu == 0.0 && jump_sigma == 0.0) || t == 0.0 {
             return Ok(Self::Gaussian { variance });
         }

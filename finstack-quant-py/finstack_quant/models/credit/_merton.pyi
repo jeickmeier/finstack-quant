@@ -1328,9 +1328,10 @@ class MertonModel:
         float
             Distance-to-default statistic (standard-deviation units).
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
+        Raises
+        ------
+        ValueError
+            For a nonfinite horizon or an unrepresentable log drift or distance.
 
         Examples
         --------
@@ -1368,8 +1369,8 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``asset_drift`` is not finite, or the model uses CreditGrades
-            dynamics, which are driftless by construction.
+            For a nonfinite drift or horizon, an unrepresentable distance or
+            compensated drift, or driftless CreditGrades dynamics.
 
         Examples
         --------
@@ -1404,7 +1405,8 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If a horizon is non-finite or a Gaussian variate is undefined.
+            If a horizon is non-finite, a Gaussian variate is undefined, the log drift is
+            unrepresentable or the active jump mixture exceeds one million terms.
         RuntimeError
             If the structural model cannot resolve a finite probability.
 
@@ -1437,7 +1439,7 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If a horizon is non-finite or a Gaussian variate is undefined.
+            If a horizon is non-finite, a Gaussian variate is undefined or the log drift is unrepresentable.
         RuntimeError
             If the structural model cannot resolve a finite probability.
         """
@@ -1471,7 +1473,8 @@ class MertonModel:
         ------
         ValueError
             If drift or horizon is non-finite, a Gaussian variate is undefined,
-            or the model uses driftless CreditGrades dynamics.
+            the active jump mixture exceeds one million terms or the model uses
+            driftless CreditGrades dynamics.
         RuntimeError
             If the structural model cannot resolve a finite probability.
 
@@ -1696,7 +1699,8 @@ class MertonModel:
         seed : int
             Seed for reproducible draws. The Rust
             ``MertonModel::simulate_paths`` owns the generator (PCG64),
-            so equal seeds give equal paths in Python and WASM.
+            so equal seeds give equal paths in Python and WASM. Zero intensity
+            or identically zero log jumps consume no jump draws.
         antithetic : bool
             When ``True``, use antithetic variates for variance reduction.
             Required, as in Rust and WASM.
@@ -1709,7 +1713,8 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``num_steps`` is zero or ``horizon`` is non-positive.
+            If the time knots do not strictly increase, workspace exceeds 512,000,000 bytes,
+            or the log drift or positive path values are unrepresentable.
         """
         ...
 

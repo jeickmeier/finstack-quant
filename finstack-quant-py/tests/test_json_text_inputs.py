@@ -545,7 +545,7 @@ MARKET_DATUMS: dict[str, tuple[Any, Callable[[], Any]]] = {
             "attachment": 0.03,
             "detachment": 0.07,
             "maturity": "2031-06-20",
-            "upfront_pct": 0.01,
+            "upfront_fraction": 0.01,
             "coupon_bp": 100.0,
             "convention": {"currency": "USD", "doc_clause": "isda_na"},
         }),

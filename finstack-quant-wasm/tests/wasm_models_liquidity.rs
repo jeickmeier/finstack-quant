@@ -52,10 +52,8 @@ fn kyle_volume_proxy_calibrates_in_price_space() {
 fn lvar_bangia_returns_the_python_dict_shape() {
     let result = lvar_bangia(
         JsValue::from(-100_000.0),
-        JsValue::from(0.002),
-        JsValue::from(0.0005),
-        JsValue::from(0.99),
         JsValue::from(1_000_000.0),
+        JsValue::from(0.002),
     )
     .unwrap();
     let var = get_f64(&result, "var");
@@ -72,23 +70,9 @@ fn lvar_bangia_returns_the_python_dict_shape() {
 #[wasm_bindgen_test]
 fn almgren_chriss_model_preserves_fields_and_price_scaling() {
     let estimate = |mid: f64| {
-        let profile = serde_json::json!({
-            "instrument_id": "AC",
-            "mid": mid,
-            "bid": mid * 0.999,
-            "ask": mid * 1.001,
-            "avg_daily_volume": 1_000_000,
-            "spread_volatility": 0,
-            "spread_volatility_kind": "relative",
-        });
-        let calibrated = JsAlmgrenChrissModel::from_profile(
-            JsValue::from_str(&profile.to_string()),
-            JsValue::from(0.02),
-        )
-        .expect("calibrated model");
         let model = JsAlmgrenChrissModel::new(
             JsValue::from(0.0),
-            JsValue::from(0.01 * calibrated.eta()),
+            JsValue::from(1e-5 * mid),
             JsValue::from(0.5),
         )
         .expect("scaled model");
@@ -96,7 +80,7 @@ fn almgren_chriss_model_preserves_fields_and_price_scaling() {
             "quantity": 10_000,
             "horizon_days": 1,
             "daily_volatility": 0.02,
-            "profile": profile,
+            "reference_price": mid,
         });
         model
             .estimate_cost(JsValue::from_str(&trade.to_string()))
@@ -126,44 +110,23 @@ fn almgren_chriss_model_preserves_fields_and_price_scaling() {
 }
 
 #[wasm_bindgen_test]
-fn estimators_return_none_for_missing_estimates_binding() {
-    assert_eq!(
-        roll_effective_spread(series(&[0.01])).expect("numeric series"),
-        None
-    );
-    assert!(amihud_illiquidity(series(&[0.01]), series(&[0.0])).is_err());
-    assert!(kyle_volume_proxy(series(&[0.01]), series(&[0.0]), JsValue::from(100.0)).is_err());
-}
-
-#[wasm_bindgen_test]
-fn kyle_volume_proxy_calibrates_in_price_space_binding() {
-    let lambda = kyle_volume_proxy(
-        series(&[0.01, -0.02]),
-        series(&[100.0, 200.0]),
-        JsValue::from(50.0),
-    )
-    .expect("numeric series")
-    .expect("valid price-space inputs");
-    assert!((lambda - 0.005).abs() < 1e-15);
-}
-
-#[wasm_bindgen_test]
 fn liquidity_tier_validates_custom_thresholds_in_rust() {
-    assert_eq!(liquidity_tier(JsValue::from(3.0), None).unwrap(), "tier2");
+    assert!(liquidity_tier(JsValue::from(3.0), JsValue::UNDEFINED).is_err());
     assert_eq!(
-        liquidity_tier(JsValue::from(3.0), Some(series(&[0.5, 2.0, 10.0, 30.0]))).unwrap(),
+        liquidity_tier(JsValue::from(3.0), series(&[0.5, 2.0, 10.0, 30.0])).unwrap(),
         "tier3"
     );
-    assert!(liquidity_tier(JsValue::from(3.0), Some(series(&[4.0, 3.0, 2.0, 1.0]))).is_err());
-    assert!(liquidity_tier(JsValue::from(3.0), Some(series(&[-1.0, 0.0, 1.0, 2.0]))).is_err());
-    assert!(liquidity_tier(JsValue::from(3.0), Some(series(&[1.0, 2.0, 3.0]))).is_err());
+    assert!(liquidity_tier(JsValue::from(3.0), series(&[4.0, 3.0, 2.0, 1.0])).is_err());
+    assert!(liquidity_tier(JsValue::from(3.0), series(&[-1.0, 0.0, 1.0, 2.0])).is_err());
+    assert!(liquidity_tier(JsValue::from(3.0), series(&[1.0, 2.0, 3.0])).is_err());
     assert!(roll_effective_spread(JsValue::from("[0.01, -0.01]")).is_err());
 }
 
 #[wasm_bindgen_test]
-fn tier_without_thresholds_uses_the_rust_default() {
+fn roll_distinguishes_invalid_and_tiny_samples() {
+    assert!(roll_effective_spread(series(&[-1.0])).is_err());
     assert_eq!(
-        liquidity_tier(JsValue::from(3.0), None).expect("default tiers"),
-        "tier2"
+        roll_effective_spread(series(&[0.0, 1e-200])).unwrap(),
+        Some(1e-200)
     );
 }

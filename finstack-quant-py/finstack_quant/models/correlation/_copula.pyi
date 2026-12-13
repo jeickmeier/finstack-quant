@@ -94,16 +94,17 @@ class CopulaSpec(_FactoryOnly):
         Parameters
         ----------
         loading_vol : float
-            Volatility of the factor loading, clamped to ``[0, 0.5]``.
+            Volatility of the factor loading, finite in ``[0, 0.5]``.
 
         Returns
         -------
         CopulaSpec
             RFL copula specification.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If loading volatility is nonfinite or outside ``[0, 0.5]``.
 
         Examples
         --------
@@ -115,23 +116,30 @@ class CopulaSpec(_FactoryOnly):
         ...
 
     @classmethod
-    def multi_factor(cls) -> CopulaSpec:
+    def two_factor_gaussian(cls, sector_share: float) -> CopulaSpec:
         """
-        Two-factor Gaussian copula with global and shared-sector factors.
+        Configure a Gaussian pair sharing global and sector shocks.
+
+        Parameters
+        ----------
+        sector_share : float
+            Fraction of shared variance assigned to the sector in ``[0, 1]``.
 
         Returns
         -------
         CopulaSpec
-            Two-factor copula specification.
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+            Validated global and sector specification.
+
+        Raises
+        ------
+        ValueError
+            If the sector share is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
         >>> from finstack_quant.models.correlation import CopulaSpec
-        >>> spec = CopulaSpec.multi_factor()
-        >>> (spec.is_multi_factor, spec.build().num_factors)
+        >>> spec = CopulaSpec.two_factor_gaussian(0.4)
+        >>> (spec.is_two_factor_gaussian, spec.build().num_factors)
         (True, 2)
         """
         ...
@@ -148,8 +156,8 @@ class CopulaSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a deserialized Student-t spec has invalid degrees of freedom,
-            or random-loading volatility is non-finite or outside ``[0, 0.5]``.
+            If Student-t degrees of freedom, random loading volatility or the
+            Gaussian sector share are outside their qualified ranges.
         """
         ...
 
@@ -202,14 +210,14 @@ class CopulaSpec(_FactoryOnly):
         ...
 
     @property
-    def is_multi_factor(self) -> bool:
+    def is_two_factor_gaussian(self) -> bool:
         """
-        ``True`` if this is a Multi-factor spec.
+        ``True`` if this is a two-factor Gaussian specification.
 
         Returns
         -------
         bool
-            Whether multi factor holds for this `CopulaSpec`.
+            Whether this pair shares a global and a sector factor.
 
         Notes
         -----
@@ -296,41 +304,30 @@ class Copula(_FactoryOnly):
 
     Obtain an instance via :meth:`CopulaSpec.build`.
 
-    Example
-    -------
-    >>> from finstack_quant.models.correlation import CopulaSpec
-    >>> copula = CopulaSpec.gaussian().build()
-    >>> # P(default | Z=0) = norm.cdf(-2.33 / sqrt(1 - 0.3)) ≈ 0.0027,
-    >>> # below the unconditional PD of norm.cdf(-2.33) ≈ 0.0099.
-    >>> copula.conditional_default_prob(-2.33, [0.0], 0.3)
-    0.002...
-
     Examples
     --------
     >>> from finstack_quant.models.correlation import CopulaSpec
     >>> copula = CopulaSpec.gaussian().build()
-    >>> (copula.model_name, round(copula.conditional_default_prob(-2.33, [0.0], 0.3), 6))
-    ('One-Factor Gaussian Copula', 0.002677)
-
+    >>> copula.conditional_default_prob(0.03, [0.0], 0.0)
+    0.03
     """
 
     def conditional_default_prob(
         self,
-        default_threshold: float,
+        marginal_pd: float,
         factor_realization: Sequence[float],
         correlation: float,
     ) -> float:
         """
         Conditional default probability given factor realization(s).
 
-        P(default | Z) where the default threshold is typically Φ⁻¹(PD).
-
         Parameters
         ----------
-        default_threshold : float
-            Default barrier (e.g. ``norm.ppf(PD)``).
+        marginal_pd : float
+            Unconditional decimal period default probability in ``[0, 1]``.
         factor_realization : list[float]
-            Systematic factor values.
+            Gaussian ``[Z]``, Student-t ``[Z, W]`` with positive shared scale,
+            random loading ``[Z, η]`` or two-factor Gaussian ``[global, sector]``.
         correlation : float
             Asset correlation.
 
@@ -343,9 +340,10 @@ class Copula(_FactoryOnly):
         ------
         ValueError
             If the factor vector length differs from the copula factor count;
-            if the threshold, correlation, or any factor is non-finite; if
-            correlation is outside ``[0, 1]``; or if the computed probability
-            is non-finite or outside ``[0, 1]``.
+            if an input is nonfinite, W is nonpositive, or if the marginal
+            or correlation is outside ``[0, 1]``.
+        RuntimeError
+            If numerical inversion or loading calibration fails.
         """
         ...
 
@@ -400,34 +398,11 @@ class Copula(_FactoryOnly):
         float
             The strict lower-tail coefficient in ``[0, 1]`` for valid inputs.
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
-        """
-        ...
-
-    def stress_correlation_proxy(self, correlation: float) -> float:
-        """
-        Heuristic stress-correlation proxy for the Random Factor Loading copula.
-
-        This is **not** the strict copula lower-tail-dependence coefficient
-        ``λ_L`` returned by :meth:`tail_dependence`. It gauges the extra correlation mass in the
-        high-loading tail and vanishes in the Gaussian (``loading_vol = 0``)
-        limit.
-
-        Parameters
-        ----------
-        correlation : float
-            Asset correlation.
-
-        Returns
-        -------
-        float
-            Non-negative stress-correlation proxy.
-
         Raises
         ------
         ValueError
-            If the copula is not a Random Factor Loading copula.
+            If correlation is nonfinite or outside ``[0, 1]``.
+        RuntimeError
+            If loading calibration or numerical integration fails.
         """
         ...

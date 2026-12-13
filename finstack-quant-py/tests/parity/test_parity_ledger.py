@@ -12,6 +12,7 @@ CONSTANT_CASE) name. Everything else is recorded explicitly:
 * ``renames``   -- Python name -> full WASM path, with a reason;
 * ``types``     -- Python data class -> TypeScript type declared for WASM;
 * ``constructors`` -- supplementary data-class constructor -> WASM factory;
+* ``literal_constructors`` -- passive model data constructors with a reason;
 * ``excluded``  -- Python name -> host-exclusion reason from a fixed vocabulary;
 * ``wasm_only`` -- WASM keys with no Python twin, with a reason.
 
@@ -312,6 +313,21 @@ def typed_classes() -> dict[str, tuple[Any, str]]:
 
 
 TYPED = typed_classes()
+
+
+def test_model_data_constructors_have_checked_factories_or_literal_justification() -> None:
+    """A wire type alone cannot execute a validated or defaulted model constructor."""
+    for module_path, entry in MODULES.items():
+        if not module_path.startswith("finstack_quant.models"):
+            continue
+        # PyO3 installs __new__ for #[new]. Result-only wrappers inherit
+        # object.__new__ and must not get an independent authoring route.
+        constructible = {name for name in entry.get("types", {}) if "__new__" in vars(PY[module_path][name])}
+        factories = set(entry.get("constructors", {}))
+        literals = entry.get("literal_constructors", {})
+        assert not factories.intersection(literals), module_path
+        assert all(reason.strip() for reason in literals.values()), module_path
+        assert constructible == factories.union(literals), module_path
 
 
 def _inherited_exception_descriptor(cls: type, name: str, descriptor: Any) -> bool:

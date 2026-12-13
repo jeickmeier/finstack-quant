@@ -110,10 +110,11 @@ impl PreparedProjection {
         correlation: &BaseCorrelationCurve,
     ) -> Result<Vec<ElWdPoint>> {
         let mut curve = Vec::with_capacity(self.periods.len());
+        let erosion = self.tranche.erosion()?;
         for _ in 0..self.known_count {
             curve.push(ElWdPoint {
-                el_fraction: pricer.calculate_prior_tranche_loss(&self.tranche),
-                wd_fraction: pricer.calculate_prior_tranche_writedown(&self.tranche),
+                el_fraction: erosion.prior_loss,
+                wd_fraction: erosion.prior_wd,
             });
         }
         curve.extend(self.losses.evaluate(pricer, correlation)?);
@@ -176,7 +177,7 @@ impl CdsTranchePricer {
             ));
         }
         let discount = market.get_discounting(tranche.discount_curve_id.as_ref())?;
-        let state = if tranche.fully_eroded() {
+        let state = if tranche.erosion()?.exhausted() {
             let rows =
                 self.eroded_rows(tranche, as_of, tranche.coupon_bp / BASIS_POINTS_PER_UNIT)?;
             let pv = self.discount_projected_rows(&rows, discount.as_ref(), as_of)?;
@@ -300,8 +301,9 @@ impl CdsTranchePricer {
 
         let mut rows =
             Vec::with_capacity(periods.len() * 2 + usize::from(tranche.upfront.is_some()));
-        let mut prev_el_fraction = self.calculate_prior_tranche_loss(tranche);
-        let mut prev_wd_fraction = self.calculate_prior_tranche_writedown(tranche);
+        let erosion = tranche.erosion()?;
+        let mut prev_el_fraction = erosion.prior_loss;
+        let mut prev_wd_fraction = erosion.prior_wd;
         for (i, period) in periods.iter().enumerate() {
             let payment_date = period.payment_date;
             let el_fraction = el_curve[i].el_fraction;

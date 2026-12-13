@@ -342,3 +342,33 @@ def test_labeled_series_ipc_and_pickle_roundtrip() -> None:
         assert rebuilt_ipc == orig
         rebuilt_pickle = pickle.loads(pickle.dumps(orig))  # noqa: S301
         assert rebuilt_pickle == orig
+
+
+def test_duplicate_labels_preserve_rows_but_reject_ambiguous_mapping() -> None:
+    """Duplicate rows remain available through ordered exports and IPC."""
+    source = LabeledSeries(["A", "A", "B"], [1, 2, None])
+    for series in (source, LabeledSeries.from_ipc(source.to_ipc())):
+        assert series.items() == [("A", 1), ("A", 2), ("B", None)]
+        assert series["B"] is None
+        assert series.get("C", 42) == 42
+        with pytest.raises(KeyError):
+            _ = series["C"]
+        with pytest.raises(ValueError, match="duplicate"):
+            _ = series["A"]
+        with pytest.raises(ValueError, match="duplicate"):
+            series.get("A", 42)
+        with pytest.raises(ValueError, match="duplicate"):
+            series.to_dict()
+
+
+def test_duplicate_native_series_cannot_be_collapsed_by_json_bridge() -> None:
+    """Repeated Merton horizons preserve both rows, including after IPC."""
+    from finstack_quant.core.config import FinstackConfig
+    from finstack_quant.models.credit import MertonModel
+
+    result = MertonModel(100.0, 0.25, 80.0, 0.05).default_probabilities([1.0, 1.0])
+    restored = LabeledSeries.from_ipc(result.to_ipc())
+    assert len(restored) == 2
+    assert restored.items() == result.items()
+    with pytest.raises(ValueError, match="duplicate"):
+        FinstackConfig().set_extension("series", restored)

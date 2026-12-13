@@ -15,7 +15,7 @@ use finstack_quant_core::Error;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor, parse_iso_date};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, parse_iso_date};
 use finstack_quant_core::money::Money;
 use serde_json::{Value, json};
 
@@ -370,7 +370,6 @@ fn ex_coupon_records() -> Vec<Value> {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        ..Default::default()
     };
     let mut records = vec![
         success_record(
@@ -449,10 +448,7 @@ fn day_count_records() -> Vec<Value> {
         value["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
         value["coupon_program"][0]["spec"]["stub"] = json!(stub);
         let schedule = build(value);
-        let config = AccrualConfig {
-            frequency: Some(Tenor::semi_annual()),
-            ..Default::default()
-        };
+        let config = AccrualConfig::default();
         records.push(success_record(
             &format!("icma_{stub}_reference"),
             &schedule,
@@ -589,7 +585,6 @@ fn phase_order_records() -> Vec<Value> {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        ..Default::default()
     };
     vec![
         error_record(

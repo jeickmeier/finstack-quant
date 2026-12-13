@@ -20,11 +20,8 @@ use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::estimate::Estimate;
-use finstack_quant_models::monte_carlo::pricer::basis::PolynomialBasis;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
-use finstack_quant_models::monte_carlo::pricer::lsmc::{
-    AmericanExercise, LsmcConfig, LsmcEngine, LsmcInputs,
-};
+use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
 use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::process::rough_heston::{
@@ -33,6 +30,7 @@ use finstack_quant_models::monte_carlo::process::rough_heston::{
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::fbm::FractionalNoiseGenerator;
 use finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
+use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
@@ -162,7 +160,6 @@ fn scaling_heston_paths(c: &mut Criterion) {
                         option_type: finstack_quant_models::types::OptionType::Call,
                     },
                     &dynamics.model,
-                    None,
                 )
             }
             .expect("converged Heston Fourier reference");
@@ -179,41 +176,47 @@ fn scaling_heston_paths(c: &mut Criterion) {
 fn scaling_lsmc_paths(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_lsmc_estimators");
     for &n in &[1_000_usize, 2_500, 5_000] {
-        group.throughput(Throughput::Elements((2 * n) as u64));
-        let id = format!("{n}_estimators_{}_physical_paths", 2 * n);
+        group.throughput(Throughput::Elements((4 * n) as u64));
+        let id = format!("{n}_per_stage_{}_physical_paths", 4 * n);
         group.bench_with_input(BenchmarkId::from_parameter(id), &n, |b, &n| {
-            let process = gbm();
-            let exercise = AmericanExercise::new(OptionType::Put, STRIKE).expect("valid strike");
-            let basis = PolynomialBasis::new(2).expect("quadratic regression basis");
-            let num_steps = 12;
-            let config = LsmcConfig::new(n, (1..=num_steps).collect(), num_steps)
-                .expect("monthly Bermudan exercise grid")
-                .with_seed(SEED)
-                .with_parallel(false)
-                .with_antithetic(true);
-            let pricer = LsmcEngine::new(config);
-            let inputs = LsmcInputs {
-                process: &process,
-                initial_spot: SPOT,
-                time_to_maturity: 1.0,
-                num_steps,
-                exercise: &exercise,
-                basis: &basis,
-                discount_rate: RATE,
+            let pricer = LsmcPricer::new(LsmcSettings {
+                time_grid: TimeGridSpec::Uniform {
+                    expiry: 1.0,
+                    num_steps: 12,
+                },
+                exercise_at_start: false,
+                training_paths: n,
+                num_paths: n,
+                seed: 42,
+                antithetic: true,
+                use_parallel: false,
+                basis_degree: 2,
+                rank_tolerance: 1e-10,
+                max_iterations: 100,
+                currency: Currency::USD,
+            })
+            .expect("monthly Bermudan grid");
+            let market = finstack_quant_models::types::OptionMarketParams {
+                spot: 100.0,
+                strike: 100.0,
+                rate: 0.05,
+                dividend_yield: 0.02,
+                volatility: 0.20,
+                time_to_expiry: 1.0,
+                option_type: OptionType::Put,
             };
-            assert_eq!(pricer.config().exercise_dates, (1..=12).collect::<Vec<_>>());
-            let first = pricer.price(&inputs, Currency::USD).expect("LSMC pricing");
-            check_estimate(&first, n, 2 * n);
-            // In-sample policy fit and tree resolution are part of this fixed
-            // smoke allowance, not a claim that LSMC has no regression bias.
-            check_against_reference(&first, monthly_bermudan_put_reference(), 0.05);
-            check_repeat(
-                &first,
-                &pricer
-                    .price(&inputs, Currency::USD)
-                    .expect("repeat LSMC price"),
-            );
-            b.iter(|| pricer.price(&inputs, Currency::USD).expect("LSMC pricing"));
+            let price = || {
+                pricer
+                    .price_american(&market)
+                    .expect("LSMC pricing")
+                    .estimate
+            };
+            let checked = price();
+            check_estimate(&checked, n, 2 * n);
+            check_repeat(&checked, &price());
+            // Allow for policy approximation and tree convergence in this smoke test.
+            check_against_reference(&checked, monthly_bermudan_put_reference(), 0.05);
+            b.iter(price);
         });
     }
     group.finish();

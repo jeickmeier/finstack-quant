@@ -234,7 +234,7 @@
           "$ref": "#/$defs/CdsUpfrontBasis",
           "description": "Whether the fraction is a clean quote or actual buyer cash at settlement."
         },
-        "upfront_pct": {
+        "upfront_fraction": {
           "description": "Signed upfront fraction of notional (0.01 is 1%).",
           "format": "double",
           "type": "number"
@@ -247,7 +247,7 @@
         "convention",
         "pillar",
         "coupon_bp",
-        "upfront_pct",
+        "upfront_fraction",
         "upfront_basis",
         "recovery_rate"
       ],

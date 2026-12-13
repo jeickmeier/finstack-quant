@@ -7,15 +7,19 @@
     "delta": {
       "description": "Sensitivity of the undiscounted premium to the forward (`dV/dF`).",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": -1.0,
       "type": "number"
     },
     "gamma": {
       "description": "Second derivative of the undiscounted premium to the forward (`d2V/dF2`).",
+      "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"
     },
     "vega": {
       "description": "Sensitivity of the undiscounted premium to a unit (1.0) change in vol.",
+      "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"
     }

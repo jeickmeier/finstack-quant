@@ -640,6 +640,37 @@ pub fn js_nullable_f64_seq(value: &JsValue, label: &str) -> Result<Vec<Option<f6
         .collect()
 }
 
+/// Read a square matrix from a flat row-major array or nested numeric rows.
+///
+/// # Arguments
+///
+/// * `value` - Numeric array of entries or one numeric array per row.
+/// * `n` - Required row and column count for nested input. The calling
+///   matrix constructor checks the length of flat inputs.
+/// * `label` - Public argument name for diagnostics.
+///
+/// # Errors
+///
+/// Throws for malformed numeric sequences or inconsistent nested dimensions.
+pub(crate) fn js_square_matrix(
+    value: &JsValue,
+    n: usize,
+    label: &str,
+) -> Result<Vec<f64>, JsValue> {
+    if let Some(rows) = value.dyn_ref::<Array>() {
+        let first = rows.get(0);
+        if Array::is_array(&first) || js_sys::ArrayBuffer::is_view(&first) {
+            return finstack_quant_core::math::linalg::flatten_square_matrix(
+                js_f64_matrix(value, label)?,
+                n,
+                label,
+            )
+            .map_err(crate::utils::to_js_err);
+        }
+    }
+    js_f64_seq(value, label)
+}
+
 /// A matrix of numbers: an array of rows, each accepted by [`js_f64_seq`].
 ///
 /// # Arguments

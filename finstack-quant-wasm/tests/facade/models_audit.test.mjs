@@ -23,6 +23,60 @@ test('checked Black-Scholes rejects invalid spot inputs', () => {
   }
 });
 
+test('small analytical premiums and deterministic boundaries retain their scale', () => {
+  const { models } = facade;
+  const market = {
+    spot: 100,
+    strike: 100,
+    rate: 0,
+    dividend_yield: 0,
+    volatility: 1e-18,
+    time_to_expiry: 1,
+    option_type: 'call',
+  };
+  const expected = 1e-16 / Math.sqrt(2 * Math.PI);
+  for (const price of [
+    models.bsPrice(market),
+    models.bsPriceMany(market, [100])[0],
+    models.black76Price(100, 100, 1e-18, 1, true),
+    ...['geometric', 'arithmetic'].map((averaging) =>
+      models.asianOptionPrice({
+        strike: 100,
+        option_type: 'call',
+        averaging,
+        volatility: 1e-18,
+        payment_time: 1,
+        payment_df: 1,
+        observed_fixings: [],
+        projected_fixings: [{ time: 1, forward: 100 }],
+      })
+    ),
+    models.quantoOptionPrice(market, 0, 0.1, 0),
+  ]) {
+    assert.ok(Math.abs(price / expected - 1) < 2e-14);
+  }
+  const tail = { ...market, spot: 1e200, strike: 1e200, volatility: 4, rate: -152 };
+  for (const price of [
+    models.bsPrice(tail),
+    models.black76Price(1e200, 1e200 * Math.exp(152), 4, 1, true),
+    models.quantoOptionPrice(tail, -152, 0.1, 0),
+  ]) {
+    assert.ok(Math.abs(price / 4.177124093437676e-85 - 1) < 1e-12);
+  }
+  const deterministic = { ...market, rate: 0.05, volatility: 0 };
+  const knockOut = models.barrierOptionPrice(deterministic, 105.12710963760242, 'up', 'out');
+  assert.ok(Math.abs(knockOut + 100 * Math.expm1(-0.05)) < 1e-13);
+  const forward = 0.010000000000000002;
+  assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), forward - 0.01);
+  const sigma = 2 ** -24;
+  const put = { ...market, volatility: sigma, dividend_yield: -sigma, option_type: 'put' };
+  const lookback = models.lookbackOptionPrice(put, 100, 'floating');
+  assert.ok(Math.abs(lookback / 2.5311723006561654e-6 - 1) < 1e-8);
+  const cos = { ...market, volatility: 2 ** -520, spot: 2 ** 520, strike: 2 ** 520 };
+  const controls = { initial_terms: 4096, initial_l: 512, price_abs_tol: 1e-8 };
+  assert.ok(Math.abs(models.bsCosPrice(cos, controls) - 1 / Math.sqrt(2 * Math.PI)) < 1e-8);
+});
+
 test('one-day Merton quotes require a qualified window', () => {
   for (const strike of [101, 102]) {
     const contract = {

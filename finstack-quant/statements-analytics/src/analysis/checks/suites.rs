@@ -330,7 +330,7 @@ pub fn three_statement_checks(
             interest_expense_node: node("interest_expense"),
             debt_balance_nodes: vec![],
             cs_interest_node: None,
-            tolerance_pct: None,
+            tolerance_fraction: None,
         },
         &["interest_expense"],
         model
@@ -382,8 +382,8 @@ pub fn three_statement_checks(
     suite.add(
         GrowthRateConsistency {
             nodes: defined.clone(),
-            max_period_growth_pct: MAX_PERIOD_GROWTH,
-            max_decline_pct: MAX_PERIOD_DECLINE,
+            max_period_growth_fraction: MAX_PERIOD_GROWTH,
+            max_decline_fraction: MAX_PERIOD_DECLINE,
             scope: PeriodScope::AllPeriods,
         },
         &[],

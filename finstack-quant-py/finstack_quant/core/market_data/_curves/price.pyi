@@ -173,7 +173,7 @@ class PriceCurve:
         *,
         kind: Literal["price", "vol_index"],
         day_count: DayCount | str,
-        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        interp: Literal["linear", "cubic_hermite", "log_linear"],
         extrapolation: Literal["flat", "extend", "error"],
         calendar_id: Optional[str] = None,
     ) -> PriceCurve:
@@ -270,6 +270,8 @@ class PriceCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If the shift is non-finite, produces unrepresentable prices, or
             reverses the sign of a volatility-index curve.

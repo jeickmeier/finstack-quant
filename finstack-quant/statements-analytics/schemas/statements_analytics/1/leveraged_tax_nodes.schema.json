@@ -50,7 +50,7 @@
       "type": "string"
     },
     "interest_deduction_cap": {
-      "description": "Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).",
+      "description": "Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_fraction`).",
       "type": "string"
     },
     "nol_beg": {
@@ -66,7 +66,7 @@
       "type": "string"
     },
     "nol_utilized": {
-      "description": "NOL carryforward utilized against positive `ebt_before_nol`, capped by\n`nol_utilization_cap_pct`.",
+      "description": "NOL carryforward utilized against positive `ebt_before_nol`, capped by\n`nol_utilization_cap_fraction`.",
       "type": "string"
     },
     "taxable_income": {

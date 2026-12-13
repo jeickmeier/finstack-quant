@@ -218,6 +218,7 @@ from finstack_quant._wire._common import (
     EndogenousHazardSpec as EndogenousHazardSpec,
     Equity as Equity,
     EquityBridge as EquityBridge,
+    EquityComparison as EquityComparison,
     EquityFuture as EquityFuture,
     EquityFutureOption as EquityFutureOption,
     EquityOption as EquityOption,
@@ -329,9 +330,13 @@ from finstack_quant._wire._common import (
     Metadata as Metadata,
     MetricAggregation as MetricAggregation,
     MetricBasis as MetricBasis,
+    MetricConvention as MetricConvention,
+    MetricDenominator as MetricDenominator,
     MetricFailure as MetricFailure,
     MetricId as MetricId,
+    MetricNormalization as MetricNormalization,
     MetricPricingOverrides as MetricPricingOverrides,
+    MetricUnit as MetricUnit,
     ModelConfig as ModelConfig,
     ModificationSpec as ModificationSpec,
     Money as Money,
@@ -346,7 +351,6 @@ from finstack_quant._wire._common import (
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -431,6 +435,7 @@ from finstack_quant._wire._common import (
     RoundingMode as RoundingMode,
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
+    Sampling as Sampling,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
@@ -449,6 +454,8 @@ from finstack_quant._wire._common import (
     SimulatedPath as SimulatedPath,
     Snowball as Snowball,
     SnowballVariant as SnowballVariant,
+    SobolConstruction as SobolConstruction,
+    SobolProfile as SobolProfile,
     SpecialServicingSpec as SpecialServicingSpec,
     StepDownSpec as StepDownSpec,
     StepDownTrigger as StepDownTrigger,
@@ -1024,7 +1031,7 @@ class CdsTrancheParamsDict(TypedDict):
 
     attach_pct: float
     """
-    Attachment point as percentage
+    Attachment in percentage points of original pool notional (0.5 for 0.5%).
     """
     copula: TrancheCopula
     """
@@ -1040,7 +1047,7 @@ class CdsTrancheParamsDict(TypedDict):
     """
     detach_pct: float
     """
-    Detachment point as percentage
+    Detachment in percentage points of original pool notional (3.0 for 3%).
     """
     index_name: str
     """
@@ -1803,6 +1810,54 @@ class MetricFieldUnit(TypedDict):
     Canonical Rust field the unit is documented on.
     """
 
+class MetricMetadata(TypedDict):
+    """
+    Canonical per-key metric interpretation for host presentation.
+    """
+
+    bucketed: bool
+    """
+    Whether this is a DV01/CS01 bucket with nonempty identifier and bucket coordinates.
+    """
+    by_instrument: NotRequired[dict[str, MetricConvention]]
+    """
+    Producer-specific conventions keyed by canonical instrument type.
+    """
+    components: list[str]
+    """
+    Decoded coordinate labels in original order; empty for scalar metrics.
+    """
+    coordinates: list[MetricCoordinate]
+    """
+    How each entry of `components` orders along its axis, aligned with it.
+    """
+    denominator: NotRequired[MetricDenominator | None]
+    """
+    Reference quantity for the quote, ratio or sensitivity.
+    """
+    group: NotRequired[str | None]
+    """
+    Native display group, the same name [`metrics_for_instrument`] lists the
+    base metric under; absent for a base metric the standard registry does
+    not hold.
+    """
+    key: str
+    """
+    Original canonical wire key, retained without renaming.
+    """
+    metric: str
+    """
+    Base metric name without composite coordinates.
+    """
+    normalization: NotRequired[MetricNormalization | None]
+    """
+    Scale applied to the economic denominator, when one is declared.
+    """
+    unit: MetricUnit
+    """
+    Native unit family; undeclared custom and calculator-dependent units are unknown.
+    """
+
 class MetricPricingOverridesPatch(TypedDict):
     """
     Metric-time overrides derived from an instrument's pricing metadata.
@@ -1836,24 +1891,6 @@ class MetricPricingOverridesPatch(TypedDict):
     """
     Historical VaR / Expected Shortfall configuration override.
     """
-
-MetricUnit: TypeAlias = Literal[
-    "currency",
-    "decimal",
-    "basis_points",
-    "years",
-    "percent",
-    "dimensionless",
-    "unknown",
-]
-"""
-Unit family of a metric value.
-
-The classification follows the unit documented on each `MetricId`
-constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
-reported as [`MetricUnit::Currency`]: the value is a currency amount and
-the bump is part of the metric's definition, not of its unit.
-"""
 
 ModelKey: TypeAlias = Literal[
     "discounting",
@@ -1929,17 +1966,9 @@ class MonteCarloValuationDetails(TypedDict):
     Reproducibility and convergence diagnostics for a Monte Carlo valuation.
     """
 
-    antithetic: bool
-    """
-    Whether antithetic variates were enabled.
-    """
-    brownian_bridge: bool
-    """
-    Whether Brownian-bridge ordering was enabled for Sobol paths.
-    """
     estimator_paths: int
     """
-    Number of independent path estimators contributing to the mean.
+    Number of independent path estimators or Sobol replicate means.
     """
     make_whole_training_paths: int
     """
@@ -1955,6 +1984,10 @@ class MonteCarloValuationDetails(TypedDict):
     """
     Registered model used for the simulation.
     """
+    sampling: Sampling
+    """
+    Estimator design, including block diagnostics for Sobol integration.
+    """
     seed: SeedWire
     """
     Deterministic random seed used for the run.
@@ -1963,11 +1996,7 @@ class MonteCarloValuationDetails(TypedDict):
     """
     Total number of simulated paths, including antithetic partners.
     """
-    sobol: bool
-    """
-    Whether Sobol quasi-random sampling was enabled.
-    """
-    standard_error: float
+    standard_error: NotRequired[float | None]
     """
     Sampling standard error of the discounted PV mean in the result
     currency. For LSMC valuations, this measures pricing-path uncertainty
@@ -2993,10 +3022,10 @@ class TrancheMetricsDict(TypedDict):
     """
     Accrued coupon at buyer settlement (currency units).
     """
-    clean_price_pct: float
+    clean_price_pct: NotRequired[float | None]
     """
     Model clean settlement price as a percentage of the tranche's CURRENT
-    balance.
+    balance, unavailable when there is no positive face.
     """
     cs01: float
     """
@@ -3007,10 +3036,10 @@ class TrancheMetricsDict(TypedDict):
     """
     ISO-4217 code of the currency `pv`, `accrued` and `cs01` are denominated in.
     """
-    dirty_price_pct: float
+    dirty_price_pct: NotRequired[float | None]
     """
     Model dirty settlement price (clean plus accrued) as a percentage of
-    the tranche's CURRENT balance.
+    the tranche's CURRENT balance, unavailable without positive face.
     """
     dm_bp: NotRequired[float | None]
     """
@@ -3062,11 +3091,11 @@ class TrancheMetricsDict(TypedDict):
     """
     Spread duration (years): `-CS01 / (dirty settlement target · 1bp)`.
     """
-    target_price_pct: float
+    target_price_pct: NotRequired[float | None]
     """
     Price the yield, z-spread and CS01 were solved against (% of current
     balance) — the supplied market price, else the deal's quote override,
-    else the model price.
+    else the model price. Unavailable when no solve was performed.
     """
     tranche_id: str
     """
@@ -3880,26 +3909,29 @@ class MertonMcResultDict(TypedDict):
     Dirty price as percentage of par: the mean simulated present value at
     the valuation date, including the full next coupon.
     """
-    effective_spread_bp: float
+    effective_spread_bp: NotRequired[float | None]
     """
-    Effective spread in basis points implied by MC price vs risk-free.
+    Effective spread in basis points against the same no-default payments.
+    Null when the benchmark is unavailable.
     """
-    expected_loss: float
+    expected_loss: NotRequired[float | None]
     """
-    Expected loss as fraction of PIK-aware risk-free PV.
-
-    Defined as `1 - mean_mc_pv / risk_free_pv` where the risk-free PV
-    accounts for the PIK schedule (accreted notional in the no-default
-    scenario). For Toggle periods, the risk-free scenario assumes cash
-    (zero hazard implies no PIK trigger).
+    Signed relative PV shortfall, `1 - mean(PV) / benchmark_PV`, as a
+    decimal fraction. Null without a positive no-default benchmark PV.
     """
-    expected_shortfall_95: float
+    expected_shortfall_95: NotRequired[float | None]
     """
-    Expected shortfall at the 95% confidence level.
+    Mean signed loss `(benchmark_PV - PV) / initial_face` over the worst
+    5% of physical legs by exact mass. A decimal fraction, negative for
+    gains and null without a positive no-default benchmark PV.
     """
     num_paths: int
     """
     Number of independent estimators used (antithetic pairs count once).
+    """
+    path_pv_dispersion_fraction: float
+    """
+    Physical-leg PV sample standard deviation (L−1) divided by initial face.
     """
     path_statistics: PathStatistics
     """
@@ -3908,46 +3940,6 @@ class MertonMcResultDict(TypedDict):
     standard_error: float
     """
     Standard error of the clean price estimate (percentage of par).
-    """
-    unexpected_loss: float
-    """
-    Unexpected loss (standard deviation of path PVs / notional).
-    """
-
-class MetricMetadata(TypedDict):
-    """
-    Canonical per-key metric interpretation for host presentation.
-    """
-
-    bucketed: bool
-    """
-    Whether this is a DV01/CS01 bucket with nonempty identifier and bucket coordinates.
-    """
-    components: list[str]
-    """
-    Decoded coordinate labels in original order; empty for scalar metrics.
-    """
-    coordinates: list[MetricCoordinate]
-    """
-    How each entry of `components` orders along its axis, aligned with it.
-    """
-    group: NotRequired[str | None]
-    """
-    Native display group, the same name [`metrics_for_instrument`] lists the
-    base metric under; absent for a base metric the standard registry does
-    not hold.
-    """
-    key: str
-    """
-    Original canonical wire key, retained without renaming.
-    """
-    metric: str
-    """
-    Base metric name without composite coordinates.
-    """
-    unit: MetricUnit
-    """
-    Native unit family; undeclared custom and calculator-dependent units are unknown.
     """
 
 class NonWaterfallPayment(TypedDict):
@@ -4775,6 +4767,11 @@ class ValuationResultDict(TypedDict):
     - FX policy for cross-currency calculations
     - Calculation timing information
     """
+    metric_conventions: NotRequired[dict[str, MetricConvention]]
+    """
+    Owner-declared normalization and denominator for quotes, amounts and
+    ratios. Other measures take their unit directly from the metric key.
+    """
     metric_failure: NotRequired[MetricFailure | None]
     """
     Failure of a requested risk batch when best effort retained the admitted
@@ -5085,6 +5082,7 @@ __all__ = [
     "EnhancedMonteCarloResult",
     "Equity",
     "EquityBridge",
+    "EquityComparison",
     "EquityFuture",
     "EquityFutureOption",
     "EquityMetrics",
@@ -5217,11 +5215,14 @@ __all__ = [
     "Metadata",
     "MetricAggregation",
     "MetricBasis",
+    "MetricConvention",
     "MetricCoordinate",
+    "MetricDenominator",
     "MetricFailure",
     "MetricFieldUnit",
     "MetricId",
     "MetricMetadata",
+    "MetricNormalization",
     "MetricPricingOverrides",
     "MetricPricingOverridesPatch",
     "MetricUnit",
@@ -5246,7 +5247,6 @@ __all__ = [
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -5346,6 +5346,7 @@ __all__ = [
     "RoundingMode",
     "RunMetadata",
     "SabrParameters",
+    "Sampling",
     "ScenarioCell",
     "ScenarioGrid",
     "ScenarioPricingOverrides",
@@ -5372,6 +5373,8 @@ __all__ = [
     "SimulationRun",
     "Snowball",
     "SnowballVariant",
+    "SobolConstruction",
+    "SobolProfile",
     "SpecialServicingSpec",
     "StandardDealFamily",
     "StandardDealParams",

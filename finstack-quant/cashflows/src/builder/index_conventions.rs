@@ -9,6 +9,7 @@ use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::{Error, FxHashMap, Result};
 use serde::Deserialize;
+use time::Month;
 
 /// Single embedded source for rate-index observation and swap-market conventions.
 pub const RATE_INDEX_CONVENTIONS_JSON: &str =
@@ -41,19 +42,51 @@ struct Index {
 }
 
 #[derive(Clone)]
-struct ResolvedIndex {
+pub(crate) struct ResolvedIndex {
     tenor: Option<Tenor>,
     day_count: DayCount,
     market_business_day_convention: BusinessDayConvention,
     index_settlement_days: Option<i32>,
     index_calendar: &'static dyn HolidayCalendar,
     index_business_eom: bool,
-    publication_lag_days: i32,
+    pub(crate) publication_lag_days: i32,
     publication_calendar_id: String,
-    publication_calendar: &'static dyn HolidayCalendar,
+    pub(crate) publication_calendar: &'static dyn HolidayCalendar,
+    /// Value dates whose publication lag stays inside the calendar's supported cache range.
+    pub(crate) safe_value_range: Option<(Date, Date)>,
 }
 
-fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
+impl ResolvedIndex {
+    /// A reconstructed term fixing must already fall on a publication day.
+    pub(crate) fn validate_term_fixing_key(&self, index_id: &str, date: Date) -> Result<()> {
+        if self.tenor.is_some() && !self.publication_calendar.is_business_day(date)? {
+            return Err(Error::Validation(format!(
+                "{index_id} has no publication on {date} in calendar '{}'; supply a fixing business-day convention or an adjusted reset start",
+                self.publication_calendar_id
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn compute_safe_value_range(cal: &dyn HolidayCalendar, lag: i32) -> Option<(Date, Date)> {
+    if lag <= 0 {
+        return None;
+    }
+    let periods = cal.supported_periods();
+    if periods.len() != 1 {
+        return None;
+    }
+    let (from, through) = periods[0];
+    let lo_cap = Date::from_calendar_date(1970, Month::January, 1).ok()?;
+    let hi_cap = Date::from_calendar_date(2149, Month::December, 31).ok()?;
+    let lo = from.map_or(lo_cap, |f| f.max(lo_cap));
+    let margin = time::Duration::days(i64::from(lag).saturating_mul(30));
+    let hi = through.map_or(hi_cap, |t| t.min(hi_cap)) - margin;
+    (lo <= hi).then_some((lo, hi))
+}
+
+pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
     static DATA: EmbeddedJsonRegistry<FxHashMap<String, ResolvedIndex>, Registry> =
         EmbeddedJsonRegistry::new(RATE_INDEX_CONVENTIONS_JSON, "rate index");
     Ok(DATA
@@ -85,6 +118,10 @@ fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
                     publication_lag_days: record.publication_lag_days,
                     publication_calendar_id,
                     publication_calendar,
+                    safe_value_range: compute_safe_value_range(
+                        publication_calendar,
+                        record.publication_lag_days,
+                    ),
                 };
                 for alias in entry.ids {
                     if out.insert(alias.clone(), resolved.clone()).is_some() {
@@ -130,22 +167,19 @@ fn term_reset_date_with(
         && reset_lag_days == 0
         && convention == BusinessDayConvention::Unadjusted
     {
-        check_publication_day(index_id, date, entry)?;
+        entry.validate_term_fixing_key(index_id, date)?;
     }
     Ok(date)
 }
 
 #[inline]
-fn rate_publication_date_with(
+pub(crate) fn rate_publication_date_with(
     convention: Option<&'static ResolvedIndex>,
     value_date: Date,
 ) -> Result<Date> {
-    let Some(convention) = convention else {
+    let Some(convention) = convention.filter(|entry| entry.publication_lag_days != 0) else {
         return Ok(value_date);
     };
-    if convention.publication_lag_days == 0 {
-        return Ok(value_date);
-    }
     value_date.add_business_days(
         convention.publication_lag_days,
         convention.publication_calendar,
@@ -411,25 +445,6 @@ pub fn rate_publication_date(index_id: &str, value_date: Date) -> Result<Date> {
     rate_publication_date_with(index(index_id)?, value_date)
 }
 
-/// Validate the original key of a reconstructed term-index observation before
-/// adding it to history. A supplied key cannot be rolled onto a different date.
-pub(crate) fn validate_term_fixing_key(index_id: &str, date: Date) -> Result<()> {
-    if let Some(entry) = index(index_id)?.filter(|entry| entry.tenor.is_some()) {
-        check_publication_day(index_id, date, entry)?;
-    }
-    Ok(())
-}
-
-fn check_publication_day(index_id: &str, date: Date, entry: &ResolvedIndex) -> Result<()> {
-    if !entry.publication_calendar.is_business_day(date)? {
-        return Err(Error::Validation(format!(
-            "{index_id} has no publication on {date} in calendar '{}'; supply a fixing business-day convention or an adjusted reset start",
-            entry.publication_calendar_id
-        )));
-    }
-    Ok(())
-}
-
 /// Check the projection curve's declared index tenor against the quoted benchmark.
 ///
 /// # Arguments
@@ -448,22 +463,12 @@ pub fn validate_projection_tenor(
     index_tenor: Option<Tenor>,
     curve: &ForwardCurve,
 ) -> Result<()> {
-    let Some(curve_tenor) = curve.index_tenor() else {
-        return Ok(());
+    let registered = if index_tenor.is_none() && curve.index_tenor().is_some() {
+        index(index_id)?
+    } else {
+        None
     };
-    let expected = match index_tenor {
-        Some(tenor) => Some(tenor),
-        None => index(index_id)?.and_then(|r| r.tenor),
-    };
-    if let Some(expected) = expected
-        && expected != curve_tenor
-    {
-        return Err(Error::Validation(format!(
-            "index tenor {expected} differs from tenor {curve_tenor} on projection curve '{}'",
-            curve.id()
-        )));
-    }
-    Ok(())
+    validate_projection_tenor_with(registered, index_tenor, curve)
 }
 
 /// Resolve index dates and annualization independently from coupon accrual.

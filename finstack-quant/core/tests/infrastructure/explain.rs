@@ -140,3 +140,31 @@ mod property_tests {
         assert!(trace.is_truncated());
     }
 }
+
+#[test]
+fn regression_restored_trace_marks_every_refusal() {
+    for flag in [None, Some(false), Some(true)] {
+        for cap in [None, Some(0), Some(1)] {
+            let mut original = ExplanationTrace::new("pricing");
+            original.truncated = flag;
+            let mut trace: ExplanationTrace =
+                serde_json::from_value(serde_json::to_value(original).unwrap()).unwrap();
+            let step = TraceEntry::ComputationStep {
+                name: "step".into(),
+                description: "step".into(),
+                metadata: None,
+            };
+            trace.push(step.clone(), cap);
+            assert_eq!(
+                trace.truncated,
+                if cap == Some(0) { Some(true) } else { flag }
+            );
+            trace.push(step, cap);
+            assert_eq!(
+                trace.truncated,
+                if cap.is_some() { Some(true) } else { flag }
+            );
+            assert_eq!(trace.entries.len(), cap.unwrap_or(2));
+        }
+    }
+}

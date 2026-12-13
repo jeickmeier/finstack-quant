@@ -7,7 +7,7 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_models::trees::tree_framework::{
-    CallCap, NodeClaim, NodeState, TreeValuator, tree_df, tree_to_continuous,
+    CallCap, NodeClaim, NodeState, TreeValuator, tree_oas_rate,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 
@@ -90,9 +90,14 @@ impl BondValuator {
     ) -> Result<f64> {
         let final_step = hw_tree.num_steps();
         let comp = hw_tree.config().compounding;
-        let oas_rate = oas_bp / 10_000.0;
+        let oas_rate = tree_oas_rate(oas_bp, oas_compounding)?;
 
         if oas_compounding == Compounding::Continuous {
+            let spread_dfs = (0..final_step)
+                .map(|step| {
+                    Compounding::Continuous.df_from_rate(oas_rate, hw_tree.dt_at_step(step))
+                })
+                .collect::<Result<Vec<_>>>()?;
             let terminal_cf = self.terminal_value(final_step, oas_rate);
             let terminal_values = vec![terminal_cf; hw_tree.num_nodes(final_step)];
             let mut scratch = Vec::with_capacity(hw_tree.num_nodes(final_step));
@@ -101,7 +106,7 @@ impl BondValuator {
                 // The HW tree's backward_induction already discounts by the
                 // short rate r(step, node). Apply the OAS as additional
                 // discounting over this step's (possibly non-uniform) interval.
-                let oas_df = tree_df(comp, oas_rate, hw_tree.dt_at_step(step));
+                let oas_df = spread_dfs[step];
                 for value in values.iter_mut() {
                     *value *= oas_df;
                 }
@@ -110,6 +115,7 @@ impl BondValuator {
                 for value in values.iter_mut() {
                     *value += cashflow;
                 }
+                Ok(())
             });
         }
 
@@ -121,24 +127,34 @@ impl BondValuator {
             let num_nodes = hw_tree.num_nodes(step);
             let mut row = Vec::with_capacity(num_nodes);
             for node_idx in 0..num_nodes {
-                let continuous = tree_to_continuous(comp, hw_tree.rate_at_node(step, node_idx), dt);
-                row.push(oas_compounding.continuous_spread_shift(continuous, oas_rate)?);
+                let continuous = comp.convert_rate(
+                    hw_tree.rate_at_node(step, node_idx),
+                    dt,
+                    &Compounding::Continuous,
+                )?;
+                let shift = oas_compounding.continuous_spread_shift(continuous, oas_rate)?;
+                let df = if step == final_step {
+                    1.0
+                } else {
+                    Compounding::Continuous.df_from_rate(shift, dt)?
+                };
+                row.push((shift, df));
             }
             node_shifts.push(row);
         }
         let terminal_values: Vec<f64> = (0..hw_tree.num_nodes(final_step))
-            .map(|node_idx| self.terminal_value(final_step, node_shifts[final_step][node_idx]))
+            .map(|node_idx| self.terminal_value(final_step, node_shifts[final_step][node_idx].0))
             .collect();
         let mut scratch = Vec::with_capacity(hw_tree.num_nodes(final_step));
         hw_tree.backward_induction(&terminal_values, |step, values| {
-            let dt = hw_tree.dt_at_step(step);
-            for (value, shift) in values.iter_mut().zip(&node_shifts[step]) {
-                *value *= (-shift * dt).exp();
+            for (value, &(_, df)) in values.iter_mut().zip(&node_shifts[step]) {
+                *value *= df;
             }
             self.apply_exercise_level(step, values, &mut scratch);
-            for (value, shift) in values.iter_mut().zip(&node_shifts[step]) {
-                *value += self.cashflow_at_oas(step, *shift);
+            for (value, &(shift, _)) in values.iter_mut().zip(&node_shifts[step]) {
+                *value += self.cashflow_at_oas(step, shift);
             }
+            Ok(())
         })
     }
 
@@ -185,7 +201,7 @@ impl BondValuator {
         }
 
         let last = tree_times.len() - 1;
-        let oas_rate = oas_bp / 10_000.0;
+        let oas_rate = tree_oas_rate(oas_bp, oas_compounding)?;
         let recovery_rate = tree.recovery_rate().clamp(0.0, 1.0);
         let terminal_rate = if last > 0 {
             tree.rate_at_node(last - 1, 0)?
@@ -202,7 +218,8 @@ impl BondValuator {
             let short_rate = tree.rate_at_node(step, 0)?;
             let oas_shift = oas_compounding.continuous_spread_shift(short_rate, oas_rate)?;
             let hazard = tree.hazard_at_node(step, 0)?.max(0.0);
-            let interval_discount = (-(short_rate + oas_shift) * dt).exp();
+            let interval_discount =
+                Compounding::Continuous.df_from_rate(short_rate + oas_shift, dt)?;
             let survival = (-hazard * dt).exp();
             let recovery_weight = continuous_frp_weight(interval_discount, survival)?;
             let recovery = recovery_rate * self.outstanding_principal_at(step) * recovery_weight;
@@ -238,7 +255,7 @@ impl BondValuator {
         }
 
         let last = self.time_steps.len() - 1;
-        let oas_rate = oas_bp / 10_000.0;
+        let oas_rate = tree_oas_rate(oas_bp, oas_compounding)?;
         // Continuous OAS shift over the step starting at `step`: the spread is
         // added to that step's forward rate on the quote compounding.
         let step_shift = |step: usize| -> Result<(f64, f64, f64)> {
@@ -270,7 +287,7 @@ impl BondValuator {
         let mut value = self.terminal_value(last, terminal_shift);
         for step in (0..last).rev() {
             let (step_df, dt, shift) = step_shift(step)?;
-            let interval_df = step_df * (-shift * dt).exp();
+            let interval_df = step_df * Compounding::Continuous.df_from_rate(shift, dt)?;
             value =
                 self.cashflow_at_oas(step, shift) + self.apply_exercise(step, interval_df * value);
         }

@@ -1,6 +1,6 @@
 //! Prepayment model specifications for credit instruments.
 
-use super::vector_at;
+use super::vectors::{check_unit_vector, vector_at};
 
 /// Prepayment curve shape.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -91,6 +91,7 @@ impl PrepaymentModelSpec {
     ///
     /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
     pub fn smm(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
         if seasoning_months == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "seasoning_months must be >= 1".to_string(),
@@ -114,9 +115,7 @@ impl PrepaymentModelSpec {
             PrepaymentModelSpec::Abs { speed } => {
                 return crate::builder::credit_rates::abs_to_smm(*speed, seasoning_months);
             }
-            PrepaymentModelSpec::Vector { monthly_cpr } => {
-                vector_at(monthly_cpr, seasoning_months, "monthly_cpr")?
-            }
+            PrepaymentModelSpec::Vector { monthly_cpr } => vector_at(monthly_cpr, seasoning_months),
         };
 
         use crate::builder::credit_rates::annual_to_monthly;
@@ -159,27 +158,7 @@ impl PrepaymentModelSpec {
                 }
             }
             Self::Vector { monthly_cpr } => {
-                if monthly_cpr.is_empty() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "monthly_cpr must hold at least one value".to_string(),
-                    ));
-                }
-                let mut ok = true;
-                let chunks = monthly_cpr.chunks_exact(4);
-                let rem = chunks.remainder();
-                for chunk in chunks {
-                    let b0 = (0.0..=1.0).contains(&chunk[0]);
-                    let b1 = (0.0..=1.0).contains(&chunk[1]);
-                    let b2 = (0.0..=1.0).contains(&chunk[2]);
-                    let b3 = (0.0..=1.0).contains(&chunk[3]);
-                    ok &= b0 & b1 & b2 & b3;
-                }
-                for value in rem {
-                    ok &= (0.0..=1.0).contains(value);
-                }
-                if !ok {
-                    return super::check_unit_vector(monthly_cpr, "monthly_cpr");
-                }
+                check_unit_vector(monthly_cpr, "monthly_cpr")?;
             }
         }
         Ok(())

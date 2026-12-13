@@ -436,7 +436,8 @@ class Autocallable(_FactoryOnly):
         Returns
         -------
         float
-            Cap level for final payoff (maximum return)
+            Positive cap on the final spot divided by the initial spot, applied before
+            participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
 
         Notes
         -----
@@ -819,7 +820,8 @@ class AutocallableBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Cap level for final payoff (maximum return)
+            Positive cap on the final spot divided by the initial spot, applied before
+            participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
 
         Returns
         -------

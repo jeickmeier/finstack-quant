@@ -34,17 +34,17 @@
       "type": "number"
     },
     "prob_attachment_breached": {
-      "description": "Share of paths whose pool loss fraction strictly exceeds `attachment`.",
+      "description": "Share of paths whose loss strictly exceeds the exact attachment amount.",
       "format": "double",
       "type": "number"
     },
     "prob_full_writedown": {
-      "description": "Share of paths whose pool loss fraction reaches or exceeds `detachment`.",
+      "description": "Share of paths whose loss reaches or exceeds the exact detachment amount.",
       "format": "double",
       "type": "number"
     },
     "tranche_notional": {
-      "description": "Tranche notional `(detachment - attachment) * pool_notional`.",
+      "description": "Original pool amount times the exact percentage-point width divided by 100.",
       "format": "double",
       "type": "number"
     },

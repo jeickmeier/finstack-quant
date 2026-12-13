@@ -1,8 +1,9 @@
 //! Backward induction with node coupons.
 
-use super::super::tree_framework::{NodeState, TreeValuator};
+use super::super::tree_framework::{NodeState, TreeValuator, checked_node, tree_oas_rate};
 use finstack_quant_cashflows::builder::calculate_floating_rate;
 use finstack_quant_core::Result;
+use finstack_quant_core::math::Compounding;
 
 use super::*;
 
@@ -65,7 +66,7 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = (-(r + oas_decimal) * dt).exp();
+                let df = Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
                 let w_up = &w[(i + 1) * stride..(i + 1) * stride + k + 2];
                 let w_dn = &w[i * stride..i * stride + k + 2];
                 let dst = &mut w_next[i * stride..i * stride + k + 1];
@@ -84,7 +85,7 @@ impl RatesCreditTree {
                         + (p_r - a) * w_up[j]
                         + (p_h - a) * w_dn[j + 1]
                         + (1.0 - p_r - p_h + a) * w_dn[j];
-                    dst[j] = p_surv_buf[j] * df * expectation;
+                    dst[j] = checked_node(p_surv_buf[j] * df * expectation)?;
                 }
             }
             std::mem::swap(&mut w, &mut w_next);
@@ -114,7 +115,7 @@ impl RatesCreditTree {
             } else {
                 rho * (p_r * (1.0 - p_r)).sqrt()
             };
-            let delta_df = delta * (-(r + oas_decimal) * dt).exp();
+            let delta_df = delta * Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
             let w_up = &w[(i + 1) * stride..(i + 1) * stride + n + 2];
             let w_dn = &w[i * stride..i * stride + n + 2];
             let dst = &mut folded[i * reset_stride..(i + 1) * reset_stride];
@@ -133,7 +134,7 @@ impl RatesCreditTree {
                     + (p_r - a) * w_up[j]
                     + (p_h - a) * w_dn[j + 1]
                     + (1.0 - p_r - p_h + a) * w_dn[j];
-                dst[j] = delta_df * expectation;
+                dst[j] = checked_node(delta_df * expectation)?;
             }
         }
         Ok(folded)
@@ -165,7 +166,7 @@ impl RatesCreditTree {
     ) -> Result<f64> {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
-        let oas_decimal = oas_bp / 10_000.0;
+        let oas_decimal = tree_oas_rate(oas_bp, Compounding::Continuous)?;
         let rho = self.config.correlation;
         let rate_scale = self.rate_prob_scale;
         let hazard_scale = self.hazard_prob_scale;
@@ -180,7 +181,7 @@ impl RatesCreditTree {
                 match &mut by_step[coupon.reset_step] {
                     Some(existing) => {
                         for (slot, add) in existing.iter_mut().zip(folded.iter()) {
-                            *slot += add;
+                            *slot = checked_node(*slot + add)?;
                         }
                     }
                     slot @ None => *slot = Some(folded),
@@ -199,7 +200,7 @@ impl RatesCreditTree {
             ..NodeState::default()
         };
         for slot in &mut curr_values {
-            *slot = valuator.value_at_maturity(&terminal_state)?;
+            *slot = checked_node(valuator.value_at_maturity(&terminal_state)?)?;
         }
 
         let mut haz_nodes = vec![(0.0_f64, 0.0_f64, 0.0_f64); max_nodes];
@@ -229,7 +230,7 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = (-(r_t + oas_decimal) * dt).exp();
+                let df = Compounding::Continuous.df_from_rate(r_t + oas_decimal, dt)?;
 
                 let row_up = &curr_values[(i + 1) * max_nodes..(i + 1) * max_nodes + k + 2];
                 let row_dn = &curr_values[i * max_nodes..i * max_nodes + k + 2];
@@ -262,9 +263,12 @@ impl RatesCreditTree {
                             interest_rate: Some(r_t),
                             hazard_rate: Some(h_eff),
                             df: Some(df),
-                            ..NodeState::default()
                         };
-                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
+                        *dst_val = checked_node(valuator.value_at_node(
+                            &state,
+                            checked_node(cont)?,
+                            dt,
+                        )?)?;
                     }
                 } else {
                     for (((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair) in dst
@@ -288,9 +292,12 @@ impl RatesCreditTree {
                             interest_rate: Some(r_t),
                             hazard_rate: Some(h_eff),
                             df: Some(df),
-                            ..NodeState::default()
                         };
-                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
+                        *dst_val = checked_node(valuator.value_at_node(
+                            &state,
+                            checked_node(cont)?,
+                            dt,
+                        )?)?;
                     }
                 }
             }

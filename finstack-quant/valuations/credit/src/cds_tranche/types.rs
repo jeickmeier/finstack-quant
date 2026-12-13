@@ -9,7 +9,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::{CurveId, InstrumentId, TrancheInterval};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 
@@ -130,10 +130,13 @@ impl CdsTranche {
             .collect()
     }
 
-    pub(super) fn fully_eroded(&self) -> bool {
-        let loss = self.recognized_loss();
-        let recovered: f64 = self.credit_events.iter().map(|event| event.recovered).sum();
-        (self.detach_pct / 100.0).min(1.0 - recovered) <= (self.attach_pct / 100.0).max(loss)
+    fn interval(&self) -> finstack_quant_core::Result<TrancheInterval> {
+        TrancheInterval::from_percent(self.attach_pct, self.detach_pct)
+    }
+
+    pub(super) fn erosion(&self) -> finstack_quant_core::Result<super::basis::Erosion> {
+        let recovered = self.credit_events.iter().map(|event| event.recovered).sum();
+        super::basis::Erosion::new(self.interval()?, self.recognized_loss(), recovered)
     }
 
     pub(super) fn historical_accrual(
@@ -143,8 +146,7 @@ impl CdsTranche {
     ) -> finstack_quant_core::Result<f64> {
         super::basis::accrued_outstanding(
             &self.credit_events,
-            self.attach_pct / 100.0,
-            self.detach_pct / 100.0,
+            self.interval()?,
             self.day_count,
             start,
             end,
@@ -157,6 +159,7 @@ impl CdsTranche {
     ///
     /// * `as_of` - Quote valuation close, included in the elapsed ACT/360 days.
     pub fn clean_quote_accrual(&self, as_of: Date) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
         if self.credit_events.iter().any(|event| event.date > as_of) {
             return Err(finstack_quant_core::Error::Validation(
                 "recognized tranche event is after the valuation close".into(),
@@ -202,34 +205,11 @@ impl CdsTranche {
                 "Index version must be positive".into(),
             ));
         }
-        for (name, value) in [
-            ("attach_pct", self.attach_pct),
-            ("detach_pct", self.detach_pct),
-            ("coupon_bp", self.coupon_bp),
-        ] {
-            if !value.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CDS tranche {name} must be finite, got {value}"
-                )));
-            }
-        }
-        if self.attach_pct >= self.detach_pct {
+        self.interval()?;
+        if !self.coupon_bp.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "attach_pct ({}) must be less than detach_pct ({})",
-                self.attach_pct, self.detach_pct
-            )));
-        }
-        if self.attach_pct < 0.0 || self.detach_pct > 100.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "attach_pct ({}) and detach_pct ({}) must be in [0, 100]",
-                self.attach_pct, self.detach_pct
-            )));
-        }
-        if self.detach_pct <= 1.0 && self.detach_pct > 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "detach_pct={} looks like a fraction; attach/detach are quoted in percent \
-                 (e.g., 3.0 for 3%). Multiply fractional inputs by 100.",
-                self.detach_pct
+                "CDS tranche coupon_bp must be finite, got {}",
+                self.coupon_bp
             )));
         }
         if self.notional.amount() <= 0.0 {

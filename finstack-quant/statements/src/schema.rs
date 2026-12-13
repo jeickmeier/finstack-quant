@@ -100,9 +100,9 @@ fn normalization_examples() -> finstack_quant_core::Result<Vec<Value>> {
                 id: "run_rate_synergies".to_string(),
                 name: "Run-rate cost synergies".to_string(),
                 category: Some("synergies".to_string()),
-                value: AdjustmentValue::PercentageOfNode {
+                value: AdjustmentValue::FractionOfNode {
                     node_id: "revenue".to_string(),
-                    percentage: 0.02,
+                    fraction: 0.02,
                 },
                 cap: None,
             },
