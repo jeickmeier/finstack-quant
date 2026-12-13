@@ -67,6 +67,208 @@ impl From<&SensitivitiesConfig> for crate::instruments::GreekBumps {
     }
 }
 
+/// Resolve scalar sensitivity bump sizes for valuation provenance without
+/// allocating DV01/CS01 bucket vectors.
+pub(crate) fn resolve_sensitivity_bumps(
+    cfg: &FinstackConfig,
+    pricing_overrides: Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>,
+) -> finstack_quant_core::Result<crate::results::SensitivityBumps> {
+    if cfg.extensions.is_empty()
+        && pricing_overrides
+            .is_none_or(crate::instruments::pricing_overrides::MetricPricingOverrides::is_empty)
+    {
+        return Ok(crate::results::SensitivityBumps {
+            rate_bump_bp: DEFAULT_BUMP_BP,
+            credit_spread_bump_bp: DEFAULT_BUMP_BP,
+            spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
+            vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
+            ytm_bump_bp: None,
+            adaptive_bumps: false,
+        });
+    }
+
+    let mut bumps = crate::results::SensitivityBumps {
+        rate_bump_bp: DEFAULT_BUMP_BP,
+        credit_spread_bump_bp: DEFAULT_BUMP_BP,
+        spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
+        vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
+        ytm_bump_bp: None,
+        adaptive_bumps: pricing_overrides.is_some_and(|o| o.bump_config.adaptive_bumps),
+    };
+
+    if let Some(raw) = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1) {
+        let overrides: SensitivitiesOverrides =
+            serde_json::from_value(raw.clone()).map_err(|e| {
+                finstack_quant_core::Error::Calibration {
+                    message: format!(
+                        "Failed to parse extension '{}': {}",
+                        SENSITIVITIES_CONFIG_KEY_V1, e
+                    ),
+                    category: "config".to_string(),
+                }
+            })?;
+
+        if let Some(v) = overrides.rate_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(v, "rate_bump_bp")?;
+            bumps.rate_bump_bp = v;
+        }
+        if let Some(v) = overrides.credit_spread_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(v, "credit_spread_bump_bp")?;
+            bumps.credit_spread_bump_bp = v;
+        }
+        if let Some(v) = overrides.spot_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(v, "spot_bump_decimal")?;
+            bumps.spot_bump_decimal = v;
+        }
+        if let Some(v) = overrides.vol_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(v, "vol_bump_decimal")?;
+            bumps.vol_bump_decimal = v;
+        }
+        if let Some(v) = overrides.dv01_buckets_years {
+            ensure_bucket_grid("dv01_buckets_years", &v)?;
+        }
+        if let Some(v) = overrides.cs01_buckets_years {
+            ensure_bucket_grid("cs01_buckets_years", &v)?;
+        }
+    }
+
+    if let Some(po) = pricing_overrides {
+        let bc = &po.bump_config;
+        if let Some(v) = bc.rate_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.rate_bump_bp",
+            )?;
+            bumps.rate_bump_bp = v;
+        }
+        if let Some(v) = bc.credit_spread_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
+            )?;
+            bumps.credit_spread_bump_bp = v;
+        }
+        if let Some(v) = bc.spot_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.spot_bump_decimal",
+            )?;
+            bumps.spot_bump_decimal = v;
+        }
+        if let Some(v) = bc.vol_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.vol_bump_decimal",
+            )?;
+            bumps.vol_bump_decimal = v;
+        }
+        if let Some(v) = bc.ytm_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.ytm_bump_bp",
+            )?;
+            bumps.ytm_bump_bp = Some(v);
+        }
+    }
+
+    Ok(bumps)
+}
+
+/// Resolve scalar option Greek bumps (`spot_bump_decimal`, `vol_bump_decimal`,
+/// `rate_bump_bp`) without allocating DV01/CS01 bucket vectors.
+///
+/// # Arguments
+///
+/// * `context` - Metric context providing the `FinstackConfig` extensions and
+///   optional instrument-level `metric_pricing_overrides`.
+pub fn resolve_greek_bumps(
+    context: &crate::metrics::MetricContext,
+) -> finstack_quant_core::Result<crate::instruments::GreekBumps> {
+    let mut bumps = crate::instruments::GreekBumps {
+        spot_bump_decimal: DEFAULT_SPOT_BUMP_DECIMAL,
+        vol_bump_decimal: DEFAULT_VOL_BUMP_DECIMAL,
+        rate_bump_bp: DEFAULT_BUMP_BP,
+    };
+
+    if let Some(raw) = context
+        .get_config()
+        .extensions
+        .get(SENSITIVITIES_CONFIG_KEY_V1)
+    {
+        let overrides: SensitivitiesOverrides =
+            serde_json::from_value(raw.clone()).map_err(|e| {
+                finstack_quant_core::Error::Calibration {
+                    message: format!(
+                        "Failed to parse extension '{}': {}",
+                        SENSITIVITIES_CONFIG_KEY_V1, e
+                    ),
+                    category: "config".to_string(),
+                }
+            })?;
+
+        if let Some(v) = overrides.rate_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(v, "rate_bump_bp")?;
+            bumps.rate_bump_bp = v;
+        }
+        if let Some(v) = overrides.credit_spread_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(v, "credit_spread_bump_bp")?;
+        }
+        if let Some(v) = overrides.spot_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(v, "spot_bump_decimal")?;
+            bumps.spot_bump_decimal = v;
+        }
+        if let Some(v) = overrides.vol_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(v, "vol_bump_decimal")?;
+            bumps.vol_bump_decimal = v;
+        }
+        if let Some(v) = overrides.dv01_buckets_years {
+            ensure_bucket_grid("dv01_buckets_years", &v)?;
+        }
+        if let Some(v) = overrides.cs01_buckets_years {
+            ensure_bucket_grid("cs01_buckets_years", &v)?;
+        }
+    }
+
+    if let Some(po) = context.get_metric_pricing_overrides() {
+        let cfg = &po.bump_config;
+        if let Some(v) = cfg.rate_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.rate_bump_bp",
+            )?;
+            bumps.rate_bump_bp = v;
+        }
+        if let Some(v) = cfg.credit_spread_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.credit_spread_bump_bp",
+            )?;
+        }
+        if let Some(v) = cfg.spot_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.spot_bump_decimal",
+            )?;
+            bumps.spot_bump_decimal = v;
+        }
+        if let Some(v) = cfg.vol_bump_decimal {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.vol_bump_decimal",
+            )?;
+            bumps.vol_bump_decimal = v;
+        }
+        if let Some(v) = cfg.ytm_bump_bp {
+            finstack_quant_core::validation::validate_f64_positive(
+                v,
+                "metric_pricing_overrides.bump_config.ytm_bump_bp",
+            )?;
+        }
+    }
+
+    Ok(bumps)
+}
+
 /// Resolve the sensitivities config of a metric request: the
 /// `valuations.sensitivities.v1` extension of its `FinstackConfig`, then the
 /// request's `metric_pricing_overrides.bump_config`.

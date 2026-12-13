@@ -38,7 +38,13 @@ impl BondValuator {
     /// and the call (its cap and, with friction, the drop in value at the
     /// exercise threshold) are corrected across neighbouring nodes, so the
     /// model price does not ripple with the rate level at the node spacing.
-    fn apply_exercise_level(&self, step: usize, values: &mut [f64], scratch: &mut Vec<f64>) {
+    fn apply_exercise_level(
+        &self,
+        step: usize,
+        values: &mut [f64],
+        scratch: &mut Vec<f64>,
+        friction_scratch: &mut Vec<f64>,
+    ) {
         if let Some(put_price) = self.put_at(step) {
             scratch.clear();
             scratch.resize(values.len(), put_price);
@@ -49,7 +55,9 @@ impl BondValuator {
                 self.outstanding_principal_at(step) * (self.call_friction_cents / 10_000.0);
             scratch.clear();
             scratch.resize(values.len(), call_price);
-            smoothed_call(values, scratch, &vec![friction_amount; values.len()]);
+            friction_scratch.clear();
+            friction_scratch.resize(values.len(), friction_amount);
+            smoothed_call(values, scratch, friction_scratch);
         }
     }
 
@@ -92,20 +100,24 @@ impl BondValuator {
         let comp = hw_tree.config().compounding;
         let oas_rate = oas_bp / 10_000.0;
 
-        if oas_compounding == Compounding::Continuous {
+        if oas_bp == 0.0 || oas_compounding == Compounding::Continuous {
             let terminal_cf = self.terminal_value(final_step, oas_rate);
             let terminal_values = vec![terminal_cf; hw_tree.num_nodes(final_step)];
-            let mut scratch = Vec::with_capacity(hw_tree.num_nodes(final_step));
+            let max_nodes = hw_tree.num_nodes(final_step);
+            let mut scratch = Vec::with_capacity(max_nodes);
+            let mut friction_scratch = Vec::with_capacity(max_nodes);
 
             return hw_tree.backward_induction(&terminal_values, |step, values| {
                 // The HW tree's backward_induction already discounts by the
                 // short rate r(step, node). Apply the OAS as additional
                 // discounting over this step's (possibly non-uniform) interval.
-                let oas_df = tree_df(comp, oas_rate, hw_tree.dt_at_step(step));
-                for value in values.iter_mut() {
-                    *value *= oas_df;
+                if oas_bp != 0.0 {
+                    let oas_df = tree_df(comp, oas_rate, hw_tree.dt_at_step(step));
+                    for value in values.iter_mut() {
+                        *value *= oas_df;
+                    }
                 }
-                self.apply_exercise_level(step, values, &mut scratch);
+                self.apply_exercise_level(step, values, &mut scratch, &mut friction_scratch);
                 let cashflow = self.cashflow_at_oas(step, oas_rate);
                 for value in values.iter_mut() {
                     *value += cashflow;
@@ -129,13 +141,15 @@ impl BondValuator {
         let terminal_values: Vec<f64> = (0..hw_tree.num_nodes(final_step))
             .map(|node_idx| self.terminal_value(final_step, node_shifts[final_step][node_idx]))
             .collect();
-        let mut scratch = Vec::with_capacity(hw_tree.num_nodes(final_step));
+        let max_nodes = hw_tree.num_nodes(final_step);
+        let mut scratch = Vec::with_capacity(max_nodes);
+        let mut friction_scratch = Vec::with_capacity(max_nodes);
         hw_tree.backward_induction(&terminal_values, |step, values| {
             let dt = hw_tree.dt_at_step(step);
             for (value, shift) in values.iter_mut().zip(&node_shifts[step]) {
                 *value *= (-shift * dt).exp();
             }
-            self.apply_exercise_level(step, values, &mut scratch);
+            self.apply_exercise_level(step, values, &mut scratch, &mut friction_scratch);
             for (value, shift) in values.iter_mut().zip(&node_shifts[step]) {
                 *value += self.cashflow_at_oas(step, *shift);
             }

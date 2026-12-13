@@ -65,24 +65,35 @@ impl MetricCalculator for YtmCalculator {
         let coupon = bond.cashflow_spec.plain_fixed_rate()?.unwrap_or(0.0);
         let frequency = bond.cashflow_spec.frequency();
 
-        // Compute quote-date context (settlement date and accrued at settlement)
-        let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
+        let schedule_bond: &Bond = context
+            .ext::<crate::bond::metrics::dv01::BondRateView>()
+            .map_or(bond, |view| view.base_or_clone(bond));
+
+        // Compute quote-date context and entitled flows in a single pass
+        // (or zero schedule rebuilds when `BondRateView` was already seeded).
+        let (quote_ctx, flows_opt) = if context.cashflows.is_none() {
+            let (ctx, flows) = QuoteDateContext::new_with_entitled_flows(
+                schedule_bond,
+                &context.curves,
+                context.as_of,
+            )?;
+            (ctx, Some(flows))
+        } else {
+            (
+                QuoteDateContext::new(schedule_bond, &context.curves, context.as_of)?,
+                None,
+            )
+        };
 
         // Dirty price in currency at the quote date: the quoted clean price
         // plus accrued there, otherwise the model PV carried to the quote date
         // so the solved yield discounts from the same origin.
         let dirty = Money::from_model_value(
-            quote_date_dirty_target(bond, context, &quote_ctx)?,
+            quote_date_dirty_target(schedule_bond, context, &quote_ctx)?,
             notional.currency(),
         )?;
 
-        // Build and cache flows and hints if not already present. Coupon
-        // entitlement is tested at the quote/settlement date so a trade whose
-        // settlement lands inside an ex-coupon window drops the imminent
-        // coupon, consistent with the (negative) accrued at the quote date.
-        if context.cashflows.is_none() {
-            let bond: &Bond = context.instrument_as()?;
-            let flows = quote_ctx.entitled_flows(bond, &context.curves, context.as_of)?;
+        if let Some(flows) = flows_opt {
             context.cashflows = Some(flows);
             context.discount_curve_id = Some(discount_curve_id);
             context.day_count = Some(day_count);

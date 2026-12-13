@@ -22,7 +22,6 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 thread_local! {
@@ -144,16 +143,20 @@ impl CompositeSpec {
     /// Returns an error for invalid capital, leg counts, identifiers, embedded
     /// instruments, scores, anchors, expressions, schedules, or resource limits.
     pub fn validate(&self) -> Result<()> {
-        let mut seen = BTreeMap::new();
+        let mut seen = Vec::new();
         let mut count = 0usize;
-        self.validate_tree(0, &mut count, &mut seen)
+        let check_tree_dups = self
+            .legs
+            .iter()
+            .any(|leg| matches!(leg.instrument.as_ref(), InstrumentJson::Composite(_)));
+        self.validate_tree(0, &mut count, check_tree_dups.then_some(&mut seen))
     }
 
     fn validate_tree<'a>(
         &'a self,
         depth: usize,
         count: &mut usize,
-        seen: &mut BTreeMap<&'a str, &'a InstrumentJson>,
+        mut seen: Option<&mut Vec<(&'a str, &'a InstrumentJson)>>,
     ) -> Result<()> {
         if depth >= MAX_COMPOSITE_DEPTH {
             return Err(Error::Validation(format!(
@@ -184,8 +187,14 @@ impl CompositeSpec {
             ));
         }
         self.rebalance_rule.validate()?;
-        let mut local_ids = BTreeSet::new();
-        for leg in &self.legs {
+        let use_hash = self.legs.len() > 16;
+        let mut local_ids = use_hash.then(|| {
+            finstack_quant_core::FxHashSet::with_capacity_and_hasher(
+                self.legs.len(),
+                Default::default(),
+            )
+        });
+        for (idx, leg) in self.legs.iter().enumerate() {
             #[cfg(test)]
             LEG_VISITS.with(|count| count.set(count.get() + 1));
             *count += 1;
@@ -201,7 +210,14 @@ impl CompositeSpec {
                     leg.instrument_id
                 )));
             }
-            if !local_ids.insert(leg.instrument_id.as_str()) {
+            let leg_id = leg.instrument_id.as_str();
+            let duplicate = match &mut local_ids {
+                Some(set) => !set.insert(leg_id),
+                None => self.legs[..idx]
+                    .iter()
+                    .any(|prev| prev.instrument_id.as_str() == leg_id),
+            };
+            if duplicate {
                 return Err(Error::Validation(format!(
                     "composite '{}' contains duplicate leg id '{}'",
                     self.id, leg.instrument_id
@@ -210,31 +226,43 @@ impl CompositeSpec {
             // Bound nested definitions before canonicalizing them. Re-entering
             // the loader here would restart both the depth and count budgets.
             let definition = leg.instrument.as_ref();
-            match definition {
+            let embedded_id = match definition {
                 InstrumentJson::Composite(nested) => {
-                    nested.spec.validate_tree(depth + 1, count, seen)?;
+                    nested
+                        .spec
+                        .validate_tree(depth + 1, count, seen.as_deref_mut())?;
                     nested.validate_local()?;
                     nested.metric_pricing_overrides.validate()?;
                     nested.scenario_pricing_overrides.validate()?;
+                    nested.id()
                 }
-                primitive => primitive.validate_for_pricing()?,
-            }
-            let instrument = leg.instrument.as_dyn_instrument();
-            if instrument.id() != leg.instrument_id.as_str() {
+                InstrumentJson::Equity(eq) => {
+                    eq.validate_for_pricing()?;
+                    eq.id()
+                }
+                primitive => {
+                    primitive.validate_for_pricing()?;
+                    primitive.as_dyn_instrument().id()
+                }
+            };
+            if embedded_id != leg.instrument_id.as_str() {
                 return Err(Error::Validation(format!(
                     "composite leg id '{}' does not match embedded instrument id '{}'",
-                    leg.instrument_id,
-                    instrument.id()
+                    leg.instrument_id, embedded_id
                 )));
             }
-            if let Some(first) = seen.insert(leg.instrument_id.as_str(), definition) {
-                #[cfg(test)]
-                DEFINITION_HASHES.with(|count| count.set(count.get() + 2));
-                if !first.same_definition(definition)? {
-                    return Err(Error::Validation(format!(
-                        "instrument id '{}' is reused with conflicting definitions",
-                        leg.instrument_id
-                    )));
+            if let Some(seen_list) = seen.as_deref_mut() {
+                if let Some((_, first)) = seen_list.iter().find(|(id, _)| *id == leg_id) {
+                    #[cfg(test)]
+                    DEFINITION_HASHES.with(|count| count.set(count.get() + 2));
+                    if !first.same_definition(definition)? {
+                        return Err(Error::Validation(format!(
+                            "instrument id '{}' is reused with conflicting definitions",
+                            leg.instrument_id
+                        )));
+                    }
+                } else {
+                    seen_list.push((leg_id, definition));
                 }
             }
         }

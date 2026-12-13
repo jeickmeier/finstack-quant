@@ -193,12 +193,20 @@ pub struct MetricContext {
     /// Cached day count convention.
     pub day_count: Option<DayCount>,
 
-    /// Original notional amount for price calculations.
+    /// Cached original notional for price calculations.
     ///
     /// For structured credit: typically pool original balance or tranche original balance.
     /// For bonds: face amount. For other instruments: principal amount.
     /// Used by price calculators to avoid instrument downcasts.
     pub notional: Option<Money>,
+
+    /// Metric registry hint `(has_cs01, has_bucketed_cs01)` for combining/prefetching hazard batches.
+    pub(crate) requested_cs01: (bool, bool),
+
+    /// In-flight background hazard recalibration batch prefetched for CS01 / BucketedCS01.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) prefetched_cs01:
+        Option<Arc<crate::metrics::sensitivities::cs01::PrefetchedCs01Batch>>,
 }
 
 impl std::ops::Deref for MetricContext {
@@ -210,10 +218,12 @@ impl std::ops::Deref for MetricContext {
 }
 
 impl MetricContext {
-    /// Returns a new [`Arc`] containing the default [`FinstackConfig`].
+    /// Returns a shared [`Arc`] containing the default [`FinstackConfig`].
     #[inline]
     pub fn default_config() -> Arc<FinstackConfig> {
-        Arc::new(FinstackConfig::default())
+        static DEFAULT_CONFIG: std::sync::OnceLock<Arc<FinstackConfig>> =
+            std::sync::OnceLock::new();
+        Arc::clone(DEFAULT_CONFIG.get_or_init(|| Arc::new(FinstackConfig::default())))
     }
 
     /// Creates a new metric context.
@@ -254,6 +264,41 @@ impl MetricContext {
             discount_curve_id: None,
             day_count: None,
             notional: None,
+            requested_cs01: (false, false),
+            #[cfg(not(target_arch = "wasm32"))]
+            prefetched_cs01: None,
+        }
+    }
+
+    /// Reset per-instrument fields and scratch buffers so this context can be
+    /// reused across composite legs sharing the same market and config.
+    pub(crate) fn reset_for_leg(
+        &mut self,
+        instrument: Arc<dyn Instrument>,
+        as_of: Date,
+        base_value: Money,
+        pricing_dispatch: Option<PricingDispatch>,
+    ) {
+        self.inputs.metric_pricing_overrides = instrument.get_metric_pricing_overrides().cloned();
+        self.inputs.instrument = instrument;
+        self.inputs.as_of = as_of;
+        self.inputs.base_value = base_value;
+        if let Some(dispatch) = pricing_dispatch {
+            self.inputs.pricing_dispatch = dispatch;
+        }
+        self.market_scratch = None;
+        self.computed.clear();
+        self.cashflows = None;
+        self.tagged_cashflows = None;
+        self.internal_schedule = None;
+        self.extensions.clear();
+        self.discount_curve_id = None;
+        self.day_count = None;
+        self.notional = None;
+        self.requested_cs01 = (false, false);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.prefetched_cs01 = None;
         }
     }
 

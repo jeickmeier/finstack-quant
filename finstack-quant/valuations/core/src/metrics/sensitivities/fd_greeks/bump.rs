@@ -121,24 +121,6 @@ pub(super) fn is_expired(instrument: &dyn Instrument, as_of: Date) -> Result<boo
     Ok(as_of >= expiry)
 }
 
-// Keep central higher-order differences inside the positive-volatility domain.
-pub(super) fn symmetric_volatility_step(
-    instrument: &dyn Instrument,
-    market: &MarketContext,
-    volatility_surface_ids: &[CurveId],
-    requested: f64,
-) -> Result<f64> {
-    let minimum = active_minimum_vol(instrument, market, volatility_surface_ids)?;
-    match minimum {
-        Some(volatility) if volatility.is_finite() && volatility > 0.0 => {
-            Ok(requested.min(volatility * 0.5))
-        }
-        _ => Err(finstack_quant_core::Error::Validation(
-            "Central volatility Greeks require positive active volatility".into(),
-        )),
-    }
-}
-
 /// Guard against NaN / ±Inf leaking out of finite-difference calculations.
 pub(super) fn ensure_finite(value: f64, metric_name: &str) -> finstack_quant_core::Result<f64> {
     if value.is_finite() {
@@ -239,6 +221,14 @@ struct FdPrices {
     vol: Option<CentralPair>,
 }
 
+#[derive(Clone)]
+pub(super) struct FdSetup {
+    pub(super) seeded: std::sync::Arc<dyn Instrument>,
+    pub(super) spot_id: Option<String>,
+    pub(super) vol_surface_ids: Option<Vec<CurveId>>,
+    pub(super) min_vol: Option<Option<f64>>,
+}
+
 #[derive(Clone, Copy)]
 struct CentralPair {
     step: f64,
@@ -249,6 +239,54 @@ struct CentralPair {
 pub(super) enum Axis<'a> {
     Spot(&'a str),
     Vol(&'a [CurveId]),
+}
+
+pub(super) fn cached_spot_and_surfaces(
+    context: &mut MetricContext,
+    need_spot: bool,
+    need_vol: bool,
+    greek_name: &str,
+) -> Result<FdSetup> {
+    let mut setup = if let Some(existing) = context.ext::<FdSetup>() {
+        existing.clone()
+    } else {
+        FdSetup {
+            seeded: std::sync::Arc::from(clone_with_crn_seed(context.instrument.as_ref())?),
+            spot_id: None,
+            vol_surface_ids: None,
+            min_vol: None,
+        }
+    };
+
+    let missing_spot = need_spot && setup.spot_id.is_none();
+    let missing_vol = need_vol && setup.vol_surface_ids.is_none();
+    let mut changed = context.ext::<FdSetup>().is_none();
+
+    if missing_spot || missing_vol {
+        let deps = context.instrument.market_dependencies()?;
+        if missing_spot {
+            setup.spot_id = Some(spot_id(&deps, greek_name)?.clone());
+            changed = true;
+        }
+        if missing_vol {
+            let ids = bumped_vol_surface_ids(
+                context.instrument.as_ref(),
+                &deps,
+                &context.curves,
+                greek_name,
+            )?;
+            let min_vol = active_minimum_vol(context.instrument.as_ref(), &context.curves, &ids)?;
+            setup.vol_surface_ids = Some(ids);
+            setup.min_vol = Some(min_vol);
+            changed = true;
+        }
+    }
+
+    if changed {
+        context.set_ext(setup.clone());
+    }
+
+    Ok(setup)
 }
 
 /// The reported base value may be rounded or use another Monte Carlo seed.

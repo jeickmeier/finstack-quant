@@ -356,12 +356,71 @@ impl finstack_quant_valuations_core::instruments::Instrument for Equity {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
-        let spot_px = self.price_per_share(market, as_of)?;
+        let (raw, currency) = self.base_value_raw_with_currency(market, as_of)?;
+        finstack_quant_core::money::Money::from_model_value(raw, currency)
+    }
 
-        finstack_quant_core::money::Money::from_model_value(
-            spot_px.amount() * self.effective_quantity(),
-            self.currency,
-        )
+    fn base_value_raw(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<f64> {
+        Ok(self.base_value_raw_with_currency(market, as_of)?.0)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        let spot = if let Some(px) = self.quoted_spot {
+            if !px.is_finite() || px < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Equity quoted_spot must be finite and non-negative".to_string(),
+                ));
+            }
+            px
+        } else {
+            let spot_id = self.spot_id.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "Equity '{}' requires either quoted_spot or spot_id",
+                    self.id
+                ))
+            })?;
+            let scalar = market.get_price(spot_id)?;
+            if let Some(m) = scalar.get_price() {
+                if m.currency() == self.currency {
+                    let amt = m.amount();
+                    if !amt.is_finite() || amt < 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Equity market price must be finite and non-negative".to_string(),
+                        ));
+                    }
+                    amt
+                } else {
+                    self.money_from_scalar(scalar, market, as_of)?.amount()
+                }
+            } else {
+                let v = scalar.get_unitless().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "Unsupported MarketScalar variant".to_string(),
+                    )
+                })?;
+                if !v.is_finite() || v < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Equity market price must be finite and non-negative".to_string(),
+                    ));
+                }
+                v
+            }
+        };
+        let raw = spot * self.effective_quantity();
+        if !raw.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Equity raw value must be finite".to_string(),
+            ));
+        }
+        Ok((raw, self.currency))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

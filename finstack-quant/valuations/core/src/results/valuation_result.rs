@@ -223,6 +223,11 @@ pub struct ValuationResult {
 }
 
 impl ValuationResult {
+    pub(crate) fn default_meta() -> &'static ResultsMeta {
+        static DEFAULT_META: std::sync::OnceLock<ResultsMeta> = std::sync::OnceLock::new();
+        DEFAULT_META.get_or_init(|| results_meta(&FinstackConfig::default()))
+    }
+
     /// Create a basic valuation result with NPV and default metadata.
     ///
     /// Constructs a result with just the present value, using default
@@ -261,11 +266,7 @@ impl ValuationResult {
     /// # }
     /// ```
     pub fn stamped(instrument_id: &str, as_of: Date, value: Money) -> Self {
-        // Default stamping uses default configuration; callers needing custom
-        // policy should construct core `ResultsMeta` and use
-        // `stamped_with_meta` to avoid creating a fresh config here.
-        let meta = results_meta(&FinstackConfig::default());
-        Self::stamped_with_meta(instrument_id, as_of, value, meta)
+        Self::stamped_with_meta(instrument_id, as_of, value, Self::default_meta().clone())
     }
 
     /// Create a valuation result with caller-provided metadata.

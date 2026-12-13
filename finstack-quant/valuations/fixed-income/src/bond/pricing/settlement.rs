@@ -131,6 +131,34 @@ impl QuoteDateContext {
         })
     }
 
+    /// Build a [`QuoteDateContext`] and holder entitled cashflows using a single
+    /// schedule build (or zero builds when `bond` already has `custom_cashflows`).
+    pub(crate) fn new_with_entitled_flows(
+        bond: &Bond,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<(Self, Vec<(Date, finstack_quant_core::money::Money)>)> {
+        let quote_date = settlement_date(bond, as_of)?;
+        let schedule = bond.full_cashflow_schedule(curves, as_of)?;
+        let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
+            &schedule,
+            quote_date,
+            &bond.accrual_config(),
+        )?
+        .amount();
+        let ctx = Self {
+            quote_date,
+            accrued_at_quote_date,
+        };
+        let flows = if bond.custom_cashflows.is_some() {
+            bond.pricing_dated_cashflows_at(curves, as_of, quote_date)?
+        } else {
+            let cached = bond.clone().with_custom_cashflows(schedule);
+            cached.pricing_dated_cashflows_at(curves, as_of, quote_date)?
+        };
+        Ok((ctx, flows))
+    }
+
     /// Keep trade-date information when the OAS model prices on the settlement date.
     pub(crate) fn oas_market(
         &self,

@@ -169,7 +169,7 @@ fn model_inputs_with(
     let inputs = if require_vol_surface {
         collect_inputs(inst, market, as_of)
     } else {
-        collect_base_inputs(inst, market, as_of)
+        collect_base_inputs_detailed(inst, market, as_of).map(|(inputs, _, _, _, _)| inputs)
     }
     .map_err(|e| model_error(inst, model, e))?;
     Ok(ModelInputs::Live(inputs))
@@ -294,11 +294,17 @@ pub(crate) fn future_dividends(
 /// - Dividend yield `q` is set to 0.0 (dividends are already priced into S*)
 ///
 /// This is the QuantLib-standard approach for discrete dividends in Black-Scholes.
-fn collect_base_inputs(
+fn collect_base_inputs_detailed(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
-) -> Result<EquityOptionInputs> {
+) -> Result<(
+    EquityOptionInputs,
+    f64,
+    f64,
+    bool,
+    std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+)> {
     // The curve evaluates the economic discount factor on its own day-count
     // clock. Black–Scholes uses the configured model day count, so bridge the two
     // clocks with an effective rate satisfying exp(-r * t_vol) = df.
@@ -323,16 +329,31 @@ fn collect_base_inputs(
         "EquityOption discount curve",
     )?;
 
+    let spot_scalar = curves.get_price(&inst.spot_id)?;
     let raw_spot =
         finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-            curves.get_price(&inst.spot_id)?,
+            spot_scalar,
             inst.currency,
         )?;
 
     // Check for discrete dividends — if present, adjust spot and zero out q
-    let future_divs = future_dividends(inst, disc_curve.as_ref(), as_of)?;
+    let future_divs = if inst.discrete_dividends.is_empty() {
+        Vec::new()
+    } else {
+        future_dividends(inst, disc_curve.as_ref(), as_of)?
+    };
+    let has_divs = !future_divs.is_empty();
+    let div_pv: f64 = if has_divs {
+        future_divs
+            .iter()
+            .filter(|(t, _)| *t > 0.0)
+            .map(|(_, d)| *d)
+            .sum()
+    } else {
+        0.0
+    };
 
-    let (spot, q) = if !future_divs.is_empty() {
+    let (spot, q) = if has_divs {
         // Escrowed dividend model: adjust spot, set q=0
         // Dividend amounts are already discounted with their own ex-date DFs.
         let s_adj = adjust_spot_for_discrete_dividends(raw_spot, 0.0, &future_divs)?;
@@ -350,14 +371,20 @@ fn collect_base_inputs(
         (raw_spot, q)
     };
 
-    Ok(EquityOptionInputs {
-        spot,
-        r,
-        q,
-        sigma: 0.0,
-        quote_to_model_scale: 1.0,
-        t_vol,
-    })
+    Ok((
+        EquityOptionInputs {
+            spot,
+            r,
+            q,
+            sigma: 0.0,
+            quote_to_model_scale: 1.0,
+            t_vol,
+        },
+        raw_spot,
+        div_pv,
+        has_divs,
+        disc_curve,
+    ))
 }
 
 /// Qualify the live Black equity surface and its calibration clock.
@@ -394,6 +421,71 @@ pub(super) fn equity_surface_clock<'a>(
     Ok(clock)
 }
 
+pub(crate) struct DetailedEquityInputs {
+    pub(crate) inputs: EquityOptionInputs,
+    pub(crate) raw_spot: f64,
+    pub(crate) div_pv: f64,
+    pub(crate) disc_curve:
+        std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+    pub(crate) surface: Option<std::sync::Arc<VolSurface>>,
+    pub(crate) source_sigma: f64,
+}
+
+/// Collect market inputs plus reusable resolved handles for European Black pricing & Greeks.
+pub(crate) fn collect_detailed_inputs(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<DetailedEquityInputs> {
+    let (mut inputs, raw_spot, div_pv, has_divs, disc_curve) =
+        collect_base_inputs_detailed(inst, curves, as_of)?;
+    if let Some(sigma) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        let sigma = validate_sigma(sigma)?;
+        inputs.sigma = sigma;
+        return Ok(DetailedEquityInputs {
+            inputs,
+            raw_spot,
+            div_pv,
+            disc_curve,
+            surface: None,
+            source_sigma: sigma,
+        });
+    }
+
+    let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
+    let requires_matching_clock = inst.exercise_style != ExerciseStyle::European || has_divs;
+    let clock = equity_surface_clock(&surface, inst, as_of, requires_matching_clock)?;
+    let source_time = clock.expiry_time(inst.expiry)?;
+    if source_time <= 0.0 || !source_time.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "equity volatility expiry_clock gives invalid time {source_time} to {}",
+            inst.expiry
+        )));
+    }
+    let source_sigma = validate_sigma(
+        VolSource::Surface(std::sync::Arc::clone(&surface)).get_vol_clamped(
+            source_time,
+            0.0,
+            inst.strike,
+        )?,
+    )?;
+    // Preserve the terminal variance and report vega in source quote units.
+    inputs.quote_to_model_scale = source_time.sqrt() / inputs.t_vol.sqrt();
+    inputs.sigma = validate_sigma(source_sigma * inputs.quote_to_model_scale)?;
+    Ok(DetailedEquityInputs {
+        inputs,
+        raw_spot,
+        div_pv,
+        disc_curve,
+        surface: Some(surface),
+        source_sigma,
+    })
+}
+
 /// Collect market inputs for equity option pricing.
 ///
 /// Fetches discount curve, spot, dividend yield (with discrete dividend
@@ -404,36 +496,7 @@ pub(crate) fn collect_inputs(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<EquityOptionInputs> {
-    let mut inputs = collect_base_inputs(inst, curves, as_of)?;
-    if let Some(sigma) = inst
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility
-    {
-        inputs.sigma = validate_sigma(sigma)?;
-        return Ok(inputs);
-    }
-
-    let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
-    let requires_matching_clock = inst.exercise_style != ExerciseStyle::European
-        || has_future_discrete_dividends(inst, as_of);
-    let clock = equity_surface_clock(&surface, inst, as_of, requires_matching_clock)?;
-    let source_time = clock.expiry_time(inst.expiry)?;
-    if source_time <= 0.0 || !source_time.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "equity volatility expiry_clock gives invalid time {source_time} to {}",
-            inst.expiry
-        )));
-    }
-    let source_sigma = validate_sigma(VolSource::Surface(surface).get_vol_clamped(
-        source_time,
-        0.0,
-        inst.strike,
-    )?)?;
-    // Preserve the terminal variance and report vega in source quote units.
-    inputs.quote_to_model_scale = source_time.sqrt() / inputs.t_vol.sqrt();
-    inputs.sigma = validate_sigma(source_sigma * inputs.quote_to_model_scale)?;
-    Ok(inputs)
+    Ok(collect_detailed_inputs(inst, curves, as_of)?.inputs)
 }
 
 pub(crate) fn early_exercise_market_params(

@@ -286,6 +286,8 @@ macro_rules! instrument_payload {
     (as_dyn boxed $value:expr_2021) => { $value.as_ref() as &dyn Instrument };
     (as_dyn_mut plain $value:expr_2021) => { $value as &mut dyn Instrument };
     (as_dyn_mut boxed $value:expr_2021) => { $value.as_mut() as &mut dyn Instrument };
+    (arc plain $value:expr_2021) => { std::sync::Arc::new($value.clone()) as std::sync::Arc<dyn Instrument> };
+    (arc boxed $value:expr_2021) => { std::sync::Arc::new((**$value).clone()) as std::sync::Arc<dyn Instrument> };
 }
 
 macro_rules! define_instrument_json {
@@ -356,6 +358,13 @@ macro_rules! define_instrument_json {
             pub(crate) fn into_boxed_unchecked(self) -> Box<dyn Instrument> {
                 match self {
                     $(Self::$variant(instrument) => instrument_payload!(boxed $kind instrument),)*
+                }
+            }
+
+            /// Clone a payload directly into a shared trait object.
+            pub(crate) fn clone_arc(&self) -> std::sync::Arc<dyn Instrument> {
+                match self {
+                    $(Self::$variant(instrument) => instrument_payload!(arc $kind instrument),)*
                 }
             }
         }
@@ -548,10 +557,52 @@ pub(crate) fn instrument_type_mismatch(expected: &str, actual: &str) -> finstack
     ))
 }
 
+fn opt_f64_bits_eq_finite(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x.is_finite() && x.to_bits() == y.to_bits(),
+        _ => false,
+    }
+}
+
+fn equity_bitwise_eq_and_finite(a: &Equity, b: &Equity) -> bool {
+    a.id == b.id
+        && a.ticker == b.ticker
+        && a.currency == b.currency
+        && opt_f64_bits_eq_finite(a.quantity, b.quantity)
+        && opt_f64_bits_eq_finite(a.quoted_spot, b.quoted_spot)
+        && a.spot_id == b.spot_id
+        && a.div_yield_id == b.div_yield_id
+        && a.discount_curve_id == b.discount_curve_id
+        && a.discrete_dividends.len() == b.discrete_dividends.len()
+        && a.discrete_dividends
+            .iter()
+            .zip(&b.discrete_dividends)
+            .all(|((d1, v1), (d2, v2))| d1 == d2 && v1.is_finite() && v1.to_bits() == v2.to_bits())
+        && a.instrument_pricing_overrides.is_empty()
+        && b.instrument_pricing_overrides.is_empty()
+        && a.metric_pricing_overrides.is_empty()
+        && b.metric_pricing_overrides.is_empty()
+        && a.scenario_pricing_overrides.is_empty()
+        && b.scenario_pricing_overrides.is_empty()
+        && a.attributes == b.attributes
+}
+
 impl InstrumentJson {
     // Both definitions would carry the same schema marker in an envelope.
     // Comparing the tagged payloads avoids cloning either subtree.
     pub(crate) fn same_definition(&self, other: &Self) -> Result<bool> {
+        if std::ptr::eq(self, other) {
+            return Ok(true);
+        }
+        if std::mem::discriminant(self) != std::mem::discriminant(other) {
+            return Ok(false);
+        }
+        if let (Self::Equity(a), Self::Equity(b)) = (self, other)
+            && equity_bitwise_eq_and_finite(a, b)
+        {
+            return Ok(true);
+        }
         use finstack_quant_core::canonical::content_hash;
         Ok(content_hash(self)? == content_hash(other)?)
     }

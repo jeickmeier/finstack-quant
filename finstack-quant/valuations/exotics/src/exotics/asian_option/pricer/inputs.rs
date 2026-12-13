@@ -16,6 +16,7 @@ use finstack_quant_valuations_core::results::ValuationResult;
 
 /// Exact simulation grid and one event index for every future fixing.
 /// Repeated indices retain contractual observations sharing a model time.
+#[derive(Debug, Clone)]
 pub(in crate::exotics::asian_option) struct FixingGrid {
     pub(in crate::exotics::asian_option) time_grid: finstack_quant_core::math::time_grid::TimeGrid,
     pub(in crate::exotics::asian_option) fixing_steps: Vec<usize>,
@@ -158,6 +159,76 @@ pub(super) fn asian_drift_and_fixing_multipliers(
         })
         .collect::<finstack_quant_core::Result<Vec<_>>>()?;
     Ok((drift, multipliers))
+}
+
+/// Pre-resolved exact GBM fixing grid, carry schedule, and per-fixing multipliers.
+pub(super) struct ExactAsianSchedule {
+    pub(super) fixing_grid: FixingGrid,
+    pub(super) future_fixing_times: Vec<f64>,
+    pub(super) drift: finstack_quant_models::monte_carlo::process::gbm::DriftSchedule,
+    pub(super) fixing_multipliers: Vec<f64>,
+}
+
+/// Build the exact fixing grid, drift schedule, and multipliers in one pass
+/// over future fixing dates when times are strictly increasing in `(0, t]`.
+pub(super) fn prepare_exact_asian_schedule(
+    asian: &AsianOption,
+    discount: &dyn Discounting,
+    as_of: Date,
+    t: f64,
+    q: f64,
+) -> finstack_quant_core::Result<Option<ExactAsianSchedule>> {
+    let mut times = Vec::with_capacity(asian.fixing_dates.len() + 2);
+    let mut cumulative = Vec::with_capacity(asian.fixing_dates.len() + 2);
+    let mut future_fixing_times = Vec::with_capacity(asian.fixing_dates.len());
+    let mut fixing_steps = Vec::with_capacity(asian.fixing_dates.len());
+    times.push(0.0);
+    cumulative.push(0.0);
+
+    let mut last_date = as_of;
+    let mut prev_time = 0.0_f64;
+    for &date in &asian.fixing_dates {
+        if date <= as_of {
+            continue;
+        }
+        if date <= last_date {
+            return Ok(None);
+        }
+        last_date = date;
+        let time = asian
+            .day_count
+            .year_fraction(as_of, date, DayCountContext::default())?;
+        if !time.is_finite() || time <= prev_time || time > t {
+            return Ok(None);
+        }
+        prev_time = time;
+        let carry = -discount.df_between_dates(as_of, date)?.ln() - q * time;
+        fixing_steps.push(times.len());
+        times.push(time);
+        cumulative.push(carry);
+        future_fixing_times.push(time);
+    }
+
+    if last_date != asian.expiry && t > prev_time {
+        let expiry_carry = -discount.df_between_dates(as_of, asian.expiry)?.ln() - q * t;
+        times.push(t);
+        cumulative.push(expiry_carry);
+    }
+    let m = fixing_steps.len();
+    let drift = finstack_quant_models::monte_carlo::process::gbm::DriftSchedule::new(
+        times.clone(),
+        cumulative,
+    )?;
+    let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(times)?;
+    Ok(Some(ExactAsianSchedule {
+        fixing_grid: FixingGrid {
+            time_grid,
+            fixing_steps,
+        },
+        future_fixing_times,
+        drift,
+        fixing_multipliers: vec![1.0; m],
+    }))
 }
 
 /// Value of an expired Asian option: the intrinsic of the realized average

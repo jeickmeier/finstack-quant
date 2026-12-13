@@ -25,6 +25,7 @@ pub(super) struct EnrichmentRequest<'a> {
     pub(super) recalibration_provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
     pub(super) pricer_registry: Arc<PricerRegistry>,
     pub(super) retain_base_on_metric_failure: bool,
+    pub(super) shared_market: Option<Arc<MarketContext>>,
     pub(super) base_result: ValuationResult,
 }
 
@@ -44,12 +45,15 @@ pub(super) fn enrich(
         recalibration_provider,
         pricer_registry,
         retain_base_on_metric_failure,
+        shared_market,
         mut base_result,
     } = request;
-    let err_ctx = PricingErrorContext::from_instrument(instrument).model(model);
-    for (metric_id, &value) in &base_result.measures {
-        crate::metrics::registry::validate_measure(metric_id, value)
-            .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?;
+    let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+    if !base_result.measures.is_empty() {
+        for (metric_id, &value) in &base_result.measures {
+            crate::metrics::registry::validate_measure(metric_id, value)
+                .map_err(|error| PricingError::from_core(error, err_ctx()))?;
+        }
     }
     // The pricer's seed serves this request's metric evaluation only; the
     // returned result does not carry it.
@@ -64,7 +68,7 @@ pub(super) fn enrich(
     {
         return Ok(base_result);
     }
-    let market = Arc::new(market.clone());
+    let market = shared_market.unwrap_or_else(|| Arc::new(market.clone()));
 
     // An override may forward its options to another instrument. Only the
     // exact allocation and concrete type of this borrow can supply ownership.
@@ -127,12 +131,12 @@ pub(super) fn enrich(
     };
     match batch.and_then(|measures| attach_metric_measures(&mut base_result, measures)) {
         Ok(()) => Ok(base_result),
-        Err(error) if retain => Ok(withheld_batch(base_result, metrics, error, err_ctx)),
-        Err(error) => Err(PricingError::from_core(error, err_ctx)),
+        Err(error) if retain => Ok(withheld_batch(base_result, metrics, error, err_ctx())),
+        Err(error) => Err(PricingError::from_core(error, err_ctx())),
     }
 }
 
-fn withheld_batch(
+pub(super) fn withheld_batch(
     mut base: ValuationResult,
     metrics: &[MetricId],
     error: finstack_quant_core::Error,
@@ -294,6 +298,7 @@ mod tests {
                 recalibration_provider: None,
                 pricer_registry: Arc::new(PricerRegistry::new()),
                 retain_base_on_metric_failure,
+                shared_market: None,
                 base_result,
             },
             metrics,
@@ -456,6 +461,7 @@ mod tests {
                 recalibration_provider: None,
                 pricer_registry: Arc::new(PricerRegistry::new()),
                 retain_base_on_metric_failure: false,
+                shared_market: None,
                 base_result,
             },
             &[],
