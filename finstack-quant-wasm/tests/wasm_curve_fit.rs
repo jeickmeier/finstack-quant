@@ -2,9 +2,12 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::table::TableEnvelope;
-use finstack_quant_curve_fit::{Diagnostics, ModelSpec, Outcome};
-use finstack_quant_wasm::api::curve_fit::{fit, model_spec_new};
+use finstack_quant_curve_fit::{
+    CurveQuery, Diagnostics, ModelSpec, Outcome, PublishedCohort, PublishedCurve,
+};
+use finstack_quant_wasm::api::curve_fit::{JsPublishedCurve, fit, model_spec_new};
 use serde_json::{Value, json};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::*;
@@ -247,4 +250,231 @@ fn fit_reports_a_bad_table_as_validation_and_a_non_table_as_a_type_error() {
     invalid["terms"][0]["knots"]["values"] = json!([1.0, 1.0, 2.0]);
     let error = fit(crate::js_object(&invalid), crate::js_object(&training())).expect_err("spec");
     assert_eq!(error_name_and_kind(&error), validation);
+}
+
+/// A two-cohort spec with a currency effect, and rows for cohort `A` only.
+fn two_cohorts() -> (Value, Value) {
+    let mut spec = example();
+    spec["cohort"] = json!({ "mode": "independent", "column": "rating", "levels": ["A", "BBB"] });
+    spec["terms"].as_array_mut().expect("terms").push(json!({
+        "kind": "categorical", "name": "currency", "column": "currency", "unseen": "error",
+        "penalties": []
+    }));
+    let currency = ["USD", "EUR", "USD", "EUR", "USD", "EUR"];
+    let spread: Vec<f64> = DURATION
+        .iter()
+        .zip(currency)
+        .map(|(x, currency)| 50.0 + 2.0 * x + if currency == "EUR" { 4.0 } else { -4.0 })
+        .collect();
+    let rows = json!({
+        "row_count": 6,
+        "columns": [
+            floats("duration", &DURATION),
+            floats("spread", &spread),
+            floats("weight", &[1.0; 6]),
+            { "name": "currency", "data": { "type": "string", "values": currency } },
+            { "name": "rating", "data": { "type": "string", "values": vec!["A"; 6] } },
+        ]
+    });
+    (spec, rows)
+}
+
+fn query(cohort: &str, x: f64, level: Option<&str>) -> Value {
+    match level {
+        Some(level) => json!({ "cohort": cohort, "x": x, "levels": { "currency": level } }),
+        None => json!({ "cohort": cohort, "x": x, "levels": {} }),
+    }
+}
+
+#[wasm_bindgen_test]
+fn publish_returns_the_curve_the_rust_crate_publishes() {
+    let (spec, rows) = two_cohorts();
+    let rust_model =
+        finstack_quant_curve_fit::fit(&typed(&spec), &typed(&rows)).expect("the Rust fit");
+    let expected = rust_model.publish(parse_iso_date("2026-12-12").expect("a date"));
+    let text = serde_json::to_string(&expected).expect("serialize");
+
+    let model = fit(crate::js_object(&spec), crate::js_object(&rows)).expect("a fit");
+    let curve = model
+        .publish(JsValue::from("2026-12-12"))
+        .expect("a published curve");
+    assert_eq!(curve.to_json().expect("JSON"), text);
+    assert_eq!(curve.as_of(), "2026-12-12");
+    let cohorts: Vec<PublishedCohort> =
+        serde_wasm_bindgen::from_value(curve.cohorts().expect("cohorts"))
+            .expect("the PublishedCohort wire shape");
+    assert_eq!(cohorts, expected.cohorts);
+    assert_eq!(cohorts[0].summary.outcome, Outcome::Converged {});
+    assert!(cohorts[1].curve.is_none());
+    assert_eq!(as_spec(&curve.spec().expect("spec")), expected.spec);
+
+    // `value` equals `predict` past the range on both sides, for a query
+    // given as an object and as text.
+    for x in [-1.0, 0.0, 1.0, 2.5, 4.0, 7.5, 10.0, 12.0, 30.0] {
+        for level in [None, Some("EUR"), Some("USD")] {
+            let query = query("A", x, level);
+            let from_object = curve.value(crate::js_object(&query)).expect("an object");
+            let from_text = curve.value(JsValue::from(query.to_string())).expect("text");
+            assert_eq!(from_object, from_text);
+            assert_eq!(
+                from_object,
+                expected
+                    .value(&typed::<CurveQuery>(&query))
+                    .expect("the Rust value")
+            );
+            let offset = match level {
+                Some("EUR") => 4.0,
+                Some(_) => -4.0,
+                None => 0.0,
+            };
+            assert!((from_object - (50.0 + 2.0 * x.clamp(1.0, 10.0) + offset)).abs() < 1e-9);
+            if let Some(level) = level {
+                let row = json!({
+                    "row_count": 1,
+                    "columns": [
+                        floats("duration", &[x]),
+                        { "name": "currency", "data": { "type": "string", "values": [level] } },
+                        { "name": "rating", "data": { "type": "string", "values": ["A"] } },
+                    ]
+                });
+                let predicted = model.predict(crate::js_object(&row)).expect("predict");
+                assert!((from_object - predicted[0]).abs() < 1e-11);
+            }
+        }
+    }
+
+    let curve_rows: Value =
+        serde_wasm_bindgen::from_value(curve.get_curve_rows().expect("curve rows"))
+            .expect("a table");
+    assert_eq!(
+        typed::<TableEnvelope>(&curve_rows),
+        expected.get_curve_rows().expect("the Rust rows")
+    );
+    let effect_rows: Value =
+        serde_wasm_bindgen::from_value(curve.get_effect_rows().expect("effect rows"))
+            .expect("a table");
+    assert_eq!(
+        typed::<TableEnvelope>(&effect_rows),
+        expected.get_effect_rows().expect("the Rust rows")
+    );
+    assert_eq!(effect_rows["row_count"], json!(2));
+}
+
+#[wasm_bindgen_test]
+fn from_json_runs_the_strict_loader_on_text_and_on_an_object() {
+    let (spec, rows) = two_cohorts();
+    let expected: PublishedCurve = finstack_quant_curve_fit::fit(&typed(&spec), &typed(&rows))
+        .expect("the Rust fit")
+        .publish(parse_iso_date("2026-12-12").expect("a date"));
+    let text = serde_json::to_string(&expected).expect("serialize");
+    let document: Value = serde_json::from_str(&text).expect("JSON");
+
+    let from_text = JsPublishedCurve::from_json(JsValue::from(text.clone())).expect("text");
+    let from_object = JsPublishedCurve::from_json(crate::js_object(&document)).expect("object");
+    assert_eq!(from_text.to_json().expect("JSON"), text);
+    assert_eq!(from_object.to_json().expect("JSON"), text);
+
+    let contract = (
+        "ContractValidationError".to_string(),
+        "validation".to_string(),
+    );
+    let mut newer = document.clone();
+    newer["schema"] = json!("finstack_quant.curve_fit_published_curve/2");
+    let mut unknown = document.clone();
+    unknown["cohorts"][0]["curve"]["extra"] = json!(1);
+    let mut reversed = document.clone();
+    reversed["cohorts"][0]["curve"]["nodes"]
+        .as_array_mut()
+        .expect("nodes")
+        .reverse();
+    for (invalid, fragment) in [
+        (&newer, "unsupported contract version"),
+        (&unknown, "extra"),
+        (&reversed, "strictly ascending"),
+    ] {
+        for input in [
+            crate::js_object(invalid),
+            JsValue::from(invalid.to_string()),
+        ] {
+            let error = JsPublishedCurve::from_json(input).expect_err("an invalid curve");
+            assert_eq!(error_name_and_kind(&error), contract);
+            assert!(message(&error).contains(fragment), "{}", message(&error));
+        }
+    }
+    let error = JsPublishedCurve::from_json(JsValue::from("{")).expect_err("malformed");
+    assert_eq!(error_name_and_kind(&error), contract);
+    let error = JsPublishedCurve::from_json(JsValue::from(42)).expect_err("a number");
+    assert_eq!(
+        error_name_and_kind(&error),
+        ("TypeError".to_string(), "invalid_type".to_string())
+    );
+}
+
+#[wasm_bindgen_test]
+fn value_and_publish_report_what_they_cannot_serve() {
+    let validation = ("FinstackError".to_string(), "validation".to_string());
+    let not_found = ("FinstackError".to_string(), "not_found".to_string());
+    let (spec, rows) = two_cohorts();
+    let model = fit(crate::js_object(&spec), crate::js_object(&rows)).expect("a fit");
+    let curve = model
+        .publish(JsValue::from("2026-12-12"))
+        .expect("a published curve");
+
+    for (query, fragment) in [
+        (query("CCC", 4.0, None), "cohort 'CCC'"),
+        (
+            json!({ "cohort": "A", "x": 4.0, "levels": { "sector": "TECH" } }),
+            "categorical term 'sector'",
+        ),
+        (
+            query("A", 4.0, Some("JPY")),
+            "level 'JPY' of term 'currency' in cohort 'A'",
+        ),
+    ] {
+        let error = curve.value(crate::js_object(&query)).expect_err("not held");
+        assert_eq!(error_name_and_kind(&error), not_found);
+        assert!(message(&error).contains(fragment), "{}", message(&error));
+    }
+
+    let error = curve
+        .value(crate::js_object(&query("BBB", 4.0, None)))
+        .expect_err("an unpublished cohort");
+    assert_eq!(error_name_and_kind(&error), validation);
+    assert!(message(&error).contains("'BBB'") && message(&error).contains("no_data"));
+
+    // A query is read as JSON whether it arrives as an object or as text,
+    // so a key the wire shape does not have is refused in both forms.
+    let missing = json!({ "cohort": "A", "x": 4.0 });
+    let unknown = json!({ "cohort": "A", "x": 4.0, "levels": {}, "extra": 1 });
+    for input in [
+        crate::js_object(&missing),
+        JsValue::from(missing.to_string()),
+        crate::js_object(&unknown),
+        JsValue::from(unknown.to_string()),
+        JsValue::from("{"),
+    ] {
+        let error = curve.value(input).expect_err("not a query");
+        assert_eq!(error_name_and_kind(&error), validation);
+        assert!(message(&error).starts_with("Validation error: query: "));
+    }
+
+    // JSON has no non-finite number, so one in an object is refused before
+    // the query is read.
+    let invalid_type = ("TypeError".to_string(), "invalid_type".to_string());
+    let non_finite = crate::js_object(&query("A", 4.0, None));
+    js_sys::Reflect::set(&non_finite, &JsValue::from("x"), &JsValue::from(f64::NAN)).expect("set");
+    let error = curve.value(non_finite).expect_err("a NaN x");
+    assert_eq!(error_name_and_kind(&error), invalid_type);
+    assert!(message(&error).starts_with("query"), "{}", message(&error));
+    let error = curve.value(JsValue::from(42)).expect_err("a number");
+    assert_eq!(error_name_and_kind(&error), invalid_type);
+
+    let error = model
+        .publish(JsValue::from("12 December 2026"))
+        .expect_err("not a date");
+    assert_eq!(error_name_and_kind(&error), validation);
+    let error = model
+        .publish(JsValue::from(20_261_212))
+        .expect_err("not a string");
+    assert_eq!(error_name_and_kind(&error), invalid_type);
 }

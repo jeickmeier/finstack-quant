@@ -1,7 +1,7 @@
 {
   "scope": "curve-fit",
   "source_revision": "the commit that last changed this file",
-  "audit_date": "2026-12-12",
+  "audit_date": "2026-12-13",
   "records": [
     {
       "id": "CURVE-FIT-001",
@@ -27,6 +27,11 @@
       "id": "CURVE-FIT-005",
       "title": "Penalized normal equations, symmetric scaling and the diagonal-pivoting identifiability gate",
       "path": "05-penalized-solve-and-identifiability.md"
+    },
+    {
+      "id": "CURVE-FIT-006",
+      "title": "Tabulation at the knots and range ends, the node-merge tolerance, and serving by the fit's own interpolant",
+      "path": "06-tabulation-node-merge-and-serving.md"
     }
   ],
   "files": [
@@ -60,10 +65,11 @@
       "path": "finstack-quant/curve_fit/src/diagnostics.rs",
       "classification": "support",
       "records": [
-        "CURVE-FIT-005"
+        "CURVE-FIT-005",
+        "CURVE-FIT-006"
       ],
-      "reason": "Wire types of the per-cohort outcomes and diagnostics.",
-      "sha256": "853b3eac8cfe373449d172d01b6a3f87f90a4c0ef132e89782f33808a2b96453"
+      "reason": "Wire types of the per-cohort outcomes and diagnostics, the two check-grid numbers of a converged cohort included.",
+      "sha256": "f61fcc35b992ec44cabec59a2233ef160f9d23e102a5b3166f433c5c819dbe24"
     },
     {
       "path": "finstack-quant/curve_fit/src/fit.rs",
@@ -71,24 +77,36 @@
       "records": [
         "CURVE-FIT-001",
         "CURVE-FIT-003",
-        "CURVE-FIT-005"
+        "CURVE-FIT-005",
+        "CURVE-FIT-006"
       ],
-      "reason": "Splits the table into cohorts, applies the distinct-x check, fits each cohort serially, assembles the diagnostics and predicts from the row's own cohort.",
-      "sha256": "2f2530144112d5ec9a28079fc0cef858f461a91b7ed93cc0ef8de7ba77ebd060"
+      "reason": "Splits the table into cohorts, applies the distinct-x check, fits each cohort serially, tabulates each converged cohort, assembles the diagnostics, predicts from the row's own cohort and publishes the fit.",
+      "sha256": "0b9e00887bfb625bc7a1a53e71be8099a0e7d80e28ac4c54d764439c4cc7bbea"
     },
     {
       "path": "finstack-quant/curve_fit/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Crate documentation and re-exports.",
-      "sha256": "a35bc7dd488e7e6e643189a3a9623e7e9418e063b7ce305f01de33af79852b9f"
+      "sha256": "5c1a29b3d03c529463c9fec554b606ea614db5b009b747b500c1964bf8d44a08"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/publish.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-001",
+        "CURVE-FIT-002",
+        "CURVE-FIT-006"
+      ],
+      "reason": "Tabulates a converged cohort at its nodes with the merge tolerance and the check grid, serves a point by the natural cubic interpolant through the nodes plus the named effects, and defines the published-curve contract with its strict loader, rules and table views.",
+      "sha256": "dae726cbdc7e2e2a23cae2745b13cb44e3b08ce585510120aa999af1cbd5e92c"
     },
     {
       "path": "finstack-quant/curve_fit/src/schema.rs",
       "classification": "support",
       "records": [],
-      "reason": "Schema artifact registry and the published model-spec and diagnostics examples.",
-      "sha256": "236fab20e77521ce8e3d015477fdb01298387066f3ff6bd666e48f2bbbfde29d"
+      "reason": "Schema artifact registry and the published examples of the model spec, the diagnostics, the published curve and the curve query.",
+      "sha256": "daaa30f98aa0fad8dff881ac2db7ba9e8aa217dc430ec0a1235c1436d3de2e11"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/irls.rs",
@@ -139,7 +157,7 @@
         "CURVE-FIT-002"
       ],
       "reason": "Weighted sum-to-zero coding of level effects, the dependent-level rule, the ridge over every level and the unseen-level policy.",
-      "sha256": "1de2eda4eca4aa414dd6df1e507bcf81491ad3884420f5ed88fc910ef77cc659"
+      "sha256": "76d4b1cb54953f42d43f9e394bd50ed42ce86da4d4dab06ebc2e1b934b328060"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/mod.rs",
@@ -152,10 +170,11 @@
       "path": "finstack-quant/curve_fit/src/terms/spline.rs",
       "classification": "algorithm",
       "records": [
-        "CURVE-FIT-001"
+        "CURVE-FIT-001",
+        "CURVE-FIT-006"
       ],
-      "reason": "Natural cubic knot-value basis, its exact curvature penalty and the clamp to a cohort's supported range.",
-      "sha256": "321c0a7c157f13b5cf51c601a65a08fe4aac0cc094c8493621a8bc19c58c0289"
+      "reason": "Natural cubic knot-value basis, its exact curvature penalty and the clamp to a cohort's supported range; the same basis interpolates a published curve through its nodes.",
+      "sha256": "fd2bd9a18a8a7b5a97ea21b32c44149df82b5106314987f10a1304e3872af299"
     },
     {
       "path": "finstack-quant/curve_fit/src/weights.rs",

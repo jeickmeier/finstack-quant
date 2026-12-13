@@ -1,10 +1,11 @@
 # Reference fixtures for the fit
 
-Three fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
-`mgcv` 1.9.4. They give the fit an expected result that this crate did not
-compute. [`../../reference.rs`](../../reference.rs) reads the inputs from each
-fixture, fits them through `fit` and `predict`, and compares at the tolerance
-the fixture states.
+Four fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
+`mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
+expected result that this crate did not compute.
+[`../../reference.rs`](../../reference.rs) reads the inputs from each
+fixture, runs them through `fit`, `predict` and `PublishedCurve::value`, and
+compares at the tolerance the fixture states.
 
 Provenance follows
 [ADR 0048](../../../../../docs/decisions/project/0048-reference-provenance-and-version-pinning.md):
@@ -19,6 +20,7 @@ and no seed is involved.
 | `spline_fit.json` | `mgcv::gam` on the `cr` basis and penalty of `mgcv::smoothCon`, with prior weights and a fixed smoothing parameter | The natural cubic basis, the curvature penalty, the penalized weighted solve and the effective degrees of freedom | 1e-8 relative |
 | `categorical_fit.json` | A direct solve of the Karush-Kuhn-Tucker system in base R, with the sum-to-zero constraint carried by a Lagrange multiplier | The weighted sum-to-zero coding, the ridge on level effects and the base curve of a fit with a categorical term | 1e-8 relative |
 | `huber_fit.json` | The reweighting loop written again in R, and `stats::optim` (BFGS with an analytic gradient) minimizing the Huber objective at the frozen threshold | The scale, the threshold and the fixed point of the Huber loop | 1e-7 relative for the loop, 1e-4 for the minimizer |
+| `serving_curve.json` | The constrained solve of `categorical_fit.json`, then base R `stats::splinefun(method = "natural")` through the fitted curve's values at the nodes, clamped to the range | The natural cubic interpolation that serves a published curve, the flat range rule in serving, and the tabulation at the knots and range ends | 1e-12 relative for the interpolation of stored node values; 1e-8 relative for the crate's own fit served |
 
 ## What each comparison shows, and what it does not
 
@@ -31,6 +33,20 @@ and no seed is involved.
   It keeps one effect per level and enforces the weighted constraint with a
   multiplier, so agreement is evidence that the coding spans the constrained
   space and that the ridge acts on the level effects.
+- **Served curve.** `serving_curve.json` holds the rows of the categorical
+  fixture, the same constrained solve in R, the fitted base curve's values at
+  the nodes (the knots and the two range ends), and what base R's
+  `splinefun(method = "natural")` gives through those node values at 61
+  points two units past the range on both sides, held flat outside the range,
+  with and without each level's effect. Two comparisons are made. A stored
+  curve holding R's node values and effects is loaded through the strict
+  loader and served within 1e-12 relative of R: that is evidence for the
+  interpolation, the clamp and the adding of effects, and it does not depend
+  on the crate's fit. The crate's own fit of the same rows is then published
+  and reproduces R's nodes, effects and served values at 1e-8, which adds the
+  tabulation. `splinefun` solves the tridiagonal system of the interpolating
+  spline; the crate evaluates its knot-value basis on the nodes. The fixture
+  is one pooled cohort of five knots under the identity transform.
 - **Huber fit.** The loop in R follows the same written procedure as the
   crate (the scale as 1.4826 times the weighted median absolute deviation,
   re-estimated for the first `burn_in` solves and frozen after), so on its
@@ -44,9 +60,10 @@ The iteration count in `huber_fit.json` is recorded for information and is
 not asserted: the stop test compares a rounded quantity with the tolerance,
 so two implementations may differ by one solve.
 
-The Python and WASM tests fit `categorical_fit.json` through each binding.
-That shows the hosts reach the Rust fit unchanged. It is one reference
-calculation run from three hosts, not three.
+The Python and WASM tests fit `categorical_fit.json` and serve
+`serving_curve.json` through each binding. That shows the hosts reach the
+Rust fit and the Rust serving unchanged. It is one reference calculation run
+from three hosts, not three.
 
 ## Regenerating
 

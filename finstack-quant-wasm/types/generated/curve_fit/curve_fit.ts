@@ -1,4 +1,9 @@
 // Generated from the finstack-quant-curve_fit JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
+import type * as _common from '../_common.js';
+
+export type {
+  DateWire,
+} from '../_common.js';
 
 /**
  * Basis of a spline term.
@@ -195,7 +200,70 @@ export type Weights =
       column: string;
       kind: "effective_sample_size";
     };
+/**
+ * Exact schema marker of a persisted [`PublishedCurve`].
+ */
+export type PublishedCurveSchema = "finstack_quant.curve_fit_published_curve/1";
 
+/**
+ * The tabulated curve of one converged cohort.
+ */
+export interface CohortCurve {
+  /**
+   * Every level's effect in every categorical term, in term order and
+   * then in level order.
+   */
+  effects: Effect[];
+  /**
+   * The base curve at its nodes, `x` strictly ascending: every knot, plus
+   * each range end that is not within `1e-6` of the node span of a node
+   * already present. A node outside `[x_min, x_max]` is an interpolation
+   * node only; the curve is never served there.
+   */
+  nodes: CurvePoint[];
+  /**
+   * Largest `x` among the cohort's training rows; the curve is flat above
+   * it.
+   */
+  x_max: number;
+  /**
+   * Smallest `x` among the cohort's training rows. Serving clamps `x` to
+   * `[x_min, x_max]`, so the curve is flat below it.
+   */
+  x_min: number;
+}
+/**
+ * The effect of one level of one categorical term in one cohort.
+ */
+export interface Effect {
+  /**
+   * The level, as it appeared in the term's column.
+   */
+  level: string;
+  /**
+   * Name of the categorical term.
+   */
+  term: string;
+  /**
+   * The level's offset from the base curve, on the fitting scale. Under
+   * the identity transform that is the response's own unit.
+   */
+  value: number;
+}
+/**
+ * One node of a tabulated base curve.
+ */
+export interface CurvePoint {
+  /**
+   * The base curve at the node, in the response's own units: the value
+   * at the cohort's weighted-average mix of every categorical term.
+   */
+  value: number;
+  /**
+   * Position of the node, in the units of the spline's `x` column.
+   */
+  x: number;
+}
 /**
  * What a fit recorded about one cohort.
  */
@@ -221,6 +289,14 @@ export interface CohortSummary {
    */
   iterations: number;
   /**
+   * Smallest value of the served base curve over the check grid, in the
+   * response's own units. The grid cuts every interval between two
+   * neighboring nodes of the tabulated curve into eight equal steps. A
+   * negative value flags a curve that goes below zero. Present only for
+   * a converged cohort.
+   */
+  min_curve_value?: number | null;
+  /**
    * Smallest Cholesky pivot of the penalized matrix, scaled to a unit
    * diagonal and eliminated with diagonal pivoting, over every solve of
    * the cohort. For an unidentified cohort it is the pivot that failed,
@@ -243,6 +319,14 @@ export interface CohortSummary {
    */
   scale?: number | null;
   /**
+   * Largest absolute difference over the same check grid between the
+   * served base curve, interpolated through the published nodes, and the
+   * fitted one, in the response's own units. For the natural cubic basis
+   * the tabulation is exact, so this is rounding error. Present only for
+   * a converged cohort.
+   */
+  tabulation_error?: number | null;
+  /**
    * Huber threshold `max(floor, multiple * scale)` on the fitting scale.
    * Absent whenever `scale` is.
    */
@@ -251,6 +335,28 @@ export interface CohortSummary {
    * Sum of the weight column over the cohort's rows, as given.
    */
   weight_sum: number;
+}
+/**
+ * One point to read from a published curve: a cohort, a position and the levels to add.
+ */
+export interface CurveQuery {
+  /**
+   * Label of the cohort to read: a declared level, or the pooled label.
+   */
+  cohort: string;
+  /**
+   * Level of each categorical term to add, keyed by term name. A term the
+   * map omits contributes zero, which is the cohort's weighted-average
+   * mix, so an empty map asks for the base curve.
+   */
+  levels: {
+    [k: string]: string;
+  };
+  /**
+   * Where to read the curve, in the units of the spline's `x` column. It
+   * is clamped to the cohort's supported range.
+   */
+  x: number;
 }
 /**
  * Per-cohort outcomes and diagnostics of a curve fit.
@@ -361,4 +467,42 @@ export interface Search {
   values: {
     [k: string]: Hyperparameter;
   };
+}
+/**
+ * One declared cohort of a [`PublishedCurve`].
+ */
+export interface PublishedCohort {
+  /**
+   * The cohort's curve; present exactly when the outcome is `converged`.
+   */
+  curve?: CohortCurve | null;
+  /**
+   * What the fit recorded about the cohort; `summary.cohort` is its
+   * label.
+   */
+  summary: CohortSummary;
+}
+/**
+ * The curves of one fit as served and stored, with the spec that produced them.
+ */
+export interface PublishedCurve {
+  /**
+   * Date of the fitted universe, as an ISO `YYYY-MM-DD` string on the
+   * wire. It is a label: the toolkit does no date arithmetic.
+   */
+  as_of: _common.DateWire;
+  /**
+   * One entry per declared cohort, in the order the spec declares them.
+   */
+  cohorts: PublishedCohort[];
+  /**
+   * Contract marker; always
+   * `"finstack_quant.curve_fit_published_curve/1"`.
+   */
+  schema: PublishedCurveSchema;
+  /**
+   * The spec the curves were fitted from. Serving reads the response
+   * transform, the unit label and each term's `unseen` policy from it.
+   */
+  spec: ModelSpec;
 }

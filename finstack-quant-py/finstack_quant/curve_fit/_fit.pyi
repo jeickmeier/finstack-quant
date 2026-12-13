@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
 
 import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.curve_fit._publish import PublishedCurve
 from finstack_quant.curve_fit._spec import ModelSpec
 
 class Diagnostics(_FactoryOnly):
@@ -41,6 +43,8 @@ class Diagnostics(_FactoryOnly):
     ...                 "scale": None,
     ...                 "threshold": None,
     ...                 "min_pivot": None,
+    ...                 "min_curve_value": None,
+    ...                 "tabulation_error": None,
     ...             }
     ...         ]
     ...     })
@@ -73,10 +77,19 @@ class Diagnostics(_FactoryOnly):
             (the Huber residual scale, 1.4826 times the weighted median
             absolute deviation, and the threshold set from it, both on the
             fitting scale; ``None`` under squared loss and for a cohort
-            whose first solve was rejected); and ``min_pivot`` (the smallest
+            whose first solve was rejected); ``min_pivot`` (the smallest
             Cholesky pivot of the penalized matrix scaled to a unit
             diagonal, over every solve; for an unidentified cohort the pivot
-            that failed; ``None`` for a cohort that was not solved).
+            that failed; ``None`` for a cohort that was not solved);
+            ``min_curve_value`` (the smallest value of the served base curve
+            over the check grid, which cuts every interval between two
+            neighboring nodes of the published curve into eight equal steps,
+            in the response's unit; a negative value flags a curve that goes
+            below zero); and ``tabulation_error`` (the largest absolute
+            difference over the same grid between the served base curve and
+            the fitted one, in the response's unit; rounding error unless a
+            range end lies just outside the merge tolerance of a knot). The
+            last two are ``None`` unless the cohort converged.
 
         Notes
         -----
@@ -157,7 +170,8 @@ class FittedModel(_FactoryOnly):
     Holds, for every cohort that converged, the prepared terms and the
     coefficients, and for every declared cohort its diagnostics. It predicts
     rows of a converged cohort. It is an in-memory result: it has no wire
-    form, is not picklable and does not compare by value.
+    form, is not picklable and does not compare by value. :meth:`publish`
+    gives the form that is stored and served.
 
     Construct via :func:`fit`.
 
@@ -316,6 +330,76 @@ class FittedModel(_FactoryOnly):
         >>> summaries = fit(spec, training).get_diagnostics().cohorts
         >>> [(summary["cohort"], summary["outcome"]["status"]) for summary in summaries]
         [('A', 'converged'), ('BBB', 'no_data')]
+        """
+        ...
+
+    def publish(self, as_of: datetime.date | str) -> PublishedCurve:
+        """
+        Publish the fit: the form that is stored and served.
+
+        The result lists every declared cohort in declared order with its
+        summary, and carries the tabulated curve and the categorical effects
+        of each cohort that converged. It embeds the spec, so it is read and
+        stored on its own. Equal fits published with equal dates give equal
+        JSON.
+
+        Parameters
+        ----------
+        as_of : datetime.date | str
+            Date of the fitted universe: a ``datetime.date``, another object
+            with ``year``, ``month`` and ``day`` (a ``datetime.datetime`` or
+            ``pandas.Timestamp``, whose time and zone are dropped), or an ISO
+            ``YYYY-MM-DD`` string. It is a label carried on the curve:
+            nothing is computed from it.
+
+        Returns
+        -------
+        PublishedCurve
+            The published curve.
+
+        Raises
+        ------
+        TypeError
+            If ``as_of`` is not date-like.
+        ValueError
+            If ``as_of`` is a string that is not an ISO date, or a missing
+            timestamp.
+
+        Examples
+        --------
+        >>> import datetime
+        >>> import pandas as pd
+        >>> from finstack_quant.curve_fit import ModelSpec, fit
+        >>> spec = ModelSpec({
+        ...     "schema": "finstack_quant.curve_fit_spec/1",
+        ...     "cohort": {"mode": "pooled", "label": "ALL"},
+        ...     "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+        ...     "weights": {"kind": "raw", "column": "weight"},
+        ...     "terms": [
+        ...         {
+        ...             "kind": "spline",
+        ...             "name": "base",
+        ...             "x": "duration",
+        ...             "basis": "natural_cubic",
+        ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
+        ...         }
+        ...     ],
+        ...     "loss": {"kind": "squared"},
+        ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
+        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ... })
+        >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
+        >>> training = pd.DataFrame({
+        ...     "duration": duration,
+        ...     "spread": [50.0 + 2.0 * x for x in duration],
+        ...     "weight": [1.0] * 6,
+        ... })
+        >>> curve = fit(spec, training).publish(datetime.date(2026, 6, 30))
+        >>> curve
+        PublishedCurve(as_of=2026-06-30, cohorts=1, published=1)
+        >>> [node["x"] for node in curve.cohorts[0]["curve"]["nodes"]]
+        [1.0, 5.0, 10.0]
         """
         ...
 

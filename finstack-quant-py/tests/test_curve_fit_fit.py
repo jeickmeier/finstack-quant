@@ -34,6 +34,8 @@ SUMMARY_KEYS = {
     "scale",
     "threshold",
     "min_pivot",
+    "min_curve_value",
+    "tabulation_error",
 }
 
 
@@ -180,7 +182,11 @@ def test_diagnostics_report_every_declared_cohort() -> None:
         "scale": None,
         "threshold": None,
         "min_pivot": None,
+        "min_curve_value": None,
+        "tabulation_error": None,
     }
+    assert fitted["min_curve_value"] > 0.0
+    assert 0.0 <= fitted["tabulation_error"] < 1e-11 * max(EXPECTED["fitted"])
 
 
 def test_diagnostics_are_a_value_with_a_wire_form() -> None:

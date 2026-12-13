@@ -17,6 +17,11 @@ weight scheme and on the units of the spline's ``x`` column.
 for every declared cohort. What the data of one cohort cannot support is an
 outcome in those diagnostics, not an exception.
 
+:meth:`FittedModel.publish` gives a :class:`PublishedCurve`: every cohort's
+curve tabulated at nodes, with the spec that produced it. It is the form that
+is stored, loaded by a strict loader and served: :meth:`PublishedCurve.value`
+reads one point, named by a :class:`CurveQuery`, without the training data.
+
 Examples
 --------
 >>> from finstack_quant.curve_fit import ModelSpec
@@ -50,13 +55,19 @@ from finstack_quant.curve_fit._fit import (
     FittedModel as FittedModel,
     fit as fit,
 )
+from finstack_quant.curve_fit._publish import (
+    CurveQuery as CurveQuery,
+    PublishedCurve as PublishedCurve,
+)
 from finstack_quant.curve_fit._spec import (
     ModelSpec as ModelSpec,
 )
 
 __all__ = [
+    "CurveQuery",
     "Diagnostics",
     "FittedModel",
     "ModelSpec",
+    "PublishedCurve",
     "fit",
 ]

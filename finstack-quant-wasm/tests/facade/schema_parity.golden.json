@@ -5034,11 +5034,19 @@
           },
           {
             "domain": "curve_fit",
+            "path": "schemas/curve_fit/1/curve_query.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/curve_fit/1/curve_query.schema.json",
+            "type_name": "CurveQuery",
+            "kind": "input",
+            "bytes": 1196
+          },
+          {
+            "domain": "curve_fit",
             "path": "schemas/curve_fit/1/diagnostics.schema.json",
             "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
             "type_name": "Diagnostics",
             "kind": "output",
-            "bytes": 7134
+            "bytes": 8279
           },
           {
             "domain": "curve_fit",
@@ -5047,6 +5055,14 @@
             "type_name": "ModelSpec",
             "kind": "input",
             "bytes": 17513
+          },
+          {
+            "domain": "curve_fit",
+            "path": "schemas/curve_fit/1/published_curve.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
+            "type_name": "PublishedCurve",
+            "kind": "output",
+            "bytes": 30947
           },
           {
             "domain": "factor_model",

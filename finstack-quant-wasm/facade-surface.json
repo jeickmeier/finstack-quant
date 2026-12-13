@@ -1920,14 +1920,21 @@
   },
   "curve_fit": {
     "kind": "namespace",
-    "keys": ["FittedModel", "fit", "modelSpecNew"]
+    "keys": ["FittedModel", "PublishedCurve", "fit", "modelSpecNew"]
   },
   "curve_fit.FittedModel": {
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["free", "getDiagnostics", "predict"],
+    "methods": ["free", "getDiagnostics", "predict", "publish"],
     "getters": []
+  },
+  "curve_fit.PublishedCurve": {
+    "kind": "class",
+    "constructor": false,
+    "statics": ["fromJson"],
+    "methods": ["free", "getCurveRows", "getEffectRows", "toJson", "value"],
+    "getters": ["asOf", "cohorts", "spec"]
   },
   "curve_fit.fit": {
     "kind": "function"

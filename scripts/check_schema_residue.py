@@ -63,6 +63,7 @@ ENUM_NAMING_EXCEPTIONS = {
     ("finstack-quant/attribution/src/spec.rs", "AttributionSchema"): "exact namespaced schema marker",
     ("finstack-quant/core/src/dates/daycount/convention.rs", "DayCount"): "contractually fixed day-count spellings",
     ("finstack-quant/core/src/types/ratings.rs", "CreditRating"): "external agency rating codes",
+    ("finstack-quant/curve_fit/src/publish.rs", "PublishedCurveSchema"): "exact namespaced schema marker",
     ("finstack-quant/curve_fit/src/spec.rs", "ModelSpecSchema"): "exact namespaced schema marker",
     (
         "finstack-quant/factor/src/credit/hierarchy/model.rs",

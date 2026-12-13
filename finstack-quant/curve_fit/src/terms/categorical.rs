@@ -56,7 +56,6 @@ impl CategoricalState {
     }
 
     /// The levels, in lexicographic order.
-    #[cfg(test)]
     pub(crate) fn levels(&self) -> &[String] {
         &self.levels
     }
@@ -113,7 +112,6 @@ impl CategoricalState {
     }
 
     /// Every level's effect, in level order, from the free coefficients.
-    #[cfg(test)]
     pub(crate) fn expand(&self, free: &[f64]) -> Vec<f64> {
         let mut row = vec![0.0; self.width()];
         (0..self.levels.len())

@@ -1,0 +1,40 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/curve_fit/1/curve_query.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One point to read from a published curve: a cohort, a position and the levels to add.",
+  "examples": [
+    {
+      "cohort": "A",
+      "levels": {
+        "currency": "EUR"
+      },
+      "x": 4.0
+    }
+  ],
+  "properties": {
+    "cohort": {
+      "description": "Label of the cohort to read: a declared level, or the pooled label.",
+      "type": "string"
+    },
+    "levels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Level of each categorical term to add, keyed by term name. A term the\nmap omits contributes zero, which is the cohort's weighted-average\nmix, so an empty map asks for the base curve.",
+      "type": "object"
+    },
+    "x": {
+      "description": "Where to read the curve, in the units of the spline's `x` column. It\nis clamped to the cohort's supported range.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "cohort",
+    "x",
+    "levels"
+  ],
+  "title": "CurveQuery",
+  "type": "object"
+}

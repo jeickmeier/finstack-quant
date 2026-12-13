@@ -1,7 +1,9 @@
 //! `fit`, and the fitted model it returns.
 
+use super::publish::JsPublishedCurve;
 use super::spec::load_model_spec;
 use crate::utils::input::{from_js_json, invalid_type};
+use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::Error;
 use finstack_quant_core::table::TableEnvelope;
@@ -32,7 +34,8 @@ fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
 /// Holds, for every cohort that converged, the prepared terms and the
 /// coefficients, and for every declared cohort its diagnostics. It predicts
 /// rows of a converged cohort. It is an in-memory handle with no wire form:
-/// build it with `fit` and release it with `free()`.
+/// build it with `fit` and release it with `free()`. `publish` gives the
+/// form that is stored and served.
 ///
 /// @example
 /// ```typescript
@@ -111,6 +114,27 @@ impl JsFittedModel {
     #[wasm_bindgen(js_name = getDiagnostics, unchecked_return_type = "generated.curve_fit.Diagnostics")]
     pub fn get_diagnostics(&self) -> Result<JsValue, JsValue> {
         to_js_value(self.inner.get_diagnostics())
+    }
+
+    /// Publish the fit: the form that is stored and served.
+    ///
+    /// The result lists every declared cohort in declared order with its
+    /// summary, and carries the tabulated curve and the categorical effects
+    /// of each cohort that converged. It embeds the spec, so it is read and
+    /// stored on its own. Equal fits published with equal dates give equal
+    /// JSON.
+    ///
+    /// @param asOf - Date of the fitted universe, as an ISO `YYYY-MM-DD` string. It is a label carried on the curve: nothing is computed from it. (Python also takes a `datetime.date`.)
+    /// @returns The published curve. Release it with `free()`.
+    /// @throws A `FinstackError` of kind `validation` when `asOf` is not an ISO calendar date, and a `TypeError` (kind `invalid_type`) when it is not a string.
+    #[wasm_bindgen]
+    pub fn publish(
+        &self,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<JsPublishedCurve, JsValue> {
+        Ok(JsPublishedCurve {
+            inner: self.inner.publish(js_date(&as_of, "asOf")?),
+        })
     }
 }
 

@@ -49,6 +49,18 @@ pub struct CohortSummary {
     /// which is negative when the factorization met a negative diagonal.
     /// Absent for a cohort that was not solved.
     pub min_pivot: Option<f64>,
+    /// Smallest value of the served base curve over the check grid, in the
+    /// response's own units. The grid cuts every interval between two
+    /// neighboring nodes of the tabulated curve into eight equal steps. A
+    /// negative value flags a curve that goes below zero. Present only for
+    /// a converged cohort.
+    pub min_curve_value: Option<f64>,
+    /// Largest absolute difference over the same check grid between the
+    /// served base curve, interpolated through the published nodes, and the
+    /// fitted one, in the response's own units. For the natural cubic basis
+    /// the tabulation is exact, so this is rounding error. Present only for
+    /// a converged cohort.
+    pub tabulation_error: Option<f64>,
 }
 
 /// How a cohort's fit ended.

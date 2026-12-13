@@ -15,6 +15,11 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * `FittedModel` handle that predicts and reports a `Diagnostics` entry for
  * every declared cohort. What the data of one cohort cannot support is an
  * outcome in those diagnostics, not an error.
+ *
+ * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
+ * tabulated at nodes, with the spec that produced it. It is the form that is
+ * stored, loaded by `PublishedCurve.fromJson` and served: `value` reads one
+ * point, named by a `CurveQuery` object, without the training data.
  * @example
  * ```typescript
  * import init, { curve_fit } from "finstack-quant-wasm";
@@ -43,6 +48,7 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  */
 export const curve_fit = {
   FittedModel: wasm.FittedModel,
+  PublishedCurve: wasm.PublishedCurve,
   fit: wasm.curveFit,
   modelSpecNew: wasm.modelSpecNew,
 };

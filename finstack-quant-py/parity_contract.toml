@@ -1632,9 +1632,11 @@ rust_crate = "finstack-quant-curve_fit"
 rust_lib   = "finstack-quant/curve_fit/src/lib.rs"
 python_package = "finstack_quant.curve_fit"
 public = [
+    "CurveQuery",
     "Diagnostics",
     "FittedModel",
     "ModelSpec",
+    "PublishedCurve",
     "fit",
 ]
 
@@ -1649,6 +1651,12 @@ schema = { python = "finstack_quant.curve_fit.schema", status = "missing", note 
 # Diagnostics is a class in Python and the generated plain object in WASM.
 # fit takes a pandas or Polars DataFrame in Python, where the binding converts
 # the columns ModelSpec::get_columns names, and a TableEnvelope in WASM.
+# PublishedCurve is a class in both hosts: it is loaded once through
+# PublishedCurve::from_slice_strict and queried many times. Its table views
+# are an ArrowTable in Python and a TableEnvelope in WASM, and as_of is a
+# datetime.date in Python and an ISO string in WASM.
+# CurveQuery is a class in Python, whose constructor only assembles the three
+# fields, and the generated plain object in WASM.
 
 [crates.features]
 rust_crate = "finstack-quant-features"
@@ -2250,7 +2258,7 @@ excluded = { breaches_table = "arrow", reports_table = "arrow" }
 [parity.modules."finstack_quant.curve_fit"]
 js = "curve_fit"
 constructors = { ModelSpec = "curve_fit.modelSpecNew" }
-types = { Diagnostics = "Diagnostics", ModelSpec = "ModelSpec" }
+types = { CurveQuery = "CurveQuery", Diagnostics = "Diagnostics", ModelSpec = "ModelSpec" }
 
 [parity.modules."finstack_quant.features"]
 js = "features"

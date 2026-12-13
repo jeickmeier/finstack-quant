@@ -7,6 +7,8 @@
 mod calibration;
 #[path = "common.rs"]
 mod common;
+#[path = "contracts.rs"]
+mod contracts;
 #[path = "errors.rs"]
 mod errors;
 #[path = "fit.rs"]
@@ -17,5 +19,7 @@ mod identifiability;
 mod reference;
 #[path = "robust.rs"]
 mod robust;
+#[path = "serving.rs"]
+mod serving;
 #[path = "spec.rs"]
 mod spec;

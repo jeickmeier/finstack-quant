@@ -206,7 +206,11 @@ test('diagnostics report every declared cohort as a plain value', () => {
       scale: null,
       threshold: null,
       min_pivot: null,
+      min_curve_value: null,
+      tabulation_error: null,
     });
+    assert.ok(fitted.min_curve_value > 0);
+    assert.ok(fitted.tabulation_error >= 0 && fitted.tabulation_error < 1e-9);
     const unfitted = referenceTable();
     unfitted.columns.push(
       strings(
@@ -250,4 +254,357 @@ test('fit names the column and the row it rejects', () => {
   const invalid = referenceSpec();
   invalid.terms[0].knots.values = [1, 1, 2];
   assert.throws(() => curve_fit.fit(invalid, referenceTable()), validation(/strictly increasing/));
+});
+
+const SERVING = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/curve_fit/tests/data/reference/serving_curve.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+const AS_OF = '2026-12-12';
+const notFound = (pattern) => (error) =>
+  error instanceof Error &&
+  error.name === 'FinstackError' &&
+  error.kind === 'not_found' &&
+  pattern.test(error.message);
+const query = (cohort, x, level) => ({
+  cohort,
+  x,
+  levels: level === undefined ? {} : { ccy: level },
+});
+const withinRelative = (ours, reference, relative, what) => {
+  const size = Math.max(...reference.map(Math.abs));
+  assert.equal(ours.length, reference.length, what);
+  ours.forEach((value, index) => {
+    assert.ok(Math.abs(value - reference[index]) <= relative * size, `${what} ${index}`);
+  });
+};
+/** A two-cohort fit of the reference rows, all of them in cohort `A`. */
+const byRating = (unseen = 'zero') => {
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] };
+  spec.terms[1].unseen = unseen;
+  const table = referenceTable();
+  table.columns.push(
+    strings(
+      'rating',
+      REFERENCE.inputs.x.map(() => 'A')
+    )
+  );
+  return curve_fit.fit(spec, table);
+};
+const publishByRating = (unseen) => {
+  const model = byRating(unseen);
+  try {
+    return model.publish(AS_OF);
+  } finally {
+    model.free();
+  }
+};
+
+test('the serving fixture fits the rows of the categorical fixture', () => {
+  for (const key of ['x', 'y', 'weight', 'level', 'knots', 'lambda_spline', 'lambda_ridge']) {
+    assert.deepEqual(SERVING.inputs[key], REFERENCE.inputs[key], key);
+  }
+});
+
+test('value equals predict past the range on both sides, for an object and for text', () => {
+  const model = curve_fit.fit(referenceSpec(), referenceTable());
+  const curve = model.publish(AS_OF);
+  try {
+    assert.ok(curve instanceof curve_fit.PublishedCurve);
+    const low = Math.min(...REFERENCE.inputs.x);
+    const high = Math.max(...REFERENCE.inputs.x);
+    const grid = Array.from({ length: 81 }, (_, step) => low - 2 + ((high - low + 4) * step) / 80);
+    grid.push(low, high);
+    for (const level of [...SERVING.expected.levels, 'JPY']) {
+      const predicted = model.predict({
+        row_count: grid.length,
+        columns: [
+          floats('x', grid),
+          strings(
+            'level',
+            grid.map(() => level)
+          ),
+        ],
+      });
+      const served = grid.map((x) => curve.value(query('ALL', x, level)));
+      withinRelative(served, Array.from(predicted), 1e-13, level);
+      assert.deepEqual(
+        grid.map((x) => curve.value(JSON.stringify(query('ALL', x, level)))),
+        served
+      );
+    }
+    // Flat outside the range.
+    assert.equal(curve.value(query('ALL', low - 50)), curve.value(query('ALL', low)));
+    assert.equal(curve.value(query('ALL', high + 50)), curve.value(query('ALL', high)));
+  } finally {
+    curve.free();
+    model.free();
+  }
+});
+
+test('value equals an independent interpolation of the reference fit', () => {
+  const model = curve_fit.fit(referenceSpec(), referenceTable());
+  const curve = model.publish(AS_OF);
+  try {
+    const relative = SERVING.tolerance.fit_relative;
+    const { query_x: queryX } = SERVING.inputs;
+    withinRelative(
+      queryX.map((x) => curve.value(query('ALL', x))),
+      SERVING.expected.base_values,
+      relative,
+      'base'
+    );
+    for (const level of SERVING.expected.levels) {
+      withinRelative(
+        queryX.map((x) => curve.value(query('ALL', x, level))),
+        SERVING.expected.level_values[level],
+        relative,
+        level
+      );
+    }
+    const [{ curve: stored }] = curve.cohorts;
+    assert.deepEqual(
+      stored.nodes.map((node) => node.x),
+      SERVING.expected.node_x
+    );
+    assert.equal(stored.x_min, SERVING.expected.x_min);
+    assert.equal(stored.x_max, SERVING.expected.x_max);
+    withinRelative(
+      stored.nodes.map((node) => node.value),
+      SERVING.expected.node_values,
+      relative,
+      'node'
+    );
+  } finally {
+    curve.free();
+    model.free();
+  }
+});
+
+test('a published curve lists every declared cohort and loads back to equal text', () => {
+  const curve = publishByRating();
+  try {
+    assert.equal(curve.asOf, AS_OF);
+    const { cohorts } = curve;
+    assert.deepEqual(
+      cohorts.map(({ summary }) => [summary.cohort, summary.outcome.status]),
+      [
+        ['A', 'converged'],
+        ['BBB', 'no_data'],
+      ]
+    );
+    assert.equal(cohorts[1].curve, null);
+    assert.deepEqual(Object.keys(cohorts[0].curve), ['x_min', 'x_max', 'nodes', 'effects']);
+    assert.deepEqual(
+      cohorts[0].curve.effects.map((effect) => [effect.term, effect.level]),
+      SERVING.expected.levels.map((level) => ['ccy', level])
+    );
+    assert.equal(cohorts[1].summary.min_curve_value, null);
+    assert.ok(cohorts[0].summary.tabulation_error < 1e-9);
+    const expectedSpec = referenceSpec();
+    expectedSpec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] };
+    assert.deepEqual(curve.spec, curve_fit.modelSpecNew(expectedSpec));
+
+    const text = curve.toJson();
+    const document = JSON.parse(text);
+    assert.deepEqual(Object.keys(document), ['schema', 'as_of', 'spec', 'cohorts']);
+    assert.equal(document.schema, 'finstack_quant.curve_fit_published_curve/1');
+    assert.equal(document.as_of, AS_OF);
+    assert.deepEqual(document.cohorts, cohorts);
+    for (const input of [text, document]) {
+      const loaded = curve_fit.PublishedCurve.fromJson(input);
+      try {
+        assert.equal(loaded.toJson(), text);
+        assert.equal(loaded.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR')));
+      } finally {
+        loaded.free();
+      }
+    }
+    // Equal inputs give equal published text.
+    const again = publishByRating();
+    try {
+      assert.equal(again.toJson(), text);
+    } finally {
+      again.free();
+    }
+  } finally {
+    curve.free();
+  }
+});
+
+test('fromJson goes through the strict loader and reports contract findings', () => {
+  const curve = publishByRating();
+  const document = JSON.parse(curve.toJson());
+  curve.free();
+  const changed = (change) => {
+    const copy = structuredClone(document);
+    change(copy);
+    return copy;
+  };
+  const cases = [
+    [
+      changed((copy) => {
+        copy.schema = 'finstack_quant.curve_fit_published_curve/2';
+      }),
+      'contract/version-unsupported',
+      /unsupported contract version/,
+    ],
+    [
+      changed((copy) => {
+        copy.cohorts[0].curve.extra = 1;
+      }),
+      'contract/structure-invalid',
+      /extra/,
+    ],
+    [
+      changed((copy) => {
+        copy.cohorts[0].curve.nodes.reverse();
+      }),
+      'contract/semantic-invalid',
+      /strictly ascending/,
+    ],
+    [
+      changed((copy) => {
+        copy.cohorts[0].curve = null;
+      }),
+      'contract/semantic-invalid',
+      /has no curve/,
+    ],
+    [
+      changed((copy) => {
+        copy.cohorts.reverse();
+      }),
+      'contract/semantic-invalid',
+      /declared order/,
+    ],
+    [
+      changed((copy) => {
+        copy.spec.control.max_iterations = 0;
+      }),
+      'contract/semantic-invalid',
+      /max_iterations/,
+    ],
+  ];
+  for (const [invalid, code, pattern] of cases) {
+    for (const input of [invalid, JSON.stringify(invalid)]) {
+      assert.throws(
+        () => curve_fit.PublishedCurve.fromJson(input),
+        (error) => contractError(code)(error) && pattern.test(error.message),
+        code
+      );
+    }
+  }
+  assert.throws(() => curve_fit.PublishedCurve.fromJson('{'), contractError());
+  assert.throws(() => curve_fit.PublishedCurve.fromJson(42), typeError(/^json: /));
+});
+
+test('value names what the curve does not hold', () => {
+  const curve = publishByRating();
+  const strict = publishByRating('error');
+  try {
+    assert.throws(() => curve.value(query('CCC', 5)), notFound(/cohort 'CCC'/));
+    assert.throws(
+      () => curve.value({ cohort: 'A', x: 5, levels: { sector: 'TECH' } }),
+      notFound(/categorical term 'sector'/)
+    );
+    assert.throws(
+      () => curve.value({ cohort: 'A', x: 5, levels: { base: 'x' } }),
+      notFound(/categorical term 'base'/)
+    );
+    assert.throws(() => curve.value(query('BBB', 5)), validation(/'BBB'.*no_data/));
+    // JSON has no non-finite number, so one in an object is refused before
+    // the query is read.
+    for (const x of [Number.NaN, Infinity, -Infinity]) {
+      assert.throws(() => curve.value(query('A', x)), typeError(/^query/));
+    }
+    // An unseen level reads the base curve under `zero` and is an error
+    // under `error`.
+    assert.equal(curve.value(query('A', 5, 'JPY')), curve.value(query('A', 5)));
+    assert.throws(
+      () => strict.value(query('A', 5, 'JPY')),
+      notFound(/level 'JPY' of term 'ccy' in cohort 'A'/)
+    );
+    assert.equal(strict.value(query('A', 5, 'EUR')), curve.value(query('A', 5, 'EUR')));
+
+    assert.throws(() => curve.value({ cohort: 'A', x: 5 }), validation(/error: query: /));
+    for (const unknown of [
+      { cohort: 'A', x: 5, levels: {}, extra: 1 },
+      JSON.stringify({ cohort: 'A', x: 5, levels: {}, extra: 1 }),
+    ]) {
+      assert.throws(() => curve.value(unknown), validation(/error: query: .*extra/));
+    }
+    assert.throws(() => curve.value('{'), validation(/error: query: /));
+    assert.throws(() => curve.value(42), typeError(/^query: /));
+  } finally {
+    curve.free();
+    strict.free();
+  }
+});
+
+test('the table views agree with the cohorts', () => {
+  const curve = publishByRating();
+  try {
+    const [{ curve: stored }] = curve.cohorts;
+    const rows = curve.getCurveRows();
+    assert.equal(rows.row_count, stored.nodes.length);
+    assert.deepEqual(
+      rows.columns.map((column) => [column.name, column.data.type]),
+      [
+        ['cohort', 'string'],
+        ['x', 'float64'],
+        ['value', 'float64'],
+      ]
+    );
+    assert.deepEqual(
+      rows.columns[0].data.values,
+      stored.nodes.map(() => 'A')
+    );
+    assert.deepEqual(
+      rows.columns[1].data.values,
+      stored.nodes.map((node) => node.x)
+    );
+    assert.deepEqual(
+      rows.columns[2].data.values,
+      stored.nodes.map((node) => node.value)
+    );
+
+    const effects = curve.getEffectRows();
+    assert.equal(effects.row_count, stored.effects.length);
+    assert.deepEqual(
+      effects.columns.map((column) => column.name),
+      ['cohort', 'term', 'level', 'value', 'unit']
+    );
+    assert.deepEqual(
+      effects.columns[2].data.values,
+      stored.effects.map((effect) => effect.level)
+    );
+    assert.deepEqual(
+      effects.columns[3].data.values,
+      stored.effects.map((effect) => effect.value)
+    );
+    assert.deepEqual(
+      effects.columns[4].data.values,
+      stored.effects.map(() => 'bp')
+    );
+  } finally {
+    curve.free();
+  }
+});
+
+test('publish takes an ISO date and nothing else', () => {
+  const model = curve_fit.fit(referenceSpec(), referenceTable());
+  try {
+    assert.throws(() => model.publish('12 December 2026'), validation(/12 December 2026/));
+    assert.throws(() => model.publish('2026-13-01'), validation(/2026-13-01/));
+    assert.throws(() => model.publish(20261212), typeError(/^asOf/));
+    assert.throws(() => model.publish(), typeError(/^asOf/));
+  } finally {
+    model.free();
+  }
 });

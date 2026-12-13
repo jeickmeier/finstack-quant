@@ -5,8 +5,14 @@
 //! are read from the fixture, so the test and the reference fit one data
 //! set, and each tolerance is the one the fixture states.
 
+use std::collections::BTreeMap;
+
+use finstack_quant_core::contract::LoadLimits;
+use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::table::TableEnvelope;
-use finstack_quant_curve_fit::{FittedModel, Outcome, fit};
+use finstack_quant_curve_fit::{
+    CurvePoint, CurveQuery, Effect, FittedModel, Outcome, PublishedCurve, fit,
+};
 use serde_json::{Value, json};
 
 use crate::common::{floats, pooled, spec, strings, table, with, x_only, xyw};
@@ -264,4 +270,172 @@ fn a_huber_fit_equals_the_reference_loop_and_an_independent_minimizer() {
         relative,
         "knot value",
     );
+}
+
+/// `value` at every query point of the serving fixture, for `level` or for
+/// the base curve.
+fn served(curve: &PublishedCurve, query_x: &[f64], level: Option<&str>) -> Vec<f64> {
+    query_x
+        .iter()
+        .map(|x| {
+            let levels: BTreeMap<String, String> = level
+                .map(|level| ("ccy".to_string(), level.to_string()))
+                .into_iter()
+                .collect();
+            curve
+                .value(&CurveQuery {
+                    cohort: "ALL".to_string(),
+                    x: *x,
+                    levels,
+                })
+                .expect("value")
+        })
+        .collect()
+}
+
+#[test]
+fn a_published_curve_is_served_as_an_independent_interpolation_serves_it() {
+    let fixture = fixture(include_str!("data/reference/serving_curve.json"));
+    let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
+    let fit_relative = number(&fixture["tolerance"]["fit_relative"]);
+    let interpolation_relative = number(&fixture["tolerance"]["interpolation_relative"]);
+    let knots = numbers(&inputs["knots"]);
+    let levels: Vec<&str> = inputs["level"]
+        .as_array()
+        .expect("levels")
+        .iter()
+        .map(|level| level.as_str().expect("a level"))
+        .collect();
+    let mut value = pooled(&knots, number(&inputs["lambda_spline"]));
+    value["terms"].as_array_mut().expect("terms").push(json!({
+        "kind": "categorical", "name": "ccy", "column": "level", "unseen": "zero",
+        "penalties": [{ "kind": "ridge", "weight": "ridge" }]
+    }));
+    value["search"]["values"]["ridge"] = json!({ "scalar": number(&inputs["lambda_ridge"]) });
+    let data = table(vec![
+        floats("x", &numbers(&inputs["x"])),
+        floats("y", &numbers(&inputs["y"])),
+        floats("w", &numbers(&inputs["weight"])),
+        strings("level", &levels),
+    ]);
+    let model = fit(&spec(value), &data).expect("fit");
+    converged(&model);
+    let published = model.publish(parse_iso_date("2026-12-12").expect("a date"));
+    let curve = published.cohorts[0].curve.as_ref().expect("a curve");
+
+    // The crate's own fit, tabulated: the reference's range, nodes and
+    // effects, at the tolerance of the fit.
+    let node_x = numbers(&expected["node_x"]);
+    let node_values = numbers(&expected["node_values"]);
+    assert_eq!(curve.x_min, number(&expected["x_min"]));
+    assert_eq!(curve.x_max, number(&expected["x_max"]));
+    assert_eq!(
+        curve.nodes.iter().map(|node| node.x).collect::<Vec<_>>(),
+        node_x
+    );
+    assert_close(
+        &curve
+            .nodes
+            .iter()
+            .map(|node| node.value)
+            .collect::<Vec<_>>(),
+        &node_values,
+        fit_relative,
+        "node value",
+    );
+    let names: Vec<&str> = expected["levels"]
+        .as_array()
+        .expect("levels")
+        .iter()
+        .map(|level| level.as_str().expect("a level"))
+        .collect();
+    let effects = numbers(&expected["effects"]);
+    assert_eq!(
+        curve
+            .effects
+            .iter()
+            .map(|effect| effect.level.as_str())
+            .collect::<Vec<_>>(),
+        names
+    );
+    let level_size = node_values
+        .iter()
+        .fold(0.0_f64, |size, v| size.max(v.abs()));
+    for (ours, reference) in curve.effects.iter().zip(&effects) {
+        assert!(
+            (ours.value - reference).abs() <= fit_relative * level_size,
+            "{} against {reference}",
+            ours.value
+        );
+    }
+
+    // Served from the crate's own fit, against the reference fit served by
+    // base R's natural interpolation, two units past the range on both
+    // sides.
+    let query_x = numbers(&inputs["query_x"]);
+    assert!(query_x[0] < curve.x_min - 1.0 && query_x[query_x.len() - 1] > curve.x_max + 1.0);
+    assert_close(
+        &served(&published, &query_x, None),
+        &numbers(&expected["base_values"]),
+        fit_relative,
+        "base value",
+    );
+    for name in &names {
+        assert_close(
+            &served(&published, &query_x, Some(name)),
+            &numbers(&expected["level_values"][name]),
+            fit_relative,
+            "level value",
+        );
+    }
+
+    // The interpolation alone: a stored curve that holds the reference's
+    // node values and effects, loaded through the strict loader, against
+    // base R's interpolation of the same numbers.
+    let mut stored = published.clone();
+    let stored_curve = stored.cohorts[0].curve.as_mut().expect("a curve");
+    stored_curve.nodes = node_x
+        .iter()
+        .zip(&node_values)
+        .map(|(x, value)| CurvePoint {
+            x: *x,
+            value: *value,
+        })
+        .collect();
+    stored_curve.effects = names
+        .iter()
+        .zip(&effects)
+        .map(|(level, value)| Effect {
+            term: "ccy".to_string(),
+            level: (*level).to_string(),
+            value: *value,
+        })
+        .collect();
+    let loaded = PublishedCurve::from_slice_strict(
+        &serde_json::to_vec(&stored).expect("serialize"),
+        &LoadLimits::default(),
+    )
+    .expect("loads");
+    assert_close(
+        &served(&loaded, &query_x, None),
+        &numbers(&expected["base_values"]),
+        interpolation_relative,
+        "interpolated base value",
+    );
+    for name in &names {
+        assert_close(
+            &served(&loaded, &query_x, Some(name)),
+            &numbers(&expected["level_values"][name]),
+            interpolation_relative,
+            "interpolated level value",
+        );
+    }
+
+    // The reference's own check of exact tabulation, and the crate's.
+    assert!(number(&expected["tabulation_error"]) < 1e-11 * level_size);
+    let reported = published.cohorts[0]
+        .summary
+        .tabulation_error
+        .expect("converged");
+    assert!(reported < 1e-11 * level_size, "{reported:e}");
 }

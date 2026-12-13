@@ -16,8 +16,9 @@ two binding crates `finstack-quant-py` and `finstack-quant-wasm`.
 
 There is no financial-domain type here: no `Money`, no currency, no day
 count. The spec names the columns it reads and carries the response's unit
-label to the outputs unchanged; the toolkit never converts units. Errors are
-`finstack_quant_core::Error`, and the strict loader returns
+label to the outputs unchanged; the toolkit never converts units. A published
+curve carries one date as a label, and nothing is computed from it. Errors are
+`finstack_quant_core::Error`, and the strict loaders return
 `finstack_quant_core::contract::ContractError`.
 
 ## Public API
@@ -32,6 +33,11 @@ label to the outputs unchanged; the toolkit never converts units. Errors are
 | `FittedModel::predict` | One predicted value per row, from the row's own cohort |
 | `FittedModel::get_diagnostics` | `Diagnostics`: one `CohortSummary` per declared cohort, with its `Outcome` |
 | `FittedModel::get_spec` | The spec the model was fitted from |
+| `FittedModel::publish` | `PublishedCurve`: the form that is stored and served, under a date label |
+| `PublishedCurve::value` | The curve at one `CurveQuery`: a cohort, an `x` and the levels to add |
+| `PublishedCurve::from_slice_strict` | Load a persisted curve under resource limits, rejecting unknown fields and a wrong marker, then validate it |
+| `PublishedCurve::validate` | Check the rules a curve built in memory must meet to be served |
+| `PublishedCurve::get_curve_rows`, `get_effect_rows` | The nodes and the effects as row tables, for stores that keep rows |
 | `schema::ARTIFACTS` | The JSON Schemas this crate publishes |
 
 ## The spec
@@ -119,7 +125,9 @@ the table as given, row order included.
 
 The diagnostics of a cohort give its row count, weight sum, Kish effective
 sample size, reweighted solves, effective degrees of freedom, Huber scale
-and threshold, and the smallest scaled pivot met.
+and threshold, and the smallest scaled pivot met. A converged cohort also
+reports the smallest value of its published base curve and its tabulation
+error, both described under Publishing and serving.
 
 **The iteration budget.** The Huber loop converges linearly, so the number
 of reweighted solves grows with the logarithm of `tolerance` and with how
@@ -128,12 +136,49 @@ contaminated a small cohort is. The example above sets `max_iterations` to
 [`benches/README.md`](benches/README.md) needed 169 solves, and the budget
 is kept at no less than twice the largest count seen there.
 
+## Publishing and serving
+
+`FittedModel::publish` gives a `PublishedCurve`: every declared cohort in
+declared order with its summary, and for each cohort that converged its
+tabulated base curve and its categorical effects. It embeds the spec, so it
+is stored and served on its own, without the training data. Its JSON carries
+the marker `"finstack_quant.curve_fit_published_curve/1"`, and equal fits
+published under equal dates give equal bytes.
+
+- **Nodes.** The base curve is stored as its values at every knot plus the
+  two ends of the cohort's supported range. A range end closer to a knot than
+  `1e-6` of the node span is not added; the exact end stays in `x_min` or
+  `x_max`.
+- **Serving.** `value` clamps `x` to `[x_min, x_max]`, evaluates the natural
+  cubic interpolant through the nodes with the same basis code the fit uses,
+  adds the effect of each level the query names, and returns the result in
+  the response's unit. That interpolant is the fitted curve, not an
+  approximation of it, so `value` equals `predict` for a row of a converged
+  cohort.
+- **Levels.** A term the query omits contributes zero: the effects of a term
+  sum to zero under the cohort's level shares, so that is the value at the
+  cohort's weighted-average mix. An empty map asks for the base curve. A
+  level the cohort did not see follows the term's `unseen` policy.
+- **Check grid.** At fit time every node interval is cut into 8 equal steps.
+  `min_curve_value` is the smallest served base value on that grid, which
+  flags a curve that goes below zero. `tabulation_error` is the largest
+  difference there between the served and the fitted base curve. It is at
+  rounding level unless a range end lies just outside the merge tolerance,
+  where it reaches about `2e-11` of the curve's size.
+- **Row tables.** `get_curve_rows` (`cohort`, `x`, `value`) and
+  `get_effect_rows` (`cohort`, `term`, `level`, `value`, `unit`) are views.
+  They do not hold the supported range, the transform or the `unseen`
+  policies, and a curve is not rebuilt from them.
+- **Cost.** `value` reads one point and rebuilds the cohort's interpolation
+  on each call: about a microsecond at ten nodes and a tenth of a millisecond
+  at sixty-six. There is no batch read.
+
 ## Example
 
 ```rust
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-use finstack_quant_curve_fit::{ModelSpec, Outcome, Term, fit};
+use finstack_quant_curve_fit::{CurveQuery, ModelSpec, Outcome, PublishedCurve, Term, fit};
 
 let json = r#"{
   "schema": "finstack_quant.curve_fit_spec/1",
@@ -176,6 +221,14 @@ assert_eq!(model.get_diagnostics().cohorts[0].outcome, Outcome::Converged {});
 let rows = TableEnvelope::new(vec![column("duration", vec![4.0, 12.0])], Default::default())?;
 let predicted = model.predict(&rows)?;
 assert!((predicted[0] - 58.0).abs() < 1e-9 && (predicted[1] - 70.0).abs() < 1e-9);
+
+// The published curve serves the same values with no training data, and
+// loads back from its JSON unchanged.
+let published = model.publish(finstack_quant_core::dates::parse_iso_date("2026-06-30")?);
+let query = CurveQuery { cohort: "ALL".to_string(), x: 12.0, levels: Default::default() };
+assert!((published.value(&query)? - 70.0).abs() < 1e-9);
+let stored = serde_json::to_vec(&published)?;
+assert_eq!(PublishedCurve::from_slice_strict(&stored, &LoadLimits::default())?, published);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -184,11 +237,13 @@ assert!((predicted[0] - 58.0).abs() < 1e-9 && (predicted[1] - 70.0).abs() < 1e-9
 | Failure | Result |
 |---------|--------|
 | A spec built in memory breaks a rule | `ModelSpec::validate` returns `Error::Validation` naming the rule |
-| Malformed JSON, a wrong or missing marker, an unknown field, or a broken rule in a persisted spec | `ModelSpec::from_slice_strict` returns `ContractError::Report` with one finding |
+| Malformed JSON, a wrong or missing marker, an unknown field, or a broken rule in a persisted spec or published curve | `ModelSpec::from_slice_strict` or `PublishedCurve::from_slice_strict` returns `ContractError::Report` with one finding |
 | Input longer or more deeply nested than the limits allow | `ContractError::LimitExceeded` |
 | A column the spec names is absent or has another type; a null, a non-finite number, a non-positive weight, an empty level or an undeclared cohort | `fit` returns `Error::Validation` naming the column and the first offending row |
 | A row whose cohort has no converged fit, or a level its cohort did not see under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
-| A cohort with no rows, one the data cannot identify, or one that runs out of iterations | Not an error: an `Outcome` in the diagnostics |
+| A query for a cohort the curve does not list, a term that is not a categorical term of the spec, or a level its cohort did not see under `unseen: "error"` | `PublishedCurve::value` returns `InputError::NotFound` naming it |
+| A query with a non-finite `x`, or for a cohort listed without a curve | `PublishedCurve::value` returns `Error::Validation`, with the cohort's outcome in the message |
+| A cohort with no rows, one the data cannot identify, or one that runs out of iterations | Not an error: an `Outcome` in the diagnostics, and a published cohort with no curve |
 
 ## Schemas
 
@@ -201,9 +256,10 @@ every other generator.
 The choices behind this crate are recorded under
 [`docs/decisions/financial/curve-fit`](../../docs/decisions/financial/curve-fit/README.md):
 the spline basis, penalty and range rule; the categorical coding; the weight
-schemes; the Huber loop with its measured burn-in behavior; and the checked
-solve with the calibration of `min_pivot`. Every record there is a draft built
-on a proposal that has not been confirmed.
+schemes; the Huber loop with its measured burn-in behavior; the checked
+solve with the calibration of `min_pivot`; and the tabulation and serving of
+a published curve with the measured cost of the merge tolerance. Every record
+there is a draft built on a proposal that has not been confirmed.
 
 Reference fits from R are described in
 [`tests/data/reference`](tests/data/reference/README.md), and timings and

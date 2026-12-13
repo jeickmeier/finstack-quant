@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **653 review items across 32 source scopes with open items**
+This backlog consolidates **656 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,11 +24,11 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (6): a financial convention, supported domain, approximation,
+- **Decision** (8): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (37): a particular primary-reference, empirical-calibration,
+- **Evidence** (38): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 6 |
+| [Curve fit](#curve-fit) | 9 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1504,6 +1504,12 @@ product consequences remain in their product scope.
 - **Evidence — The Huber scale and the weight rescaling have no independent reference.** The R loop the Huber fixture compares with follows the same written procedure; only the minimizer of the objective at the frozen threshold is independent, and it says nothing about the scale. The Kish rescaling is checked against its definition. An independent robust-regression implementation with a matching scale rule, or a published worked example, would qualify both. Records: [003](curve-fit/03-observation-weights.md), [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
 
 - **Evidence — The fit is qualified on synthetic data only.** The identifiability threshold is calibrated on synthetic designs of up to sixty coefficients, and the iteration counts and burn-in table come from synthetic cohorts. Neither has been checked on real cohorts, whose knot placement, weight spread and contamination set the pivots and the solve counts. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md), [005](curve-fit/05-penalized-solve-and-identifiability.md).
+
+- **Decision — Confirm the node-merge tolerance, the served rule and the published contract, and enter exact tabulation in the invariant catalogue.** A range end within `1e-6` of the node span of a knot is not a node (specification note N6); a served value is the natural cubic interpolant through the nodes on the fitting scale, clamped, plus the named effects, read from the published object and not from the row tables (N9); and the published curve is a marked contract whose strict loader returns the value alone (D7). Measured, a range end just outside the tolerance costs about five digits (relative error near `2e-11`), which the specification's "at rounding level" does not allow for: confirm the tolerance with that cost, or choose a larger one. "The served curve is the fitted curve" is a cross-cutting guarantee that belongs in `INVARIANTS.md` with a row in the invariant map, but that catalogue admits only clauses that correspond to accepted decisions. Once the record is accepted, add the clause and its map row. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
+
+- **Decision — Decide whether a published curve needs a prepared or batch read.** `PublishedCurve::value` rebuilds the interpolation basis of the cohort on every call, at a cost that grows between the square and the cube of the node count: about a microsecond at ten nodes and a tenth of a millisecond at sixty-six. The published curve is plain data equal to its stored form, with no prepared state. A consumer that reads many points from curves of many knots would want a reader prepared once per cohort or a read of a whole table; neither is built, and no consumer has asked for one. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
+
+- **Evidence — Serving has one independent reference, on one synthetic fit.** The served values are compared with base R's natural spline interpolation of an R fit, for one pooled cohort of five knots under the identity transform. The merge-tolerance table is one synthetic fit of four knots. Neither covers a transform other than identity, which the crate does not yet have, or knots far outside a cohort's data on real cohorts. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
 
 ## Arrow interchange
 

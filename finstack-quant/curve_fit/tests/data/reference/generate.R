@@ -2,8 +2,8 @@
 #
 # Run from this directory:  Rscript generate.R
 #
-# Writes spline_fit.json, categorical_fit.json and huber_fit.json beside this
-# script. Every input is a closed-form sequence, so no random-number generator
+# Writes spline_fit.json, categorical_fit.json, huber_fit.json and
+# serving_curve.json beside this script. Every input is a closed-form sequence, so no random-number generator
 # and no seed is involved. The expected values come from this script alone and
 # are never edited to match the crate's output; see README.md for what each
 # fixture is evidence of.
@@ -308,6 +308,112 @@ local({
       grid = grid,
       grid_values = grid_values,
       minimizer_grid_values = minimizer_grid_values
+    )
+  ))
+})
+
+# --------------------------------------------------------------------------
+# 4. Serving: the fit of section 2 tabulated at nodes and read back by an
+#    interpolation routine that shares nothing with the fit.
+# --------------------------------------------------------------------------
+local({
+  # The inputs and the fit are those of section 2, repeated so that this
+  # section stands on its own.
+  n <- 60
+  i <- seq_len(n)
+  x <- 0.8 + 9.7 * golden(i + 11)
+  levels <- c("EUR", "GBP", "USD")
+  level <- levels[c(3, 1, 3, 2, 3, 1)[((i - 1) %% 6) + 1]]
+  effect <- c(EUR = -4, GBP = 9, USD = 1)
+  y <- 60 + 8 * sqrt(x) + effect[level] + 3 * cos(2.3 * i)
+  w <- 1 + ((i * 3) %% 4) / 2
+  knots <- c(1, 3, 5, 10)
+  lambda_s <- 2
+  lambda_a <- 0.5
+
+  sm <- cr_smooth(x, knots)
+  B <- sm$X
+  K <- sm$S[[1]]
+  A <- outer(level, levels, "==") * 1
+  share <- as.numeric(tapply(w, factor(level, levels), sum)) / sum(w)
+  M <- cbind(B, A)
+  p <- ncol(M)
+  P <- matrix(0, p, p)
+  P[1:4, 1:4] <- lambda_s * K
+  P[5:7, 5:7] <- lambda_a * diag(3)
+  constraint <- c(rep(0, 4), share)
+  kkt <- rbind(
+    cbind(2 * (t(M) %*% (w * M) + P), constraint),
+    c(constraint, 0)
+  )
+  solution <- solve(kkt, c(2 * t(M) %*% (w * y), 0))
+  theta <- solution[1:4]
+  alpha <- solution[5:7]
+
+  # The nodes: every knot plus the two ends of the range of x. Here both
+  # ends lie beyond the boundary knots, on the spline's linear tails.
+  x_min <- min(x)
+  x_max <- max(x)
+  stopifnot(x_min < knots[1], x_max > knots[length(knots)])
+  node_x <- sort(c(knots, x_min, x_max))
+  fitted_at <- function(at) as.numeric(PredictMat(sm, data.frame(x = at)) %*% theta)
+  node_values <- fitted_at(node_x)
+
+  # The served curve: base R's natural cubic interpolation through the node
+  # values (stats::splinefun, its own tridiagonal solve in C), read at x
+  # clamped to the range.
+  interpolant <- splinefun(node_x, node_values, method = "natural")
+  served_at <- function(at) interpolant(pmin(pmax(at, x_min), x_max))
+
+  # Cross-check inside the generator: the interpolant through the nodes is
+  # the fitted curve itself over the whole range, not an approximation.
+  dense <- seq(x_min, x_max, length.out = 2001)
+  tabulation_error <- max(abs(served_at(dense) - fitted_at(dense)))
+  stopifnot(tabulation_error < 1e-11 * max(abs(node_values)))
+
+  # Queries run two units past the range on both sides.
+  query_x <- seq(x_min - 2, x_max + 2, length.out = 61)
+  base_values <- served_at(query_x)
+  stopifnot(base_values[1] == base_values[2], base_values[61] == base_values[60])
+
+  write_fixture("serving_curve", list(
+    provenance = provenance(paste(
+      "The fit is that of categorical_fit.json: mgcv::smoothCon builds the cr",
+      "basis and penalty, and base R's solve() solves the Karush-Kuhn-Tucker",
+      "system. node_values are mgcv::PredictMat times the knot values at the",
+      "nodes (the knots and the two ends of the range of x). base_values are",
+      "stats::splinefun(method = 'natural') through the node values, read at",
+      "the query clamped to the range; level_values add each level's effect.",
+      "The generator requires the interpolant to equal PredictMat on 2001",
+      "points across the range to 1e-11 relative."
+    )),
+    tolerance = list(
+      interpolation_relative = 1e-12,
+      fit_relative = 1e-8,
+      rationale = paste(
+        "interpolation_relative compares two double-precision natural cubic",
+        "interpolations of the same six node values, by different routes",
+        "(a tridiagonal solve in R, a dense knot-value basis in the crate).",
+        "fit_relative compares values served from the crate's own fit with",
+        "values served from the reference fit, and is the tolerance of",
+        "categorical_fit.json."
+      )
+    ),
+    inputs = list(
+      x = x, y = y, weight = w, level = level, knots = knots,
+      lambda_spline = lambda_s, lambda_ridge = lambda_a,
+      query_x = query_x
+    ),
+    expected = list(
+      x_min = x_min,
+      x_max = x_max,
+      node_x = node_x,
+      node_values = node_values,
+      levels = levels,
+      effects = alpha,
+      base_values = base_values,
+      level_values = setNames(lapply(alpha, function(a) base_values + a), levels),
+      tabulation_error = tabulation_error
     )
   ))
 })

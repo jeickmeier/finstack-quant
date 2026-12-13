@@ -1,11 +1,15 @@
 //! Fitting a spec to a table, and predicting from the fit.
 
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::table::TableEnvelope;
 use finstack_quant_core::{Error, Result};
 
 use crate::data::Frame;
 use crate::design::{CohortDesign, UnseenLevel};
 use crate::diagnostics::{CohortSummary, Diagnostics, IdentifiabilityCheck, Outcome};
+use crate::publish::{
+    CohortCurve, PublishedCohort, PublishedCurve, PublishedCurveSchema, tabulate,
+};
 use crate::solve::{System, solve_cohort};
 use crate::spec::{Knots, ModelSpec, Term};
 use crate::terms::NaturalCubic;
@@ -33,6 +37,8 @@ struct FittedCohort {
     design: CohortDesign,
     /// One coefficient per design column, on the fitting scale.
     coefficients: Vec<f64>,
+    /// The cohort's curve as it is published.
+    curve: CohortCurve,
 }
 
 /// Fit `spec` to `data`, one cohort at a time.
@@ -111,6 +117,8 @@ fn fit_cohort(
         scale: None,
         threshold: None,
         min_pivot: None,
+        min_curve_value: None,
+        tabulation_error: None,
     };
     if rows.is_empty() {
         return Ok((summary, None));
@@ -166,11 +174,18 @@ fn fit_cohort(
     summary.scale = solve.scale;
     summary.threshold = solve.threshold;
     summary.min_pivot = solve.min_pivot;
-    let fitted = solve.coefficients.map(|coefficients| FittedCohort {
+    let Some(coefficients) = solve.coefficients else {
+        return Ok((summary, None));
+    };
+    let tabulated = tabulate(spec, &design, &coefficients)?;
+    summary.min_curve_value = Some(tabulated.min_value);
+    summary.tabulation_error = Some(tabulated.tabulation_error);
+    let fitted = FittedCohort {
         design,
         coefficients,
-    });
-    Ok((summary, fitted))
+        curve: tabulated.curve,
+    };
+    Ok((summary, Some(fitted)))
 }
 
 impl FittedModel {
@@ -243,9 +258,39 @@ impl FittedModel {
 
     /// What the fit recorded about every declared cohort, in declared order:
     /// its outcome, counts, iterations, degrees of freedom, robust scale and
-    /// threshold, and smallest pivot.
+    /// threshold, smallest pivot, and the two check-grid numbers of its
+    /// tabulated curve.
     pub fn get_diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
+    }
+
+    /// The fit as a [`PublishedCurve`]: every declared cohort in declared
+    /// order with its summary, and the tabulated curve and categorical
+    /// effects of each cohort that converged.
+    ///
+    /// The result embeds the spec, so it is served and stored on its own.
+    /// Equal fits published with equal dates serialize to equal bytes.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Date of the fitted universe. It is a label carried on the
+    ///   artifact: nothing is computed from it.
+    pub fn publish(&self, as_of: Date) -> PublishedCurve {
+        PublishedCurve {
+            schema: PublishedCurveSchema::CurveFitPublishedCurve,
+            as_of,
+            spec: self.spec.clone(),
+            cohorts: self
+                .diagnostics
+                .cohorts
+                .iter()
+                .zip(&self.cohorts)
+                .map(|(summary, fitted)| PublishedCohort {
+                    summary: summary.clone(),
+                    curve: fitted.as_ref().map(|fitted| fitted.curve.clone()),
+                })
+                .collect(),
+        }
     }
 }
 

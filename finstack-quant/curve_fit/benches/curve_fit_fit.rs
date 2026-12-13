@@ -1,9 +1,13 @@
-//! Cost of `fit` and `predict` in `finstack-quant-curve_fit`.
+//! Cost of `fit`, `predict` and `PublishedCurve::value` in
+//! `finstack-quant-curve_fit`.
 //!
-//! Three sweeps and one headline case. The sweeps hold everything fixed but
-//! one size, so a super-linear term shows as rising ns-per-element; the
-//! headline case is the serial 20-cohort fit that decides whether parallel
-//! cohort fitting is worth proposing. Before timing, the run prints the
+//! Three sweeps and one headline case for the fit, and two groups for
+//! serving. The sweeps hold everything fixed but one size, so a super-linear
+//! term shows as rising ns-per-element; the headline case is the serial
+//! 20-cohort fit that decides whether parallel cohort fitting is worth
+//! proposing. The serving groups time one `value` call, which rebuilds the
+//! node basis every time, against the node count and against a 20-cohort
+//! curve with a level to look up. Before timing, the run prints the
 //! number of reweighted solves small Huber cohorts need, which is what the
 //! iteration budget of the crate README's example is set from. Pass
 //! `--filter report` to print that table alone.
@@ -18,8 +22,11 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group};
+use std::collections::BTreeMap;
+
+use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-use finstack_quant_curve_fit::{ModelSpec, fit};
+use finstack_quant_curve_fit::{CurveQuery, ModelSpec, fit};
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 
@@ -231,6 +238,62 @@ fn bench_predict(c: &mut Criterion) {
     group.finish();
 }
 
+/// One `value` call against the node count, on a pooled curve whose range
+/// ends lie on its boundary knots' side, so the nodes are the knots plus the
+/// two range ends.
+fn bench_value_nodes(c: &mut Criterion) {
+    let mut group = c.benchmark_group("value_nodes");
+    let as_of = parse_iso_date("2026-12-12").expect("a date");
+    let data = pooled_rows(2_000, 0);
+    let query = CurveQuery {
+        cohort: "ALL".to_string(),
+        x: 7.3,
+        levels: BTreeMap::new(),
+    };
+    for knot_count in [4_usize, 8, 16, 32, 64] {
+        let published = fit(&pooled(knot_count), &data).expect("fit").publish(as_of);
+        let nodes = published.cohorts[0]
+            .curve
+            .as_ref()
+            .expect("a curve")
+            .nodes
+            .len();
+        group.bench_with_input(
+            BenchmarkId::from_parameter(nodes),
+            &published,
+            |b, curve| {
+                b.iter(|| black_box(curve.value(black_box(&query)).expect("value")));
+            },
+        );
+    }
+    group.finish();
+}
+
+/// One `value` call on the 20-cohort curve: the last cohort, so the cohort
+/// search walks the whole list, with and without a level to add.
+fn bench_value_cohorts(c: &mut Criterion) {
+    let mut group = c.benchmark_group("value_20_cohorts");
+    let as_of = parse_iso_date("2026-12-12").expect("a date");
+    let published = fit(&by_cohort(20, false), &cohort_rows(20, 500))
+        .expect("fit")
+        .publish(as_of);
+    let base = CurveQuery {
+        cohort: "C19".to_string(),
+        x: 7.3,
+        levels: BTreeMap::new(),
+    };
+    let with_level = CurveQuery {
+        levels: BTreeMap::from([("currency".to_string(), "JPY".to_string())]),
+        ..base.clone()
+    };
+    for (name, query) in [("base", &base), ("with_level", &with_level)] {
+        group.bench_function(name, |b| {
+            b.iter(|| black_box(published.value(black_box(query)).expect("value")));
+        });
+    }
+    group.finish();
+}
+
 /// The budget of the reported fits: large enough that the count printed is
 /// the count the cohort needs, not the budget.
 const REPORT_BUDGET: u32 = 100_000;
@@ -295,7 +358,9 @@ criterion_group!(
     bench_coefficients,
     bench_rows,
     bench_cohorts,
-    bench_predict
+    bench_predict,
+    bench_value_nodes,
+    bench_value_cohorts
 );
 
 fn main() {

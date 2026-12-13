@@ -52,6 +52,28 @@ pub(crate) fn pooled(knots: &[f64], lambda: f64) -> Value {
     })
 }
 
+/// The JSON of [`pooled`] with a categorical term `ccy` in column `level`,
+/// under the given `unseen` policy and ridge weight.
+pub(crate) fn pooled_with_levels(knots: &[f64], lambda: f64, unseen: &str, ridge: f64) -> Value {
+    let mut value = pooled(knots, lambda);
+    value["terms"].as_array_mut().expect("terms").push(json!({
+        "kind": "categorical", "name": "ccy", "column": "level", "unseen": unseen,
+        "penalties": [{ "kind": "ridge", "weight": "ridge" }]
+    }));
+    value["search"]["values"]["ridge"] = json!({ "scalar": ridge });
+    value
+}
+
+/// The JSON of [`pooled_with_levels`] with one independent cohort per level
+/// of column `rating` in place of the pooled cohort.
+pub(crate) fn by_rating_with_levels(ratings: &[&str], knots: &[f64], unseen: &str) -> Value {
+    with(
+        pooled_with_levels(knots, 1.0, unseen, 0.5),
+        "/cohort",
+        json!({ "mode": "independent", "column": "rating", "levels": ratings }),
+    )
+}
+
 /// `value` with the JSON at `pointer` replaced.
 pub(crate) fn with(mut value: Value, pointer: &str, replacement: Value) -> Value {
     *value

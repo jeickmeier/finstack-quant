@@ -21,43 +21,72 @@ take. `--filter report` prints that table alone.
 | `fit_rows_huber` | The same rows, with one row in 25 moved off the curve | The reweighting loop; ns per row should stay flat |
 | `fit_20_cohorts` | 20 cohorts of 500 rows, an 8-knot spline plus a 4-level categorical (11 coefficients a cohort) | The serial multi-cohort fit, under squared and Huber loss |
 | `predict_rows` | 1,000 / 10,000 / 100,000 rows over 20 cohorts | Prediction; ns per row should stay flat |
+| `value_nodes` | One read of a published pooled curve of 6 / 10 / 18 / 34 / 66 nodes | The per-call cost of `PublishedCurve::value`, which rebuilds the cohort's interpolation basis |
+| `value_20_cohorts` | One read of the last of 20 published cohorts of 10 nodes, with and without a named level | The cohort lookup and the effect lookup on top of the interpolation |
 
 Rows are interleaved across cohorts, so the multi-cohort cases include
-gathering each cohort's rows from across the table.
+gathering each cohort's rows from across the table. Every fit case includes
+tabulating each converged cohort for publishing, which a fit does whether or
+not the result is published.
 
 ## Recorded numbers
 
-Apple M5 Max, rustc 1.97.1, `bench` profile, 2026-12-12. Median of
+Apple M5 Max, rustc 1.97.1, `bench` profile, 2026-12-13. Median of
 Criterion's estimate. They are a record of one machine, not a threshold.
 
 | Case | Time | Per element |
 | --- | --- | --- |
-| `fit_coefficients/4` | 65.7 µs | |
-| `fit_coefficients/8` | 115 µs | |
-| `fit_coefficients/16` | 244 µs | |
-| `fit_coefficients/32` | 578 µs | |
-| `fit_coefficients/64` | 1.60 ms | |
-| `fit_rows_squared/250` | 16.7 µs | 67 ns per row |
-| `fit_rows_squared/1000` | 58.7 µs | 59 ns per row |
+| `fit_coefficients/4` | 69.3 µs | |
+| `fit_coefficients/8` | 120 µs | |
+| `fit_coefficients/16` | 248 µs | |
+| `fit_coefficients/32` | 587 µs | |
+| `fit_coefficients/64` | 1.73 ms | |
+| `fit_rows_squared/250` | 20.0 µs | 80 ns per row |
+| `fit_rows_squared/1000` | 61.2 µs | 61 ns per row |
 | `fit_rows_squared/4000` | 231 µs | 58 ns per row |
-| `fit_rows_squared/16000` | 900 µs | 56 ns per row |
-| `fit_rows_huber/250` | 73.7 µs | 295 ns per row |
-| `fit_rows_huber/1000` | 281 µs | 281 ns per row |
-| `fit_rows_huber/4000` | 1.16 ms | 290 ns per row |
-| `fit_rows_huber/16000` | 5.24 ms | 328 ns per row |
-| `fit_20_cohorts/squared` | 1.26 ms | |
-| `fit_20_cohorts/huber` | 4.29 ms | |
-| `predict_rows/1000` | 68.7 µs | 69 ns per row |
-| `predict_rows/10000` | 632 µs | 63 ns per row |
-| `predict_rows/100000` | 6.41 ms | 64 ns per row |
+| `fit_rows_squared/16000` | 869 µs | 54 ns per row |
+| `fit_rows_huber/250` | 74.9 µs | 300 ns per row |
+| `fit_rows_huber/1000` | 278 µs | 278 ns per row |
+| `fit_rows_huber/4000` | 1.17 ms | 292 ns per row |
+| `fit_rows_huber/16000` | 5.85 ms | 365 ns per row |
+| `fit_20_cohorts/squared` | 1.29 ms | |
+| `fit_20_cohorts/huber` | 4.23 ms | |
+| `predict_rows/1000` | 58.6 µs | 59 ns per row |
+| `predict_rows/10000` | 603 µs | 60 ns per row |
+| `predict_rows/100000` | 5.92 ms | 59 ns per row |
+| `value_nodes/6` | 0.34 µs | |
+| `value_nodes/10` | 1.12 µs | |
+| `value_nodes/18` | 4.79 µs | |
+| `value_nodes/34` | 22.6 µs | |
+| `value_nodes/66` | 113 µs | |
+| `value_20_cohorts/base` | 1.17 µs | |
+| `value_20_cohorts/with_level` | 1.17 µs | |
+
+`fit_rows_huber/16000` was the one noisy case of the run: Criterion's
+interval for it ran from 5.12 ms to 7.95 ms.
 
 Cost is linear in rows under both losses and in prediction. Doubling the
-coefficient count at 2,000 rows multiplies the time by 1.8, 2.1, 2.4 and
-2.8, the passage from the `p^2` assembly to the `p^3` factor.
+coefficient count at 2,000 rows multiplies the time by 1.7, 2.1, 2.4 and
+3.0, the passage from the `p^2` assembly to the `p^3` factor.
+
+**Tabulation at fit time.** Since the run of 2026-12-12 a fit also tabulates
+each converged cohort. Against that run the smallest case,
+`fit_rows_squared/250`, went from 16.7 µs to 20.0 µs, and
+`fit_coefficients/64` from 1.60 ms to 1.73 ms; the cases of 4,000 rows and
+more did not move beyond the run-to-run difference, which the prediction
+cases, unchanged in code, put at about 10%.
+
+**Reading a published curve.** `value` rebuilds the interpolation basis of
+the cohort on each call, a dense factorization of the node count. Each
+near-doubling of the nodes multiplies the time by 3.3, 4.3, 4.7 and 5.0,
+between the square and the cube. A cohort of eight knots has ten nodes and
+reads in about a microsecond; finding the last of 20 cohorts and adding a
+level cost nothing measurable beside it. No cache and no batch read were
+built: the published curve is plain data equal to its stored form.
 
 **Parallel cohort fitting is not proposed.** The plan proposes it to the
 owner only if the serial 20-cohort fit exceeds 250 ms, itself a proposed
-threshold. The fit takes 4.3 ms under Huber loss, about a sixtieth of it.
+threshold. The fit takes 4.2 ms under Huber loss, about a sixtieth of it.
 
 ## Iteration counts of small Huber cohorts
 

@@ -76,7 +76,6 @@ impl NaturalCubic {
     }
 
     /// The knots.
-    #[cfg(test)]
     pub(crate) fn knots(&self) -> &[f64] {
         &self.knots
     }
@@ -214,7 +213,6 @@ impl SplineState {
     }
 
     /// The supported range, smallest `x` first.
-    #[cfg(test)]
     pub(crate) fn range(&self) -> (f64, f64) {
         (self.x_min, self.x_max)
     }

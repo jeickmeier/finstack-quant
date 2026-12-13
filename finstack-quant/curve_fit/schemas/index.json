@@ -1,8 +1,17 @@
 {
   "artifacts": [
     {
+      "$id": "https://finstack_quant.dev/schemas/curve_fit/1/curve_query.schema.json",
+      "bytes": 1196,
+      "kind": "input",
+      "path": "schemas/curve_fit/1/curve_query.schema.json",
+      "summary": "One point to read from a published curve: a cohort, a position and the levels to add.",
+      "title": "CurveQuery",
+      "type_name": "CurveQuery"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
-      "bytes": 7134,
+      "bytes": 8279,
       "kind": "output",
       "path": "schemas/curve_fit/1/diagnostics.schema.json",
       "summary": "Per-cohort outcomes and diagnostics of a curve fit.",
@@ -17,6 +26,15 @@
       "summary": "Declarative specification of a penalized additive curve fit.",
       "title": "ModelSpec",
       "type_name": "ModelSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
+      "bytes": 30947,
+      "kind": "output",
+      "path": "schemas/curve_fit/1/published_curve.schema.json",
+      "summary": "The curves of one fit as served and stored, with the spec that produced them.",
+      "title": "PublishedCurve",
+      "type_name": "PublishedCurve"
     }
   ],
   "schema_index_version": 1

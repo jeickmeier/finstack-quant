@@ -51,6 +51,7 @@ contract. The pre-release policy is documented in
 | Attribution result | `finstack_quant.attribution/1` | `AttributionResultEnvelope` serde | [attribution result](../finstack-quant/attribution/schemas/attribution/1/attribution_result.schema.json) |
 | Margin | `finstack_quant.margin/1` | `MarginEnvelope::from_slice` | [margin](../finstack-quant/margin/schemas/margin/1/margin.schema.json) |
 | Curve-fit model spec | `finstack_quant.curve_fit_spec/1` | `ModelSpec::from_slice_strict` | [model spec](../finstack-quant/curve_fit/schemas/curve_fit/1/model_spec.schema.json) |
+| Curve-fit published curve | `finstack_quant.curve_fit_published_curve/1` | `PublishedCurve::from_slice_strict` | [published curve](../finstack-quant/curve_fit/schemas/curve_fit/1/published_curve.schema.json) |
 | Portfolio materialization | `finstack_quant.portfolio_materialization/1` | `Portfolio::from_materialization` | [portfolio materialization](../finstack-quant/portfolio/schemas/portfolio/1/portfolio_materialization.schema.json) |
 | Valuation result | numeric `schema_version: 1` | `ValuationResult` serde | [valuation result](../finstack-quant/valuations/schemas/results/1/valuation_result.schema.json) |
 | Statement result | numeric `schema_version: 1` | `StatementResult` serde | [statement result](../finstack-quant/statements/schemas/statements/1/statement_result.schema.json) |

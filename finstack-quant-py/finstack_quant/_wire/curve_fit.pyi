@@ -6,9 +6,15 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
+from finstack_quant.curve_fit import CurveQuery as _host_CurveQuery
 from finstack_quant.curve_fit import Diagnostics as _host_Diagnostics
 from finstack_quant.curve_fit import ModelSpec as _host_ModelSpec
+from finstack_quant.curve_fit import PublishedCurve as _host_PublishedCurve
 from typing import TypeAlias
+
+from finstack_quant._wire._common import (
+    DateWire as DateWire,
+)
 
 from typing import Literal, NotRequired, TypedDict
 
@@ -51,6 +57,61 @@ How rows are grouped into cohorts.
 Every cohort is fitted on its own. Results, diagnostics and published
 rows follow the declared order.
 """
+
+class CurvePoint(TypedDict):
+    """
+    One node of a tabulated base curve.
+    """
+
+    value: float
+    """
+    The base curve at the node, in the response's own units: the value
+    at the cohort's weighted-average mix of every categorical term.
+    """
+    x: float
+    """
+    Position of the node, in the units of the spline's `x` column.
+    """
+
+class CurveQueryDict(TypedDict):
+    """
+    One point to read from a published curve: a cohort, a position and the levels to add.
+    """
+
+    cohort: str
+    """
+    Label of the cohort to read: a declared level, or the pooled label.
+    """
+    levels: dict[str, str]
+    """
+    Level of each categorical term to add, keyed by term name. A term the
+    map omits contributes zero, which is the cohort's weighted-average
+    mix, so an empty map asks for the base curve.
+    """
+    x: float
+    """
+    Where to read the curve, in the units of the spline's `x` column. It
+    is clamped to the cohort's supported range.
+    """
+
+class Effect(TypedDict):
+    """
+    The effect of one level of one categorical term in one cohort.
+    """
+
+    level: str
+    """
+    The level, as it appeared in the term's column.
+    """
+    term: str
+    """
+    Name of the categorical term.
+    """
+    value: float
+    """
+    The level's offset from the base curve, on the fitting scale. Under
+    the identity transform that is the response's own unit.
+    """
 
 class HyperparameterScalar(TypedDict):
     """
@@ -202,6 +263,11 @@ weight chosen for one weight scheme and one unit of `x` is wrong for
 another.
 """
 
+PublishedCurveSchema: TypeAlias = Literal["finstack_quant.curve_fit_published_curve/1"]
+"""
+Exact schema marker of a persisted [`PublishedCurve`].
+"""
+
 class Search(TypedDict):
     """
     Where hyperparameters take their values.
@@ -305,6 +371,34 @@ How the weight column becomes observation weights.
 Either scheme is applied per cohort.
 """
 
+class CohortCurve(TypedDict):
+    """
+    The tabulated curve of one converged cohort.
+    """
+
+    effects: list[Effect]
+    """
+    Every level's effect in every categorical term, in term order and
+    then in level order.
+    """
+    nodes: list[CurvePoint]
+    """
+    The base curve at its nodes, `x` strictly ascending: every knot, plus
+    each range end that is not within `1e-6` of the node span of a node
+    already present. A node outside `[x_min, x_max]` is an interpolation
+    node only; the curve is never served there.
+    """
+    x_max: float
+    """
+    Largest `x` among the cohort's training rows; the curve is flat above
+    it.
+    """
+    x_min: float
+    """
+    Smallest `x` among the cohort's training rows. Serving clamps `x` to
+    `[x_min, x_max]`, so the curve is flat below it.
+    """
+
 class CohortSummary(TypedDict):
     """
     What a fit recorded about one cohort.
@@ -330,6 +424,14 @@ class CohortSummary(TypedDict):
     Number of reweighted solves run. Zero under squared loss, and for a
     cohort that was not solved.
     """
+    min_curve_value: NotRequired[float | None]
+    """
+    Smallest value of the served base curve over the check grid, in the
+    response's own units. The grid cuts every interval between two
+    neighboring nodes of the tabulated curve into eight equal steps. A
+    negative value flags a curve that goes below zero. Present only for
+    a converged cohort.
+    """
     min_pivot: NotRequired[float | None]
     """
     Smallest Cholesky pivot of the penalized matrix, scaled to a unit
@@ -352,6 +454,14 @@ class CohortSummary(TypedDict):
     scale: 1.4826 times the weighted median absolute deviation. Absent
     under squared loss and for a cohort whose first solve was rejected.
     """
+    tabulation_error: NotRequired[float | None]
+    """
+    Largest absolute difference over the same check grid between the
+    served base curve, interpolated through the published nodes, and the
+    fitted one, in the response's own units. For the natural cubic basis
+    the tabulation is exact, so this is rounding error. Present only for
+    a converged cohort.
+    """
     threshold: NotRequired[float | None]
     """
     Huber threshold `max(floor, multiple * scale)` on the fitting scale.
@@ -370,6 +480,21 @@ class DiagnosticsDict(TypedDict):
     cohorts: list[CohortSummary]
     """
     One summary per declared cohort, in the order the spec declares them.
+    """
+
+class PublishedCohort(TypedDict):
+    """
+    One declared cohort of a [`PublishedCurve`].
+    """
+
+    curve: NotRequired[CohortCurve | None]
+    """
+    The cohort's curve; present exactly when the outcome is `converged`.
+    """
+    summary: CohortSummary
+    """
+    What the fit recorded about the cohort; `summary.cohort` is its
+    label.
     """
 
 class ResponseSpec(TypedDict):
@@ -459,15 +584,49 @@ class ModelSpecDict(TypedDict):
     How the weight column becomes observation weights.
     """
 
+class PublishedCurveDict(TypedDict):
+    """
+    The curves of one fit as served and stored, with the spec that produced them.
+    """
+
+    as_of: DateWire
+    """
+    Date of the fitted universe, as an ISO `YYYY-MM-DD` string on the
+    wire. It is a label: the toolkit does no date arithmetic.
+    """
+    cohorts: list[PublishedCohort]
+    """
+    One entry per declared cohort, in the order the spec declares them.
+    """
+    schema: PublishedCurveSchema
+    """
+    Contract marker; always
+    `"finstack_quant.curve_fit_published_curve/1"`.
+    """
+    spec: ModelSpec
+    """
+    The spec the curves were fitted from. Serving reads the response
+    transform, the unit label and each term's `unseen` policy from it.
+    """
+
+CurveQuery: TypeAlias = _host_CurveQuery | CurveQueryDict
+
 Diagnostics: TypeAlias = _host_Diagnostics | DiagnosticsDict
 
 ModelSpec: TypeAlias = _host_ModelSpec | ModelSpecDict
 
+PublishedCurve: TypeAlias = _host_PublishedCurve | PublishedCurveDict
+
 __all__ = [
     "Basis",
     "Cohort",
+    "CohortCurve",
     "CohortSummary",
+    "CurvePoint",
+    "CurveQuery",
+    "DateWire",
     "Diagnostics",
+    "Effect",
     "Hyperparameter",
     "IdentifiabilityCheck",
     "Knots",
@@ -476,6 +635,9 @@ __all__ = [
     "ModelSpecSchema",
     "Outcome",
     "Penalty",
+    "PublishedCohort",
+    "PublishedCurve",
+    "PublishedCurveSchema",
     "ResponseSpec",
     "Search",
     "SolveControl",

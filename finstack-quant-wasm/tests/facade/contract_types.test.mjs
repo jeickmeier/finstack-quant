@@ -22,6 +22,7 @@ import init, {
   calibration,
   core,
   covenants,
+  curve_fit,
   features,
   margin,
   models,
@@ -386,6 +387,84 @@ test('namespace results match their published result types', () => {
     ]);
   } finally {
     engine.free();
+  }
+
+  // curve_fit: the diagnostics and the published curve of a two-cohort fit,
+  // of which one cohort has no rows, plus the query and the table views.
+  const duration = [1, 2, 3, 5, 8, 10];
+  const currency = ['USD', 'EUR', 'USD', 'EUR', 'USD', 'EUR'];
+  const curveSpec = curve_fit.modelSpecNew({
+    schema: 'finstack_quant.curve_fit_spec/1',
+    cohort: { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] },
+    response: { column: 'spread', transform: 'identity', unit: 'bp' },
+    weights: { kind: 'raw', column: 'weight' },
+    terms: [
+      {
+        kind: 'spline',
+        name: 'base',
+        x: 'duration',
+        basis: 'natural_cubic',
+        knots: { kind: 'fixed', values: [1, 5, 10] },
+        penalties: [{ kind: 'curvature', weight: 'lambda' }],
+      },
+      {
+        kind: 'categorical',
+        name: 'currency',
+        column: 'currency',
+        unseen: 'zero',
+        penalties: [{ kind: 'ridge', weight: 'ridge' }],
+      },
+    ],
+    loss: { kind: 'huber', multiple: 1.345, floor: 0.5, burn_in: 3 },
+    search: { kind: 'fixed', values: { lambda: { scalar: 1 }, ridge: { scalar: 0.5 } } },
+    control: { tolerance: 1e-8, max_iterations: 200, min_pivot: 1e-10 },
+  });
+  const fittedCurve = curve_fit.fit(curveSpec, {
+    row_count: 6,
+    columns: [
+      { name: 'rating', data: { type: 'string', values: duration.map(() => 'A') } },
+      { name: 'duration', data: { type: 'float64', values: duration } },
+      { name: 'currency', data: { type: 'string', values: currency } },
+      {
+        name: 'spread',
+        data: {
+          type: 'float64',
+          values: duration.map((x, i) => 50 + 2 * x + (currency[i] === 'EUR' ? 4 : -4)),
+        },
+      },
+      { name: 'weight', data: { type: 'float64', values: duration.map(() => 1) } },
+    ],
+  });
+  const publishedCurve = fittedCurve.publish('2026-06-30');
+  try {
+    const diagnostics = fittedCurve.getDiagnostics();
+    assert.deepEqual(
+      diagnostics.cohorts.map((cohort) => cohort.outcome.status),
+      ['converged', 'no_data']
+    );
+    declarations.push(['curve_spec', 'types.curve_fit.ModelSpec', curveSpec]);
+    declarations.push(['curve_diagnostics', 'types.curve_fit.Diagnostics', diagnostics]);
+    declarations.push([
+      'published_curve',
+      'types.curve_fit.PublishedCurve',
+      JSON.parse(publishedCurve.toJson()),
+    ]);
+    declarations.push([
+      'published_cohorts',
+      'types.curve_fit.PublishedCohort[]',
+      publishedCurve.cohorts,
+    ]);
+    declarations.push(['published_spec', 'types.curve_fit.ModelSpec', publishedCurve.spec]);
+    declarations.push([
+      'curve_query',
+      'types.curve_fit.CurveQuery',
+      { cohort: 'A', x: 4, levels: { currency: 'EUR' } },
+    ]);
+    declarations.push(['curve_rows', 'fq.TableEnvelope', publishedCurve.getCurveRows()]);
+    declarations.push(['effect_rows', 'fq.TableEnvelope', publishedCurve.getEffectRows()]);
+  } finally {
+    publishedCurve.free();
+    fittedCurve.free();
   }
 
   // features

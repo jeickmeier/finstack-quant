@@ -1413,15 +1413,18 @@
     "vol_surface_id"
   ],
   "Cohort": ["mode"],
+  "CohortCurve": ["effects", "nodes", "x_max", "x_min"],
   "CohortSummary": [
     "cohort",
     "degrees_of_freedom",
     "effective_sample_size",
     "iterations",
+    "min_curve_value",
     "min_pivot",
     "observations",
     "outcome",
     "scale",
+    "tabulation_error",
     "threshold",
     "weight_sum"
   ],
@@ -2148,6 +2151,8 @@
   "CurveAdjustmentSegment": ["slope", "start", "value"],
   "CurveKind": [],
   "CurvePctParams": ["curve", "max", "min", "start"],
+  "CurvePoint": ["value", "x"],
+  "CurveQuery": ["cohort", "levels", "x"],
   "CurveState": ["id", "type"],
   "CurveType": [],
   "DashMeaning": [],
@@ -2447,6 +2452,7 @@
   "EclScenario": ["id", "lgd_override", "pd_schedule", "weight"],
   "EclScenarioMeasurement": ["status"],
   "EclScenarioOutcome": ["id", "lgd_override", "measurement", "weight"],
+  "Effect": ["level", "term", "value"],
   "EligibilityRule": [
     "exclude_defaulted",
     "exclude_non_performing",
@@ -5435,6 +5441,9 @@
   "ProtectionLegSpec": ["credit_curve_id", "recovery_rate", "settlement_delay"],
   "ProtectionStartConvention": [],
   "ProtectionWindow": [],
+  "PublishedCohort": ["curve", "summary"],
+  "PublishedCurve": ["as_of", "cohorts", "schema", "spec"],
+  "PublishedCurveSchema": [],
   "PutExercisePolicy": ["policy"],
   "QualitativeFlags": [
     "adverse_conditions",

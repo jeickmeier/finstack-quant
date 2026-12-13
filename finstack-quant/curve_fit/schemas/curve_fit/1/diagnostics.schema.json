@@ -27,6 +27,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "min_curve_value": {
+          "description": "Smallest value of the served base curve over the check grid, in the\nresponse's own units. The grid cuts every interval between two\nneighboring nodes of the tabulated curve into eight equal steps. A\nnegative value flags a curve that goes below zero. Present only for\na converged cohort.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "min_pivot": {
           "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nAbsent for a cohort that was not solved.",
           "format": "double",
@@ -47,6 +55,14 @@
         },
         "scale": {
           "description": "Residual scale the Huber threshold was last set from, on the fitting\nscale: 1.4826 times the weighted median absolute deviation. Absent\nunder squared loss and for a cohort whose first solve was rejected.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tabulation_error": {
+          "description": "Largest absolute difference over the same check grid between the\nserved base curve, interpolated through the published nodes, and the\nfitted one, in the response's own units. For the natural cubic basis\nthe tabulation is exact, so this is rounding error. Present only for\na converged cohort.",
           "format": "double",
           "type": [
             "number",
@@ -171,12 +187,14 @@
           "degrees_of_freedom": 5.2,
           "effective_sample_size": 96.4,
           "iterations": 9,
+          "min_curve_value": 41.5,
           "min_pivot": 0.31,
           "observations": 148,
           "outcome": {
             "status": "converged"
           },
           "scale": 11.8,
+          "tabulation_error": 1.4e-14,
           "threshold": 15.871,
           "weight_sum": 3250.5
         },
@@ -185,6 +203,7 @@
           "degrees_of_freedom": null,
           "effective_sample_size": 3.0,
           "iterations": 0,
+          "min_curve_value": null,
           "min_pivot": null,
           "observations": 3,
           "outcome": {
@@ -192,6 +211,7 @@
             "status": "unidentified"
           },
           "scale": null,
+          "tabulation_error": null,
           "threshold": null,
           "weight_sum": 3.0
         },
@@ -200,12 +220,14 @@
           "degrees_of_freedom": null,
           "effective_sample_size": 0.0,
           "iterations": 0,
+          "min_curve_value": null,
           "min_pivot": null,
           "observations": 0,
           "outcome": {
             "status": "no_data"
           },
           "scale": null,
+          "tabulation_error": null,
           "threshold": null,
           "weight_sum": 0.0
         }

@@ -1,7 +1,9 @@
 //! `fit`, the fitted model and its diagnostics.
 
+use super::publish::PyPublishedCurve;
 use super::spec::PyModelSpec;
 use crate::bindings::dataframe_utils::table_envelope_from_columns;
+use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{serde_getters, serde_repr, wire_methods};
 use crate::errors::core_to_py;
 use finstack_quant_curve_fit::{Diagnostics, FittedModel, Outcome};
@@ -68,6 +70,14 @@ impl PyFittedModel {
         PyDiagnostics {
             inner: self.inner.get_diagnostics().clone(),
         }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "FittedModel.publish")]
+    #[pyo3(text_signature = "($self, as_of)")]
+    fn publish(&self, as_of: &Bound<'_, PyAny>) -> PyResult<PyPublishedCurve> {
+        Ok(PyPublishedCurve::from_inner(
+            self.inner.publish(py_to_date(as_of)?),
+        ))
     }
 
     fn __repr__(&self) -> String {
