@@ -65,6 +65,7 @@ CRATES_BY_DOMAIN = {
     "cashflows": ("cashflows", "core"),
     "core": ("core", "arrow-interchange"),
     "covenants": ("covenants",),
+    "curve_fit": ("curve_fit",),
     "features": ("features",),
     "margin": ("margin",),
     "models": ("models", "factor", "core"),

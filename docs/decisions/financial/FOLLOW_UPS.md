@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **647 review items across 31 source scopes with open items**
+This backlog consolidates **648 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,7 +24,7 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (2): a financial convention, supported domain, approximation,
+- **Decision** (3): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
@@ -78,6 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
+| [Curve fit](#curve-fit) | 1 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1487,6 +1488,12 @@ product consequences remain in their product scope.
 - **Evidence — SVD cutoff and residual suppression lack independent threshold qualification.** Current hand fits, scaled-exposure invariance, duplicate-column rejection and exact-line zeros are useful but do not characterize near-collinear designs, multiple exposure scales or tiny economically real residuals around the suppression threshold. Produce independent fit/reference evidence with matrix conditioning, rank expectations, threshold sweeps and explicit tolerances; check standardized neutrality after suppression rather than assuming exact orthogonality survives. For rolling fits, include missing current rows, intercept-only/no-exposure variants, exactly determined windows, and rank transitions against independent fits. Records: [FEATURES-020](features/20-scaled-svd-neutralization.md), [FEATURES-021](features/21-rolling-regression-residuals.md); evidence: `audit_regressions.rs::{ols_residuals_are_invariant_to_exposure_units,standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff,rolling_regression_requires_the_configured_complete_row_count}`.
 
 - **Evidence — One pinned EWMA vector is not broad cross-target qualification.** `libm::hypot` reduces platform-specific behavior, and the regression pins five volatility values to bits documented as captured from WASM. Reading the fixture does not establish a current two-target run, build provenance or identity across spans, extreme observations and missing histories; other transforms also use exp/log/normal quantiles/SVD. Qualify the claimed supported conditions with native/WASM build/runtime provenance and justified tolerances under the accepted reproducibility tiers. Record: [FEATURES-013](features/13-ewma-mean-volatility-and-scores.md); evidence: `audit_regressions.rs::ewma_vol_is_bit_identical_across_build_targets`, [INVARIANTS.md](../../../INVARIANTS.md) section 2.1. No cross-target execution was performed.
+
+## Curve fit
+
+[Scope inventory](curve-fit/README.md).
+
+- **Decision — Confirm the toolkit's open choices.** The crate is built on the proposals of the [toolkit specification](../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md): closed serde enums for terms, losses and penalties, dense serial solves, per-cohort fit outcomes that are data and not errors, a strict loader that returns the value alone, and the reference sources for the numerical fixtures. None is confirmed by the owner. Each record in the scope names the proposal it rests on; confirming or changing a proposal reopens the records that cite it.
 
 ## Arrow interchange
 

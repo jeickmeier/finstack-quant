@@ -1,6 +1,6 @@
 # Python binding tree
 
-The PyO3 layer, ~87k lines across 14 domain directories plus a handful of shared
+The PyO3 layer, ~87k lines across 15 domain directories plus a handful of shared
 helpers. Every file here converts arguments, calls a workspace crate, and converts
 the result back. Nothing computes: no pricing, no aggregation, no currency
 arithmetic, no defaulting of financial parameters. When a Python caller gets a
@@ -23,13 +23,14 @@ for this crate.
 
 | Path | Visibility | Role |
 |------|-----------|------|
-| `mod.rs` | private (`mod bindings;` in `../lib.rs`) | Declares every submodule; `register_root` sets `__package__`, `__version__` (from `CARGO_PKG_VERSION`), calls the 14 domain `register` functions plus `schema::register` in a fixed order, and sets the root `__all__` |
+| `mod.rs` | private (`mod bindings;` in `../lib.rs`) | Declares every submodule; `register_root` sets `__package__`, `__version__` (from `CARGO_PKG_VERSION`), calls the 15 domain `register` functions plus `schema::register` in a fixed order, and sets the root `__all__` |
 | `analytics/` | `pub` | `Performance`, the scalar `sharpe` / `sortino` / `volatility` / `max_drawdown`, and `constrained_least_squares` — `performance.rs`, `regression.rs`, `types.rs` |
 | `attribution/` | `pub` | `entry.rs` (spec pipeline), `pnl_attribution.rs`, `return_contribution.rs`, `schema.rs` |
 | `cashflows/` | `pub` | `builder/` (`orchestrator.rs`, `schedule.rs`, `specs.rs`), `accrual.rs`, `aggregation.rs`, `primitives.rs`, `schema.rs` |
 | `core/` | `pub` | Most files (45), though `valuations/` is larger by line count: `dates/`, `market_data/` (with `curves/`), `math/`, `credit/`, plus `config.rs`, `currency.rs`, `money.rs`, `types.rs`, `rating_scales.rs`, `table.rs`, `schema.rs` |
 | `calibration/` | `pub` | Calibration envelopes, diagnostics, schema registry, and explicit model-calibration helpers |
 | `covenants/` | `pub` | `report.rs` (`PyCovenantReport`) plus JSON spec/report validators in `mod.rs` |
+| `curve_fit/` | `pub` | `spec.rs` (`PyModelSpec`: the checked constructor and the strict JSON loader) |
 | `features/` | `pub` | Single file; all transforms are free functions on `mod.rs` |
 | `margin/` | `pub` | `calculators.rs`, `im.rs`, `regulatory.rs`, `xva.rs`, `metrics.rs`, `types.rs`, `sensitivity_frame.rs`, `schema.rs` |
 | `models/` | `pub` | Analytical, Fourier, SABR, credit, correlation, and factor bindings plus `monte_carlo/` (`engine.rs`, `pricers.rs`, `greeks.rs`, `analytical.rs`, `results.rs`, `time_grid.rs`) |
@@ -38,7 +39,7 @@ for this crate.
 | `statements/` | `pub` | `builder.rs`, `evaluator.rs`, `types.rs`, `capital_structure.rs`, `checks.rs`, `adjustments.rs`, `monte_carlo.rs`, `dsl.rs`, `schema.rs` |
 | `statements_analytics/` | `pub` | `analysis.rs`, `typed.rs`, `covenants.rs`, `corkscrew.rs`, `ecl.rs`, `scorecards.rs`, `comps.rs`, and the `templates_*.rs` family |
 | `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
-| `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all fourteen per-domain registries and labels each row with its owning domain |
+| `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all fifteen per-domain registries and labels each row with its owning domain |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
 | `module_utils.rs` | `pub(crate)` | Submodule registration (`ROOT_PACKAGE`, `new_submodule`, `attach_submodule`) |
 | `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records` (list / dict / DataFrame records), `parse_label` / `label` / `tag`, exact-Decimal / rate / basis-point / scale / dated-flow coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` / `&PyX` and needs no helper |

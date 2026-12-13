@@ -21,6 +21,8 @@ mod wasm_core_market_data;
 mod wasm_core_primitives;
 #[path = "wasm_credit_factor_hierarchy.rs"]
 mod wasm_credit_factor_hierarchy;
+#[path = "wasm_curve_fit.rs"]
+mod wasm_curve_fit;
 #[path = "wasm_features.rs"]
 mod wasm_features;
 #[path = "wasm_fixed_income.rs"]

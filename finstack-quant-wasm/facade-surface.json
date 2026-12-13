@@ -1918,6 +1918,13 @@
   "covenants.thresholdScheduleThresholdFor": {
     "kind": "function"
   },
+  "curve_fit": {
+    "kind": "namespace",
+    "keys": ["modelSpecNew"]
+  },
+  "curve_fit.modelSpecNew": {
+    "kind": "function"
+  },
   "features": {
     "kind": "namespace",
     "keys": [

@@ -12,6 +12,7 @@ pub mod calibration;
 pub mod cashflows;
 pub mod core;
 pub mod covenants;
+pub mod curve_fit;
 pub(crate) mod dataframe_utils;
 pub(crate) mod date_utils;
 pub(crate) mod extract;
@@ -47,6 +48,7 @@ pub fn register_root(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     calibration::register(py, m)?;
     cashflows::register(py, m)?;
     covenants::register(py, m)?;
+    curve_fit::register(py, m)?;
     features::register(py, m)?;
     models::register(py, m)?;
     margin::register(py, m)?;
@@ -66,6 +68,7 @@ pub fn register_root(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
             "calibration",
             "cashflows",
             "covenants",
+            "curve_fit",
             "features",
             "models",
             "margin",

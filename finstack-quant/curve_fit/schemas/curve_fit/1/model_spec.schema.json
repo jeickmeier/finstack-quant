@@ -1,0 +1,587 @@
+{
+  "$defs": {
+    "Basis": {
+      "const": "natural_cubic",
+      "description": "Basis of a spline term.",
+      "type": "string"
+    },
+    "Cohort": {
+      "description": "How rows are grouped into cohorts.\n\nEvery cohort is fitted on its own. Results, diagnostics and published\nrows follow the declared order.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One fit per declared level of a string column.",
+          "properties": {
+            "column": {
+              "description": "Name of the string column holding each row's cohort.",
+              "type": "string"
+            },
+            "levels": {
+              "description": "Declared cohorts in output order: nonempty, unique, each nonempty.\nA value in the data that is not declared is an error.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "column",
+            "levels"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One fit over every row.",
+          "properties": {
+            "label": {
+              "description": "Name the single cohort takes in every output; nonempty.",
+              "type": "string"
+            },
+            "mode": {
+              "const": "pooled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "label"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Hyperparameter": {
+      "description": "Value of one hyperparameter: finite and not negative. Zero switches the\npenalty off.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One value for every cohort.",
+          "properties": {
+            "scalar": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "scalar"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One value per cohort; the keys must be exactly the declared cohorts.",
+          "properties": {
+            "per_cohort": {
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "per_cohort"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Knots": {
+      "additionalProperties": false,
+      "description": "Where a spline's knots come from.",
+      "properties": {
+        "kind": {
+          "const": "fixed",
+          "type": "string"
+        },
+        "values": {
+          "description": "Knot positions in the units of the spline's `x` column: finite,\nstrictly increasing, at least three.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Loss": {
+      "description": "Loss applied to residuals on the fitting scale.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Squared residuals: one weighted penalized least-squares solve.",
+          "properties": {
+            "kind": {
+              "const": "squared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Huber loss with a threshold set from the cohort's residual scale,\n`max(floor, multiple * scale)`, by iteratively reweighted least\nsquares.",
+          "properties": {
+            "burn_in": {
+              "description": "Number of reweighted solves after which the scale is frozen. Zero\ntakes the scale from the squared-loss residuals and never updates\nit. Must be below `control.max_iterations`. The fit depends on\nit, so it is part of the model.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "floor": {
+              "description": "Smallest threshold, on the fitting scale; finite and positive.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "huber",
+              "type": "string"
+            },
+            "multiple": {
+              "description": "Threshold as a multiple of the residual scale; finite and\npositive.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "multiple",
+            "floor",
+            "burn_in"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModelSpecSchema": {
+      "const": "finstack_quant.curve_fit_spec/1",
+      "description": "Exact schema marker of a persisted [`ModelSpec`].",
+      "type": "string"
+    },
+    "Penalty": {
+      "description": "A quadratic penalty on one term's coefficients.\n\nA penalty weight is not scale-free: the data term scales with the\nobservation weights, and the curvature penalty integrates over `x`, so a\nweight chosen for one weight scheme and one unit of `x` is wrong for\nanother.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The exact integral of the squared second derivative of a spline.",
+          "properties": {
+            "kind": {
+              "const": "curvature",
+              "type": "string"
+            },
+            "weight": {
+              "description": "Key of the hyperparameter in `search` that weights this penalty.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "weight"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The sum of squared level effects of a categorical, over every level.",
+          "properties": {
+            "kind": {
+              "const": "ridge",
+              "type": "string"
+            },
+            "weight": {
+              "description": "Key of the hyperparameter in `search` that weights this penalty.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "weight"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ResponseSpec": {
+      "additionalProperties": false,
+      "description": "The response column and the scale it is fitted on.",
+      "properties": {
+        "column": {
+          "description": "Name of the numeric column holding the response.",
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform",
+          "description": "Transform from the published scale to the fitting scale."
+        },
+        "unit": {
+          "description": "Caller-declared unit label, carried to the outputs unchanged. The\ntoolkit never converts units.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "transform",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "Search": {
+      "additionalProperties": false,
+      "description": "Where hyperparameters take their values.",
+      "properties": {
+        "kind": {
+          "const": "fixed",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Hyperparameter"
+          },
+          "description": "Value of each hyperparameter, by the key penalties name. Every\nkey a penalty names must be present, and no other.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "values"
+      ],
+      "type": "object"
+    },
+    "SolveControl": {
+      "additionalProperties": false,
+      "description": "Numerical controls of a fit. None has a default.",
+      "properties": {
+        "max_iterations": {
+          "description": "Largest number of reweighted solves; at least one.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_pivot": {
+          "description": "Smallest Cholesky pivot accepted for the penalized matrix after it is\nscaled to a unit diagonal. A cohort below it is reported as\nunidentified. Strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "Convergence tolerance of the reweighting loop: the largest absolute\ncoefficient change relative to the largest absolute coefficient.\nStrictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tolerance",
+        "max_iterations",
+        "min_pivot"
+      ],
+      "type": "object"
+    },
+    "Term": {
+      "description": "One additive component of the prediction.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A smooth curve in one numeric column. Its coefficients are the\ncurve's values at the knots, and it carries the cohort's level.",
+          "properties": {
+            "basis": {
+              "$ref": "#/$defs/Basis",
+              "description": "The spline basis."
+            },
+            "kind": {
+              "const": "spline",
+              "type": "string"
+            },
+            "knots": {
+              "$ref": "#/$defs/Knots",
+              "description": "Where the knots come from."
+            },
+            "name": {
+              "description": "Term name, unique within the spec.",
+              "type": "string"
+            },
+            "penalties": {
+              "description": "Penalties on this term; only `curvature` applies to a spline.",
+              "items": {
+                "$ref": "#/$defs/Penalty"
+              },
+              "type": "array"
+            },
+            "x": {
+              "description": "Name of the numeric column the curve is a function of.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "x",
+            "basis",
+            "knots",
+            "penalties"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A level effect per value of a string column, centered so the\nweighted effects of a cohort's training rows sum to zero.",
+          "properties": {
+            "column": {
+              "description": "Name of the string column holding each row's level.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "categorical",
+              "type": "string"
+            },
+            "name": {
+              "description": "Term name, unique within the spec.",
+              "type": "string"
+            },
+            "penalties": {
+              "description": "Penalties on this term; only `ridge` applies to a categorical.",
+              "items": {
+                "$ref": "#/$defs/Penalty"
+              },
+              "type": "array"
+            },
+            "unseen": {
+              "$ref": "#/$defs/Unseen",
+              "description": "What a level absent from a cohort's training rows means at\nprediction and serving."
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "column",
+            "unseen",
+            "penalties"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Transform": {
+      "const": "identity",
+      "description": "Transform of the response from the published scale to the fitting scale.",
+      "type": "string"
+    },
+    "Unseen": {
+      "description": "What a categorical level absent from a cohort's training rows means.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "Predicting or serving the level is an error.",
+          "type": "string"
+        },
+        {
+          "const": "zero",
+          "description": "The level has an effect of zero: the cohort's average mix.",
+          "type": "string"
+        }
+      ]
+    },
+    "Weights": {
+      "description": "How the weight column becomes observation weights.\n\nEither scheme is applied per cohort.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The column as given, with no rescaling.",
+          "properties": {
+            "column": {
+              "description": "Name of the numeric column of strictly positive weights.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "raw",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "column"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The column rescaled, per cohort, to sum to the cohort's Kish\neffective sample size `(sum w)^2 / sum w^2`.",
+          "properties": {
+            "column": {
+              "description": "Name of the numeric column of strictly positive weights.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "effective_sample_size",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "column"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Declarative specification of a penalized additive curve fit.",
+  "examples": [
+    {
+      "cohort": {
+        "column": "rating",
+        "levels": [
+          "AAA",
+          "AA",
+          "A",
+          "BBB",
+          "BB",
+          "B"
+        ],
+        "mode": "independent"
+      },
+      "control": {
+        "max_iterations": 100,
+        "min_pivot": 1e-10,
+        "tolerance": 1e-8
+      },
+      "loss": {
+        "burn_in": 5,
+        "floor": 2.0,
+        "kind": "huber",
+        "multiple": 1.345
+      },
+      "response": {
+        "column": "spread",
+        "transform": "identity",
+        "unit": "bp"
+      },
+      "schema": "finstack_quant.curve_fit_spec/1",
+      "search": {
+        "kind": "fixed",
+        "values": {
+          "lambda_a": {
+            "scalar": 5.0
+          },
+          "lambda_s": {
+            "per_cohort": {
+              "A": 5.0,
+              "AA": 10.0,
+              "AAA": 10.0,
+              "B": 2.0,
+              "BB": 2.0,
+              "BBB": 5.0
+            }
+          }
+        }
+      },
+      "terms": [
+        {
+          "basis": "natural_cubic",
+          "kind": "spline",
+          "knots": {
+            "kind": "fixed",
+            "values": [
+              1.0,
+              2.0,
+              3.0,
+              5.0,
+              7.0,
+              10.0,
+              15.0,
+              20.0
+            ]
+          },
+          "name": "base",
+          "penalties": [
+            {
+              "kind": "curvature",
+              "weight": "lambda_s"
+            }
+          ],
+          "x": "duration"
+        },
+        {
+          "column": "currency",
+          "kind": "categorical",
+          "name": "currency",
+          "penalties": [
+            {
+              "kind": "ridge",
+              "weight": "lambda_a"
+            }
+          ],
+          "unseen": "error"
+        }
+      ],
+      "weights": {
+        "column": "weight",
+        "kind": "effective_sample_size"
+      }
+    }
+  ],
+  "properties": {
+    "cohort": {
+      "$ref": "#/$defs/Cohort",
+      "description": "How rows are grouped into cohorts, and the order results follow."
+    },
+    "control": {
+      "$ref": "#/$defs/SolveControl",
+      "description": "Tolerance, iteration budget and identifiability threshold."
+    },
+    "loss": {
+      "$ref": "#/$defs/Loss",
+      "description": "The loss applied to residuals on the fitting scale."
+    },
+    "response": {
+      "$ref": "#/$defs/ResponseSpec",
+      "description": "The response column, its transform and its unit label."
+    },
+    "schema": {
+      "$ref": "#/$defs/ModelSpecSchema",
+      "description": "Contract marker; always `\"finstack_quant.curve_fit_spec/1\"`."
+    },
+    "search": {
+      "$ref": "#/$defs/Search",
+      "description": "Where every hyperparameter a penalty names takes its value."
+    },
+    "terms": {
+      "description": "Additive terms. Exactly one is a spline, which carries the level.",
+      "items": {
+        "$ref": "#/$defs/Term"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "$ref": "#/$defs/Weights",
+      "description": "How the weight column becomes observation weights."
+    }
+  },
+  "required": [
+    "schema",
+    "cohort",
+    "response",
+    "weights",
+    "terms",
+    "loss",
+    "search",
+    "control"
+  ],
+  "title": "ModelSpec",
+  "type": "object"
+}

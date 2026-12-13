@@ -7,7 +7,7 @@ translate types, map errors, and hand results back as typed Python objects.
 
 ## Where this sits
 
-The crate depends on all 14 domain crates plus the umbrella crate
+The crate depends on all 15 domain crates plus the umbrella crate
 `finstack-quant` (for `finstack_quant::schema`) and the supporting crate
 `finstack-quant-arrow` (for `core.table`). Nothing in the Rust workspace
 depends on the bindings. Build artifacts land as a single compiled extension
@@ -33,6 +33,7 @@ import or `__version__` access loads the extension and registers its domains.
 | `finstack_quant.cashflows` | `finstack-quant-cashflows` |
 | `finstack_quant.core` | `finstack-quant-core` |
 | `finstack_quant.covenants` | `finstack-quant-covenants` |
+| `finstack_quant.curve_fit` | `finstack-quant-curve_fit` |
 | `finstack_quant.features` | `finstack-quant-features` |
 | `finstack_quant.margin` | `finstack-quant-margin` |
 | `finstack_quant.models` (including `.factor`) | `finstack-quant-models`, `finstack-quant-factor` |

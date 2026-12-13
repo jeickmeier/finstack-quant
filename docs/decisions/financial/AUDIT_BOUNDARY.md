@@ -2,8 +2,8 @@
 
 The [algorithm catalogue](README.md) covers core, cashflows,
 models, valuations, calibration, analytics, statements, statements-analytics,
-scenarios, portfolio, margin, factor, attribution, covenants, features and
-Arrow interchange. The former deferred domains now have detailed records,
+scenarios, portfolio, margin, factor, attribution, covenants, features, curve
+fitting and Arrow interchange. The former deferred domains now have detailed records,
 source inventories and follow-ups.
 
 ## Source boundary

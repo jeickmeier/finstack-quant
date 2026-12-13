@@ -664,6 +664,7 @@ dependencies = [
  "finstack-quant-cashflows",
  "finstack-quant-core",
  "finstack-quant-covenants",
+ "finstack-quant-curve_fit",
  "finstack-quant-factor",
  "finstack-quant-features",
  "finstack-quant-margin",
@@ -824,6 +825,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "finstack-quant-curve_fit"
+version = "0.11.0"
+dependencies = [
+ "finstack-quant-core",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "finstack-quant-factor"
 version = "0.11.0"
 dependencies = [
@@ -947,6 +958,7 @@ dependencies = [
  "finstack-quant-cashflows",
  "finstack-quant-core",
  "finstack-quant-covenants",
+ "finstack-quant-curve_fit",
  "finstack-quant-factor",
  "finstack-quant-features",
  "finstack-quant-margin",
@@ -1301,6 +1313,7 @@ dependencies = [
  "finstack-quant-cashflows",
  "finstack-quant-core",
  "finstack-quant-covenants",
+ "finstack-quant-curve_fit",
  "finstack-quant-factor",
  "finstack-quant-features",
  "finstack-quant-margin",

@@ -35,7 +35,7 @@ use std::sync::OnceLock;
 /// The label is what makes a merged index navigable: two crates may both
 /// publish a `schema.json` basename, and the domain is how a caller tells them
 /// apart without parsing paths.
-fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 14] {
+fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 15] {
     [
         ("analytics", finstack_quant_analytics::schema::ARTIFACTS),
         ("core", finstack_quant_core::schema::ARTIFACTS),
@@ -46,6 +46,7 @@ fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 14] {
         ),
         ("cashflows", finstack_quant_cashflows::schema::ARTIFACTS),
         ("covenants", finstack_quant_covenants::schema::ARTIFACTS),
+        ("curve_fit", finstack_quant_curve_fit::schema::ARTIFACTS),
         ("factor_model", finstack_quant_factor::schema::ARTIFACTS),
         ("features", finstack_quant_features::schema::ARTIFACTS),
         ("margin", finstack_quant_margin::schema::ARTIFACTS),
@@ -145,7 +146,7 @@ pub fn domains() -> Vec<&'static str> {
 }
 
 /// Process-wide lazy cache of rendered schemas, compiled `$ref` resources, and
-/// trimmed per-`$id` validators across all fourteen domains.
+/// trimmed per-`$id` validators across all fifteen domains.
 fn validator_cache() -> &'static ValidatorCache {
     static CACHE: OnceLock<ValidatorCache> = OnceLock::new();
     CACHE.get_or_init(|| ValidatorCache::new(artifacts()))
@@ -181,7 +182,7 @@ pub fn find(selector: &str) -> Result<&'static SchemaArtifact> {
     finstack_quant_core::schema::find_schema_artifact(artifacts(), selector)
 }
 
-/// List every schema the workspace publishes, across all fourteen domains.
+/// List every schema the workspace publishes, across all fifteen domains.
 ///
 /// One call replaces per-crate `index()` calls, which is what a service
 /// wrapping this library needs in order to advertise its contracts without
@@ -474,7 +475,7 @@ mod tests {
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn index_covers_all_fourteen_domains() {
+    fn index_covers_all_fifteen_domains() {
         let index = index().expect("index");
         let rows = index["artifacts"].as_array().expect("rows");
         let domains: std::collections::BTreeSet<&str> = rows
@@ -491,6 +492,7 @@ mod tests {
                 "cashflows",
                 "core",
                 "covenants",
+                "curve_fit",
                 "factor_model",
                 "features",
                 "margin",
@@ -516,6 +518,7 @@ mod tests {
                 "cashflows",
                 "core",
                 "covenants",
+                "curve_fit",
                 "factor_model",
                 "features",
                 "margin",

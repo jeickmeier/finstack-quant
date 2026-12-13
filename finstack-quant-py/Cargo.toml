@@ -34,6 +34,7 @@ finstack-quant-valuations = { path = "../finstack-quant/valuations", version = "
 finstack-quant-calibration = { path = "../finstack-quant/calibration", version = "0.11.0-dev.202610210600" }
 finstack_quant = { package = "finstack-quant", path = "../finstack-quant", version = "0.11.0-dev.202610210600" }
 finstack-quant-features = { path = "../finstack-quant/features", version = "0.11.0-dev.202610210600" }
+finstack-quant-curve_fit = { path = "../finstack-quant/curve_fit", version = "0.11.0-dev.202610210600" }
 finstack-quant-statements = { path = "../finstack-quant/statements", version = "0.11.0-dev.202610210600" }
 finstack-quant-statements-analytics = { path = "../finstack-quant/statements-analytics", version = "0.11.0-dev.202610210600" }
 finstack-quant-scenarios = { path = "../finstack-quant/scenarios", version = "0.11.0-dev.202610210600" }

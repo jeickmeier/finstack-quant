@@ -427,6 +427,7 @@
     "series"
   ],
   "BaseVolatility": ["amplitudes", "interpolation"],
+  "Basis": [],
   "BasisSwap": [
     "allow_calendar_fallback",
     "allow_same_curve",
@@ -1411,6 +1412,7 @@
     "start_date",
     "vol_surface_id"
   ],
+  "Cohort": ["mode"],
   "CollateralAssetClass": [],
   "CollateralEligibility": [
     "asset_class",
@@ -3629,6 +3631,7 @@
   ],
   "HullWhiteVolatilityMode": [],
   "HurstExponent": ["h"],
+  "Hyperparameter": [],
   "Id": [],
   "ImCollateralResult": [
     "current_collateral",
@@ -3929,6 +3932,7 @@
   "ItemStatus": [],
   "IvControls": ["max_iterations", "max_vol", "price_abs_tol", "price_rel_tol", "vol_tol"],
   "JsonInput": [],
+  "Knots": ["kind", "values"],
   "KyleLambdaModel": ["lambda"],
   "LatentFactorKindClass": ["prototype"],
   "LatentFactorSpec": ["type"],
@@ -4172,6 +4176,7 @@
   ],
   "LookbackSample": ["holding_end", "holding_start", "n_obs"],
   "LookbackType": [],
+  "Loss": ["kind"],
   "LossAllocationPolicy": [],
   "LossRecognition": [],
   "LrmGreeks": ["delta", "price", "vega"],
@@ -4527,6 +4532,8 @@
   "ModelEdit": ["edit"],
   "ModelKey": [],
   "ModelParamsSnapshot": [],
+  "ModelSpec": ["cohort", "control", "loss", "response", "schema", "search", "terms", "weights"],
+  "ModelSpecSchema": [],
   "ModificationSpec": ["rate_reduction_bp", "share_of_delinquent", "term_extension_months"],
   "Money": ["amount", "currency"],
   "MoneyEstimate": [
@@ -4897,6 +4904,7 @@
   ],
   "PeerSet": ["peers", "period_basis", "subject"],
   "PeerStats": ["count", "iqr", "max", "mean", "median", "min", "q1", "q3", "std_dev"],
+  "Penalty": ["kind", "weight"],
   "PenaltyStep": ["pct", "through"],
   "PerPositionMetric": [],
   "PercentageMaterializedPositionWire": [
@@ -5813,6 +5821,7 @@
   "ResidualWeightingScheme": [],
   "ResolutionMode": [],
   "ResolvedCompositeLeg": ["instrument_id", "quantity"],
+  "ResponseSpec": ["column", "transform", "unit"],
   "ResultCell": ["reason", "source", "status", "value"],
   "ResultsMeta": [
     "fx_policy_applied",
@@ -6137,6 +6146,7 @@
     "schedule",
     "target_dscr"
   ],
+  "Search": ["kind", "values"],
   "SeasonalMode": [],
   "SeasonalParams": ["growth", "historical", "max", "min", "mode", "season_length"],
   "SectorEffect": ["allocation", "interaction", "sector", "selection", "total"],
@@ -6281,6 +6291,7 @@
   "SnowballVariant": [],
   "SobolConstruction": [],
   "SobolProfile": ["construction", "points_per_replicate", "replicates", "seed"],
+  "SolveControl": ["max_iterations", "min_pivot", "tolerance"],
   "SolverConfig": ["max_iterations", "tolerance"],
   "SolverMethod": [],
   "SourceCell": [],
@@ -6611,6 +6622,7 @@
   "TenorBucketYears": ["BUCKET_3M"],
   "TenorMatchMode": [],
   "TenorUnit": [],
+  "Term": ["kind", "name", "penalties"],
   "TermLoan": [
     "amortization",
     "attributes",
@@ -6824,6 +6836,7 @@
   "TrancheSeniority": [],
   "TrancheSolveFieldUnits": ["breakeven_cdr", "discount_margin", "oas"],
   "TrancheStructure": ["tranches"],
+  "Transform": [],
   "TransitionMatrix": ["data", "horizon", "scale"],
   "TriggerConsequence": [],
   "TrsDividendSettlement": [],
@@ -6837,6 +6850,7 @@
   "UnmodelledReason": [],
   "UnmodelledRisk": ["position_id", "reason"],
   "UnresolvedTargetKind": [],
+  "Unseen": [],
   "UnshiftedHazardPolicy": [],
   "UpfrontFee": [],
   "UtilizationProcess": ["mean_reverting"],
@@ -7114,6 +7128,7 @@
   "WeightedImpairedEclResult": ["allowance", "exposure", "outcomes"],
   "WeightingMethod": ["kind"],
   "WeightingScheme": [],
+  "Weights": ["column", "kind"],
   "WhatIfResult": ["after", "before", "delta"],
   "WithFields": [],
   "WorkingCapitalNodes": ["ap_node", "ar_node", "change_in_nwc_node", "inventory_node", "nwc_node"],

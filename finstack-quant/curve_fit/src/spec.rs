@@ -1,0 +1,579 @@
+//! The declarative model specification and its strict loader.
+//!
+//! A [`ModelSpec`] is data: closed, tagged serde types with no unknown
+//! fields, ordered maps, and a typed `schema` marker. Equal specs serialize to
+//! equal bytes. [`ModelSpec::validate`] holds every rule that does not need
+//! the data, so an invalid spec is rejected before any table is read.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use finstack_quant_core::contract::{ContractDescriptor, ContractError, LoadLimits};
+use finstack_quant_core::{Error, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Persistence contract of a [`ModelSpec`].
+const MODEL_SPEC_CONTRACT: ContractDescriptor =
+    ContractDescriptor::new("finstack_quant.curve_fit_spec");
+
+/// Exact schema marker of a persisted [`ModelSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ModelSpecSchema {
+    /// The sole supported model-specification contract.
+    #[serde(rename = "finstack_quant.curve_fit_spec/1")]
+    CurveFitSpec,
+}
+
+/// A penalized additive curve model, stated as data.
+///
+/// One spec describes one fit path: how rows are grouped into cohorts, which
+/// column is the response, how observations are weighted, the additive terms
+/// with their penalties, the loss, the hyperparameter values, and the solve
+/// controls. Nothing in it is defaulted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelSpec {
+    /// Contract marker; always `"finstack_quant.curve_fit_spec/1"`.
+    pub schema: ModelSpecSchema,
+    /// How rows are grouped into cohorts, and the order results follow.
+    pub cohort: Cohort,
+    /// The response column, its transform and its unit label.
+    pub response: ResponseSpec,
+    /// How the weight column becomes observation weights.
+    pub weights: Weights,
+    /// Additive terms. Exactly one is a spline, which carries the level.
+    pub terms: Vec<Term>,
+    /// The loss applied to residuals on the fitting scale.
+    pub loss: Loss,
+    /// Where every hyperparameter a penalty names takes its value.
+    pub search: Search,
+    /// Tolerance, iteration budget and identifiability threshold.
+    pub control: SolveControl,
+}
+
+/// How rows are grouped into cohorts.
+///
+/// Every cohort is fitted on its own. Results, diagnostics and published
+/// rows follow the declared order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Cohort {
+    /// One fit per declared level of a string column.
+    Independent {
+        /// Name of the string column holding each row's cohort.
+        column: String,
+        /// Declared cohorts in output order: nonempty, unique, each nonempty.
+        /// A value in the data that is not declared is an error.
+        levels: Vec<String>,
+    },
+    /// One fit over every row.
+    Pooled {
+        /// Name the single cohort takes in every output; nonempty.
+        label: String,
+    },
+}
+
+/// The response column and the scale it is fitted on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResponseSpec {
+    /// Name of the numeric column holding the response.
+    pub column: String,
+    /// Transform from the published scale to the fitting scale.
+    pub transform: Transform,
+    /// Caller-declared unit label, carried to the outputs unchanged. The
+    /// toolkit never converts units.
+    pub unit: String,
+}
+
+/// Transform of the response from the published scale to the fitting scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Transform {
+    /// The response is fitted as given.
+    Identity,
+}
+
+/// How the weight column becomes observation weights.
+///
+/// Either scheme is applied per cohort.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Weights {
+    /// The column as given, with no rescaling.
+    Raw {
+        /// Name of the numeric column of strictly positive weights.
+        column: String,
+    },
+    /// The column rescaled, per cohort, to sum to the cohort's Kish
+    /// effective sample size `(sum w)^2 / sum w^2`.
+    EffectiveSampleSize {
+        /// Name of the numeric column of strictly positive weights.
+        column: String,
+    },
+}
+
+/// One additive component of the prediction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Term {
+    /// A smooth curve in one numeric column. Its coefficients are the
+    /// curve's values at the knots, and it carries the cohort's level.
+    Spline {
+        /// Term name, unique within the spec.
+        name: String,
+        /// Name of the numeric column the curve is a function of.
+        x: String,
+        /// The spline basis.
+        basis: Basis,
+        /// Where the knots come from.
+        knots: Knots,
+        /// Penalties on this term; only `curvature` applies to a spline.
+        penalties: Vec<Penalty>,
+    },
+    /// A level effect per value of a string column, centered so the
+    /// weighted effects of a cohort's training rows sum to zero.
+    Categorical {
+        /// Term name, unique within the spec.
+        name: String,
+        /// Name of the string column holding each row's level.
+        column: String,
+        /// What a level absent from a cohort's training rows means at
+        /// prediction and serving.
+        unseen: Unseen,
+        /// Penalties on this term; only `ridge` applies to a categorical.
+        penalties: Vec<Penalty>,
+    },
+}
+
+/// Basis of a spline term.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// Natural cubic spline in its knot-value (cardinal) form: linear
+    /// beyond the boundary knots, coefficients equal to the knot values.
+    NaturalCubic,
+}
+
+/// Where a spline's knots come from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Knots {
+    /// The knots as given, the same for every cohort.
+    Fixed {
+        /// Knot positions in the units of the spline's `x` column: finite,
+        /// strictly increasing, at least three.
+        values: Vec<f64>,
+    },
+}
+
+/// A quadratic penalty on one term's coefficients.
+///
+/// A penalty weight is not scale-free: the data term scales with the
+/// observation weights, and the curvature penalty integrates over `x`, so a
+/// weight chosen for one weight scheme and one unit of `x` is wrong for
+/// another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Penalty {
+    /// The exact integral of the squared second derivative of a spline.
+    Curvature {
+        /// Key of the hyperparameter in `search` that weights this penalty.
+        weight: String,
+    },
+    /// The sum of squared level effects of a categorical, over every level.
+    Ridge {
+        /// Key of the hyperparameter in `search` that weights this penalty.
+        weight: String,
+    },
+}
+
+/// What a categorical level absent from a cohort's training rows means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Unseen {
+    /// Predicting or serving the level is an error.
+    Error,
+    /// The level has an effect of zero: the cohort's average mix.
+    Zero,
+}
+
+/// Loss applied to residuals on the fitting scale.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Loss {
+    /// Squared residuals: one weighted penalized least-squares solve.
+    Squared {},
+    /// Huber loss with a threshold set from the cohort's residual scale,
+    /// `max(floor, multiple * scale)`, by iteratively reweighted least
+    /// squares.
+    Huber {
+        /// Threshold as a multiple of the residual scale; finite and
+        /// positive.
+        multiple: f64,
+        /// Smallest threshold, on the fitting scale; finite and positive.
+        floor: f64,
+        /// Number of reweighted solves after which the scale is frozen. Zero
+        /// takes the scale from the squared-loss residuals and never updates
+        /// it. Must be below `control.max_iterations`. The fit depends on
+        /// it, so it is part of the model.
+        burn_in: u32,
+    },
+}
+
+/// Where hyperparameters take their values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Search {
+    /// Every hyperparameter is given.
+    Fixed {
+        /// Value of each hyperparameter, by the key penalties name. Every
+        /// key a penalty names must be present, and no other.
+        values: BTreeMap<String, Hyperparameter>,
+    },
+}
+
+/// Value of one hyperparameter: finite and not negative. Zero switches the
+/// penalty off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Hyperparameter {
+    /// One value for every cohort.
+    Scalar(f64),
+    /// One value per cohort; the keys must be exactly the declared cohorts.
+    PerCohort(BTreeMap<String, f64>),
+}
+
+/// Numerical controls of a fit. None has a default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SolveControl {
+    /// Convergence tolerance of the reweighting loop: the largest absolute
+    /// coefficient change relative to the largest absolute coefficient.
+    /// Strictly between zero and one.
+    pub tolerance: f64,
+    /// Largest number of reweighted solves; at least one.
+    pub max_iterations: u32,
+    /// Smallest Cholesky pivot accepted for the penalized matrix after it is
+    /// scaled to a unit diagonal. A cohort below it is reported as
+    /// unidentified. Strictly between zero and one.
+    pub min_pivot: f64,
+}
+
+impl ModelSpec {
+    /// Load a persisted spec, rejecting anything the contract does not allow.
+    ///
+    /// The bytes are parsed under `limits`, the root `schema` marker must be
+    /// exactly `"finstack_quant.curve_fit_spec/1"`, unknown fields are
+    /// rejected at every level, and the decoded spec must pass
+    /// [`Self::validate`].
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - Complete UTF-8 JSON document in the serde shape of
+    ///   [`ModelSpec`].
+    /// * `limits` - Resource policy bounding input size, JSON depth and
+    ///   retained diagnostics.
+    ///
+    /// # Errors
+    ///
+    /// * [`ContractError::LimitExceeded`] when the input is longer or more
+    ///   deeply nested than `limits` allows.
+    /// * [`ContractError::Report`] for malformed JSON, a missing, malformed
+    ///   or unsupported marker, or a document that does not match the spec
+    ///   shape.
+    /// * [`ContractError::Report`] in the semantic phase, with code
+    ///   `contract/semantic-invalid`, when the decoded spec fails
+    ///   [`Self::validate`].
+    pub fn from_slice_strict(
+        bytes: &[u8],
+        limits: &LoadLimits,
+    ) -> std::result::Result<Self, ContractError> {
+        let spec: Self = MODEL_SPEC_CONTRACT.decode(bytes, limits)?;
+        spec.validate()
+            .map_err(|error| MODEL_SPEC_CONTRACT.semantic_error(error, limits))?;
+        Ok(spec)
+    }
+
+    /// Check every rule of the spec that does not depend on the data.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] naming the first failure: an empty
+    /// column name, cohort label, term name or unit; duplicate cohort levels
+    /// or term names; no spline term or more than one; fixed knots that are
+    /// not finite, not strictly increasing or fewer than three; a penalty
+    /// kind its term does not support; a hyperparameter that is negative,
+    /// not finite, named by a penalty but not supplied, or supplied but not
+    /// named; a per-cohort value whose keys are not exactly the declared
+    /// cohorts; a Huber `multiple` or `floor` that is not finite and
+    /// positive; `burn_in` not below `max_iterations`; `max_iterations` of
+    /// zero; a `tolerance` or `min_pivot` outside `(0, 1)`.
+    pub fn validate(&self) -> Result<()> {
+        let cohorts = self.cohort.validate()?;
+        nonempty("response.column", &self.response.column)?;
+        nonempty("response.unit", &self.response.unit)?;
+        nonempty("weights.column", self.weights.column())?;
+        self.validate_terms()?;
+        self.control.validate()?;
+        self.loss.validate(&self.control)?;
+        self.validate_search(&cohorts)
+    }
+
+    fn validate_terms(&self) -> Result<()> {
+        let mut names = BTreeSet::new();
+        let mut splines = 0_usize;
+        for (index, term) in self.terms.iter().enumerate() {
+            let name = term.name();
+            nonempty(&format!("terms[{index}].name"), name)?;
+            if !names.insert(name) {
+                return Err(invalid(format!(
+                    "term name '{name}' is used more than once"
+                )));
+            }
+            match term {
+                Term::Spline {
+                    x,
+                    knots,
+                    penalties,
+                    ..
+                } => {
+                    splines += 1;
+                    nonempty(&format!("term '{name}': x"), x)?;
+                    knots.validate(name)?;
+                    for penalty in penalties {
+                        if !matches!(penalty, Penalty::Curvature { .. }) {
+                            return Err(invalid(format!(
+                                "term '{name}': a spline takes only a curvature penalty"
+                            )));
+                        }
+                    }
+                }
+                Term::Categorical {
+                    column, penalties, ..
+                } => {
+                    nonempty(&format!("term '{name}': column"), column)?;
+                    for penalty in penalties {
+                        if !matches!(penalty, Penalty::Ridge { .. }) {
+                            return Err(invalid(format!(
+                                "term '{name}': a categorical takes only a ridge penalty"
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        if splines != 1 {
+            return Err(invalid(format!(
+                "a spec needs exactly one spline term to carry the level, found {splines}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_search(&self, cohorts: &[&str]) -> Result<()> {
+        let Search::Fixed { values } = &self.search;
+        let mut named = BTreeSet::new();
+        for term in &self.terms {
+            for penalty in term.penalties() {
+                let key = penalty.weight();
+                nonempty(&format!("term '{}': penalty weight", term.name()), key)?;
+                if !values.contains_key(key) {
+                    return Err(invalid(format!(
+                        "term '{}' names hyperparameter '{key}', which search does not supply",
+                        term.name()
+                    )));
+                }
+                named.insert(key);
+            }
+        }
+        for (key, value) in values {
+            if !named.contains(key.as_str()) {
+                return Err(invalid(format!(
+                    "search supplies hyperparameter '{key}', which no penalty names"
+                )));
+            }
+            value.validate(key, cohorts)?;
+        }
+        Ok(())
+    }
+}
+
+impl Cohort {
+    /// The declared cohort labels, in output order, after checking them.
+    fn validate(&self) -> Result<Vec<&str>> {
+        match self {
+            Self::Independent { column, levels } => {
+                nonempty("cohort.column", column)?;
+                if levels.is_empty() {
+                    return Err(invalid("cohort.levels declares no cohort".to_string()));
+                }
+                let mut seen = BTreeSet::new();
+                for level in levels {
+                    nonempty("cohort.levels entry", level)?;
+                    if !seen.insert(level.as_str()) {
+                        return Err(invalid(format!(
+                            "cohort level '{level}' is declared more than once"
+                        )));
+                    }
+                }
+                Ok(levels.iter().map(String::as_str).collect())
+            }
+            Self::Pooled { label } => {
+                nonempty("cohort.label", label)?;
+                Ok(vec![label.as_str()])
+            }
+        }
+    }
+}
+
+impl Weights {
+    /// Name of the weight column, whichever scheme reads it.
+    pub(crate) fn column(&self) -> &str {
+        match self {
+            Self::Raw { column } | Self::EffectiveSampleSize { column } => column,
+        }
+    }
+}
+
+impl Term {
+    /// The term's name.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Spline { name, .. } | Self::Categorical { name, .. } => name,
+        }
+    }
+
+    /// The term's penalties, in declared order.
+    pub(crate) fn penalties(&self) -> &[Penalty] {
+        match self {
+            Self::Spline { penalties, .. } | Self::Categorical { penalties, .. } => penalties,
+        }
+    }
+}
+
+impl Penalty {
+    /// Key of the hyperparameter that weights this penalty.
+    pub(crate) fn weight(&self) -> &str {
+        match self {
+            Self::Curvature { weight } | Self::Ridge { weight } => weight,
+        }
+    }
+}
+
+impl Knots {
+    fn validate(&self, term: &str) -> Result<()> {
+        let Self::Fixed { values } = self;
+        if values.len() < 3 {
+            return Err(invalid(format!(
+                "term '{term}': fixed knots need at least three values, found {}",
+                values.len()
+            )));
+        }
+        if let Some(value) = values.iter().find(|value| !value.is_finite()) {
+            return Err(invalid(format!(
+                "term '{term}': knot {value} is not finite"
+            )));
+        }
+        if values.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid(format!(
+                "term '{term}': fixed knots must be strictly increasing"
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Loss {
+    fn validate(&self, control: &SolveControl) -> Result<()> {
+        let Self::Huber {
+            multiple,
+            floor,
+            burn_in,
+        } = self
+        else {
+            return Ok(());
+        };
+        if !(multiple.is_finite() && *multiple > 0.0) {
+            return Err(invalid(format!(
+                "loss.multiple must be finite and positive, found {multiple}"
+            )));
+        }
+        if !(floor.is_finite() && *floor > 0.0) {
+            return Err(invalid(format!(
+                "loss.floor must be finite and positive, found {floor}"
+            )));
+        }
+        if *burn_in >= control.max_iterations {
+            return Err(invalid(format!(
+                "loss.burn_in ({burn_in}) must be below control.max_iterations ({})",
+                control.max_iterations
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Hyperparameter {
+    fn validate(&self, key: &str, cohorts: &[&str]) -> Result<()> {
+        let check = |value: f64, place: &str| {
+            if value.is_finite() && value >= 0.0 {
+                Ok(())
+            } else {
+                Err(invalid(format!(
+                    "hyperparameter '{key}'{place} must be finite and not negative, found {value}"
+                )))
+            }
+        };
+        match self {
+            Self::Scalar(value) => check(*value, ""),
+            Self::PerCohort(values) => {
+                let declared: BTreeSet<&str> = cohorts.iter().copied().collect();
+                let supplied: BTreeSet<&str> = values.keys().map(String::as_str).collect();
+                if declared != supplied {
+                    return Err(invalid(format!(
+                        "hyperparameter '{key}' must give one value for each declared cohort and no other"
+                    )));
+                }
+                for (cohort, value) in values {
+                    check(*value, &format!(" for cohort '{cohort}'"))?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl SolveControl {
+    fn validate(&self) -> Result<()> {
+        let unit_interval = |name: &str, value: f64| {
+            if value.is_finite() && value > 0.0 && value < 1.0 {
+                Ok(())
+            } else {
+                Err(invalid(format!(
+                    "control.{name} must lie strictly between 0 and 1, found {value}"
+                )))
+            }
+        };
+        unit_interval("tolerance", self.tolerance)?;
+        unit_interval("min_pivot", self.min_pivot)?;
+        if self.max_iterations == 0 {
+            return Err(invalid(
+                "control.max_iterations must be at least one".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn invalid(message: String) -> Error {
+    Error::Validation(format!("curve-fit spec: {message}"))
+}
+
+fn nonempty(what: &str, value: &str) -> Result<()> {
+    if value.is_empty() {
+        Err(invalid(format!("{what} is empty")))
+    } else {
+        Ok(())
+    }
+}

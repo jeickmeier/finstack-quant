@@ -1,0 +1,14 @@
+{
+  "artifacts": [
+    {
+      "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
+      "bytes": 17440,
+      "kind": "input",
+      "path": "schemas/curve_fit/1/model_spec.schema.json",
+      "summary": "Declarative specification of a penalized additive curve fit.",
+      "title": "ModelSpec",
+      "type_name": "ModelSpec"
+    }
+  ],
+  "schema_index_version": 1
+}

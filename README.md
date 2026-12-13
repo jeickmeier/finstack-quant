@@ -49,6 +49,7 @@ finstack-quant/
 │   ├── calibration/              # quote ingestion, market construction, calibration, replay caches
 │   ├── cashflows/                # schedule construction, accrual, dated flows
 │   ├── covenants/                # covenant specs, evaluation, forecasting
+│   ├── curve_fit/                # penalized additive curve fits
 │   ├── features/                 # vectorized panel feature transforms
 │   ├── margin/                   # CSA/VM/IM, SIMM, FRTB-SBA, SA-CCR, XVA
 │   ├── models/                   # analytical, numerical, credit, correlation, stochastic models
@@ -84,7 +85,7 @@ finstack-quant/
 
 ## Architecture
 
-`finstack-quant` is the umbrella crate: it re-exports all fourteen domain
+`finstack-quant` is the umbrella crate: it re-exports all fifteen domain
 crates, so one dependency reaches the whole API. Default features enable JSON
 Schema generation and validation; no cargo feature selects financial behavior.
 The crate map (what each crate owns, with a link to its README), the
@@ -149,8 +150,8 @@ print(settle)           # 2025-01-06
 ```
 
 `finstack-quant-py` builds the Python package `finstack_quant`. It exposes the
-same fourteen domains — `analytics`, `attribution`, `calibration`, `cashflows`,
-`core`, `covenants`, `features`, `margin`, `models`, `portfolio`,
+same fifteen domains — `analytics`, `attribution`, `calibration`, `cashflows`,
+`core`, `covenants`, `curve_fit`, `features`, `margin`, `models`, `portfolio`,
 `scenarios`, `statements`, `statements_analytics`, `valuations` — plus
 `reporting` (a pure-Python presentation layer with no Rust crate) and `schema`
 (a compiled submodule). Submodules load lazily, and `finstack_quant.__version__`
@@ -175,7 +176,7 @@ console.log(amount.toString());
 
 The published entry point is
 [`finstack-quant-wasm/index.js`](finstack-quant-wasm/index.js), which re-exports
-the fourteen domain namespaces plus `schema` assembled in
+the fifteen domain namespaces plus `schema` assembled in
 `finstack-quant-wasm/exports/`. TypeScript
 declarations live in
 [`finstack-quant-wasm/index.d.ts`](finstack-quant-wasm/index.d.ts), generated

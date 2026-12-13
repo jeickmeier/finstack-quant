@@ -22,6 +22,7 @@ domain crate as a module (`finstack_quant::core`, `finstack_quant::valuations`,
 | [`analytics`](finstack-quant/analytics/README.md) | Performance and risk statistics (`Performance`, `beta`, regression) | core |
 | [`cashflows`](finstack-quant/cashflows/README.md) | Schedule construction, accrual, currency-safe dated flows | core |
 | [`covenants`](finstack-quant/covenants/README.md) | Covenant definitions, evaluation, breach forecasting | core |
+| [`curve_fit`](finstack-quant/curve_fit/README.md) | Penalized additive curve fits from a declarative model spec | core |
 | [`features`](finstack-quant/features/README.md) | Vectorized panel feature transforms | core |
 | [`margin`](finstack-quant/margin/README.md) | CSA specs, VM/IM (SIMM, schedule, CCP), FRTB-SBA, SA-CCR, XVA. Exposure generation is out of scope; the `Marginable` trait is the seam `valuations` implements | core |
 | [`arrow-interchange`](finstack-quant/arrow-interchange/README.md) (package `finstack-quant-arrow`) | `TableEnvelope` → Arrow `RecordBatch`; not re-exported by the umbrella | core |
@@ -54,7 +55,7 @@ umbrella and its proc-macro crate `finstack-quant-wasm/macros` (package
 ## Dependency direction
 
 ```text
-core → analytics, arrow-interchange, cashflows, covenants, features, margin
+core → analytics, arrow-interchange, cashflows, covenants, curve_fit, features, margin
 core + cashflows → models
 core + analytics → factor
 core + cashflows + margin + models + macros → valuations/core

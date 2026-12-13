@@ -3545,6 +3545,75 @@ export interface CovenantsNamespace {
 }
 
 /**
+ * Penalized additive curve fits.
+ *
+ * A model is a `ModelSpec`: how rows are grouped into cohorts, the response
+ * column and its unit label, the weight scheme, the additive terms (one
+ * natural cubic spline that carries the level, plus categorical effects) with
+ * their penalties, the loss, the hyperparameter values and the solve controls.
+ * The spec names every column it reads and defaults nothing. A `ModelSpec` is a
+ * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
+ * form.
+ * @example
+ * ```typescript
+ * import init, { curve_fit } from "finstack-quant-wasm";
+ * await init();
+ * const spec = curve_fit.modelSpecNew({
+ *   schema: "finstack_quant.curve_fit_spec/1",
+ *   cohort: { mode: "pooled", label: "ALL" },
+ *   response: { column: "spread", transform: "identity", unit: "bp" },
+ *   weights: { kind: "raw", column: "weight" },
+ *   terms: [
+ *     {
+ *       kind: "spline",
+ *       name: "base",
+ *       x: "duration",
+ *       basis: "natural_cubic",
+ *       knots: { kind: "fixed", values: [1, 5, 10] },
+ *       penalties: [{ kind: "curvature", weight: "lambda" }],
+ *     },
+ *   ],
+ *   loss: { kind: "squared" },
+ *   search: { kind: "fixed", values: { lambda: { scalar: 1 } } },
+ *   control: { tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10 },
+ * });
+ * console.log(spec.terms.length);
+ * ```
+ */
+export interface CurveFitNamespace {
+  /**
+   * Check a model specification and return it in canonical form.
+   *
+   * Mirrors the Python `ModelSpec(...)` constructor for an object (the wire
+   * shape, then Rust `ModelSpec::validate`) and `ModelSpec.from_json` for JSON
+   * text (Rust `ModelSpec::from_slice_strict` under the default limits of
+   * 64 MiB, 96 nested containers and 256 retained findings). Either way the
+   * `schema` marker must be exactly `"finstack_quant.curve_fit_spec/1"`, no
+   * field is defaulted, and an unknown field is rejected at every level.
+   *
+   * A spec breaks a rule when it has: an empty name; duplicate cohort levels
+   * or term names; no spline term or more than one; fixed knots that are not
+   * strictly increasing or fewer than three; a penalty kind its term does not
+   * take; a hyperparameter that is negative, named but not supplied, or
+   * supplied but not named; per-cohort values whose keys are not exactly the
+   * declared cohorts; a Huber `multiple` or `floor` that is not positive;
+   * `burn_in` not below `max_iterations`; `max_iterations` of zero; or a
+   * `tolerance` or `min_pivot` outside `(0, 1)`.
+   *
+   * @param spec - `ModelSpec` wire object, or the same as JSON text.
+   * @returns The checked `ModelSpec`, with maps in key order.
+   * @throws For an object: a `FinstackError` of kind `validation` when it does
+   * not match the wire shape or breaks a rule. For JSON text: a
+   * `ContractValidationError` carrying a `report` of findings when the text is
+   * malformed, the marker is missing, malformed or unsupported, the document
+   * does not match the wire shape, or the spec breaks a rule (code
+   * `contract/semantic-invalid`). A `TypeError` (kind `invalid_type`) when
+   * `spec` is neither a string nor a plain object.
+   */
+  readonly modelSpecNew: typeof wasm.modelSpecNew;
+}
+
+/**
  * Vectorized panel feature transforms.
  *
  * `values` accepts finite numbers or `null`; non-finite values are treated as
@@ -12914,6 +12983,7 @@ export declare const attribution: AttributionNamespace;
 export declare const calibration: CalibrationNamespace;
 export declare const cashflows: CashflowsNamespace;
 export declare const covenants: CovenantsNamespace;
+export declare const curve_fit: CurveFitNamespace;
 export declare const features: FeaturesNamespace;
 export declare const models: ModelsNamespace;
 export declare const margin: MarginNamespace;

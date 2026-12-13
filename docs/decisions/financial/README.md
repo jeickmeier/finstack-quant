@@ -5,8 +5,8 @@ applies, and what behavior callers can rely on.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The current catalogue maps **1,724 Rust files** to **625 detailed methodology
-records across 34 source scopes**. Scope ledgers distinguish original audit
+The current catalogue maps **1,728 Rust files** to **625 detailed methodology
+records across 35 source scopes**. Scope ledgers distinguish original audit
 fingerprints from later source-ownership additions. Accepted scopes are
 identified below; remaining choices retain their stated Proposed or Draft status.
 
@@ -58,9 +58,10 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Factor models](factor/README.md) | Matching and factor identity, covariance/PSD handling, risk/tail allocations, credit-factor calibration and forecasts, decomposition and validation | 39 | 19 | [Coverage](factor/coverage.json) |
 | [Covenants](covenants/README.md) | Metric/window resolution, threshold amendments, waiver/cure and consequence state, deterministic/stochastic forecasts and reporting | 14 | 13 | [Coverage](covenants/coverage.json) |
 | [Panel features](features/README.md) | Panel indexing and pipelines, cross-sectional transforms/weights, time-series windows and moments, regression and multivariate transforms | 11 | 22 | [Coverage](features/coverage.json) |
+| [Curve fitting](curve-fit/README.md) | Declarative model spec for penalized additive curve fits; no calculation yet (Draft) | 4 | 0 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The classifications are **1379 algorithm-bearing**, **288 support**,
+The classifications are **1379 algorithm-bearing**, **292 support**,
 **53 dedicated test**, and **4 generated** Rust files, as of the audit
 snapshot. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several

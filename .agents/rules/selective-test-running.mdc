@@ -65,6 +65,7 @@ Add `--all-features` to `rust-lint-crate` / `rust-fix-crate` when touching featu
 | `finstack-quant/valuations/fx/` | `finstack-quant-valuations-fx` (also rerun `finstack-quant-valuations`: its façade, registries and closed-world tests cover the family) |
 | `finstack-quant/calibration/` | `finstack-quant-calibration` |
 | `finstack-quant/calibration/` | `finstack-quant-calibration` |
+| `finstack-quant/curve_fit/` | `finstack-quant-curve_fit` |
 | `finstack-quant/features/` | `finstack-quant-features` |
 | `finstack-quant/portfolio/` | `finstack-quant-portfolio` |
 | `finstack-quant/scenarios/` | `finstack-quant-scenarios` |

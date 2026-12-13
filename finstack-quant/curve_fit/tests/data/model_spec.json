@@ -1,0 +1,38 @@
+{
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+    "mode": "independent",
+    "column": "rating",
+    "levels": ["AAA", "AA", "A", "BBB", "BB", "B"]
+  },
+  "response": { "column": "spread", "transform": "identity", "unit": "bp" },
+  "weights": { "kind": "effective_sample_size", "column": "weight" },
+  "terms": [
+    {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": { "kind": "fixed", "values": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] },
+      "penalties": [{ "kind": "curvature", "weight": "lambda_s" }]
+    },
+    {
+      "kind": "categorical",
+      "name": "currency",
+      "column": "currency",
+      "unseen": "error",
+      "penalties": [{ "kind": "ridge", "weight": "lambda_a" }]
+    }
+  ],
+  "loss": { "kind": "huber", "multiple": 1.345, "floor": 2.0, "burn_in": 5 },
+  "search": {
+    "kind": "fixed",
+    "values": {
+      "lambda_a": { "scalar": 5.0 },
+      "lambda_s": {
+        "per_cohort": { "A": 5.0, "AA": 10.0, "AAA": 10.0, "B": 2.0, "BB": 2.0, "BBB": 5.0 }
+      }
+    }
+  },
+  "control": { "tolerance": 1e-8, "max_iterations": 100, "min_pivot": 1e-10 }
+}

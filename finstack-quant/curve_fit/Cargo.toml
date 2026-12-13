@@ -1,0 +1,31 @@
+[package]
+name = "finstack-quant-curve_fit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Penalized additive curve fits for Finstack Quant"
+
+autobenches = false
+autotests = false
+
+[dependencies]
+finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "gen_curve_fit_schemas"
+path = "src/bin/gen_schemas.rs"
+test = false
+
+[lints]
+workspace = true
+
+# Consolidated integration tests
+[[test]]
+name = "curve_fit"
+path = "tests/main.rs"

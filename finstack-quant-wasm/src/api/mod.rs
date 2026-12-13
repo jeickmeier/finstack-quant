@@ -18,6 +18,7 @@ pub mod calibration;
 pub mod cashflows;
 pub mod core;
 pub mod covenants;
+pub mod curve_fit;
 pub mod features;
 pub mod margin;
 pub mod models;

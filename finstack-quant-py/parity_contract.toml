@@ -1627,6 +1627,22 @@ templates                   = { python = "finstack_quant.statements_analytics", 
 #   `lbo` arm of `checks.suite` on the LboRequest that evaluate_lbo /
 #   evaluateLbo take.
 
+[crates.curve_fit]
+rust_crate = "finstack-quant-curve_fit"
+rust_lib   = "finstack-quant/curve_fit/src/lib.rs"
+python_package = "finstack_quant.curve_fit"
+public = [
+    "ModelSpec",
+]
+
+[crates.curve_fit.modules]
+schema = { python = "finstack_quant.curve_fit.schema", status = "missing", note = "Compiled-in Rust JSON Schema registry; not yet bound as a host sub-namespace." }
+# ModelSpec is a class in Python and a plain object in WASM, typed by the
+# schema-generated TypeScript (finstack-quant/curve_fit/schemas,
+# gen_curve_fit_schemas). The Python constructor checks the spec in Rust
+# (ModelSpec::validate), so its WASM twin is the checked factory modelSpecNew,
+# which runs the strict loader on JSON text as ModelSpec.from_json does.
+
 [crates.features]
 rust_crate = "finstack-quant-features"
 rust_lib   = "finstack-quant/features/src/lib.rs"
@@ -1956,6 +1972,7 @@ names = [
     "cashflows",
     "core",
     "covenants",
+    "curve_fit",
     "features",
     "margin",
     "models",
@@ -1963,7 +1980,7 @@ names = [
     "scenarios",
     # `finstack_quant.schema` binds the umbrella crate's own `schema` module
     # rather than a domain crate: the merged, domain-labelled index over all
-    # eleven per-crate registries. WASM binds it as the root `schema` namespace.
+    # fifteen per-crate registries. WASM binds it as the root `schema` namespace.
     "schema",
     "statements",
     "statements_analytics",
@@ -2222,6 +2239,11 @@ js = "covenants"
 constructors = { Covenant = "covenants.covenantNew", CovenantSpec = "covenants.covenantSpecNew" }
 types = { Covenant = "Covenant", CovenantBreach = "CovenantBreach", CovenantConsequence = "CovenantConsequence", CovenantForecast = "CovenantForecast", CovenantForecastConfig = "CovenantForecastConfig", CovenantReport = "CovenantReport", CovenantSpec = "CovenantSpec", CovenantTemplate = "CovenantTemplate", CovenantType = "CovenantType", CovenantWaiver = "CovenantWaiver", FutureBreach = "FutureBreach", SpringingCondition = "SpringingCondition", ThresholdSchedule = "ThresholdSchedule" }
 excluded = { breaches_table = "arrow", reports_table = "arrow" }
+
+[parity.modules."finstack_quant.curve_fit"]
+js = "curve_fit"
+constructors = { ModelSpec = "curve_fit.modelSpecNew" }
+types = { ModelSpec = "ModelSpec" }
 
 [parity.modules."finstack_quant.features"]
 js = "features"

@@ -1,0 +1,352 @@
+//! `ModelSpec`: strict loading, canonical bytes and validation.
+
+use finstack_quant_core::ErrorKind;
+use finstack_quant_core::contract::{ContractError, LoadLimits};
+use finstack_quant_curve_fit::{Hyperparameter, ModelSpec, Search};
+use serde_json::{Value, json};
+
+const EXAMPLE: &str = include_str!("data/model_spec.json");
+
+fn example() -> Value {
+    serde_json::from_str(EXAMPLE).expect("fixture is JSON")
+}
+
+fn load(value: &Value) -> Result<ModelSpec, ContractError> {
+    ModelSpec::from_slice_strict(value.to_string().as_bytes(), &LoadLimits::default())
+}
+
+/// The example with one JSON pointer replaced.
+fn with(pointer: &str, replacement: Value) -> Value {
+    let mut value = example();
+    *value
+        .pointer_mut(pointer)
+        .unwrap_or_else(|| panic!("no {pointer} in the example")) = replacement;
+    value
+}
+
+/// The example with a key added to the object at a JSON pointer.
+fn with_key(pointer: &str, key: &str, added: Value) -> Value {
+    let mut value = example();
+    value
+        .pointer_mut(pointer)
+        .and_then(Value::as_object_mut)
+        .unwrap_or_else(|| panic!("no object at {pointer} in the example"))
+        .insert(key.to_string(), added);
+    value
+}
+
+/// The example with a key removed from the object at a JSON pointer.
+fn without_key(pointer: &str, key: &str) -> Value {
+    let mut value = example();
+    value
+        .pointer_mut(pointer)
+        .and_then(Value::as_object_mut)
+        .unwrap_or_else(|| panic!("no object at {pointer} in the example"))
+        .remove(key)
+        .unwrap_or_else(|| panic!("no {key} at {pointer} in the example"));
+    value
+}
+
+fn first_code(error: &ContractError) -> &str {
+    match error {
+        ContractError::Report(report) => report
+            .diagnostics
+            .first()
+            .map(|diagnostic| diagnostic.code.as_str())
+            .expect("a report holds a diagnostic"),
+        other => panic!("expected a report, got {other}"),
+    }
+}
+
+#[test]
+fn the_documented_example_loads() {
+    let spec =
+        ModelSpec::from_slice_strict(EXAMPLE.as_bytes(), &LoadLimits::default()).expect("loads");
+    assert_eq!(spec.terms.len(), 2);
+    spec.validate().expect("a loaded spec is valid");
+}
+
+#[test]
+fn serialize_then_load_gives_equal_bytes() {
+    let limits = LoadLimits::default();
+    let spec = ModelSpec::from_slice_strict(EXAMPLE.as_bytes(), &limits).expect("loads");
+    let first = serde_json::to_vec(&spec).expect("serializes");
+    let again = ModelSpec::from_slice_strict(&first, &limits).expect("reloads");
+    assert_eq!(spec, again);
+    assert_eq!(first, serde_json::to_vec(&again).expect("serializes"));
+}
+
+#[test]
+fn map_order_in_the_input_does_not_reach_the_output() {
+    // One spec written twice as text, with the hyperparameter keys in
+    // opposite orders.
+    let text = |values: &str| {
+        format!(
+            r#"{{
+              "schema": "finstack_quant.curve_fit_spec/1",
+              "cohort": {{ "mode": "pooled", "label": "ALL" }},
+              "response": {{ "column": "y", "transform": "identity", "unit": "bp" }},
+              "weights": {{ "kind": "raw", "column": "w" }},
+              "terms": [
+                {{ "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
+                   "knots": {{ "kind": "fixed", "values": [1.0, 2.0, 3.0] }},
+                   "penalties": [{{ "kind": "curvature", "weight": "b" }}] }},
+                {{ "kind": "categorical", "name": "group", "column": "g", "unseen": "zero",
+                   "penalties": [{{ "kind": "ridge", "weight": "a" }}] }}
+              ],
+              "loss": {{ "kind": "squared" }},
+              "search": {{ "kind": "fixed", "values": {{ {values} }} }},
+              "control": {{ "tolerance": 1e-8, "max_iterations": 10, "min_pivot": 1e-10 }}
+            }}"#
+        )
+    };
+    let limits = LoadLimits::default();
+    let bytes = |values: &str| {
+        let spec = ModelSpec::from_slice_strict(text(values).as_bytes(), &limits).expect("loads");
+        serde_json::to_vec(&spec).expect("serializes")
+    };
+    assert_eq!(
+        bytes(r#""a": { "scalar": 1.0 }, "b": { "scalar": 2.0 }"#),
+        bytes(r#""b": { "scalar": 2.0 }, "a": { "scalar": 1.0 }"#),
+    );
+}
+
+#[test]
+fn a_wrong_or_missing_marker_is_a_version_finding() {
+    let newer = load(&with("/schema", json!("finstack_quant.curve_fit_spec/2"))).unwrap_err();
+    assert_eq!(first_code(&newer), "contract/version-unsupported");
+
+    let other = load(&with("/schema", json!("finstack_quant.calibration/1"))).unwrap_err();
+    assert_eq!(first_code(&other), "contract/schema-malformed");
+
+    let missing = load(&without_key("", "schema")).unwrap_err();
+    assert_eq!(first_code(&missing), "contract/version-missing");
+}
+
+#[test]
+fn an_unknown_field_is_rejected_at_every_level() {
+    let cases = [
+        ("the root", with_key("", "extra", json!(1))),
+        ("a cohort", with_key("/cohort", "extra", json!(1))),
+        ("the response", with_key("/response", "extra", json!(1))),
+        ("the weights", with_key("/weights", "extra", json!(1))),
+        ("a spline term", with_key("/terms/0", "extra", json!(1))),
+        (
+            "a categorical term",
+            with_key("/terms/1", "extra", json!(1)),
+        ),
+        ("the knots", with_key("/terms/0/knots", "extra", json!(1))),
+        (
+            "a penalty",
+            with_key("/terms/0/penalties/0", "extra", json!(1)),
+        ),
+        ("the loss", with_key("/loss", "extra", json!(1))),
+        ("the search", with_key("/search", "extra", json!(1))),
+        (
+            "a hyperparameter value",
+            with_key("/search/values/lambda_a", "extra", json!(1)),
+        ),
+        ("the control", with_key("/control", "extra", json!(1))),
+        (
+            "a squared loss",
+            with("/loss", json!({ "kind": "squared", "extra": 1 })),
+        ),
+    ];
+    for (place, value) in cases {
+        let error = load(&value).expect_err(place);
+        assert_eq!(first_code(&error), "contract/structure-invalid", "{place}");
+    }
+}
+
+#[test]
+fn malformed_and_oversize_input_is_rejected() {
+    let limits = LoadLimits::default();
+    assert!(matches!(
+        ModelSpec::from_slice_strict(b"{ not json", &limits),
+        Err(ContractError::Report(_))
+    ));
+    let tight = limits.with_max_bytes(64);
+    assert!(matches!(
+        ModelSpec::from_slice_strict(EXAMPLE.as_bytes(), &tight),
+        Err(ContractError::LimitExceeded { .. })
+    ));
+}
+
+/// One case per rule of the spec that does not need the data.
+#[test]
+fn every_invalid_spec_is_a_validation_error() {
+    let spline = example()["terms"][0].clone();
+    let mut second_spline = spline.clone();
+    second_spline["name"] = json!("second");
+    let cases = [
+        (
+            "no spline",
+            with("/terms", json!([example()["terms"][1]])),
+            "exactly one spline",
+        ),
+        (
+            "two splines",
+            with("/terms", json!([spline, second_spline])),
+            "exactly one spline",
+        ),
+        (
+            "a duplicate term name",
+            with("/terms/1/name", json!("base")),
+            "more than once",
+        ),
+        (
+            "knots that decrease",
+            with("/terms/0/knots/values", json!([1.0, 3.0, 2.0])),
+            "strictly increasing",
+        ),
+        (
+            "knots that repeat",
+            with("/terms/0/knots/values", json!([1.0, 2.0, 2.0])),
+            "strictly increasing",
+        ),
+        (
+            "two knots",
+            with("/terms/0/knots/values", json!([1.0, 2.0])),
+            "at least three",
+        ),
+        (
+            "a negative hyperparameter",
+            with("/search/values/lambda_a", json!({ "scalar": -1.0 })),
+            "not negative",
+        ),
+        (
+            "a negative per-cohort hyperparameter",
+            with("/search/values/lambda_s/per_cohort/BB", json!(-0.5)),
+            "not negative",
+        ),
+        (
+            "an unused hyperparameter",
+            with_key("/search/values", "lambda_x", json!({ "scalar": 1.0 })),
+            "no penalty names",
+        ),
+        (
+            "a missing hyperparameter",
+            without_key("/search/values", "lambda_a"),
+            "does not supply",
+        ),
+        (
+            "a per-cohort value missing a cohort",
+            without_key("/search/values/lambda_s/per_cohort", "B"),
+            "each declared cohort",
+        ),
+        (
+            "a per-cohort value with an undeclared cohort",
+            with_key("/search/values/lambda_s/per_cohort", "CCC", json!(1.0)),
+            "each declared cohort",
+        ),
+        (
+            "a burn-in at the budget",
+            with("/loss/burn_in", json!(100)),
+            "burn_in",
+        ),
+        (
+            "a zero tolerance",
+            with("/control/tolerance", json!(0.0)),
+            "tolerance",
+        ),
+        (
+            "a tolerance of one",
+            with("/control/tolerance", json!(1.0)),
+            "tolerance",
+        ),
+        (
+            "a zero pivot threshold",
+            with("/control/min_pivot", json!(0.0)),
+            "min_pivot",
+        ),
+        (
+            "a pivot threshold of one",
+            with("/control/min_pivot", json!(1.0)),
+            "min_pivot",
+        ),
+        (
+            "no iterations",
+            with("/control/max_iterations", json!(0)),
+            "max_iterations",
+        ),
+        (
+            "a zero Huber multiple",
+            with("/loss/multiple", json!(0.0)),
+            "multiple",
+        ),
+        (
+            "a zero Huber floor",
+            with("/loss/floor", json!(0.0)),
+            "floor",
+        ),
+        (
+            "a ridge on a spline",
+            with(
+                "/terms/0/penalties",
+                json!([{ "kind": "ridge", "weight": "lambda_s" }]),
+            ),
+            "curvature penalty",
+        ),
+        (
+            "a curvature penalty on a categorical",
+            with(
+                "/terms/1/penalties",
+                json!([{ "kind": "curvature", "weight": "lambda_a" }]),
+            ),
+            "ridge penalty",
+        ),
+        (
+            "an empty column name",
+            with("/response/column", json!("")),
+            "is empty",
+        ),
+        (
+            "a duplicate cohort level",
+            with("/cohort/levels", json!(["AAA", "AA", "AAA"])),
+            "more than once",
+        ),
+        (
+            "no cohort level",
+            with("/cohort/levels", json!([])),
+            "no cohort",
+        ),
+    ];
+    for (name, value, fragment) in cases {
+        let spec: ModelSpec = serde_json::from_value(value.clone())
+            .unwrap_or_else(|error| panic!("{name}: the case must decode: {error}"));
+        let error = spec.validate().expect_err(name);
+        assert_eq!(error.kind(), ErrorKind::Validation, "{name}");
+        assert!(error.to_string().contains(fragment), "{name}: {error}");
+
+        // The strict loader reports the same failure in its semantic phase.
+        let loaded = load(&value).expect_err(name);
+        assert_eq!(first_code(&loaded), "contract/semantic-invalid", "{name}");
+    }
+}
+
+#[test]
+fn a_non_finite_hyperparameter_is_a_validation_error() {
+    // JSON cannot carry a non-finite number, so this case is built in memory.
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut spec: ModelSpec = serde_json::from_value(example()).expect("decodes");
+        let Search::Fixed { values } = &mut spec.search;
+        values.insert("lambda_a".to_string(), Hyperparameter::Scalar(bad));
+        let error = spec.validate().expect_err("non-finite");
+        assert_eq!(error.kind(), ErrorKind::Validation);
+    }
+}
+
+#[test]
+fn a_pooled_spec_takes_per_cohort_values_keyed_by_its_label() {
+    let mut value = with("/cohort", json!({ "mode": "pooled", "label": "ALL" }));
+    *value
+        .pointer_mut("/search/values/lambda_s")
+        .expect("lambda_s") = json!({ "per_cohort": { "ALL": 3.0 } });
+    load(&value).expect("a pooled spec loads");
+
+    *value
+        .pointer_mut("/search/values/lambda_s")
+        .expect("lambda_s") = json!({ "per_cohort": { "AAA": 3.0 } });
+    let error = load(&value).expect_err("the label is the only cohort");
+    assert_eq!(first_code(&error), "contract/semantic-invalid");
+}

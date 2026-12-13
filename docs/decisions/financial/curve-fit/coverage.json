@@ -1,0 +1,36 @@
+{
+  "scope": "curve-fit",
+  "source_revision": "the commit that last changed this file",
+  "audit_date": "2026-12-12",
+  "records": [],
+  "files": [
+    {
+      "path": "finstack-quant/curve_fit/src/bin/gen_schemas.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "CLI delegates checked-in schema emission to the core schema generator; no runtime algorithm.",
+      "sha256": "6314b6d7e74ce6024a4b140b182345fec86a84725d081393617d78311f58711e"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/lib.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Crate documentation and re-exports.",
+      "sha256": "a83898ba494580cdc474c7400ea11bcc3dfbc7c08c243df0240a766db39567fa"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/schema.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Schema artifact registry and the published model-spec example.",
+      "sha256": "0e25149a1845e5a17eab631e1601c74ed8ab30e9c278c34ca2f1ba32bd8bcf12"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/spec.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet; selects no numerical method.",
+      "sha256": "9c1e938982322a8602ac11c3c9c0c371fa1d605c631170260e2b69ec4ae9a968"
+    }
+  ]
+}

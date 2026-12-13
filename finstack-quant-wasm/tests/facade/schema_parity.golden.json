@@ -5033,6 +5033,14 @@
             "bytes": 2084
           },
           {
+            "domain": "curve_fit",
+            "path": "schemas/curve_fit/1/model_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
+            "type_name": "ModelSpec",
+            "kind": "input",
+            "bytes": 17440
+          },
+          {
             "domain": "factor_model",
             "path": "schemas/factor_model/1/credit_calibration_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
@@ -8054,6 +8062,7 @@
     "cashflows",
     "core",
     "covenants",
+    "curve_fit",
     "factor_model",
     "features",
     "margin",

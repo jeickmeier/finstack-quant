@@ -13,7 +13,7 @@ the Rust crate — not here.
 
 The crate depends on the domain crates under [`../finstack-quant/`](../finstack-quant)
 (`core`, `analytics`, `attribution`, `calibration`, `cashflows`, `covenants`,
-`factor`, `features`, `margin`, `models`, `valuations`, `statements`,
+`curve_fit`, `factor`, `features`, `margin`, `models`, `valuations`, `statements`,
 `statements-analytics`, `portfolio`, `scenarios`) plus the umbrella crate
 `finstack-quant`. No Rust crate depends on this one.
 
@@ -60,6 +60,7 @@ Its `README.md` and `.d.ts` are wasm-pack copies; treat nothing in `pkg/` or
 | `calibration`          | quote ingestion, market construction, plan validation, dependency graphs, and explicit Bermudan LMM base-vol fitting                                                                                                                                                                                                                                                     |
 | `cashflows`            | `CashFlowSchedule` / `CashFlowBuilder` / `AccrualIndex` handles, schedule build/validate (typed and `*Json`), accrual, period aggregation, spec constructors and presets, CPR↔SMM and CDR↔MDR conversions                                                                                                                                                                |
 | `covenants`            | `CovenantEngine` handle, covenant definitions as plain objects, preset packages (typed and `*Json`), series evaluation and breach forecasting, spec/report/engine validation                                                                                                                                                                                             |
+| `curve_fit`            | penalized additive curve fits: the checked `ModelSpec` factory                                                                                                                                                                                                                                                                                                           |
 | `features`             | signal cleaning, neutralization, weighting, and timeseries / cross-sectional / panel transforms                                                                                                                                                                                                                                                                          |
 | `margin`               | CSA / schedule / metric twins over plain objects, VM / SIMM / schedule / haircut IM calculators, FRTB SBA, SA-CCR, bilateral XVA and MVA                                                                                                                                                                                                                                 |
 | `models`               | analytical/Fourier/SABR exports plus nested `monteCarlo`, `credit`, `correlation`, `factor`, `rates`, `volatility`, and `liquidity` model engines                                                                                                                                                                                                                        |

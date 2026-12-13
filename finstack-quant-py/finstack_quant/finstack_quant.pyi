@@ -23,6 +23,7 @@ calibration: Any
 cashflows: Any
 core: Any
 covenants: Any
+curve_fit: Any
 features: Any
 margin: Any
 models: Any
