@@ -4,6 +4,15 @@
       "additionalProperties": false,
       "description": "What a fit recorded about one cohort.",
       "properties": {
+        "binding_rows": {
+          "description": "Number of constraint rows that bind at the fit of the cohort's\nproblem: its own fit, or the one fit of a joint spec, whose cohorts\nall report the same count. `degrees_of_freedom` does not subtract\nthem, so it overstates the freedom of a fit this count is not zero\nfor. Zero when the spec has no constraint. Present only for a\nconverged cohort.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "cohort": {
           "description": "The cohort's label: a declared level, or the pooled label.",
           "type": "string"
@@ -93,6 +102,249 @@
       ],
       "type": "object"
     },
+    "Comparison": {
+      "additionalProperties": false,
+      "description": "One comparison: over the grid, `high - low` is at least `gap`, or equal\nto it.\n\n```text\npairing same:          value(high, x_j)   - value(low, x_j)  >= gap\npairing consecutive:   value(high, x_j+1) - value(low, x_j)  >= gap\n```\n\nA side's value is on the fitting scale and is what the fit serves: the\nspline is clamped to the supported range of the side's own cohort.",
+      "properties": {
+        "gap": {
+          "description": "The difference `high - low` asked for, on the fitting scale; finite.\nZero asks for an order with no margin.",
+          "format": "double",
+          "type": "number"
+        },
+        "grid": {
+          "$ref": "#/$defs/Grid",
+          "description": "The points the comparison is made at."
+        },
+        "high": {
+          "$ref": "#/$defs/Side",
+          "description": "The side that must not be smaller."
+        },
+        "low": {
+          "$ref": "#/$defs/Side",
+          "description": "The side that must not be larger."
+        },
+        "name": {
+          "description": "Name of the constraint, unique among the spec's constraints. Errors\nand diagnostics report it.",
+          "type": "string"
+        },
+        "relation": {
+          "$ref": "#/$defs/Relation",
+          "description": "Whether the difference is at least the gap or equal to it."
+        }
+      },
+      "required": [
+        "name",
+        "high",
+        "low",
+        "grid",
+        "relation",
+        "gap"
+      ],
+      "type": "object"
+    },
+    "ConstraintOutcome": {
+      "description": "Whether a fit was held to a comparison.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Its rows were part of the fit, which satisfies each of them within\n`control.feasibility_tolerance`.",
+          "properties": {
+            "status": {
+              "const": "enforced",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "It gave no rows, and the fit does not answer for it.",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/SkipReason",
+              "description": "Why it gave no rows."
+            },
+            "status": {
+              "const": "skipped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConstraintRow": {
+      "additionalProperties": false,
+      "description": "One grid row of a comparison at the fit.",
+      "properties": {
+        "binding": {
+          "description": "Whether the row binds: its slack is within\n`control.feasibility_tolerance` of zero, and the row involves at\nleast one coefficient. A row both of whose sides are read at the\nsame clamped point of the same curve involves none and never binds.",
+          "type": "boolean"
+        },
+        "high_x": {
+          "description": "Where the high side is read, in the units of the spline's `x`\ncolumn.",
+          "format": "double",
+          "type": "number"
+        },
+        "low_x": {
+          "description": "Where the low side is read. Equal to `high_x` under the `same`\npairing, and the grid point before it under `consecutive`.",
+          "format": "double",
+          "type": "number"
+        },
+        "multiplier": {
+          "description": "Lagrange multiplier of the row at the weights of the final solve:\nthe rate at which the fit's objective falls as the gap is relaxed.\nZero for a row that does not bind. Not unique when rows that bind\ndepend on one another, which a grid denser than the spline produces\nas a matter of course; the fitted curves and the slacks are unique\nall the same.",
+          "format": "double",
+          "type": "number"
+        },
+        "slack": {
+          "description": "`high - low - gap` at the fit, on the fitting scale: not below minus\n`control.feasibility_tolerance` under `ge`, and within it of zero\nunder `eq`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "high_x",
+        "low_x",
+        "slack",
+        "binding",
+        "multiplier"
+      ],
+      "type": "object"
+    },
+    "ConstraintSummary": {
+      "additionalProperties": false,
+      "description": "What one comparison of the spec's constraints came to.",
+      "properties": {
+        "comparison": {
+          "$ref": "#/$defs/Comparison",
+          "description": "The comparison: a declared one, or one of those a ladder stands for,\nwhich carries the ladder's name."
+        },
+        "max_violation": {
+          "description": "Largest amount by which the fitted curves miss the comparison on a\nfiner grid, on the fitting scale: how far `high - low` falls short\nof the gap under `ge`, how far it is from the gap under `eq`, and\nzero when it is met everywhere. The finer grid is the comparison's\nown points and both ends of each side's supported range, which span\nthe union of the two ranges, with every interval between them cut\ninto eight equal steps.\nThe fit holds the comparison at its own grid points only, so this is\nwhat the grid misses: between its points, and from its ends to the\nends of the union. For an equality held at a few fixed points it\nmeasures the rest of the range as well, where nothing holds the\ncurve to the gap. Under the `consecutive` pairing the finer points\nare compared neighbor to neighbor with an eighth of the gap, which\nis the grid's own requirement only when the gap is zero or the\nfiner points are the eighths of the grid's own intervals. Absent\nwhen the comparison was skipped.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConstraintOutcome",
+          "description": "Whether the fit was held to it."
+        },
+        "rows": {
+          "description": "One entry per grid row, in grid order. Empty when the comparison was\nskipped.",
+          "items": {
+            "$ref": "#/$defs/ConstraintRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "comparison",
+        "outcome",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "Grid": {
+      "additionalProperties": false,
+      "description": "The points a comparison is made at.",
+      "properties": {
+        "column": {
+          "description": "Name of the spline's `x` column, which states the units the points\nare in. It must be the column the spec's spline term reads.",
+          "type": "string"
+        },
+        "pairing": {
+          "$ref": "#/$defs/Pairing",
+          "description": "Which point of the high side meets which point of the low side."
+        },
+        "points": {
+          "$ref": "#/$defs/GridPoints",
+          "description": "Where the points come from."
+        }
+      },
+      "required": [
+        "column",
+        "points",
+        "pairing"
+      ],
+      "type": "object"
+    },
+    "GridPoints": {
+      "description": "Where the points of a grid come from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The points as given.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            },
+            "values": {
+              "description": "The points, in the units of the spline's `x` column: finite,\nstrictly increasing, at least one, and at least two under the\n`consecutive` pairing. A point outside a side's supported range\nis read at the nearer end of that range.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Points generated from the supported ranges of the two sides once the\ndata is known: both ends of the span; every end of a side's range\nand every knot strictly inside it, which are the points where a\nserved curve changes its form; and a point every `step` from its\nlower end. A point closer than `1e-6` of the span to one already\ntaken, in that order, is not added. More than 10,000 points is an\nerror.",
+          "properties": {
+            "kind": {
+              "const": "stepped",
+              "type": "string"
+            },
+            "over": {
+              "$ref": "#/$defs/GridSpan",
+              "description": "Which span of the two sides' supported ranges the points cover.\nA constant side has no range, and the span is then the other\nside's range."
+            },
+            "step": {
+              "description": "Distance between generated points, in the units of the spline's\n`x` column; finite and positive.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "over",
+            "step"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GridSpan": {
+      "description": "The span of `x` a stepped grid covers.",
+      "oneOf": [
+        {
+          "const": "overlap",
+          "description": "Where both sides have data: from the larger of the two lower ends to\nthe smaller of the two upper ends. When the ranges do not meet the\ngrid is empty, and the comparison is reported as skipped.",
+          "type": "string"
+        },
+        {
+          "const": "union",
+          "description": "Where either side has data: from the smaller lower end to the larger\nupper end. Past the end of its own range a side is read flat, as it\nis served.",
+          "type": "string"
+        }
+      ]
+    },
     "IdentifiabilityCheck": {
       "description": "An identifiability check a cohort can fail.",
       "oneOf": [
@@ -173,6 +425,184 @@
           "type": "object"
         }
       ]
+    },
+    "Pairing": {
+      "description": "Which point of the high side meets which point of the low side.",
+      "oneOf": [
+        {
+          "const": "same",
+          "description": "Both sides at the same point.",
+          "type": "string"
+        },
+        {
+          "const": "consecutive",
+          "description": "The high side at each point after the first, the low side at the\npoint before it. With one template on both sides and a gap of zero\nthis asks for a curve that does not fall.",
+          "type": "string"
+        }
+      ]
+    },
+    "Relation": {
+      "description": "How the difference of a comparison relates to its gap.",
+      "oneOf": [
+        {
+          "const": "ge",
+          "description": "`high - low >= gap`.",
+          "type": "string"
+        },
+        {
+          "const": "eq",
+          "description": "`high - low = gap`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Side": {
+      "description": "One side of a comparison.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A hypothetical observation.",
+          "properties": {
+            "cohort": {
+              "description": "Label of the cohort: a declared level, or the pooled label.",
+              "type": "string"
+            },
+            "effects": {
+              "description": "One entry for every categorical term of the spec, in any order.\nNothing is defaulted: a term left out is an error.",
+              "items": {
+                "$ref": "#/$defs/TemplateEffect"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "row",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cohort",
+            "effects"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A fixed number.",
+          "properties": {
+            "kind": {
+              "const": "constant",
+              "type": "string"
+            },
+            "value": {
+              "description": "The number, on the fitting scale; finite.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SkipReason": {
+      "description": "Why a comparison gave no rows.",
+      "oneOf": [
+        {
+          "const": "cohort_not_fitted",
+          "description": "A cohort it names has no converged fit: it has no rows, the data\ndoes not identify it, or its fit did not converge, with the\nconstraints or before them. Its neighbors in a ladder are not\ncompared with one another in its place.",
+          "type": "string"
+        },
+        {
+          "const": "unseen_level",
+          "description": "It names a level that the term did not see in the rows it was fitted\non, and the term's `unseen` policy is `error`: the level cannot be\nserved for that cohort, so there is no value to compare. Under\n`unseen: zero` the level is compared at an effect of zero, as it is\nserved.",
+          "type": "string"
+        },
+        {
+          "const": "empty_grid",
+          "description": "Its stepped grid has no point, because the supported ranges of its\ntwo sides do not overlap, or has a single point under the\n`consecutive` pairing, because the span it covers is one point.",
+          "type": "string"
+        }
+      ]
+    },
+    "TemplateEffect": {
+      "description": "How one categorical term enters a hypothetical observation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The term contributes zero: the weighted-average mix of the rows the\nterm was fitted on. Two cohorts with different mixes are then not\ncompared like for like.",
+          "properties": {
+            "kind": {
+              "const": "average",
+              "type": "string"
+            },
+            "term": {
+              "description": "Name of the categorical term.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "term"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The effect of one level.",
+          "properties": {
+            "kind": {
+              "const": "level",
+              "type": "string"
+            },
+            "level": {
+              "description": "The level, as it appears in the term's column; nonempty.",
+              "type": "string"
+            },
+            "term": {
+              "description": "Name of the categorical term.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "term",
+            "level"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A weighted sum of level effects: the same hypothetical mix on\nwhichever cohort it is asked of.",
+          "properties": {
+            "kind": {
+              "const": "mix",
+              "type": "string"
+            },
+            "shares": {
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "description": "Share of each level: finite, not negative, summing to one\nwithin `1e-9`. At least one level.",
+              "type": "object"
+            },
+            "term": {
+              "description": "Name of the categorical term.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "term",
+            "shares"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
@@ -183,11 +613,12 @@
     {
       "cohorts": [
         {
+          "binding_rows": 1,
           "cohort": "A",
           "degrees_of_freedom": 5.2,
           "effective_sample_size": 96.4,
-          "iterations": 9,
-          "min_curve_value": 41.5,
+          "iterations": 12,
+          "min_curve_value": 0.0,
           "min_pivot": 0.31,
           "observations": 148,
           "outcome": {
@@ -199,6 +630,7 @@
           "weight_sum": 3250.5
         },
         {
+          "binding_rows": null,
           "cohort": "BBB",
           "degrees_of_freedom": null,
           "effective_sample_size": 3.0,
@@ -216,6 +648,7 @@
           "weight_sum": 3.0
         },
         {
+          "binding_rows": null,
           "cohort": "BB",
           "degrees_of_freedom": null,
           "effective_sample_size": 0.0,
@@ -232,6 +665,94 @@
           "weight_sum": 0.0
         }
       ],
+      "constraints": [
+        {
+          "comparison": {
+            "gap": 0.0,
+            "grid": {
+              "column": "duration",
+              "pairing": "same",
+              "points": {
+                "kind": "stepped",
+                "over": "overlap",
+                "step": 0.5
+              }
+            },
+            "high": {
+              "cohort": "A",
+              "effects": [
+                {
+                  "kind": "average",
+                  "term": "currency"
+                }
+              ],
+              "kind": "row"
+            },
+            "low": {
+              "kind": "constant",
+              "value": 0.0
+            },
+            "name": "a_not_negative",
+            "relation": "ge"
+          },
+          "max_violation": 0.0,
+          "outcome": {
+            "status": "enforced"
+          },
+          "rows": [
+            {
+              "binding": true,
+              "high_x": 0.5,
+              "low_x": 0.5,
+              "multiplier": 3.75,
+              "slack": 2e-12
+            },
+            {
+              "binding": false,
+              "high_x": 1.0,
+              "low_x": 1.0,
+              "multiplier": 0.0,
+              "slack": 6.4
+            }
+          ]
+        },
+        {
+          "comparison": {
+            "gap": 0.0,
+            "grid": {
+              "column": "duration",
+              "pairing": "same",
+              "points": {
+                "kind": "stepped",
+                "over": "overlap",
+                "step": 0.5
+              }
+            },
+            "high": {
+              "cohort": "BB",
+              "effects": [
+                {
+                  "kind": "average",
+                  "term": "currency"
+                }
+              ],
+              "kind": "row"
+            },
+            "low": {
+              "kind": "constant",
+              "value": 0.0
+            },
+            "name": "bb_not_negative",
+            "relation": "ge"
+          },
+          "max_violation": null,
+          "outcome": {
+            "reason": "cohort_not_fitted",
+            "status": "skipped"
+          },
+          "rows": []
+        }
+      ],
       "shared_degrees_of_freedom": null
     }
   ],
@@ -240,6 +761,13 @@
       "description": "One summary per declared cohort, in the order the spec declares them.",
       "items": {
         "$ref": "#/$defs/CohortSummary"
+      },
+      "type": "array"
+    },
+    "constraints": {
+      "description": "One summary per plain comparison of the spec's constraints, in\ndeclared order, with each ladder replaced by the comparisons it\nstands for. Empty when the spec has no constraint.",
+      "items": {
+        "$ref": "#/$defs/ConstraintSummary"
       },
       "type": "array"
     },
@@ -253,7 +781,8 @@
     }
   },
   "required": [
-    "cohorts"
+    "cohorts",
+    "constraints"
   ],
   "title": "Diagnostics",
   "type": "object"

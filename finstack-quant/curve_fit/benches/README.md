@@ -10,7 +10,8 @@ mise run rust-bench-crate -- finstack-quant-curve_fit curve_fit_fit
 ```
 
 Before timing, the run prints how many reweighted solves small Huber cohorts
-take. `--filter report` prints that table alone.
+take, and what the constrained fits come to: their rows, how many bind and
+how many solves they take. `--filter report` prints those tables alone.
 
 ## Groups
 
@@ -21,6 +22,7 @@ take. `--filter report` prints that table alone.
 | `fit_rows_huber` | The same rows, with one row in 25 moved off the curve | The reweighting loop; ns per row should stay flat |
 | `fit_20_cohorts` | 20 cohorts of 500 rows, an 8-knot spline plus a 4-level categorical (11 coefficients a cohort) | The serial multi-cohort fit, under squared and Huber loss |
 | `fit_joint_cohorts` | 5 / 20 / 40 cohorts of 500 rows with the same terms, fitted independently and jointly with the categorical shared (`8 * cohorts + 3` coefficients in one system) | The dense joint system against one system of eleven per cohort, under squared and Huber loss |
+| `fit_constrained_cohorts` | The joint fits of 5 / 20 cohorts held to an order across their cohorts: an ordered ladder at the average currency mix, on a union grid of every knot and every whole `x` (104 / 494 rows) | One constrained solve on top of the joint fit under squared loss, and one per reweighting under Huber loss |
 | `predict_rows` | 1,000 / 10,000 / 100,000 rows over 20 cohorts | Prediction; ns per row should stay flat |
 | `value_nodes` | One read of a published pooled curve of 6 / 10 / 18 / 34 / 66 nodes | The per-call cost of `PublishedCurve::value`, which rebuilds the cohort's interpolation basis |
 | `value_20_cohorts` | One read of the last of 20 published cohorts of 10 nodes, with and without a named level | The cohort lookup and the effect lookup on top of the interpolation |
@@ -105,6 +107,27 @@ between assembling the system and factoring it is not known. A joint fit of
 a few hundred coefficients costs tens to hundreds of milliseconds. No sparse
 factorization was built; the block structure a joint system has when few
 terms are shared would be the place to start if one were needed.
+
+**Constrained fits.** `fit_constrained_cohorts` was timed on 2026-12-13 in a
+run of its own, with the unconstrained joint fits of the same rows timed in
+the same session beside it. The cohorts are drawn from one curve, so the
+order the ladder asks for is not in the data and rows bind along the whole
+range.
+
+| Cohorts | Coefficients | Rows | Binding, squared / Huber | Joint, squared | Ordered, squared | Joint, Huber | Ordered, Huber | Reweighted solves, joint / ordered Huber |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 43 | 104 | 15 / 15 | 0.65 ms | 4.06 ms | 2.57 ms | 11.2 ms | 8 / 10 |
+| 20 | 163 | 494 | 219 / 208 | 5.03 ms | 89.7 ms | 27.1 ms | 419 ms | 11 / 15 |
+
+A constrained fit is the unconstrained fit plus the constrained solves.
+Under squared loss there is one: about 3.4 ms at 43 coefficients and 104
+rows and about 85 ms at 163 coefficients and 494 rows, 25 times as much for
+3.8 times the coefficients and 4.8 times the rows. Under the Huber loss
+there is one more for each reweighting that follows the unconstrained fit,
+three and five constrained solves here, and the whole fit takes 4 and 15
+times the unconstrained one. The solver is started from nothing at each
+reweighting; no warm start was built. A fit whose rows the unconstrained
+curves already satisfy pays for evaluating the rows only.
 
 **Parallel cohort fitting is not proposed.** The plan proposes it to the
 owner only if the serial 20-cohort fit exceeds 250 ms, itself a proposed

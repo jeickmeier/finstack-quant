@@ -98,7 +98,9 @@ fn map_order_in_the_input_does_not_reach_the_output() {
               ],
               "loss": {{ "kind": "squared" }},
               "search": {{ "kind": "fixed", "values": {{ {values} }} }},
-              "control": {{ "tolerance": 1e-8, "max_iterations": 10, "min_pivot": 1e-10 }}
+              "control": {{ "tolerance": 1e-8, "max_iterations": 10, "min_pivot": 1e-10,
+                           "feasibility_tolerance": 1e-9 }},
+              "constraints": []
             }}"#
         )
     };
@@ -375,6 +377,7 @@ fn a_non_finite_hyperparameter_is_a_validation_error() {
 #[test]
 fn a_pooled_spec_takes_per_cohort_values_keyed_by_its_label() {
     let mut value = with("/cohort", json!({ "mode": "pooled", "label": "ALL" }));
+    value["constraints"][0]["high"]["cohort"] = json!("ALL");
     *value
         .pointer_mut("/search/values/lambda_s")
         .expect("lambda_s") = json!({ "per_cohort": { "ALL": 3.0 } });

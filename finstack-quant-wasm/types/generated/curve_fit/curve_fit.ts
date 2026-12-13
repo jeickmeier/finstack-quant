@@ -72,6 +72,190 @@ export type Outcome =
  */
 export type IdentifiabilityCheck = "distinct_x" | "pivot";
 /**
+ * Which point of the high side meets which point of the low side.
+ */
+export type Pairing = "same" | "consecutive";
+/**
+ * Where the points of a grid come from.
+ */
+export type GridPoints =
+  | {
+      kind: "fixed";
+      /**
+       * The points, in the units of the spline's `x` column: finite,
+       * strictly increasing, at least one, and at least two under the
+       * `consecutive` pairing. A point outside a side's supported range
+       * is read at the nearer end of that range.
+       */
+      values: number[];
+    }
+  | {
+      kind: "stepped";
+      /**
+       * Which span of the two sides' supported ranges the points cover.
+       * A constant side has no range, and the span is then the other
+       * side's range.
+       */
+      over: GridSpan;
+      /**
+       * Distance between generated points, in the units of the spline's
+       * `x` column; finite and positive.
+       */
+      step: number;
+    };
+/**
+ * The span of `x` a stepped grid covers.
+ */
+export type GridSpan = "overlap" | "union";
+/**
+ * One side of a comparison.
+ */
+export type Side =
+  | {
+      /**
+       * Label of the cohort: a declared level, or the pooled label.
+       */
+      cohort: string;
+      /**
+       * One entry for every categorical term of the spec, in any order.
+       * Nothing is defaulted: a term left out is an error.
+       */
+      effects: TemplateEffect[];
+      kind: "row";
+    }
+  | {
+      kind: "constant";
+      /**
+       * The number, on the fitting scale; finite.
+       */
+      value: number;
+    };
+/**
+ * How one categorical term enters a hypothetical observation.
+ */
+export type TemplateEffect =
+  | {
+      kind: "average";
+      /**
+       * Name of the categorical term.
+       */
+      term: string;
+    }
+  | {
+      kind: "level";
+      /**
+       * The level, as it appears in the term's column; nonempty.
+       */
+      level: string;
+      /**
+       * Name of the categorical term.
+       */
+      term: string;
+    }
+  | {
+      kind: "mix";
+      /**
+       * Share of each level: finite, not negative, summing to one
+       * within `1e-9`. At least one level.
+       */
+      shares: {
+        [k: string]: number;
+      };
+      /**
+       * Name of the categorical term.
+       */
+      term: string;
+    };
+/**
+ * How the difference of a comparison relates to its gap.
+ */
+export type Relation = "ge" | "eq";
+/**
+ * Whether a fit was held to a comparison.
+ */
+export type ConstraintOutcome =
+  | {
+      status: "enforced";
+    }
+  | {
+      /**
+       * Why it gave no rows.
+       */
+      reason: SkipReason;
+      status: "skipped";
+    };
+/**
+ * Why a comparison gave no rows.
+ */
+export type SkipReason = "cohort_not_fitted" | "unseen_level" | "empty_grid";
+/**
+ * One constraint on the fitted curves.
+ */
+export type ConstraintSpec =
+  | {
+      /**
+       * The difference `high - low` asked for, on the fitting scale; finite.
+       * Zero asks for an order with no margin.
+       */
+      gap: number;
+      /**
+       * The points the comparison is made at.
+       */
+      grid: Grid;
+      /**
+       * The side that must not be smaller.
+       */
+      high: Side;
+      kind: "compare";
+      /**
+       * The side that must not be larger.
+       */
+      low: Side;
+      /**
+       * Name of the constraint, unique among the spec's constraints. Errors
+       * and diagnostics report it.
+       */
+      name: string;
+      /**
+       * Whether the difference is at least the gap or equal to it.
+       */
+      relation: Relation;
+    }
+  | {
+      /**
+       * Cohorts in the order asked for, the one with the lowest values
+       * first: declared, distinct, at least one. `cohort.levels` is an
+       * output order and says nothing here.
+       */
+      across: string[];
+      /**
+       * The difference asked for at every step of the ladder, on the fitting
+       * scale; finite.
+       */
+      gap: number;
+      /**
+       * The points every comparison is made at.
+       */
+      grid: Grid;
+      kind: "ordered_ladder";
+      /**
+       * Name of the constraint, unique among the spec's constraints. Every
+       * comparison the ladder stands for carries it.
+       */
+      name: string;
+      /**
+       * How every other categorical term enters both sides of every
+       * comparison: one entry for each categorical term but the one `within`
+       * names, in any order.
+       */
+      others: TemplateEffect[];
+      /**
+       * The categorical term ordered inside each cohort, with its levels;
+       * `null` for an order across cohorts only. The key itself is required.
+       */
+      within: OrderedLevels | null;
+    };
+/**
  * Value of one hyperparameter: finite and not negative. Zero switches the
  * penalty off.
  */
@@ -302,6 +486,15 @@ export interface CurvePoint {
  */
 export interface CohortSummary {
   /**
+   * Number of constraint rows that bind at the fit of the cohort's
+   * problem: its own fit, or the one fit of a joint spec, whose cohorts
+   * all report the same count. `degrees_of_freedom` does not subtract
+   * them, so it overstates the freedom of a fit this count is not zero
+   * for. Zero when the spec has no constraint. Present only for a
+   * converged cohort.
+   */
+  binding_rows?: number | null;
+  /**
    * The cohort's label: a declared level, or the pooled label.
    */
   cohort: string;
@@ -375,6 +568,154 @@ export interface CohortSummary {
   weight_sum: number;
 }
 /**
+ * One comparison: over the grid, `high - low` is at least `gap`, or equal
+ * to it.
+ *
+ * ```text
+ * pairing same:          value(high, x_j)   - value(low, x_j)  >= gap
+ * pairing consecutive:   value(high, x_j+1) - value(low, x_j)  >= gap
+ * ```
+ *
+ * A side's value is on the fitting scale and is what the fit serves: the
+ * spline is clamped to the supported range of the side's own cohort.
+ */
+export interface Comparison {
+  /**
+   * The difference `high - low` asked for, on the fitting scale; finite.
+   * Zero asks for an order with no margin.
+   */
+  gap: number;
+  /**
+   * The points the comparison is made at.
+   */
+  grid: Grid;
+  /**
+   * The side that must not be smaller.
+   */
+  high: Side;
+  /**
+   * The side that must not be larger.
+   */
+  low: Side;
+  /**
+   * Name of the constraint, unique among the spec's constraints. Errors
+   * and diagnostics report it.
+   */
+  name: string;
+  /**
+   * Whether the difference is at least the gap or equal to it.
+   */
+  relation: Relation;
+}
+/**
+ * The points a comparison is made at.
+ */
+export interface Grid {
+  /**
+   * Name of the spline's `x` column, which states the units the points
+   * are in. It must be the column the spec's spline term reads.
+   */
+  column: string;
+  /**
+   * Which point of the high side meets which point of the low side.
+   */
+  pairing: Pairing;
+  /**
+   * Where the points come from.
+   */
+  points: GridPoints;
+}
+/**
+ * One grid row of a comparison at the fit.
+ */
+export interface ConstraintRow {
+  /**
+   * Whether the row binds: its slack is within
+   * `control.feasibility_tolerance` of zero, and the row involves at
+   * least one coefficient. A row both of whose sides are read at the
+   * same clamped point of the same curve involves none and never binds.
+   */
+  binding: boolean;
+  /**
+   * Where the high side is read, in the units of the spline's `x`
+   * column.
+   */
+  high_x: number;
+  /**
+   * Where the low side is read. Equal to `high_x` under the `same`
+   * pairing, and the grid point before it under `consecutive`.
+   */
+  low_x: number;
+  /**
+   * Lagrange multiplier of the row at the weights of the final solve:
+   * the rate at which the fit's objective falls as the gap is relaxed.
+   * Zero for a row that does not bind. Not unique when rows that bind
+   * depend on one another, which a grid denser than the spline produces
+   * as a matter of course; the fitted curves and the slacks are unique
+   * all the same.
+   */
+  multiplier: number;
+  /**
+   * `high - low - gap` at the fit, on the fitting scale: not below minus
+   * `control.feasibility_tolerance` under `ge`, and within it of zero
+   * under `eq`.
+   */
+  slack: number;
+}
+/**
+ * The levels of one categorical term in the order a ladder asks for.
+ */
+export interface OrderedLevels {
+  /**
+   * Its levels, the one with the lowest values first: nonempty, distinct,
+   * at least one. A categorical's levels sort lexicographically, which
+   * says nothing here.
+   */
+  levels: string[];
+  /**
+   * Name of the categorical term.
+   */
+  term: string;
+}
+/**
+ * What one comparison of the spec's constraints came to.
+ */
+export interface ConstraintSummary {
+  /**
+   * The comparison: a declared one, or one of those a ladder stands for,
+   * which carries the ladder's name.
+   */
+  comparison: Comparison;
+  /**
+   * Largest amount by which the fitted curves miss the comparison on a
+   * finer grid, on the fitting scale: how far `high - low` falls short
+   * of the gap under `ge`, how far it is from the gap under `eq`, and
+   * zero when it is met everywhere. The finer grid is the comparison's
+   * own points and both ends of each side's supported range, which span
+   * the union of the two ranges, with every interval between them cut
+   * into eight equal steps.
+   * The fit holds the comparison at its own grid points only, so this is
+   * what the grid misses: between its points, and from its ends to the
+   * ends of the union. For an equality held at a few fixed points it
+   * measures the rest of the range as well, where nothing holds the
+   * curve to the gap. Under the `consecutive` pairing the finer points
+   * are compared neighbor to neighbor with an eighth of the gap, which
+   * is the grid's own requirement only when the gap is zero or the
+   * finer points are the eighths of the grid's own intervals. Absent
+   * when the comparison was skipped.
+   */
+  max_violation?: number | null;
+  /**
+   * Whether the fit was held to it.
+   */
+  outcome: ConstraintOutcome;
+  /**
+   * One entry per grid row, in grid order. Empty when the comparison was
+   * skipped.
+   */
+  rows: ConstraintRow[];
+}
+/**
  * One point to read from a published curve: a cohort, a position and the levels to add.
  */
 export interface CurveQuery {
@@ -405,6 +746,12 @@ export interface Diagnostics {
    */
   cohorts: CohortSummary[];
   /**
+   * One summary per plain comparison of the spec's constraints, in
+   * declared order, with each ladder replaced by the comparisons it
+   * stands for. Empty when the spec has no constraint.
+   */
+  constraints: ConstraintSummary[];
+  /**
    * The part of a joint fit's effective degrees of freedom that lies on
    * the coefficients of its `shared` terms, which no cohort owns. The
    * cohorts' own `degrees_of_freedom` and this number add up to the trace
@@ -433,7 +780,13 @@ export interface ModelSpec {
    */
   cohort: Cohort;
   /**
-   * Tolerance, iteration budget and identifiability threshold.
+   * Orders, bounds and pins the fitted curves are held to, on the
+   * fitting scale. An empty list means none, and the fit is then the
+   * unconstrained one.
+   */
+  constraints: ConstraintSpec[];
+  /**
+   * Tolerances, iteration budget and identifiability threshold.
    */
   control: SolveControl;
   /**
@@ -465,6 +818,22 @@ export interface ModelSpec {
  * Numerical controls of a fit. None has a default.
  */
 export interface SolveControl {
+  /**
+   * How far a constraint row may be from satisfied, on the fitting
+   * scale: an inequality holds when its slack is no less than minus this
+   * tolerance, an equality when its slack is within it of zero, and a
+   * row binds when its slack is within it of zero. Finite and positive.
+   * Required even when the spec has no constraints.
+   *
+   * It is an absolute amount in the response's fitting units, not a
+   * fraction of anything, and it cannot sit below the rounding of the
+   * fitted values themselves: a fit whose solve cannot bring every row
+   * within it fails with a computation error. That is reached when the
+   * coefficients are large and the problem is close to the pivot
+   * threshold; `1e-9` against coefficients near `4e5` is a dozen units
+   * in the last place.
+   */
+  feasibility_tolerance: number;
   /**
    * Largest number of reweighted solves; at least one.
    */

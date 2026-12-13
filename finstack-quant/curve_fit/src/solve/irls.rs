@@ -1,5 +1,6 @@
 //! The fit of one problem: one penalized solve under squared loss, penalized
-//! iteratively reweighted least squares under the Huber loss.
+//! iteratively reweighted least squares under the Huber loss, and either of
+//! them under linear rows.
 //!
 //! A problem is the rows of one cohort, or of every fitted cohort of a joint
 //! fit. The residual scale and the threshold belong to a cohort, so a joint
@@ -26,9 +27,33 @@
 //! runs only after the freeze. With the scales fixed the loop minimizes one
 //! convex function; re-estimating a scale at every iteration is not a
 //! descent method and can cycle between two scales on a small cohort.
+//!
+//! Under rows the fit above runs first, with no row in it, and fixes the
+//! thresholds for good. Its last solve is then minimized under the rows
+//! ([`constrain`]). When every row already holds that changes nothing, and
+//! the fit is the unconstrained one to the bit. Otherwise the loop goes on
+//! at the frozen thresholds, each solve followed by its minimum under the
+//! rows, until the same stop test passes:
+//!
+//! ```text
+//! theta = constrain(last solve of the fit above)
+//! if the rows changed nothing, or the loss is squared: done
+//!
+//! for k = (solves so far) + 1 .. max_iterations:
+//!     omega  = min(1, delta_c / |z - H theta|)   # delta_c frozen
+//!     theta' = constrain(solve(omega))
+//!     if change(theta, theta') <= tolerance:
+//!         stop: converged
+//!     theta = theta'
+//! ```
+//!
+//! With the thresholds fixed this minimizes one convex function over the
+//! points the rows allow. The two loops share one budget of reweighted
+//! solves.
 
 use finstack_quant_core::Result;
 
+use super::qp::{Program, Row, constrain, failure};
 use super::scale::residual_scale;
 use super::system::{Solution, Solve, System};
 use crate::diagnostics::{IdentifiabilityCheck, Outcome};
@@ -39,27 +64,82 @@ use crate::spec::{Loss, SolveControl};
 pub(crate) struct ProblemSolve {
     /// How the fit ended.
     pub(crate) outcome: Outcome,
-    /// The final solve, with the coefficients in original units; present
-    /// only when converged.
+    /// The final solve, with the coefficients of the fit in original units:
+    /// under rows, the minimizer of that solve among the points the rows
+    /// allow. Present only when converged.
     pub(crate) solution: Option<Solution>,
-    /// Number of reweighted solves run.
+    /// Number of reweighted solves run, with and without the rows.
     pub(crate) iterations: u32,
     /// For each block, the residual scale its threshold was last set from
     /// and that threshold; Huber loss only.
     pub(crate) scales: Option<Vec<(f64, f64)>>,
     /// Smallest scaled pivot over every solve, or the pivot that failed.
     pub(crate) min_pivot: Option<f64>,
+    /// The rows at the fit; present only when the problem has rows and
+    /// converged.
+    pub(crate) rows: Option<RowValues>,
 }
 
-/// Fit one problem.
+/// The rows of a problem at its fit.
+#[derive(Debug)]
+pub(crate) struct RowValues {
+    /// `coefficients' theta - bound` of each row, on the fitting scale.
+    pub(crate) slacks: Vec<f64>,
+    /// Lagrange multiplier of each row at the weights of the final solve.
+    /// Not unique when rows that bind depend on one another.
+    pub(crate) multipliers: Vec<f64>,
+}
+
+/// What [`solve_problem`] found.
+#[derive(Debug)]
+pub(crate) enum Fit {
+    /// The fit ran to an outcome.
+    Ended(Box<ProblemSolve>),
+    /// No point satisfies the rows.
+    Refused(Refusal),
+}
+
+/// Why the rows of a problem allow no point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// An equality contradicts the equalities before it.
+    Inconsistent {
+        /// Position of the row.
+        row: usize,
+    },
+    /// The rows are infeasible, and this is the row the solver's rule
+    /// names.
+    Infeasible {
+        /// Position of the row.
+        row: usize,
+    },
+}
+
+/// Fit one problem under `rows`, which may be empty.
 ///
-/// Fails only when a solve meets a non-finite number; what the data cannot
-/// identify, and a budget that runs out, are outcomes.
+/// Fails when a solve meets a non-finite number, or when the constrained
+/// solve does not finish, leaves a row outside the feasibility tolerance,
+/// or refuses under new weights rows it has already satisfied; what the
+/// data cannot identify, and a budget that runs out, are outcomes. Rows no
+/// point satisfies are a [`Fit::Refused`], decided by the first solve under
+/// them.
+/// A problem that does not converge without its rows is not tried with
+/// them.
 pub(crate) fn solve_problem(
     system: &System<'_>,
     loss: &Loss,
     control: &SolveControl,
-) -> Result<ProblemSolve> {
+    rows: &[Row],
+) -> Result<Fit> {
+    let free = unconstrained(system, loss, control)?;
+    if rows.is_empty() {
+        return Ok(Fit::Ended(Box::new(free)));
+    }
+    constrained(system, control, rows, free)
+}
+
+/// The fit of one problem with no row.
+fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Result<ProblemSolve> {
     let start = match system.solve(None)? {
         Solve::Solved(solution) => solution,
         Solve::Unidentified { pivot } => return Ok(unidentified(0, None, pivot)),
@@ -92,25 +172,7 @@ pub(crate) fn solve_problem(
     let mut current = start.coefficients;
     let mut scales = block_scales(&current);
     for iteration in 1..=control.max_iterations {
-        let robust: Vec<Vec<f64>> = system
-            .residuals(&current)
-            .iter()
-            .zip(&scales)
-            .map(|(residuals, scale)| {
-                let threshold = floor.max(multiple * scale);
-                residuals
-                    .iter()
-                    .map(|residual| {
-                        let size = residual.abs();
-                        if size <= threshold {
-                            1.0
-                        } else {
-                            threshold / size
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
+        let robust = robustness(system, &current, &with_thresholds(&scales));
         let solution = match system.solve(Some(&robust))? {
             Solve::Solved(solution) => solution,
             Solve::Unidentified { pivot } => {
@@ -137,7 +199,102 @@ pub(crate) fn solve_problem(
         iterations: control.max_iterations,
         scales: Some(with_thresholds(&scales)),
         min_pivot: Some(min_pivot),
+        rows: None,
     })
+}
+
+/// The fit `free` of a problem, carried on under `rows`.
+fn constrained(
+    system: &System<'_>,
+    control: &SolveControl,
+    rows: &[Row],
+    mut fit: ProblemSolve,
+) -> Result<Fit> {
+    let Some(mut solution) = fit.solution.take() else {
+        return Ok(Fit::Ended(Box::new(fit)));
+    };
+    let tolerance = control.feasibility_tolerance;
+    let mut held = match constrain(&solution, rows, tolerance)? {
+        Program::Solved(held) => held,
+        Program::Inconsistent { row } => return Ok(Fit::Refused(Refusal::Inconsistent { row })),
+        Program::Infeasible { row } => return Ok(Fit::Refused(Refusal::Infeasible { row })),
+    };
+    // Under squared loss the one solve is the fit. Under the Huber loss it
+    // is too when the rows changed nothing; otherwise the weights have to
+    // follow the coefficients the rows moved.
+    if let (Some(scales), Some(_)) = (fit.scales.clone(), held.iterations) {
+        let mut min_pivot = solution
+            .min_pivot
+            .min(fit.min_pivot.unwrap_or(f64::INFINITY));
+        loop {
+            if fit.iterations == control.max_iterations {
+                fit.outcome = Outcome::NotConverged {};
+                fit.min_pivot = Some(min_pivot);
+                return Ok(Fit::Ended(Box::new(fit)));
+            }
+            fit.iterations += 1;
+            let robust = robustness(system, &held.coefficients, &scales);
+            solution = match system.solve(Some(&robust))? {
+                Solve::Solved(solution) => solution,
+                Solve::Unidentified { pivot } => {
+                    let ended = unidentified(fit.iterations, Some(scales), pivot);
+                    return Ok(Fit::Ended(Box::new(ended)));
+                }
+            };
+            min_pivot = min_pivot.min(solution.min_pivot);
+            // The first solve under the rows found a point they allow, and
+            // the points they allow do not depend on the weights: a refusal
+            // now is the arithmetic's, not the rows'.
+            let next = match constrain(&solution, rows, tolerance)? {
+                Program::Solved(next) => next,
+                Program::Inconsistent { row } | Program::Infeasible { row } => {
+                    return Err(failure(format!(
+                        "reweighted solve {} refused row {row} of {}, which the solve before it satisfied",
+                        fit.iterations,
+                        rows.len()
+                    )));
+                }
+            };
+            let moved = change(&held.coefficients, &next.coefficients);
+            held = next;
+            if moved <= control.tolerance {
+                break;
+            }
+        }
+        fit.min_pivot = Some(min_pivot);
+    }
+    solution.coefficients = held.coefficients;
+    fit.solution = Some(solution);
+    fit.rows = Some(RowValues {
+        slacks: held.slacks,
+        multipliers: held.multipliers,
+    });
+    Ok(Fit::Ended(Box::new(fit)))
+}
+
+/// The robustness weight of every row at `coefficients`, one vector per
+/// block: one inside the block's threshold, and the threshold over the
+/// residual's size outside it. `scales` gives each block's scale and
+/// threshold.
+fn robustness(system: &System<'_>, coefficients: &[f64], scales: &[(f64, f64)]) -> Vec<Vec<f64>> {
+    system
+        .residuals(coefficients)
+        .iter()
+        .zip(scales)
+        .map(|(residuals, (_, threshold))| {
+            residuals
+                .iter()
+                .map(|residual| {
+                    let size = residual.abs();
+                    if size <= *threshold {
+                        1.0
+                    } else {
+                        threshold / size
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Largest absolute coefficient change, relative to the largest absolute
@@ -161,6 +318,7 @@ fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>
         solution: Some(solution),
         iterations,
         scales,
+        rows: None,
     }
 }
 
@@ -173,19 +331,23 @@ fn unidentified(iterations: u32, scales: Option<Vec<(f64, f64)>>, pivot: f64) ->
         iterations,
         scales,
         min_pivot: Some(pivot),
+        rows: None,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures::Sequence;
     use super::super::system::Block;
     use super::*;
+    use crate::terms::NaturalCubic;
 
     fn control(max_iterations: u32) -> SolveControl {
         SolveControl {
             tolerance: 1e-10,
             max_iterations,
             min_pivot: 1e-10,
+            feasibility_tolerance: 1e-9,
         }
     }
 
@@ -211,7 +373,15 @@ mod tests {
         )
         .expect("finite")
         .expect("scaled");
-        solve_problem(&system, loss, control).expect("finite")
+        free(&system, loss, control)
+    }
+
+    /// The fit of `system` with no row.
+    fn free(system: &System<'_>, loss: &Loss, control: &SolveControl) -> ProblemSolve {
+        match solve_problem(system, loss, control, &[]).expect("finite") {
+            Fit::Ended(fit) => *fit,
+            Fit::Refused(refusal) => panic!("no row to refuse: {refusal:?}"),
+        }
     }
 
     /// The constant of a converged [`location`] fit.
@@ -316,7 +486,7 @@ mod tests {
         let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
-        let fit = solve_problem(&system, &Loss::Squared {}, &control(5)).expect("finite");
+        let fit = free(&system, &Loss::Squared {}, &control(5));
         assert_eq!(
             fit.outcome,
             Outcome::Unidentified {
@@ -359,7 +529,7 @@ mod tests {
         let system = System::new(blocks, &penalty, control.min_pivot)
             .expect("finite")
             .expect("scaled");
-        let together = solve_problem(&system, &loss, &control).expect("finite");
+        let together = free(&system, &loss, &control);
         assert_eq!(together.outcome, Outcome::Converged {});
         let scales = together.scales.as_ref().expect("huber");
         let coefficients = &together.solution.as_ref().expect("converged").coefficients;
@@ -373,6 +543,411 @@ mod tests {
             );
         }
         assert!((scales[1].0 / scales[0].0 - 100.0).abs() < 1e-9);
+    }
+
+    /// One problem with rows: what a `System` borrows, and the rows.
+    struct Held {
+        design: Vec<f64>,
+        response: Vec<f64>,
+        weights: Vec<f64>,
+        penalty: Vec<f64>,
+        rows: Vec<Row>,
+    }
+
+    impl Held {
+        /// The fit without the rows, and what the fit under them found.
+        fn fits(&self, loss: &Loss, control: &SolveControl) -> (ProblemSolve, Result<Fit>) {
+            let system = System::new(
+                dense(&self.design, &self.response, &self.weights),
+                &self.penalty,
+                control.min_pivot,
+            )
+            .expect("finite")
+            .expect("scaled");
+            (
+                free(&system, loss, control),
+                solve_problem(&system, loss, control, &self.rows),
+            )
+        }
+
+        /// `coefficients' theta - bound` of every row.
+        fn slacks(&self, theta: &[f64]) -> Vec<f64> {
+            self.rows
+                .iter()
+                .map(|row| {
+                    let value: f64 = row.coefficients.iter().zip(theta).map(|(a, b)| a * b).sum();
+                    value - row.bound
+                })
+                .collect()
+        }
+    }
+
+    const HUBER: Loss = Loss::Huber {
+        multiple: 1.345,
+        floor: 0.5,
+        burn_in: 5,
+    };
+
+    fn ended(fit: Result<Fit>) -> ProblemSolve {
+        match fit.expect("a solve that finishes") {
+            Fit::Ended(fit) => *fit,
+            Fit::Refused(refusal) => panic!("refused: {refusal:?}"),
+        }
+    }
+
+    /// The five knots of [`dipping`]'s spline and the thirty points of its
+    /// grid.
+    fn dipping_basis() -> (NaturalCubic, Vec<f64>) {
+        let basis = NaturalCubic::new(&[1.0, 3.0, 5.0, 7.0, 10.0]).expect("increasing knots");
+        let grid = (0..30)
+            .map(|index| 0.6 + 10.8 * f64::from(index) / 29.0)
+            .collect();
+        (basis, grid)
+    }
+
+    /// A spline on five knots through sixty rows that rise, dip in the
+    /// middle and rise again, three of them far off the curve, with the rows
+    /// `rows_of` gives on a grid of thirty points.
+    fn dipping(rows_of: fn(&NaturalCubic, &[f64]) -> Vec<Row>) -> Held {
+        let (basis, grid) = dipping_basis();
+        let mut sequence = Sequence(7);
+        let (mut design, mut response) = (Vec::new(), Vec::new());
+        let mut row = vec![0.0; basis.width()];
+        for index in 0..60 {
+            let x = 0.6 + 10.8 * f64::from(index) / 59.0;
+            basis.row(x, &mut row);
+            design.extend_from_slice(&row);
+            let dip = -45.0 * (-(x - 6.0) * (x - 6.0) / 2.0).exp();
+            let off = match index {
+                11 => 80.0,
+                30 => -70.0,
+                47 => 90.0,
+                _ => 0.0,
+            };
+            response.push(70.0 + 28.0 * (1.0 + x).ln() + dip + 2.0 * sequence.next() + off);
+        }
+        Held {
+            penalty: basis.penalty().iter().map(|value| 0.5 * value).collect(),
+            weights: vec![1.0; response.len()],
+            rows: rows_of(&basis, &grid),
+            design,
+            response,
+        }
+    }
+
+    /// The spline does not fall between neighbouring grid points.
+    fn rising(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
+        let width = basis.width();
+        let (mut left, mut right) = (vec![0.0; width], vec![0.0; width]);
+        grid.windows(2)
+            .map(|pair| {
+                basis.row(pair[0], &mut left);
+                basis.row(pair[1], &mut right);
+                Row {
+                    coefficients: right.iter().zip(&left).map(|(a, b)| a - b).collect(),
+                    bound: 0.0,
+                    equality: false,
+                }
+            })
+            .collect()
+    }
+
+    /// The spline stays at or below ten thousand at every grid point, which
+    /// no fit of [`dipping`] comes near.
+    fn loosely_capped(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
+        let mut row = vec![0.0; basis.width()];
+        grid.iter()
+            .map(|x| {
+                basis.row(*x, &mut row);
+                Row {
+                    coefficients: row.iter().map(|value| -value).collect(),
+                    bound: -1e4,
+                    equality: false,
+                }
+            })
+            .collect()
+    }
+
+    /// A problem close to the pivot threshold: two of its four columns
+    /// differ by three parts in a hundred thousand, the responses are the
+    /// size of a spread in basis points with two of them far off, and five
+    /// fitted values are held within sixty of what was observed.
+    fn collinear() -> Held {
+        let mut sequence = Sequence(4242);
+        let (width, observations) = (4, 24);
+        let mut design = Vec::new();
+        for _ in 0..observations {
+            let shared = sequence.next();
+            design.extend([
+                shared,
+                shared + 3e-5 * sequence.next(),
+                sequence.next(),
+                sequence.next(),
+            ]);
+        }
+        let response: Vec<f64> = (0..observations)
+            .map(|index| {
+                let off = if index % 11 == 3 { 900.0 } else { 0.0 };
+                250.0 + 150.0 * sequence.next() + off
+            })
+            .collect();
+        let rows = (0..5)
+            .map(|row| Row {
+                coefficients: design[row * width..(row + 1) * width].to_vec(),
+                bound: response[row] - 60.0,
+                equality: false,
+            })
+            .collect();
+        Held {
+            penalty: vec![0.0; width * width],
+            weights: vec![1.0; observations],
+            design,
+            response,
+            rows,
+        }
+    }
+
+    fn solve_control(tolerance: f64, max_iterations: u32, feasibility: f64) -> SolveControl {
+        SolveControl {
+            tolerance,
+            max_iterations,
+            min_pivot: 1e-10,
+            feasibility_tolerance: feasibility,
+        }
+    }
+
+    #[test]
+    fn a_robust_fit_under_rows_reaches_its_fixed_point_at_every_tolerance() {
+        let held = dipping(rising);
+        for tolerance in [1e-6, 1e-8, 1e-10, 1e-12] {
+            let control = solve_control(tolerance, 100, 1e-9);
+            let (free, fit) = held.fits(&HUBER, &control);
+            let fit = ended(fit);
+            assert_eq!(free.outcome, Outcome::Converged {});
+            assert_eq!(fit.outcome, Outcome::Converged {}, "at {tolerance:e}");
+
+            // Without the rows the curve falls through the dip.
+            let unheld = held.slacks(&free.solution.as_ref().expect("converged").coefficients);
+            assert!(unheld.iter().any(|slack| *slack < -1.0), "{unheld:?}");
+
+            // Under them it does not, and it is flat somewhere.
+            let solution = fit.solution.as_ref().expect("converged");
+            let rows = fit.rows.as_ref().expect("rows");
+            assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9));
+            assert!(rows.slacks.iter().any(|slack| slack.abs() <= 1e-9));
+            for (reported, direct) in rows.slacks.iter().zip(held.slacks(&solution.coefficients)) {
+                assert!(
+                    (reported - direct).abs() < 1e-9,
+                    "{reported} against {direct}"
+                );
+            }
+            // A row that does not bind carries no more than the residue the
+            // solver leaves on it.
+            for (slack, multiplier) in rows.slacks.iter().zip(&rows.multipliers) {
+                assert!(*multiplier >= 0.0);
+                assert!(
+                    slack.abs() <= 1e-9 || *multiplier <= 1e-9,
+                    "{slack} {multiplier}"
+                );
+            }
+
+            // The thresholds are the ones the first fit froze, and the
+            // solves of both phases are counted.
+            assert_eq!(fit.scales, free.scales);
+            assert!(fit.iterations > free.iterations);
+            assert!(fit.iterations < control.max_iterations);
+
+            // A fixed point: reweighting at the fit and holding the rows
+            // again moves no coefficient by more than the tolerance.
+            let system = System::new(
+                dense(&held.design, &held.response, &held.weights),
+                &held.penalty,
+                control.min_pivot,
+            )
+            .expect("finite")
+            .expect("scaled");
+            let robust = robustness(
+                &system,
+                &solution.coefficients,
+                fit.scales.as_ref().expect("huber"),
+            );
+            let Solve::Solved(again) = system.solve(Some(&robust)).expect("finite") else {
+                panic!("identified at the fit")
+            };
+            let Program::Solved(next) = constrain(&again, &held.rows, 1e-9).expect("finishes")
+            else {
+                panic!("feasible at the fit")
+            };
+            let moved = change(&solution.coefficients, &next.coefficients);
+            assert!(moved <= tolerance, "moved {moved:e} at {tolerance:e}");
+        }
+    }
+
+    #[test]
+    fn rows_the_fit_already_satisfies_leave_it_unchanged_to_the_bit() {
+        let held = dipping(loosely_capped);
+        for loss in [HUBER, Loss::Squared {}] {
+            let (free, fit) = held.fits(&loss, &solve_control(1e-8, 100, 1e-9));
+            let fit = ended(fit);
+            let (free_solution, solution) = (
+                free.solution.as_ref().expect("converged"),
+                fit.solution.as_ref().expect("converged"),
+            );
+            let bits = |values: &[f64]| {
+                values
+                    .iter()
+                    .map(|value| value.to_bits())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                bits(&solution.coefficients),
+                bits(&free_solution.coefficients)
+            );
+            assert_eq!(fit.iterations, free.iterations);
+            assert_eq!(fit.scales, free.scales);
+            assert_eq!(fit.min_pivot, free.min_pivot);
+            let rows = fit.rows.expect("rows");
+            assert!(rows.slacks.iter().all(|slack| *slack > 9_000.0));
+            assert!(rows.multipliers.iter().all(|multiplier| *multiplier == 0.0));
+        }
+    }
+
+    #[test]
+    fn squared_loss_under_rows_is_one_constrained_solve() {
+        let held = dipping(rising);
+        let (free, fit) = held.fits(&Loss::Squared {}, &solve_control(1e-8, 100, 1e-9));
+        let fit = ended(fit);
+        assert_eq!(fit.outcome, Outcome::Converged {});
+        assert_eq!((free.iterations, fit.iterations), (0, 0));
+        assert!(fit.scales.is_none());
+        let rows = fit.rows.expect("rows");
+        assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9));
+        assert!(rows.slacks.iter().any(|slack| slack.abs() <= 1e-9));
+    }
+
+    #[test]
+    fn the_two_phases_share_one_budget() {
+        let held = dipping(rising);
+        let enough = solve_control(1e-8, 100, 1e-9);
+        let (free, fit) = held.fits(&HUBER, &enough);
+        let needed = ended(fit).iterations;
+        assert!(free.iterations < needed);
+
+        // One solve short of what both phases need: the first converges and
+        // the second runs out.
+        let short = solve_control(1e-8, needed - 1, 1e-9);
+        let (free, fit) = held.fits(&HUBER, &short);
+        let fit = ended(fit);
+        assert_eq!(free.outcome, Outcome::Converged {});
+        assert_eq!(fit.outcome, Outcome::NotConverged {});
+        assert_eq!(fit.iterations, needed - 1);
+        assert!(fit.solution.is_none());
+        assert!(fit.rows.is_none());
+        assert_eq!(fit.scales, free.scales);
+        assert!(fit.min_pivot.is_some());
+    }
+
+    #[test]
+    fn near_the_pivot_threshold_a_loose_stop_test_is_met_and_a_tight_one_runs_out() {
+        // The smallest pivot is a few times the threshold, and the
+        // coefficients on the two near-equal columns are in the hundreds of
+        // thousands.
+        let held = collinear();
+        let (free, fit) = held.fits(&HUBER, &solve_control(1e-6, 200, 1e-6));
+        let fit = ended(fit);
+        assert_eq!(free.outcome, Outcome::Converged {});
+        assert_eq!(fit.outcome, Outcome::Converged {});
+        assert!(fit.min_pivot.expect("solved") < 1e-8);
+        let rows = fit.rows.expect("rows");
+        assert!(rows.slacks.iter().all(|slack| *slack >= -1e-6));
+        assert!(rows.slacks.iter().any(|slack| slack.abs() <= 1e-6));
+
+        // The loop under rows converges linearly here and far more slowly
+        // than without them: a stop test of 1e-10 is past a budget of 400.
+        let (_, fit) = held.fits(&HUBER, &solve_control(1e-10, 400, 1e-6));
+        let fit = ended(fit);
+        assert_eq!(fit.outcome, Outcome::NotConverged {});
+        assert_eq!(fit.iterations, 400);
+        assert!(fit.solution.is_none());
+    }
+
+    #[test]
+    fn a_feasibility_tolerance_below_the_arithmetic_is_met_or_is_a_computation_error() {
+        // With coefficients near 4e5, a slack is known to a few parts in
+        // 1e10: a tolerance of 1e-9 is at the edge of what a solve can
+        // show. On the target this was written on the solve leaves one row
+        // at -1.1e-9 and the fit fails; whichever way it falls, no fit is
+        // returned with a row outside the tolerance.
+        let held = collinear();
+        for tolerance in [1e-6, 1e-8] {
+            let (_, fit) = held.fits(&HUBER, &solve_control(tolerance, 400, 1e-9));
+            match fit {
+                Ok(fit) => {
+                    let Fit::Ended(fit) = fit else {
+                        panic!("the rows are feasible")
+                    };
+                    if let Some(rows) = fit.rows {
+                        assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9));
+                    }
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Computation);
+                    assert!(
+                        error.to_string().contains("feasibility tolerance"),
+                        "{error}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rows_no_point_satisfies_are_refused() {
+        let (basis, _) = dipping_basis();
+        let mut at_two = vec![0.0; basis.width()];
+        basis.row(2.0, &mut at_two);
+        let row = |sign: f64, bound: f64, equality: bool| Row {
+            coefficients: at_two.iter().map(|value| sign * value).collect(),
+            bound,
+            equality,
+        };
+        let mut held = dipping(rising);
+
+        // At least 10 and at most 0 at one point.
+        held.rows = vec![row(1.0, 10.0, false), row(-1.0, 0.0, false)];
+        let (_, fit) = held.fits(&HUBER, &solve_control(1e-8, 100, 1e-9));
+        assert!(matches!(
+            fit.expect("finishes"),
+            Fit::Refused(Refusal::Infeasible { row: 0 | 1 })
+        ));
+
+        // Equal to 10 and equal to 20 at one point.
+        held.rows = vec![row(1.0, 10.0, true), row(1.0, 20.0, true)];
+        let (_, fit) = held.fits(&Loss::Squared {}, &solve_control(1e-8, 100, 1e-9));
+        assert!(matches!(
+            fit.expect("finishes"),
+            Fit::Refused(Refusal::Inconsistent { row: 1 })
+        ));
+    }
+
+    #[test]
+    fn a_problem_the_data_does_not_identify_is_not_tried_with_its_rows() {
+        // Two equal columns and no penalty.
+        let design = [1.0, 1.0, 2.0, 2.0, 3.0, 3.0];
+        let (response, weights, penalty) = ([1.0, 2.0, 4.0], [1.0; 3], [0.0; 4]);
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
+            .expect("finite")
+            .expect("scaled");
+        let rows = [Row {
+            coefficients: vec![1.0, 0.0],
+            bound: 0.0,
+            equality: false,
+        }];
+        let control = solve_control(1e-8, 100, 1e-9);
+        let fit = ended(solve_problem(&system, &Loss::Squared {}, &control, &rows));
+        assert!(matches!(fit.outcome, Outcome::Unidentified { .. }));
+        assert!(fit.solution.is_none());
+        assert!(fit.rows.is_none());
     }
 
     #[test]

@@ -27,6 +27,7 @@ serde_getters!(
     PyDiagnostics("Diagnostics", module = "finstack_quant.curve_fit._fit") | s | {
         cohorts = &s.inner.cohorts;
         shared_degrees_of_freedom = &s.inner.shared_degrees_of_freedom;
+        constraints = &s.inner.constraints;
     }
 );
 serde_repr!(PyDiagnostics, "Diagnostics");

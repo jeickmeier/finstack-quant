@@ -3,8 +3,8 @@
  *
  * Expected values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
- * Python outputs of one synthetic fit, and of the same rows fitted jointly
- * with a shared term, and is asserted by
+ * Python outputs of one synthetic fit, of the same rows fitted jointly with a
+ * shared term, and of that joint fit held to constraints, and is asserted by
  * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
  * cross-host golden: both hosts call the same Rust entry point.
  *
@@ -153,6 +153,50 @@ test('a joint fit with a shared term returns the Python results', () => {
   } finally {
     model.free();
   }
+});
+
+test('a constrained fit returns the Python results', () => {
+  const model = curve_fit.fit(GOLDEN.constrained_spec, GOLDEN.data);
+  try {
+    const diagnostics = model.getDiagnostics();
+    assertMatches(diagnostics, EXPECTED.constrained.diagnostics);
+    assert.deepEqual(
+      diagnostics.constraints.map((summary) => [summary.comparison.name, summary.outcome.status]),
+      [
+        ['rating_order', 'enforced'],
+        ['rating_order', 'skipped'],
+        ['a_rises', 'enforced'],
+        ['utility_premium', 'enforced'],
+      ]
+    );
+    const binding = diagnostics.constraints
+      .flatMap((summary) => summary.rows)
+      .filter((row) => row.binding).length;
+    assert.ok(binding > 0);
+    assert.equal(diagnostics.cohorts[0].binding_rows, binding);
+    assertMatches(model.predict(GOLDEN.probe), EXPECTED.constrained.predicted);
+    const curve = model.publish(GOLDEN.as_of);
+    try {
+      assertMatches(JSON.parse(curve.toJson()), EXPECTED.constrained.published);
+      assert.deepEqual(curve.spec, GOLDEN.constrained_spec);
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
+});
+
+test('constraints no fit satisfies are rejected as Python rejects them', () => {
+  const { exception, message } = EXPECTED.constrained.infeasible;
+  assert.throws(
+    () => curve_fit.fit(GOLDEN.infeasible_spec, GOLDEN.data),
+    (error) =>
+      error instanceof Error &&
+      error.name === 'FinstackError' &&
+      error.kind === KINDS[exception] &&
+      error.message.includes(core(message))
+  );
 });
 
 test('value rejects what Python value rejects, with the matching kind', () => {

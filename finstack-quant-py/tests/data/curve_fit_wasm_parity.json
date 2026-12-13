@@ -85,8 +85,10 @@
   "control": {
    "tolerance": 1e-08,
    "max_iterations": 400,
-   "min_pivot": 1e-10
-  }
+   "min_pivot": 1e-10,
+   "feasibility_tolerance": 1e-09
+  },
+  "constraints": []
  },
  "strict_spec": {
   "schema": "finstack_quant.curve_fit_spec/1",
@@ -172,8 +174,10 @@
   "control": {
    "tolerance": 1e-08,
    "max_iterations": 400,
-   "min_pivot": 1e-10
-  }
+   "min_pivot": 1e-10,
+   "feasibility_tolerance": 1e-09
+  },
+  "constraints": []
  },
  "joint_spec": {
   "schema": "finstack_quant.curve_fit_spec/1",
@@ -259,8 +263,456 @@
   "control": {
    "tolerance": 1e-08,
    "max_iterations": 400,
-   "min_pivot": 1e-10
-  }
+   "min_pivot": 1e-10,
+   "feasibility_tolerance": 1e-09
+  },
+  "constraints": []
+ },
+ "constrained_spec": {
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+   "mode": "joint",
+   "column": "rating",
+   "levels": [
+    "A",
+    "BBB",
+    "BB",
+    "B"
+   ]
+  },
+  "response": {
+   "column": "spread",
+   "transform": "identity",
+   "unit": "bp"
+  },
+  "weights": {
+   "kind": "effective_sample_size",
+   "column": "weight"
+  },
+  "terms": [
+   {
+    "kind": "spline",
+    "name": "base",
+    "x": "duration",
+    "basis": "natural_cubic",
+    "knots": {
+     "kind": "fixed",
+     "values": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ]
+    },
+    "scope": "per_cohort",
+    "penalties": [
+     {
+      "kind": "curvature",
+      "weight": "lambda_s"
+     }
+    ]
+   },
+   {
+    "kind": "categorical",
+    "name": "sector",
+    "column": "sector",
+    "unseen": "error",
+    "scope": "shared",
+    "penalties": [
+     {
+      "kind": "ridge",
+      "weight": "lambda_a"
+     }
+    ]
+   }
+  ],
+  "loss": {
+   "kind": "huber",
+   "multiple": 1.345,
+   "floor": 0.5,
+   "burn_in": 5
+  },
+  "search": {
+   "kind": "fixed",
+   "values": {
+    "lambda_a": {
+     "scalar": 0.5
+    },
+    "lambda_s": {
+     "per_cohort": {
+      "A": 2.0,
+      "B": 1.0,
+      "BB": 1.0,
+      "BBB": 1.0
+     }
+    }
+   }
+  },
+  "control": {
+   "tolerance": 1e-08,
+   "max_iterations": 400,
+   "min_pivot": 1e-10,
+   "feasibility_tolerance": 1e-09
+  },
+  "constraints": [
+   {
+    "kind": "ordered_ladder",
+    "name": "rating_order",
+    "across": [
+     "A",
+     "BBB",
+     "BB"
+    ],
+    "within": null,
+    "others": [
+     {
+      "kind": "level",
+      "term": "sector",
+      "level": "FIN"
+     }
+    ],
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "stepped",
+      "over": "union",
+      "step": 0.5
+     },
+     "pairing": "same"
+    },
+    "gap": 80.0
+   },
+   {
+    "kind": "compare",
+    "name": "a_rises",
+    "high": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "low": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "stepped",
+      "over": "union",
+      "step": 0.5
+     },
+     "pairing": "consecutive"
+    },
+    "relation": "ge",
+    "gap": 0.0
+   },
+   {
+    "kind": "compare",
+    "name": "utility_premium",
+    "high": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "UTIL"
+      }
+     ]
+    },
+    "low": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "TECH"
+      }
+     ]
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "fixed",
+      "values": [
+       4.0
+      ]
+     },
+     "pairing": "same"
+    },
+    "relation": "ge",
+    "gap": 8.0
+   }
+  ]
+ },
+ "infeasible_spec": {
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+   "mode": "joint",
+   "column": "rating",
+   "levels": [
+    "A",
+    "BBB",
+    "BB",
+    "B"
+   ]
+  },
+  "response": {
+   "column": "spread",
+   "transform": "identity",
+   "unit": "bp"
+  },
+  "weights": {
+   "kind": "effective_sample_size",
+   "column": "weight"
+  },
+  "terms": [
+   {
+    "kind": "spline",
+    "name": "base",
+    "x": "duration",
+    "basis": "natural_cubic",
+    "knots": {
+     "kind": "fixed",
+     "values": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ]
+    },
+    "scope": "per_cohort",
+    "penalties": [
+     {
+      "kind": "curvature",
+      "weight": "lambda_s"
+     }
+    ]
+   },
+   {
+    "kind": "categorical",
+    "name": "sector",
+    "column": "sector",
+    "unseen": "error",
+    "scope": "shared",
+    "penalties": [
+     {
+      "kind": "ridge",
+      "weight": "lambda_a"
+     }
+    ]
+   }
+  ],
+  "loss": {
+   "kind": "huber",
+   "multiple": 1.345,
+   "floor": 0.5,
+   "burn_in": 5
+  },
+  "search": {
+   "kind": "fixed",
+   "values": {
+    "lambda_a": {
+     "scalar": 0.5
+    },
+    "lambda_s": {
+     "per_cohort": {
+      "A": 2.0,
+      "B": 1.0,
+      "BB": 1.0,
+      "BBB": 1.0
+     }
+    }
+   }
+  },
+  "control": {
+   "tolerance": 1e-08,
+   "max_iterations": 400,
+   "min_pivot": 1e-10,
+   "feasibility_tolerance": 1e-09
+  },
+  "constraints": [
+   {
+    "kind": "ordered_ladder",
+    "name": "rating_order",
+    "across": [
+     "A",
+     "BBB",
+     "BB"
+    ],
+    "within": null,
+    "others": [
+     {
+      "kind": "level",
+      "term": "sector",
+      "level": "FIN"
+     }
+    ],
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "stepped",
+      "over": "union",
+      "step": 0.5
+     },
+     "pairing": "same"
+    },
+    "gap": 80.0
+   },
+   {
+    "kind": "compare",
+    "name": "a_rises",
+    "high": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "low": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "stepped",
+      "over": "union",
+      "step": 0.5
+     },
+     "pairing": "consecutive"
+    },
+    "relation": "ge",
+    "gap": 0.0
+   },
+   {
+    "kind": "compare",
+    "name": "utility_premium",
+    "high": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "UTIL"
+      }
+     ]
+    },
+    "low": {
+     "kind": "row",
+     "cohort": "A",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "TECH"
+      }
+     ]
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "fixed",
+      "values": [
+       4.0
+      ]
+     },
+     "pairing": "same"
+    },
+    "relation": "ge",
+    "gap": 8.0
+   },
+   {
+    "kind": "compare",
+    "name": "capped",
+    "high": {
+     "kind": "constant",
+     "value": 100.0
+    },
+    "low": {
+     "kind": "row",
+     "cohort": "BBB",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "fixed",
+      "values": [
+       4.0
+      ]
+     },
+     "pairing": "same"
+    },
+    "relation": "ge",
+    "gap": 0.0
+   },
+   {
+    "kind": "compare",
+    "name": "floored",
+    "high": {
+     "kind": "row",
+     "cohort": "BBB",
+     "effects": [
+      {
+       "kind": "level",
+       "term": "sector",
+       "level": "FIN"
+      }
+     ]
+    },
+    "low": {
+     "kind": "constant",
+     "value": 150.0
+    },
+    "grid": {
+     "column": "duration",
+     "points": {
+      "kind": "fixed",
+      "values": [
+       4.0
+      ]
+     },
+     "pairing": "same"
+    },
+    "relation": "ge",
+    "gap": 0.0
+   }
+  ]
  },
  "data": {
   "row_count": 87,
@@ -791,7 +1243,7 @@
  },
  "tolerance": {
   "relative": 1e-12,
-  "reason": "Both hosts call one Rust implementation whose arithmetic is addition, multiplication, division and square root, so equal results are expected; the tolerance allows for a target that rounds a last bit differently."
+  "reason": "Both hosts call one Rust implementation whose arithmetic is addition, multiplication, division and square root, the constrained solve included, so equal results are expected; the tolerance allows for a target that rounds a last bit differently."
  },
  "expected": {
   "diagnostics": {
@@ -806,6 +1258,7 @@
      "effective_sample_size": 37.90654205607476,
      "iterations": 11,
      "degrees_of_freedom": 6.186640343970115,
+     "binding_rows": 0,
      "scale": 1.5227553759510182,
      "threshold": 2.0481059806541193,
      "min_pivot": 0.6476815699004971,
@@ -822,6 +1275,7 @@
      "effective_sample_size": 33.51724137931034,
      "iterations": 6,
      "degrees_of_freedom": 5.091898203540204,
+     "binding_rows": 0,
      "scale": 2.230804817110288,
      "threshold": 3.000432479013337,
      "min_pivot": 0.8224616996085358,
@@ -839,6 +1293,7 @@
      "effective_sample_size": 3.0,
      "iterations": 0,
      "degrees_of_freedom": null,
+     "binding_rows": null,
      "scale": null,
      "threshold": null,
      "min_pivot": null,
@@ -855,6 +1310,7 @@
      "effective_sample_size": 0.0,
      "iterations": 0,
      "degrees_of_freedom": null,
+     "binding_rows": null,
      "scale": null,
      "threshold": null,
      "min_pivot": null,
@@ -862,7 +1318,8 @@
      "tabulation_error": null
     }
    ],
-   "shared_degrees_of_freedom": null
+   "shared_degrees_of_freedom": null,
+   "constraints": []
   },
   "published": {
    "schema": "finstack_quant.curve_fit_published_curve/1",
@@ -951,8 +1408,10 @@
     "control": {
      "tolerance": 1e-08,
      "max_iterations": 400,
-     "min_pivot": 1e-10
-    }
+     "min_pivot": 1e-10,
+     "feasibility_tolerance": 1e-09
+    },
+    "constraints": []
    },
    "cohorts": [
     {
@@ -966,6 +1425,7 @@
       "effective_sample_size": 37.90654205607476,
       "iterations": 11,
       "degrees_of_freedom": 6.186640343970115,
+      "binding_rows": 0,
       "scale": 1.5227553759510182,
       "threshold": 2.0481059806541193,
       "min_pivot": 0.6476815699004971,
@@ -1035,6 +1495,7 @@
       "effective_sample_size": 33.51724137931034,
       "iterations": 6,
       "degrees_of_freedom": 5.091898203540204,
+      "binding_rows": 0,
       "scale": 2.230804817110288,
       "threshold": 3.000432479013337,
       "min_pivot": 0.8224616996085358,
@@ -1100,6 +1561,7 @@
       "effective_sample_size": 3.0,
       "iterations": 0,
       "degrees_of_freedom": null,
+      "binding_rows": null,
       "scale": null,
       "threshold": null,
       "min_pivot": null,
@@ -1119,6 +1581,7 @@
       "effective_sample_size": 0.0,
       "iterations": 0,
       "degrees_of_freedom": null,
+      "binding_rows": null,
       "scale": null,
       "threshold": null,
       "min_pivot": null,
@@ -2286,6 +2749,7 @@
       "effective_sample_size": 37.90654205607476,
       "iterations": 12,
       "degrees_of_freedom": 4.258133205854391,
+      "binding_rows": 0,
       "scale": 1.5018963656865258,
       "threshold": 2.020050611848377,
       "min_pivot": 0.5840436618969316,
@@ -2302,6 +2766,7 @@
       "effective_sample_size": 33.51724137931034,
       "iterations": 12,
       "degrees_of_freedom": 4.121357629139836,
+      "binding_rows": 0,
       "scale": 2.2506763232017146,
       "threshold": 3.027159654706306,
       "min_pivot": 0.5840436618969316,
@@ -2319,6 +2784,7 @@
       "effective_sample_size": 3.0,
       "iterations": 0,
       "degrees_of_freedom": null,
+      "binding_rows": null,
       "scale": null,
       "threshold": null,
       "min_pivot": null,
@@ -2335,6 +2801,7 @@
       "effective_sample_size": 0.0,
       "iterations": 0,
       "degrees_of_freedom": null,
+      "binding_rows": null,
       "scale": null,
       "threshold": null,
       "min_pivot": null,
@@ -2342,7 +2809,8 @@
       "tabulation_error": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9350745302057422
+    "shared_degrees_of_freedom": 1.9350745302057422,
+    "constraints": []
    },
    "published": {
     "schema": "finstack_quant.curve_fit_published_curve/1",
@@ -2431,8 +2899,10 @@
      "control": {
       "tolerance": 1e-08,
       "max_iterations": 400,
-      "min_pivot": 1e-10
-     }
+      "min_pivot": 1e-10,
+      "feasibility_tolerance": 1e-09
+     },
+     "constraints": []
     },
     "cohorts": [
      {
@@ -2446,6 +2916,7 @@
        "effective_sample_size": 37.90654205607476,
        "iterations": 12,
        "degrees_of_freedom": 4.258133205854391,
+       "binding_rows": 0,
        "scale": 1.5018963656865258,
        "threshold": 2.020050611848377,
        "min_pivot": 0.5840436618969316,
@@ -2515,6 +2986,7 @@
        "effective_sample_size": 33.51724137931034,
        "iterations": 12,
        "degrees_of_freedom": 4.121357629139836,
+       "binding_rows": 0,
        "scale": 2.2506763232017146,
        "threshold": 3.027159654706306,
        "min_pivot": 0.5840436618969316,
@@ -2585,6 +3057,7 @@
        "effective_sample_size": 3.0,
        "iterations": 0,
        "degrees_of_freedom": null,
+       "binding_rows": null,
        "scale": null,
        "threshold": null,
        "min_pivot": null,
@@ -2604,6 +3077,7 @@
        "effective_sample_size": 0.0,
        "iterations": 0,
        "degrees_of_freedom": null,
+       "binding_rows": null,
        "scale": null,
        "threshold": null,
        "min_pivot": null,
@@ -2623,6 +3097,1059 @@
     205.90309799007213,
     221.90690595152014
    ]
+  },
+  "constrained": {
+   "diagnostics": {
+    "cohorts": [
+     {
+      "cohort": "A",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 48,
+      "weight_sum": 78.0,
+      "effective_sample_size": 37.90654205607476,
+      "iterations": 30,
+      "degrees_of_freedom": 4.174606212658421,
+      "binding_rows": 6,
+      "scale": 1.5018963656865258,
+      "threshold": 2.020050611848377,
+      "min_pivot": 0.5472825364254441,
+      "min_curve_value": 84.16085747291635,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     {
+      "cohort": "BBB",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 36,
+      "weight_sum": 54.0,
+      "effective_sample_size": 33.51724137931034,
+      "iterations": 30,
+      "degrees_of_freedom": 4.03203854464675,
+      "binding_rows": 6,
+      "scale": 2.2506763232017146,
+      "threshold": 3.027159654706306,
+      "min_pivot": 0.5472825364254441,
+      "min_curve_value": 172.43319242422731,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     {
+      "cohort": "BB",
+      "outcome": {
+       "status": "unidentified",
+       "check": "distinct_x"
+      },
+      "observations": 3,
+      "weight_sum": 3.0,
+      "effective_sample_size": 3.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "binding_rows": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     },
+     {
+      "cohort": "B",
+      "outcome": {
+       "status": "no_data"
+      },
+      "observations": 0,
+      "weight_sum": 0.0,
+      "effective_sample_size": 0.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "binding_rows": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     }
+    ],
+    "shared_degrees_of_freedom": 1.92959460603442,
+    "constraints": [
+     {
+      "comparison": {
+       "name": "rating_order",
+       "high": {
+        "kind": "row",
+        "cohort": "BBB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 80.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "rows": [
+       {
+        "high_x": 0.6,
+        "low_x": 0.6,
+        "slack": 8.272334951310953,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 1.0,
+        "low_x": 1.0,
+        "slack": 4.593269956304042,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 1.1,
+        "low_x": 1.1,
+        "slack": 3.6735481978519573,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 1.5,
+        "low_x": 1.5,
+        "slack": 3.126388037344441e-13,
+        "binding": true,
+        "multiplier": 0.9892958399200785
+       },
+       {
+        "high_x": 1.6,
+        "low_x": 1.6,
+        "slack": 2.4158453015843406e-13,
+        "binding": true,
+        "multiplier": 1.2102117727712163
+       },
+       {
+        "high_x": 2.1,
+        "low_x": 2.1,
+        "slack": 0.0,
+        "binding": true,
+        "multiplier": 11.34475906933696
+       },
+       {
+        "high_x": 2.6,
+        "low_x": 2.6,
+        "slack": 2.842170943040401e-14,
+        "binding": true,
+        "multiplier": 5.6425107565771535
+       },
+       {
+        "high_x": 3.0,
+        "low_x": 3.0,
+        "slack": 2.5579538487363607e-13,
+        "binding": true,
+        "multiplier": 1.1578261333524709
+       },
+       {
+        "high_x": 3.1,
+        "low_x": 3.1,
+        "slack": 0.00013421013825620776,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 3.6,
+        "low_x": 3.6,
+        "slack": 0.028989389787341224,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 4.1,
+        "low_x": 4.1,
+        "slack": 0.1786336935462458,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 4.6,
+        "low_x": 4.6,
+        "slack": 0.5497247248394075,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.0,
+        "low_x": 5.0,
+        "slack": 1.0736811031999025,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.1,
+        "low_x": 5.1,
+        "slack": 1.2425748112083141,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.6,
+        "low_x": 5.6,
+        "slack": 2.2842977929890083,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 6.1,
+        "low_x": 6.1,
+        "slack": 3.5386920178378602,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 6.6,
+        "low_x": 6.6,
+        "slack": 4.847458176896197,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.0,
+        "low_x": 7.0,
+        "slack": 5.8272417612207335,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.1,
+        "low_x": 7.1,
+        "slack": 6.052559264122095,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.6,
+        "low_x": 7.6,
+        "slack": 7.0515664706016565,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 8.1,
+        "low_x": 8.1,
+        "slack": 7.866120219692505,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 8.5,
+        "low_x": 8.5,
+        "slack": 8.4107802136797,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 8.6,
+        "low_x": 8.6,
+        "slack": 8.13543937207227,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 9.1,
+        "low_x": 9.1,
+        "slack": 6.784921176888517,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 9.6,
+        "low_x": 9.6,
+        "slack": 5.465412733768048,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.0,
+        "low_x": 10.0,
+        "slack": 4.420556026653614,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.1,
+        "low_x": 10.1,
+        "slack": 4.159709372862423,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.6,
+        "low_x": 10.6,
+        "slack": 2.8554761039064687,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 11.1,
+        "low_x": 11.1,
+        "slack": 1.5512428349504859,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 11.4,
+        "low_x": 11.4,
+        "slack": 0.7687028735769132,
+        "binding": false,
+        "multiplier": 0.0
+       }
+      ],
+      "max_violation": 2.842170943040401e-14
+     },
+     {
+      "comparison": {
+       "name": "rating_order",
+       "high": {
+        "kind": "row",
+        "cohort": "BB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "BBB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 80.0
+      },
+      "outcome": {
+       "status": "skipped",
+       "reason": "cohort_not_fitted"
+      },
+      "rows": [],
+      "max_violation": null
+     },
+     {
+      "comparison": {
+       "name": "a_rises",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "consecutive"
+       },
+       "relation": "ge",
+       "gap": 0.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "rows": [
+       {
+        "high_x": 1.0,
+        "low_x": 0.6,
+        "slack": 3.679064995006919,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 1.1,
+        "low_x": 1.0,
+        "slack": 0.9197217584520895,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 1.6,
+        "low_x": 1.1,
+        "slack": 4.589265829336225,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 2.1,
+        "low_x": 1.6,
+        "slack": 4.549224559661044,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 2.6,
+        "low_x": 2.1,
+        "slack": 4.475815565256536,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 3.0,
+        "low_x": 2.6,
+        "slack": 3.5053748652158774,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 3.1,
+        "low_x": 3.0,
+        "slack": 0.8635659710745955,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 3.6,
+        "low_x": 3.1,
+        "slack": 4.207822288330454,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 4.1,
+        "low_x": 3.6,
+        "slack": 3.9461012707324525,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 4.6,
+        "low_x": 4.1,
+        "slack": 3.577505154233835,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.0,
+        "low_x": 4.6,
+        "slack": 2.524794853046882,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.1,
+        "low_x": 5.0,
+        "slack": 0.5775341210710658,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 5.6,
+        "low_x": 5.1,
+        "slack": 2.5831202104451387,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 6.1,
+        "low_x": 5.6,
+        "slack": 2.1594305522180863,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 6.6,
+        "low_x": 6.1,
+        "slack": 1.8501422575681858,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.0,
+        "low_x": 6.6,
+        "slack": 1.3343039502305132,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.1,
+        "low_x": 7.0,
+        "slack": 0.3208218113002479,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 7.6,
+        "low_x": 7.1,
+        "slack": 1.5469132915846018,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 8.1,
+        "low_x": 7.6,
+        "slack": 1.4642206194157907,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 8.6,
+        "low_x": 8.1,
+        "slack": 1.398755587282217,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 9.1,
+        "low_x": 8.6,
+        "slack": 1.3505181951837493,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 9.6,
+        "low_x": 9.1,
+        "slack": 1.3195084431204656,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.0,
+        "low_x": 9.6,
+        "slack": 1.0448567071144375,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.1,
+        "low_x": 10.0,
+        "slack": 0.260846653791182,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 10.6,
+        "low_x": 10.1,
+        "slack": 1.3042332689559828,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 11.1,
+        "low_x": 10.6,
+        "slack": 1.3042332689559508,
+        "binding": false,
+        "multiplier": 0.0
+       },
+       {
+        "high_x": 11.4,
+        "low_x": 11.1,
+        "slack": 0.7825399613735833,
+        "binding": false,
+        "multiplier": 0.0
+       }
+      ],
+      "max_violation": 0.0
+     },
+     {
+      "comparison": {
+       "name": "utility_premium",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "UTIL"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "TECH"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "fixed",
+         "values": [
+          4.0
+         ]
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 8.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "rows": [
+       {
+        "high_x": 4.0,
+        "low_x": 4.0,
+        "slack": 3.019806626980426e-14,
+        "binding": true,
+        "multiplier": 4.083300440855981
+       }
+      ],
+      "max_violation": 0.0
+     }
+    ]
+   },
+   "published": {
+    "schema": "finstack_quant.curve_fit_published_curve/1",
+    "as_of": "2026-06-30",
+    "spec": {
+     "schema": "finstack_quant.curve_fit_spec/1",
+     "cohort": {
+      "mode": "joint",
+      "column": "rating",
+      "levels": [
+       "A",
+       "BBB",
+       "BB",
+       "B"
+      ]
+     },
+     "response": {
+      "column": "spread",
+      "transform": "identity",
+      "unit": "bp"
+     },
+     "weights": {
+      "kind": "effective_sample_size",
+      "column": "weight"
+     },
+     "terms": [
+      {
+       "kind": "spline",
+       "name": "base",
+       "x": "duration",
+       "basis": "natural_cubic",
+       "knots": {
+        "kind": "fixed",
+        "values": [
+         1.0,
+         3.0,
+         5.0,
+         7.0,
+         10.0
+        ]
+       },
+       "scope": "per_cohort",
+       "penalties": [
+        {
+         "kind": "curvature",
+         "weight": "lambda_s"
+        }
+       ]
+      },
+      {
+       "kind": "categorical",
+       "name": "sector",
+       "column": "sector",
+       "unseen": "error",
+       "scope": "shared",
+       "penalties": [
+        {
+         "kind": "ridge",
+         "weight": "lambda_a"
+        }
+       ]
+      }
+     ],
+     "loss": {
+      "kind": "huber",
+      "multiple": 1.345,
+      "floor": 0.5,
+      "burn_in": 5
+     },
+     "search": {
+      "kind": "fixed",
+      "values": {
+       "lambda_a": {
+        "scalar": 0.5
+       },
+       "lambda_s": {
+        "per_cohort": {
+         "A": 2.0,
+         "B": 1.0,
+         "BB": 1.0,
+         "BBB": 1.0
+        }
+       }
+      }
+     },
+     "control": {
+      "tolerance": 1e-08,
+      "max_iterations": 400,
+      "min_pivot": 1e-10,
+      "feasibility_tolerance": 1e-09
+     },
+     "constraints": [
+      {
+       "kind": "ordered_ladder",
+       "name": "rating_order",
+       "across": [
+        "A",
+        "BBB",
+        "BB"
+       ],
+       "within": null,
+       "others": [
+        {
+         "kind": "level",
+         "term": "sector",
+         "level": "FIN"
+        }
+       ],
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "same"
+       },
+       "gap": 80.0
+      },
+      {
+       "kind": "compare",
+       "name": "a_rises",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "consecutive"
+       },
+       "relation": "ge",
+       "gap": 0.0
+      },
+      {
+       "kind": "compare",
+       "name": "utility_premium",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "UTIL"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "TECH"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "fixed",
+         "values": [
+          4.0
+         ]
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 8.0
+      }
+     ]
+    },
+    "cohorts": [
+     {
+      "summary": {
+       "cohort": "A",
+       "outcome": {
+        "status": "converged"
+       },
+       "observations": 48,
+       "weight_sum": 78.0,
+       "effective_sample_size": 37.90654205607476,
+       "iterations": 30,
+       "degrees_of_freedom": 4.174606212658421,
+       "binding_rows": 6,
+       "scale": 1.5018963656865258,
+       "threshold": 2.020050611848377,
+       "min_pivot": 0.5472825364254441,
+       "min_curve_value": 84.16085747291635,
+       "tabulation_error": 5.684341886080802e-14
+      },
+      "curve": {
+       "x_min": 0.6,
+       "x_max": 11.4,
+       "nodes": [
+        {
+         "x": 0.6,
+         "value": 84.16085747291635
+        },
+        {
+         "x": 1.0,
+         "value": 87.83992246792326
+        },
+        {
+         "x": 3.0,
+         "value": 105.87932504584504
+        },
+        {
+         "x": 5.0,
+         "value": 120.99911458326326
+        },
+        {
+         "x": 7.0,
+         "value": 129.50364567479625
+        },
+        {
+         "x": 10.0,
+         "value": 137.94924032979776
+        },
+        {
+         "x": 11.4,
+         "value": 141.60109348287446
+        }
+       ],
+       "effects": [
+        {
+         "term": "sector",
+         "level": "FIN",
+         "value": 6.049201146725178
+        },
+        {
+         "term": "sector",
+         "level": "TECH",
+         "value": -6.635676337566936
+        },
+        {
+         "term": "sector",
+         "level": "UTIL",
+         "value": 1.3643236624330939
+        }
+       ]
+      }
+     },
+     {
+      "summary": {
+       "cohort": "BBB",
+       "outcome": {
+        "status": "converged"
+       },
+       "observations": 36,
+       "weight_sum": 54.0,
+       "effective_sample_size": 33.51724137931034,
+       "iterations": 30,
+       "degrees_of_freedom": 4.03203854464675,
+       "binding_rows": 6,
+       "scale": 2.2506763232017146,
+       "threshold": 3.027159654706306,
+       "min_pivot": 0.5472825364254441,
+       "min_curve_value": 172.43319242422731,
+       "tabulation_error": 5.684341886080802e-14
+      },
+      "curve": {
+       "x_min": 1.5,
+       "x_max": 8.5,
+       "nodes": [
+        {
+         "x": 1.0,
+         "value": 167.83992246792394
+        },
+        {
+         "x": 1.5,
+         "value": 172.43319242422731
+        },
+        {
+         "x": 3.0,
+         "value": 185.8793250458453
+        },
+        {
+         "x": 5.0,
+         "value": 202.07279568646317
+        },
+        {
+         "x": 7.0,
+         "value": 215.33088743601698
+        },
+        {
+         "x": 8.5,
+         "value": 222.3697963564514
+        },
+        {
+         "x": 10.0,
+         "value": 227.90600829812485
+        }
+       ],
+       "effects": [
+        {
+         "term": "sector",
+         "level": "FIN",
+         "value": 6.049201146725178
+        },
+        {
+         "term": "sector",
+         "level": "TECH",
+         "value": -6.635676337566936
+        },
+        {
+         "term": "sector",
+         "level": "UTIL",
+         "value": 1.3643236624330939
+        }
+       ]
+      }
+     },
+     {
+      "summary": {
+       "cohort": "BB",
+       "outcome": {
+        "status": "unidentified",
+        "check": "distinct_x"
+       },
+       "observations": 3,
+       "weight_sum": 3.0,
+       "effective_sample_size": 3.0,
+       "iterations": 0,
+       "degrees_of_freedom": null,
+       "binding_rows": null,
+       "scale": null,
+       "threshold": null,
+       "min_pivot": null,
+       "min_curve_value": null,
+       "tabulation_error": null
+      },
+      "curve": null
+     },
+     {
+      "summary": {
+       "cohort": "B",
+       "outcome": {
+        "status": "no_data"
+       },
+       "observations": 0,
+       "weight_sum": 0.0,
+       "effective_sample_size": 0.0,
+       "iterations": 0,
+       "degrees_of_freedom": null,
+       "binding_rows": null,
+       "scale": null,
+       "threshold": null,
+       "min_pivot": null,
+       "min_curve_value": null,
+       "tabulation_error": null
+      },
+      "curve": null
+     }
+    ],
+    "shared_degrees_of_freedom": 1.92959460603442
+   },
+   "predicted": [
+    90.21005861964153,
+    109.3779551939181,
+    142.96541714530755,
+    178.4823935709525,
+    205.77184229077844,
+    223.73412001888448
+   ],
+   "infeasible": {
+    "exception": "ValueError",
+    "message": "Validation error: curve-fit: constraint 'capped' (the constant 100 against cohort 'BBB' with sector 'FIN') at duration 4 is where the solver reports that the constraints cannot all hold"
+   }
   }
  }
 }

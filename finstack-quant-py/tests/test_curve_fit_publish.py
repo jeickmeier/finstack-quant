@@ -61,7 +61,13 @@ def spec_dict(unseen: str = "zero") -> dict[str, Any]:
                 "ridge": {"scalar": INPUTS["lambda_ridge"]},
             },
         },
-        "control": {"tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10},
+        "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9,
+        },
+        "constraints": [],
     }
 
 

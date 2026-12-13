@@ -12,9 +12,46 @@ class ModelSpec:
 
     One spec describes one fit path: the cohorts, the response column and its
     unit label, the weight scheme, the additive terms with their penalties,
-    the loss, the hyperparameter values and the solve controls. Equal specs
-    serialize to equal JSON, and two specs compare equal exactly when every
-    field does.
+    the loss, the hyperparameter values, the solve controls and the
+    constraints the fitted curves are held to. Equal specs serialize to equal
+    JSON, and two specs compare equal exactly when every field does.
+
+    A constraint is an order, a bound or a pin on the fitting scale. It
+    compares two hypothetical observations, never coefficients. Each side is
+    ``{"kind": "row", "cohort", "effects"}``, a cohort with the way every
+    categorical term enters, or ``{"kind": "constant", "value"}``. An effect
+    is ``{"kind": "average", "term"}`` (the term contributes zero, which is
+    the cohort's own weighted-average mix), ``{"kind": "level", "term",
+    "level"}`` (one level) or ``{"kind": "mix", "term", "shares"}`` (shares
+    of levels that sum to one). Two cohorts with different mixes are not
+    compared like for like at ``average``; a level or a mix is the same
+    hypothetical observation on both.
+
+    The ``grid`` of a constraint names the spline's ``x`` column, its
+    ``points`` and its ``pairing``. Points are ``{"kind": "fixed",
+    "values"}`` or ``{"kind": "stepped", "over": "overlap" | "union",
+    "step"}``; a stepped grid is built from the data, over the overlap or the
+    union of the two sides' supported ranges: both ends of the span, each end
+    of a side's range and each knot inside it, and a point every ``step``
+    from the lower end, without a point closer than ``1e-6`` of the span to
+    one already taken. Pairing ``"same"`` reads both sides at each
+    point. Pairing ``"consecutive"`` reads the high side at each point and
+    the low side at the point before it, which with one template on both
+    sides and a gap of zero asks for a curve that does not fall. A side is
+    read as it is served: past the end of its cohort's supported range it is
+    flat.
+
+    ``{"kind": "compare", "name", "high", "low", "grid", "relation", "gap"}``
+    asks that ``high - low`` be at least ``gap`` (``relation`` ``"ge"``) or
+    equal to it (``"eq"``) at every grid point. ``{"kind": "ordered_ladder",
+    "name", "across", "within", "others", "grid", "gap"}`` stands for the
+    ``"ge"`` comparisons of an order across the cohorts in ``across`` and,
+    inside each, across the levels of one categorical term (``within``:
+    ``{"term", "levels"}``, or ``None`` for cohorts only), both lists lowest
+    first: each level against the one before it, and the lowest level of
+    each cohort against the highest level of the cohort before. ``others``
+    states every other categorical term for both sides. A constraint holds
+    at its grid points only.
 
     Examples
     --------
@@ -51,7 +88,31 @@ class ModelSpec:
     ...             "lambda_s": {"per_cohort": {"A": 5.0, "BBB": 2.0}},
     ...         },
     ...     },
-    ...     "control": {"tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10},
+    ...     "control": {
+    ...         "tolerance": 1e-8,
+    ...         "max_iterations": 400,
+    ...         "min_pivot": 1e-10,
+    ...         "feasibility_tolerance": 1e-9,
+    ...     },
+    ...     "constraints": [
+    ...         {
+    ...             "kind": "compare",
+    ...             "name": "a_not_negative",
+    ...             "high": {
+    ...                 "kind": "row",
+    ...                 "cohort": "A",
+    ...                 "effects": [{"kind": "average", "term": "currency"}],
+    ...             },
+    ...             "low": {"kind": "constant", "value": 0.0},
+    ...             "grid": {
+    ...                 "column": "duration",
+    ...                 "points": {"kind": "stepped", "over": "overlap", "step": 0.5},
+    ...                 "pairing": "same",
+    ...             },
+    ...             "relation": "ge",
+    ...             "gap": 0.0,
+    ...         }
+    ...     ],
     ... })
     >>> spec == ModelSpec.from_json(spec.to_json())
     True
@@ -87,11 +148,18 @@ class ModelSpec:
             ``floor`` on the fitting scale); ``search`` (``{"kind": "fixed",
             "values"}`` giving each hyperparameter a penalty names as
             ``{"scalar": x}`` or ``{"per_cohort": {cohort: x}}``, the
-            latter not for a penalty of a ``"shared"`` term); and
+            latter not for a penalty of a ``"shared"`` term);
             ``control`` (``tolerance`` and ``min_pivot`` strictly between 0
-            and 1, ``max_iterations`` at least 1). No key has a default and
-            an unknown key is rejected. A string is read as a string value,
-            not as JSON text; use :meth:`from_json` for text.
+            and 1, ``max_iterations`` at least 1, and
+            ``feasibility_tolerance``, the positive amount on the fitting
+            scale within which a constraint row counts as satisfied and as
+            binding; it is absolute, and cannot sit below the rounding of
+            the fitted values); and ``constraints`` (a list of ``"compare"``
+            and ``"ordered_ladder"`` items as the class describes, empty for
+            none). No key has a default, except that a ladder's ``within``
+            takes ``None``, and an unknown key is rejected. A string is read
+            as a string value, not as JSON text; use :meth:`from_json` for
+            text.
 
         Raises
         ------
@@ -107,8 +175,18 @@ class ModelSpec:
             whose keys are not exactly the declared cohorts, or that weight
             a penalty of a ``"shared"`` term; a Huber
             ``multiple`` or ``floor`` that is not positive; ``burn_in`` not
-            below ``max_iterations``; ``max_iterations`` of zero; or a
-            ``tolerance`` or ``min_pivot`` outside ``(0, 1)``.
+            below ``max_iterations``; ``max_iterations`` of zero; a
+            ``tolerance`` or ``min_pivot`` outside ``(0, 1)``; a
+            ``feasibility_tolerance`` that is not positive; or a constraint
+            with an empty or repeated name, two constant sides, a cohort the
+            spec does not declare, two different cohorts under a cohort mode
+            other than ``"joint"``, a template or ladder that does not state
+            every categorical term exactly once, an empty level, shares that
+            are negative or do not sum to one within ``1e-9``, a grid column
+            that is not the spline's ``x``, fixed points that are not
+            strictly increasing or are fewer than the pairing needs, a step
+            that is not positive, or a ladder that repeats a cohort or a
+            level or orders nothing.
 
         Examples
         --------

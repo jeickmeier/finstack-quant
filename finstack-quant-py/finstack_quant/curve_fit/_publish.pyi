@@ -247,7 +247,13 @@ class PublishedCurve(_FactoryOnly):
     ...     ],
     ...     "loss": {"kind": "squared"},
     ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    ...     "control": {
+    ...         "tolerance": 1e-8,
+    ...         "max_iterations": 50,
+    ...         "min_pivot": 1e-10,
+    ...         "feasibility_tolerance": 1e-9,
+    ...     },
+    ...     "constraints": [],
     ... })
     >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
     >>> currency = ["USD", "EUR", "USD", "EUR", "USD", "EUR"]
@@ -431,7 +437,13 @@ class PublishedCurve(_FactoryOnly):
         ...     ],
         ...     "loss": {"kind": "squared"},
         ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ...     "control": {
+        ...         "tolerance": 1e-8,
+        ...         "max_iterations": 50,
+        ...         "min_pivot": 1e-10,
+        ...         "feasibility_tolerance": 1e-9,
+        ...     },
+        ...     "constraints": [],
         ... })
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({
@@ -575,7 +587,13 @@ class PublishedCurve(_FactoryOnly):
         ...     ],
         ...     "loss": {"kind": "squared"},
         ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ...     "control": {
+        ...         "tolerance": 1e-8,
+        ...         "max_iterations": 50,
+        ...         "min_pivot": 1e-10,
+        ...         "feasibility_tolerance": 1e-9,
+        ...     },
+        ...     "constraints": [],
         ... })
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({

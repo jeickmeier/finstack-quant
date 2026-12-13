@@ -3550,7 +3550,8 @@ export interface CovenantsNamespace {
  * A model is a `ModelSpec`: how rows are grouped into cohorts, the response
  * column and its unit label, the weight scheme, the additive terms (one
  * natural cubic spline that carries the level, plus categorical effects) with
- * their penalties, the loss, the hyperparameter values and the solve controls.
+ * their penalties, the loss, the hyperparameter values, the solve controls and
+ * the constraints the fitted curves are held to.
  * The spec names every column it reads and defaults nothing. A `ModelSpec` is a
  * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
  * form.
@@ -3561,6 +3562,15 @@ export interface CovenantsNamespace {
  * mode, where a term of scope `"shared"` has one set of coefficients for all
  * of them. What the data of one cohort cannot support is an outcome in those
  * diagnostics, not an error.
+ *
+ * A spec may hold the fitted curves to orders, bounds and pins: one cohort's
+ * curve at or above another's, a curve that does not fall, a curve at or above
+ * zero, a curve through a known value. Each constraint compares two
+ * hypothetical observations over a grid of the spline's `x` and is held at the
+ * grid points. The diagnostics report, for every comparison, each grid row's
+ * slack and whether it binds, and the largest violation on a finer grid.
+ * Constraints no fit satisfies are a validation error naming the constraint
+ * and the grid point.
  *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
  * tabulated at nodes, with the spec that produced it. It is the form that is
@@ -3588,7 +3598,11 @@ export interface CovenantsNamespace {
  *   ],
  *   loss: { kind: "squared" },
  *   search: { kind: "fixed", values: { lambda: { scalar: 1 } } },
- *   control: { tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10 },
+ *   control: {
+ *     tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10,
+ *     feasibility_tolerance: 1e-9,
+ *   },
+ *   constraints: [],
  * });
  * console.log(spec.terms.length);
  * ```
@@ -3616,13 +3630,23 @@ export interface CurveFitNamespace {
    * solve, so a rejected pivot or an exhausted iteration budget is the outcome
    * of all of them.
    *
+   * The spec's constraints are held at their grid points. A problem is first
+   * fitted without them. When that fit already satisfies every row it is the
+   * result, unchanged to the last bit. Otherwise the fit is the minimizer
+   * among the coefficients the rows allow; under the Huber loss the scale and
+   * threshold stay the ones the first fit froze, and the reweighted solves of
+   * both stages count against the one `max_iterations`. A comparison that
+   * names a cohort with no converged fit, a level that cannot be served for
+   * its cohort, or a grid with no point gives no rows and is reported as
+   * skipped in the diagnostics.
+   *
    * (Python takes a pandas or Polars DataFrame and converts the columns the
    * spec names; here the caller supplies the typed table.)
    *
    * @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
    * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
    * @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
-   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when no coefficients satisfy the constraints or an equality contradicts the equalities before it, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. A `FinstackError` of kind `computation` when the constrained solve does not finish or leaves a row outside `control.feasibility_tolerance`, which is an absolute amount and fails this way when it is below what the arithmetic resolves on a problem close to the pivot threshold; it fails the whole call. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
    */
   readonly fit: typeof wasm.curveFit;
   /**
@@ -3641,8 +3665,29 @@ export interface CurveFitNamespace {
    * take; a hyperparameter that is negative, named but not supplied, or
    * supplied but not named; per-cohort values whose keys are not exactly the
    * declared cohorts; a Huber `multiple` or `floor` that is not positive;
-   * `burn_in` not below `max_iterations`; `max_iterations` of zero; or a
-   * `tolerance` or `min_pivot` outside `(0, 1)`.
+   * `burn_in` not below `max_iterations`; `max_iterations` of zero; a
+   * `tolerance` or `min_pivot` outside `(0, 1)`; a `feasibility_tolerance`
+   * that is not positive; or a constraint with an empty or repeated name, two
+   * constant sides, a cohort the spec does not declare, two different cohorts
+   * under a cohort mode other than `"joint"`, a side or ladder that does not
+   * state every categorical term exactly once, an empty level, shares that
+   * are negative or do not sum to one within `1e-9`, a grid column that is
+   * not the spline's `x`, fixed points that are not strictly increasing or
+   * are fewer than the pairing needs, a step that is not positive, or a
+   * ladder that repeats a cohort or a level or orders nothing.
+   *
+   * A constraint compares two hypothetical observations on the fitting
+   * scale. A side is `{ kind: "row", cohort, effects }`, with one effect per
+   * categorical term (`average`, `level` or `mix`), or `{ kind: "constant",
+   * value }`. `compare` asks that `high - low` be at least `gap` (`relation`
+   * `"ge"`) or equal to it (`"eq"`) at every point of its `grid`, whose
+   * points are `fixed` or `stepped` over the `overlap` or the `union` of the
+   * two sides' supported ranges (both ends of the span, each end of a side's
+   * range and each knot inside it, and a point every `step`), read at the
+   * `same` point on both sides or at `consecutive` points. `ordered_ladder` stands for the `"ge"`
+   * comparisons of an order across the cohorts in `across` and, inside each,
+   * across the levels in `within` (`null` for cohorts alone, and still
+   * written), both lists lowest first.
    *
    * @param spec - `ModelSpec` wire object, or the same as JSON text.
    * @returns The checked `ModelSpec`, with maps in key order.

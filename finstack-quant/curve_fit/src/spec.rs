@@ -12,6 +12,8 @@ use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::ConstraintSpec;
+
 /// Persistence contract of a [`ModelSpec`].
 const MODEL_SPEC_CONTRACT: ContractDescriptor =
     ContractDescriptor::new("finstack_quant.curve_fit_spec");
@@ -28,8 +30,9 @@ pub enum ModelSpecSchema {
 ///
 /// One spec describes one fit path: how rows are grouped into cohorts, which
 /// column is the response, how observations are weighted, the additive terms
-/// with their penalties, the loss, the hyperparameter values, and the solve
-/// controls. Nothing in it is defaulted.
+/// with their penalties, the loss, the hyperparameter values, the solve
+/// controls, and the constraints the fitted curves are held to. Nothing in
+/// it is defaulted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSpec {
@@ -47,8 +50,12 @@ pub struct ModelSpec {
     pub loss: Loss,
     /// Where every hyperparameter a penalty names takes its value.
     pub search: Search,
-    /// Tolerance, iteration budget and identifiability threshold.
+    /// Tolerances, iteration budget and identifiability threshold.
     pub control: SolveControl,
+    /// Orders, bounds and pins the fitted curves are held to, on the
+    /// fitting scale. An empty list means none, and the fit is then the
+    /// unconstrained one.
+    pub constraints: Vec<ConstraintSpec>,
 }
 
 /// How rows are grouped into cohorts.
@@ -301,6 +308,20 @@ pub struct SolveControl {
     /// the order of diagonal pivoting. A cohort below it is reported as
     /// unidentified. Strictly between zero and one.
     pub min_pivot: f64,
+    /// How far a constraint row may be from satisfied, on the fitting
+    /// scale: an inequality holds when its slack is no less than minus this
+    /// tolerance, an equality when its slack is within it of zero, and a
+    /// row binds when its slack is within it of zero. Finite and positive.
+    /// Required even when the spec has no constraints.
+    ///
+    /// It is an absolute amount in the response's fitting units, not a
+    /// fraction of anything, and it cannot sit below the rounding of the
+    /// fitted values themselves: a fit whose solve cannot bring every row
+    /// within it fails with a computation error. That is reached when the
+    /// coefficients are large and the problem is close to the pivot
+    /// threshold; `1e-9` against coefficients near `4e5` is a dozen units
+    /// in the last place.
+    pub feasibility_tolerance: f64,
 }
 
 impl ModelSpec {
@@ -353,7 +374,18 @@ impl ModelSpec {
     /// that weights a penalty of a `shared` term; a Huber `multiple` or
     /// `floor` that is not finite and
     /// positive; `burn_in` not below `max_iterations`; `max_iterations` of
-    /// zero; a `tolerance` or `min_pivot` outside `(0, 1)`.
+    /// zero; a `tolerance` or `min_pivot` outside `(0, 1)`; a
+    /// `feasibility_tolerance` that is not finite and positive; or a
+    /// constraint with an empty or repeated name, a gap or constant that is
+    /// not finite, two constant sides, a cohort the spec does not declare,
+    /// two different cohorts under a cohort mode other than `joint`, a
+    /// template or ladder that does not state every categorical term once,
+    /// an empty level, shares that are negative, not finite or do not sum
+    /// to one within `1e-9`, a grid column that is not the spline's `x`,
+    /// fixed grid points that are not finite and strictly increasing or
+    /// are fewer than the pairing needs, a grid step that is not finite and
+    /// positive, or a ladder that repeats a cohort or a level or orders
+    /// nothing.
     pub fn validate(&self) -> Result<()> {
         let cohorts = self.cohort.validate()?;
         nonempty("response.column", &self.response.column)?;
@@ -362,7 +394,8 @@ impl ModelSpec {
         self.validate_terms()?;
         self.control.validate()?;
         self.loss.validate(&self.control)?;
-        self.validate_search(&cohorts)
+        self.validate_search(&cohorts)?;
+        self.validate_constraints(&cohorts)
     }
 
     /// Names of the table columns the spec reads, without repeats: the
@@ -695,6 +728,12 @@ impl SolveControl {
             return Err(invalid(
                 "control.max_iterations must be at least one".to_string(),
             ));
+        }
+        if !(self.feasibility_tolerance.is_finite() && self.feasibility_tolerance > 0.0) {
+            return Err(invalid(format!(
+                "control.feasibility_tolerance must be finite and positive, found {}",
+                self.feasibility_tolerance
+            )));
         }
         Ok(())
     }

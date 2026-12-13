@@ -1,0 +1,132 @@
+# CURVE-FIT-009: Comparisons, ladders and grids, and the fit under their rows
+
+**Decision status:** Draft. Built on four proposals of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) that the owner has not confirmed: open decision D9 (what an order compares and where: each template and grid states it and none is defaulted) and notes N10 (a template may declare a mix for any term), N13 (a constrained robust fit keeps the scale of the unconstrained one) and N14 (the unconstrained degrees of freedom, reported with the count of binding rows). The implementation plan makes those four decisions the entry condition of this work; the condition was not met, and the work was done on the proposals. The rules the specification leaves open or states differently are proposed here and marked as such.
+
+**Implementation status:** Observed. A model spec names constraints, `fit` holds every problem to the rows they give, and the diagnostics report each comparison, in Rust, Python and WASM. The constrained minimum of [CURVE-FIT-008](08-constrained-minimum-and-solver-choice.md) is now reached by fits.
+
+**Validation status:** Checks executed on 2026-12-13: the crate's 194 tests, the Python and WASM host tests, and a cross-host golden that holds a constrained joint fit and a refused one. No constrained fit was compared with an independent solver; see Evidence.
+
+**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+
+## Proposed decision
+
+1. **A constraint compares two hypothetical observations on the fitting scale, never coefficients** (the specification's rule). A comparison has a high side, a low side, a grid, a relation (`ge` or `eq`) and a gap, and asks that `high - low` be at least the gap, or equal to it, at every point of the grid. A side is a row template, which is a cohort and the way each categorical term enters, or a constant. A ladder stands for several comparisons.
+2. **Every categorical term is stated in every template** (D9). It enters as `average`, which contributes zero and is the cohort's own weighted-average mix; as one `level`; or as a `mix` of shares (N10). *Proposed:* shares are finite and not negative and sum to one within `1e-9`.
+3. **A level the term did not see for the template's cohort** follows the term's `unseen` policy. *Proposed:* under `zero` it contributes zero and the comparison is enforced; under `error` the comparison has no rows and is reported as skipped with the reason `unseen_level`. The specification does not say.
+4. **A fixed grid is the listed points. A stepped grid is built from the data** over the overlap or the union of the two sides' supported ranges: both ends of the span, every knot strictly inside it and a point every `step` from the lower end (the specification's rule). *Proposed:* it also holds each end of a side's range that lies strictly inside the span; a point closer than `1e-6` of the span to one already taken is not added, taking the span's ends first, then the range ends, then the knots, then the steps; and a grid of more than 10,000 points is a validation error raised by the fit.
+5. **Pairing.** `same` reads both sides at each grid point. `consecutive` reads the high side at each point and the low side at the point before it. A grid that gives no pair has no rows, and the comparison is reported as skipped with the reason `empty_grid`.
+6. **A ladder** names cohorts in order and, optionally, one categorical term with its levels in order. It stands for the `ge` comparisons of each level against the one before it inside each cohort, and of the first level of each cohort against the last level of the cohort before it, each with the ladder's name, grid and gap (the specification's rule). *Proposed:* the `within` field is written in every ladder and takes `null` for an order across cohorts alone. *Proposed:* a step of the ladder that is skipped does not link the two cohorts around it (the proposal of note N12, which the specification leaves open).
+7. **Rows are built after the terms are prepared.** Each grid row is the high side's design row at its point minus the low side's at its point, each read through the design's own clamp to its cohort's range, so a row compares the values that are served. A constant side moves to the bound.
+8. **The fit under rows** (N13). A problem is fitted without its rows first. If that fit satisfies every row within the feasibility tolerance it is the result, unchanged to the bit. Otherwise the rows are applied to its last solve by the constrained minimum of CURVE-FIT-008. Under the Huber loss the scale and threshold stay those the unconstrained fit froze; the robustness weights are recomputed at the constrained coefficients, the weighted system is solved and constrained again, and this repeats until the largest relative coefficient change is no more than `control.tolerance`. *Proposed:* the reweighted solves of both stages count against the one `control.max_iterations`, `iterations` reports their total, and a fit that runs out reports `not_converged` and no coefficients.
+9. **A problem that does not converge without its rows is not tried with them.** *Proposed:* comparisons that name one of its cohorts are reported as skipped with the reason `cohort_not_fitted`, the reason also given for a cohort that was left out of the problem.
+10. **Rows no coefficients satisfy are a validation error** that names the constraint, its two sides and the grid point of the row CURVE-FIT-008 names. *Proposed:* a refusal under new robustness weights, of rows the solve before it satisfied, is a computation error: the points the rows allow do not depend on the weights.
+11. **The diagnostics report every comparison** in declared order, each ladder replaced by its comparisons: the comparison itself, whether it was enforced or why it was skipped, and for each grid row where the two sides are read, the slack `high - low - gap`, whether the row binds and its multiplier. A row binds when its slack is within the feasibility tolerance of zero. *Proposed:* a row that holds no coefficient never binds, and a row that does not bind reports a multiplier of zero.
+12. **The largest violation on a finer grid** is reported for every enforced comparison (the specification's rule). *Proposed:* the finer grid is the comparison's own points and both ends of each side's range, with every interval cut into eight equal steps; under `consecutive` its neighboring points are compared with an eighth of the gap.
+13. **Degrees of freedom are those of the unconstrained formula, with the count of binding rows beside them** (N14). *Proposed:* the count is the field `binding_rows` of each cohort's summary and is the count of the cohort's problem, so the cohorts of a joint fit report one number.
+14. **`control.feasibility_tolerance`** is a required field: finite, positive, an absolute amount on the fitting scale (the specification's rule).
+
+## Scope and actual selection
+
+Every fit of a spec that names a constraint. Under the `independent` and `pooled` cohort modes a comparison may name one cohort: its curve against a constant, against itself at neighboring points, or at one mix against another. Under `joint` it may name two, and a ladder any number. The transform is the identity, the only one the crate has, so the fitting scale is the response's own.
+
+The production ladder's template (each cohort's average mix or a like-for-like observation) and its grid (overlap or union) are the owner's choice under D9 and are not made here: the spec states both in every constraint, and the crate has no default for either.
+
+A published curve embeds the spec and so the constraints it was fitted under, and each cohort's summary carries `binding_rows`. It does not carry the constraint diagnostics.
+
+## Ordered computation
+
+For each problem (one cohort, or the fitted cohorts of a joint fit) and each plain comparison whose cohorts are all in the problem, in declared order:
+
+1. Resolve each side. A row template becomes one coefficient vector over the cohort's categorical columns: zeros for `average`, the level's coded row for `level`, the share-weighted sum of coded rows for `mix`. A level that cannot be served under the `error` policy ends the comparison as skipped.
+2. Take the overlap and the union of the sides' supported ranges; a constant side has none, and both are then the other side's range.
+3. Build the grid by item 4 and pair its points by item 5. No pair ends the comparison as skipped.
+4. For each pair `(x_high, x_low)` append the row `h(high, x_high) - h(low, x_low)` with the bound `gap + constant(low) - constant(high)`, as an equality under `eq`. `h` is the spline's row at the point clamped to the cohort's range, with the template's categorical vector.
+
+Then, for the problem:
+
+5. Fit without rows ([CURVE-FIT-004](04-huber-scale-threshold-and-reweighting.md), [CURVE-FIT-005](05-penalized-solve-and-identifiability.md), [CURVE-FIT-007](07-joint-fits-and-shared-terms.md)). An outcome other than `converged` is the result.
+6. Apply the rows to the last solve of that fit (CURVE-FIT-008). A refusal is the error of item 10. If the solver was not called, or the loss is squared, the result is that minimum.
+7. Otherwise repeat: stop as `not_converged` if the count of reweighted solves has reached `max_iterations`; add one to the count; compute the robustness weights at the constrained coefficients with the frozen thresholds; solve the weighted system; apply the rows; stop when the largest absolute change of a coefficient, over the largest absolute coefficient, is no more than `tolerance`.
+8. Report each row's slack and multiplier from the last constrained minimum, with the multiplier set to zero unless the row binds. Report `max_violation` from the served values on the finer grid: `max(0, gap - difference)` under `ge` and `|difference - gap|` under `eq`.
+
+A comparison no converged problem reported is listed as skipped.
+
+## Rationale and alternatives
+
+**Why the range ends are grid points.** A served curve is the spline inside its cohort's range and flat outside it, so over the union of two ranges the difference of two served curves changes form at the inner range ends as it does at a knot. The specification asks for the knots because an order can hold on a coarse grid and fail between its points; the same holds at a range end. Over the overlap the inner ends are the span's ends and nothing changes.
+
+**Why near-equal points are merged.** A step from the lower end can land a rounding error from a knot or from the upper end: `0.5 + 7 * 0.1` is one unit in the last place above `1.2`. Under the `consecutive` pairing two such points make a row whose coefficients are rounding noise, which reads as binding or, with a positive gap, as infeasible. The tolerance is the one [CURVE-FIT-006](06-tabulation-node-merge-and-serving.md) uses for nodes, by the same argument. It is not calibrated for grids.
+
+**Why the unconstrained fit is not skipped when rows are present.** The specification freezes the scale from the unconstrained robust fit and wants a fit whose rows do not bind to be that fit exactly. Both need it.
+
+**Why one budget.** A spec states one `max_iterations`. Two budgets would let a constrained fit run twice the count its spec states, and `iterations` would need two numbers.
+
+**Why a non-binding row reports a multiplier of zero.** The interior point method leaves a small positive weight on a row with slack: up to `1.6e-11` on the test problems. Reported as it stands, it reads as a row that pushes on the fit.
+
+**Why `unseen_level` is a skip under `error` and a zero under `zero`.** The template row is built by the code that predicts. Under `zero` a prediction for that level is the cohort's average, and the comparison is of that value. Under `error` a prediction is an error, and there is no value to compare; raising would fail every cohort's fit for one template, where the specification makes what one cohort cannot support an outcome.
+
+**Why the finer grid measures an equality over the whole range.** The specification asks for the largest violation "on a finer grid over the union of the two ranges" for every constraint. For an order that is what the grid misses. For a pin at one point it is the distance of the curve from the pinned value everywhere else, a large number for a pin that is met exactly. The specification's wording was kept and the number is documented at each host; measuring an equality at its own points only would always report rounding.
+
+Alternatives not implemented: a default template or grid; a ladder step that links across a skipped cohort; rows at the mean response of a transformed fit (note N11, for a transform the crate does not have); a warm start of the solver between reweightings; a restricted definition of the degrees of freedom; and constraint diagnostics on the published curve.
+
+## Measurements
+
+Synthetic data; one machine (Apple M5 Max), 2026-12-13.
+
+**Reweighted solves of a constrained Huber fit.** A spline of five knots through sixty rows that dip in the middle, three of them far off the curve, held not to fall between thirty grid points (29 rows), at a feasibility tolerance of `1e-9`. The total count includes the unconstrained fit's.
+
+| `tolerance` | Unconstrained | Constrained, total |
+| ---: | ---: | ---: |
+| `1e-6` | 10 | 19 |
+| `1e-8` | 14 | 26 |
+| `1e-10` | 17 | 33 |
+| `1e-12` | 21 | 40 |
+
+At each tolerance no row was left below `-1e-9`, at least one was within `1e-9` of zero, and reweighting once more at the result moved no coefficient by more than the tolerance.
+
+**The same close to the pivot threshold.** A design with two nearly collinear columns: smallest scaled pivot `5.6e-10` against a threshold of `1e-10`, coefficients near `3.7e5`, five rows.
+
+| `tolerance` | Feasibility tolerance | Unconstrained | Constrained, total |
+| ---: | ---: | ---: | --- |
+| `1e-6` | `1e-6` | 16 | 46 |
+| `1e-8` | `1e-6` | 38 | 79 |
+| `1e-10` | `1e-6` | 193 | 7,745 |
+| `1e-8`, `1e-10` | `1e-9` | 38, 193 | Computation error: one row left at `-1.1e-9` and `-1.3e-9` |
+| `1e-12` | any | Not converged in 20,000 | Not tried |
+
+**Cost** ([bench notes](../../../../finstack-quant/curve_fit/benches/README.md)). Joint fits of 5 and 20 cohorts held in order by a ladder on a union grid, 104 and 494 rows of which 15 and about 210 bind: 4.1 ms and 90 ms under squared loss against 0.65 ms and 5.0 ms without the ladder, and 11 ms and 419 ms under the Huber loss against 2.6 ms and 27 ms. One constrained solve is about 3.4 ms and 85 ms; the Huber fits make three and five.
+
+**The cross-host golden.** Two fitted cohorts, a shared categorical, Huber loss: 12 reweighted solves without constraints and 30 with three. The ladder gives 30 rows over the union of the two ranges, of which 5 bind; the gap inside the shared term binds at its one row; the monotone comparison does not bind.
+
+## Limitations and failure behavior
+
+- A constraint holds at its grid points. Between them, and for a fixed grid beyond them, nothing holds it; `max_violation` is the measure.
+- `feasibility_tolerance` is absolute and cannot sit below the rounding of the fitted values. The second table shows it: `1e-9` against coefficients near `3.7e5` is about a dozen units in the last place, and the constrained minimum is refused by its own check. That computation error fails the whole `fit` call, the other cohorts of an independent fit included, where every other thing one cohort cannot support is an outcome.
+- Close to the pivot threshold the constrained reweighting contracts slowly: 7,745 solves for a tolerance of `1e-10` where the well-conditioned case takes 33. A budget set from unconstrained counts can run out.
+- No constrained fit was compared with an independent solver. The constrained minimum has its own checks in CURVE-FIT-008; what is added here is checked against direct evaluation of the served curves and against the unconstrained fit.
+- Under `consecutive` with a gap that is not zero, the finer grid asks every eighth of an interval for an eighth of the gap, which is the grid's requirement only on the grid's own intervals. Beyond a fixed grid's points, and on an interval a range end splits, the number is larger than any row asks for.
+- `max_violation` of an equality at fixed points measures the whole range (see Rationale).
+- Multipliers are not unique when binding rows depend on one another, which a grid denser than the spline makes the normal case. They are those of the last solve, at its robustness weights.
+- Which rows read as binding depends on the feasibility tolerance where a slack is close to it.
+- The row an infeasible set names depends on how the rows are scaled (CURVE-FIT-008), so on the grid.
+- A comparison under the `error` policy is skipped where the same comparison under `zero` is enforced at a different value. A spec that moves a term from one policy to the other changes which constraints hold.
+- A skipped ladder step leaves the cohorts around it unordered with respect to each other.
+- A published curve does not say which comparisons were skipped or which rows bind.
+- The solver is started from nothing at each reweighting. The cost grows faster than the coefficients and the rows together: 25 times for 3.8 times the coefficients and 4.8 times the rows.
+- A stepped grid of more than 10,000 points is refused by the fit, not by the spec's validation, because the span is known only from the data.
+- The mix tolerance `1e-9`, the merge tolerance `1e-6`, the cap of 10,000 and the eight steps of the finer grid are each the one value tried.
+
+## Evidence
+
+- Owning code: the [wire types, their rules and the ladder's expansion](../../../../finstack-quant/curve_fit/src/constraint/spec.rs); the [rows, the grids and the report](../../../../finstack-quant/curve_fit/src/constraint/rows.rs); the [fit under rows](../../../../finstack-quant/curve_fit/src/solve/irls.rs) (`solve_problem`, `constrained`); the [template rows](../../../../finstack-quant/curve_fit/src/design.rs) (`template`, `template_row`); and the [fit's use of them](../../../../finstack-quant/curve_fit/src/fit.rs).
+- Unit tests, executed: the stepped grid's points, its range ends, its merge of a rounded step and its cap; a robust fit under rows at four tolerances; rows the fit satisfies leave it unchanged to the bit; squared loss under rows is one constrained solve; the two stages share one budget; the near-threshold design at a loose and a tight tolerance, and at a feasibility tolerance of `1e-9`, where the test accepts either a computation error or a fit with no row outside the tolerance; rows no point satisfies; and a problem the data does not identify.
+- Integration tests on synthetic cohorts, executed: an order across three cohorts holds at every grid row of the served curves, the shorter range's end and the knots among them, and binds where the shorter cohort is served flat; the reported violation equals a direct evaluation on the finer grid; an `average` template and a like-for-like template give different fits when the mixes differ; a ladder with `within`; a shared term cancels when both sides state it alike and moves every cohort when they do not; a curve held monotone, not negative and pinned; constraints that do not bind leave squared and Huber fits identical to the bit; a robust fit under binding rows converges inside its budget; independent cohorts each under their own constraints; the three skip reasons; infeasible rows, contradictory pins and a step too fine; and a constrained fit published and reloaded.
+- Spec tests, executed: the wire shape, unknown fields and tags, each structural rule, the joint-mode rule, and numbers that are not finite.
+- Hosts, executed: Python and WASM tests of a binding constraint, a skipped comparison, the two refusals and the spec's rules; a cross-host golden of a constrained joint fit and of a refused one, compared at `1e-12` relative.
+- The served-value checks are independent of the rows: they read the published curve through `value`. They share the fit. The golden shows that the hosts agree and adds no reference.
+
+Not shown: real data; an independent solver's answer for any constrained fit; a host raising the computation error; a transform other than the identity; a constrained fit of more than 20 cohorts; and the reweighting's rate of contraction, which was counted and not derived.
+
+## Follow-up tracking
+
+Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).

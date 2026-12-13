@@ -100,11 +100,11 @@ pub(crate) struct Constrained {
     /// inequality, and zero for an equality that depends on those before
     /// it. Not unique when rows that bind depend on one another.
     pub(crate) multipliers: Vec<f64>,
-    /// Iterations the library took. Zero when the unconstrained minimizer
-    /// satisfied every row and the library was not called, and also when
-    /// the library's starting point already solved the program, as it does
-    /// for a program of equalities alone.
-    pub(crate) iterations: usize,
+    /// Iterations the library took; `None` when the unconstrained
+    /// minimizer satisfied every row and the library was not called. Zero
+    /// when the library's starting point already solved the program, as it
+    /// does for a program of equalities alone.
+    pub(crate) iterations: Option<usize>,
 }
 
 /// What [`constrain`] found.
@@ -160,7 +160,7 @@ fn constrain_within(
             coefficients: solution.coefficients.clone(),
             slacks: start,
             multipliers: vec![0.0; rows.len()],
-            iterations: 0,
+            iterations: None,
         }));
     }
     // An inequality with no coefficients is decided by its bound alone.
@@ -279,7 +279,7 @@ fn constrain_within(
                 coefficients,
                 slacks,
                 multipliers,
-                iterations: found.iterations as usize,
+                iterations: Some(found.iterations as usize),
             }))
         }
         SolverStatus::PrimalInfeasible => {
@@ -335,7 +335,7 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 /// A computation error of the constrained solve.
-fn failure(message: String) -> Error {
+pub(super) fn failure(message: String) -> Error {
     Error::Calibration {
         message,
         category: "curve_fit_constrained_solve".to_string(),
@@ -363,6 +363,7 @@ fn remainder(basis: &[Vec<f64>], target: &[f64]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::solve::fixtures::Sequence;
     use crate::solve::system::{Block, Solve, System};
     use crate::terms::NaturalCubic;
     use finstack_quant_core::ErrorKind;
@@ -381,20 +382,6 @@ mod tests {
         /// The right-hand side `b`.
         rhs: Vec<f64>,
         rows: Vec<Row>,
-    }
-
-    /// A fixed sequence in `[-1, 1)`, the same on every target: integer steps
-    /// and one exact division.
-    struct Sequence(u64);
-
-    impl Sequence {
-        fn next(&mut self) -> f64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (self.0 >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
-        }
     }
 
     /// Solve `min |design theta - response|^2 + theta' penalty theta` and keep
@@ -827,7 +814,7 @@ mod tests {
             }
             let constrained = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
             assert_eq!(constrained.coefficients, start, "{}", case.name);
-            assert_eq!(constrained.iterations, 0);
+            assert_eq!(constrained.iterations, None);
             assert!(constrained.multipliers.iter().all(|value| *value == 0.0));
         }
     }
@@ -1053,7 +1040,7 @@ mod tests {
         assert!(constrained.multipliers[0].abs() < 1e-10);
         assert!((constrained.multipliers[1] - 4.0).abs() < 1e-9);
         assert!((constrained.slacks[0] - 0.2).abs() < 1e-11);
-        assert!(constrained.iterations > 0);
+        assert!(constrained.iterations > Some(0));
     }
 
     #[test]

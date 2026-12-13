@@ -86,7 +86,10 @@ fn the_pivot_threshold_separates_the_outcomes_as_it_says() {
     assert!(pivot > 1e-6 && pivot < 0.4, "{pivot}");
 
     let at = |threshold: f64| {
-        let control = json!({ "tolerance": 1e-10, "max_iterations": 200, "min_pivot": threshold });
+        let control = json!({
+            "tolerance": 1e-10, "max_iterations": 200, "min_pivot": threshold,
+            "feasibility_tolerance": 1e-9
+        });
         fit(
             &spec(with(pooled(&knots, LAMBDA), "/control", control)),
             &data,

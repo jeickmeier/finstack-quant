@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **662 review items across 32 source scopes with open items**
+This backlog consolidates **666 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,16 +19,16 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (34): a static implementation, contract, dispatch or
+- **Observed** (35): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (10): a financial convention, supported domain, approximation,
+- **Decision** (12): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (40): a particular primary-reference, empirical-calibration,
+- **Evidence** (41): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 15 |
+| [Curve fit](#curve-fit) | 19 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1521,7 +1521,15 @@ product consequences remain in their product scope.
 
 - **Decision — Confirm the solver of constrained fits and the five rules around it.** Open decision D4 of the specification defers the choice to a prototype with a stated rule; the prototype ran, the `clarabel` library met the rule (it builds for wasm32, passes the dependency audit and gives the same bits on both targets) and the in-crate dual active set was deleted. Confirm the outcome with what the rule does not weigh: seventeen more entries in the lock file, a library that compiles only with its `serde` feature, about thirty microseconds against one on small programs and a third of a second against three on a program of 300 coefficients and 600 rows. Confirm also the rules the record proposes: equalities reduced in the order given and not by the pivoted QR the specification names, so that an inconsistent set reports the first row that contradicts those before it; the library run at `1e-3` times the feasibility tolerance and no closer than `1e-13`, with its answer checked and a miss reported as a computation error; an "almost" status of the library treated as a failure; an infeasible program named by the largest weight of the library's certificate, which depends on how the rows are scaled; and an inequality with no coefficients decided by its bound before the library is called. Decide also whether the dependence threshold should rise: equalities independent by between one part in `7e7` and about one part in `1e5` are handed to the library, which calls them infeasible, and that is a computation error naming no row. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
 
-- **Evidence — The constrained minimum is qualified on 31 synthetic programs and has no caller.** The checks are the conditions of optimality and an enumeration of active sets, both written in the crate's tests; no outside solver or published example was compared. The tolerance factor, the floor and the dependence threshold are each the one value tried. Times are one unprofiled run on a loaded machine. Nothing yet exercises the function from a fit: a program built from a spec's constraints, a constrained robust fit with the solve inside the reweighting loop, a joint fit with constraints between cohorts, and the error a host raises are all untested, and a wasm32 host without a JavaScript clock was not tried. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
+- **Evidence — The constrained minimum is qualified on 31 synthetic programs of its own.** The checks are the conditions of optimality and an enumeration of active sets, both written in the crate's tests; no outside solver or published example was compared. The tolerance factor, the floor and the dependence threshold are each the one value tried. Times are one unprofiled run on a loaded machine. Fits now reach the function, and the programs they build are covered by the next items; the error a host raises for a failed solve is still untested, and a wasm32 host without a JavaScript clock was not tried. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
+
+- **Decision — Choose what the production order compares and where, and confirm the rules constraints are built on.** Open decision D9 of the specification leaves two choices to the owner: whether a ladder's template is each cohort's own average mix or a like-for-like observation, and whether its grid spans the overlap of two ranges or their union. The crate has no default for either; the two templates give different fits when the mixes differ. The constraints are built on D9 and on notes N10, N13 and N14, none confirmed, although the plan makes their confirmation the entry condition of the work. Confirm also the rules the record proposes where the specification is silent or says otherwise: mix shares summing to one within `1e-9`; a level a cohort never saw skipping the comparison under `error` and reading as zero under `zero`; a stepped grid that also holds each side's range end inside the span, which the specification's grid does not list; near-equal grid points merged within `1e-6` of the span; at most 10,000 grid points; `within` written in every ladder and `null` for none; a skipped ladder step that does not link the cohorts around it; one iteration budget for the fit with and without its rows; a refusal under new robustness weights reported as a computation error; a problem that does not converge without its rows not tried with them; a row with no coefficients never binding and a non-binding row reporting a multiplier of zero; the finer grid of eight steps an interval; and the count of binding rows as one number for the cohorts of a joint fit. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
+
+- **Decision — Decide what a failed constrained solve does to the other cohorts, and what `max_violation` means for a pin.** A constrained minimum the check refuses is a computation error that fails the whole `fit` call, so under the `independent` mode one cohort's solve loses every cohort's fit, where every other thing a cohort cannot support is an outcome. It is reachable: on a design close to the pivot threshold a feasibility tolerance of `1e-9` sits below the rounding of coefficients near `3.7e5`. The choice is between a per-cohort outcome, which adds a status to the diagnostics contract, and the error. Separately, the specification asks for the largest violation over the union of the ranges for every constraint, so an equality held at fixed points reports the distance of the curve from the pinned value everywhere else, a large number for a pin that is met; under the `consecutive` pairing with a gap that is not zero the number can also exceed what any row asks for. Decide whether an equality is measured at its own points, and whether the report should say which. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
+
+- **Evidence — A constrained fit has no independent reference.** The rows are checked against direct evaluation of the served curves and the fit against the unconstrained fit it starts from; no outside quadratic-programming solver was run on any constrained fit, and the R package that would serve is not installed. The iteration counts are two synthetic designs; the rate at which the constrained reweighting contracts was counted and not derived, and close to the pivot threshold it needed 7,745 solves at a tolerance of `1e-10` where a well-conditioned design needs 33. No host test raises the computation error. Cost was measured at 5 and 20 cohorts on one machine, without a warm start. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
+
+- **Observed — A published curve does not say which constraints held.** It embeds the spec, so the constraints it was fitted under, and each cohort's count of binding rows. Which comparisons were skipped, their rows and `max_violation` are in the fit's diagnostics only, so a reader of a stored curve cannot tell an order that was enforced from one skipped because a cohort did not fit. The specification's published contract does not list them. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
 
 ## Arrow interchange
 

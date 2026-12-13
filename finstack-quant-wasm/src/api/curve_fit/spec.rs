@@ -33,8 +33,29 @@ pub(crate) fn load_model_spec(value: &JsValue, label: &str) -> Result<ModelSpec,
 /// take; a hyperparameter that is negative, named but not supplied, or
 /// supplied but not named; per-cohort values whose keys are not exactly the
 /// declared cohorts; a Huber `multiple` or `floor` that is not positive;
-/// `burn_in` not below `max_iterations`; `max_iterations` of zero; or a
-/// `tolerance` or `min_pivot` outside `(0, 1)`.
+/// `burn_in` not below `max_iterations`; `max_iterations` of zero; a
+/// `tolerance` or `min_pivot` outside `(0, 1)`; a `feasibility_tolerance`
+/// that is not positive; or a constraint with an empty or repeated name, two
+/// constant sides, a cohort the spec does not declare, two different cohorts
+/// under a cohort mode other than `"joint"`, a side or ladder that does not
+/// state every categorical term exactly once, an empty level, shares that
+/// are negative or do not sum to one within `1e-9`, a grid column that is
+/// not the spline's `x`, fixed points that are not strictly increasing or
+/// are fewer than the pairing needs, a step that is not positive, or a
+/// ladder that repeats a cohort or a level or orders nothing.
+///
+/// A constraint compares two hypothetical observations on the fitting
+/// scale. A side is `{ kind: "row", cohort, effects }`, with one effect per
+/// categorical term (`average`, `level` or `mix`), or `{ kind: "constant",
+/// value }`. `compare` asks that `high - low` be at least `gap` (`relation`
+/// `"ge"`) or equal to it (`"eq"`) at every point of its `grid`, whose
+/// points are `fixed` or `stepped` over the `overlap` or the `union` of the
+/// two sides' supported ranges (both ends of the span, each end of a side's
+/// range and each knot inside it, and a point every `step`), read at the
+/// `same` point on both sides or at `consecutive` points. `ordered_ladder` stands for the `"ge"`
+/// comparisons of an order across the cohorts in `across` and, inside each,
+/// across the levels in `within` (`null` for cohorts alone, and still
+/// written), both lists lowest first.
 ///
 /// @param spec - `ModelSpec` wire object, or the same as JSON text.
 /// @returns The checked `ModelSpec`, with maps in key order.

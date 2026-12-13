@@ -15,15 +15,42 @@ use finstack_quant_core::schema::{SchemaArtifact, example};
 use serde_json::Value;
 
 use crate::{
-    Basis, Cohort, CohortCurve, CohortSummary, CurvePoint, CurveQuery, Diagnostics, Effect,
-    Hyperparameter, IdentifiabilityCheck, Knots, Loss, ModelSpec, ModelSpecSchema, Outcome,
-    Penalty, PublishedCohort, PublishedCurve, PublishedCurveSchema, ResponseSpec, Scope, Search,
-    SolveControl, Term, Transform, Unseen, Weights,
+    Basis, Cohort, CohortCurve, CohortSummary, Comparison, ConstraintOutcome, ConstraintRow,
+    ConstraintSpec, ConstraintSummary, CurvePoint, CurveQuery, Diagnostics, Effect, Grid,
+    GridPoints, GridSpan, Hyperparameter, IdentifiabilityCheck, Knots, Loss, ModelSpec,
+    ModelSpecSchema, Outcome, Pairing, Penalty, PublishedCohort, PublishedCurve,
+    PublishedCurveSchema, Relation, ResponseSpec, RowTemplate, Scope, Search, Side, SkipReason,
+    SolveControl, TemplateEffect, Term, Transform, Unseen, Weights,
 };
 
+/// The base curve of `cohort` at the average currency mix stays at or above
+/// zero, checked every half year of duration over the cohort's range.
+fn not_negative(cohort: &str) -> Comparison {
+    Comparison {
+        name: format!("{}_not_negative", cohort.to_lowercase()),
+        high: Side::Row(RowTemplate {
+            cohort: cohort.into(),
+            effects: vec![TemplateEffect::Average {
+                term: "currency".into(),
+            }],
+        }),
+        low: Side::Constant { value: 0.0 },
+        grid: Grid {
+            column: "duration".into(),
+            points: GridPoints::Stepped {
+                over: GridSpan::Overlap,
+                step: 0.5,
+            },
+            pairing: Pairing::Same,
+        },
+        relation: Relation::Ge,
+        gap: 0.0,
+    }
+}
+
 /// One independent fit per rating: a base curve in duration plus a currency
-/// effect, under a Huber loss. Column names and numbers are illustrative,
-/// not a calibrated model.
+/// effect, under a Huber loss, with the best rating's curve held at or above
+/// zero. Column names and numbers are illustrative, not a calibrated model.
 fn example_spec() -> ModelSpec {
     let ratings = ["AAA", "AA", "A", "BBB", "BB", "B"];
     let curvature = [10.0, 10.0, 5.0, 5.0, 2.0, 2.0];
@@ -88,7 +115,9 @@ fn example_spec() -> ModelSpec {
             tolerance: 1e-8,
             max_iterations: 400,
             min_pivot: 1e-10,
+            feasibility_tolerance: 1e-9,
         },
+        constraints: vec![ConstraintSpec::Compare(not_negative("AAA"))],
     }
 }
 
@@ -101,7 +130,9 @@ fn model_spec_examples() -> Result<Vec<Value>> {
 
 /// Diagnostics of an independent fit of three declared cohorts under a
 /// Huber loss: one that converged, one whose rows share a single `x`, and
-/// one with no rows. The numbers are illustrative.
+/// one with no rows. The converged cohort's curve was held at or above zero
+/// and touches it at the short end; the same constraint on the cohort with
+/// no rows was skipped. The numbers are illustrative.
 fn diagnostics_examples() -> Result<Vec<Value>> {
     let unsolved =
         |cohort: &str, outcome: Outcome, observations: usize, weight: f64| CohortSummary {
@@ -112,6 +143,7 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
             effective_sample_size: weight,
             iterations: 0,
             degrees_of_freedom: None,
+            binding_rows: None,
             scale: None,
             threshold: None,
             min_pivot: None,
@@ -126,12 +158,13 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
                 observations: 148,
                 weight_sum: 3250.5,
                 effective_sample_size: 96.4,
-                iterations: 9,
+                iterations: 12,
                 degrees_of_freedom: Some(5.2),
+                binding_rows: Some(1),
                 scale: Some(11.8),
                 threshold: Some(15.871),
                 min_pivot: Some(0.31),
-                min_curve_value: Some(41.5),
+                min_curve_value: Some(0.0),
                 tabulation_error: Some(1.4e-14),
             },
             unsolved(
@@ -145,6 +178,37 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
             unsolved("BB", Outcome::NoData {}, 0, 0.0),
         ],
         shared_degrees_of_freedom: None,
+        constraints: vec![
+            ConstraintSummary {
+                comparison: not_negative("A"),
+                outcome: ConstraintOutcome::Enforced {},
+                rows: vec![
+                    ConstraintRow {
+                        high_x: 0.5,
+                        low_x: 0.5,
+                        slack: 2.0e-12,
+                        binding: true,
+                        multiplier: 3.75,
+                    },
+                    ConstraintRow {
+                        high_x: 1.0,
+                        low_x: 1.0,
+                        slack: 6.4,
+                        binding: false,
+                        multiplier: 0.0,
+                    },
+                ],
+                max_violation: Some(0.0),
+            },
+            ConstraintSummary {
+                comparison: not_negative("BB"),
+                outcome: ConstraintOutcome::Skipped {
+                    reason: SkipReason::CohortNotFitted,
+                },
+                rows: Vec::new(),
+                max_violation: None,
+            },
+        ],
     })
 }
 
@@ -201,7 +265,9 @@ fn example_published_curve() -> Result<PublishedCurve> {
             tolerance: 1e-8,
             max_iterations: 400,
             min_pivot: 1e-10,
+            feasibility_tolerance: 1e-9,
         },
+        constraints: Vec::new(),
     };
     let node = |x: f64, value: f64| CurvePoint { x, value };
     let effect = |level: &str, value: f64| Effect {
@@ -223,6 +289,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                     effective_sample_size: 96.4,
                     iterations: 0,
                     degrees_of_freedom: Some(3.4),
+                    binding_rows: Some(0),
                     scale: None,
                     threshold: None,
                     min_pivot: Some(0.31),
@@ -251,6 +318,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                     effective_sample_size: 0.0,
                     iterations: 0,
                     degrees_of_freedom: None,
+                    binding_rows: None,
                     scale: None,
                     threshold: None,
                     min_pivot: None,

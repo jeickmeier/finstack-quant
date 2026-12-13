@@ -26,7 +26,11 @@ fn example() -> Value {
         }],
         "loss": { "kind": "squared" },
         "search": { "kind": "fixed", "values": { "lambda": { "scalar": 1.0 } } },
-        "control": { "tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10 }
+        "control": {
+            "tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
     })
 }
 
@@ -195,6 +199,87 @@ fn get_diagnostics_returns_the_typed_value() {
         error_name_and_kind(&error),
         ("FinstackError".to_string(), "validation".to_string())
     );
+}
+
+/// The example's curve held at or below `cap` at every whole duration.
+fn capped(cap: f64) -> Value {
+    let mut spec = example();
+    spec["constraints"] = json!([{
+        "kind": "compare", "name": "capped",
+        "high": { "kind": "constant", "value": cap },
+        "low": { "kind": "row", "cohort": "ALL", "effects": [] },
+        "grid": {
+            "column": "duration",
+            "points": { "kind": "stepped", "over": "union", "step": 1.0 },
+            "pairing": "same"
+        },
+        "relation": "ge", "gap": 0.0
+    }]);
+    spec
+}
+
+#[wasm_bindgen_test]
+fn a_constrained_fit_returns_what_the_rust_crate_returns() {
+    // The rows reach 70 at the long end, so a cap of 65 binds there.
+    let spec = capped(65.0);
+    let grid = [1.0, 4.0, 7.5, 10.0];
+    let expected =
+        finstack_quant_curve_fit::fit(&typed(&spec), &typed(&training())).expect("the Rust fit");
+    let model = fit(crate::js_object(&spec), crate::js_object(&training())).expect("a fit");
+    let predicted = model
+        .predict(crate::js_object(&probe(&grid)))
+        .expect("predictions");
+    assert_eq!(
+        predicted,
+        expected
+            .predict(&typed::<TableEnvelope>(&probe(&grid)))
+            .expect("the Rust prediction")
+    );
+    assert!(predicted.iter().all(|value| *value <= 65.0 + 1e-9));
+
+    let diagnostics: Diagnostics =
+        serde_wasm_bindgen::from_value(model.get_diagnostics().expect("diagnostics"))
+            .expect("the Diagnostics wire shape");
+    assert_eq!(&diagnostics, expected.get_diagnostics());
+    let summary = &diagnostics.constraints[0];
+    assert_eq!(summary.comparison.name, "capped");
+    let binding = summary.rows.iter().filter(|row| row.binding).count();
+    assert!(binding > 0);
+    assert_eq!(diagnostics.cohorts[0].binding_rows, Some(binding));
+
+    // A cap the curve already meets leaves the fit as it was.
+    let free = fit(crate::js_object(&example()), crate::js_object(&training())).expect("a fit");
+    let loose = fit(
+        crate::js_object(&capped(80.0)),
+        crate::js_object(&training()),
+    )
+    .expect("a fit");
+    assert_eq!(
+        loose
+            .predict(crate::js_object(&probe(&grid)))
+            .expect("loose"),
+        free.predict(crate::js_object(&probe(&grid))).expect("free")
+    );
+
+    // A cap and a floor no curve meets together are a validation error
+    // naming one of them.
+    let mut infeasible = capped(65.0);
+    let mut floor = infeasible["constraints"][0].clone();
+    floor["name"] = json!("floored");
+    floor["high"] = floor["low"].clone();
+    floor["low"] = json!({ "kind": "constant", "value": 66.0 });
+    infeasible["constraints"]
+        .as_array_mut()
+        .expect("constraints")
+        .push(floor);
+    let error = fit(crate::js_object(&infeasible), crate::js_object(&training()))
+        .expect_err("no curve is under 65 and over 66");
+    assert_eq!(
+        error_name_and_kind(&error),
+        ("FinstackError".to_string(), "validation".to_string())
+    );
+    assert!(message(&error).contains("cannot all hold"));
+    assert!(message(&error).contains("'capped'") || message(&error).contains("'floored'"));
 }
 
 fn message(error: &JsValue) -> String {

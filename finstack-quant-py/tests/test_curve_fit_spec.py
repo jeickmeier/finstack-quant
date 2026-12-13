@@ -59,6 +59,18 @@ def test_specs_that_differ_are_not_equal() -> None:
         (("control", "tolerance"), 0.0, "tolerance"),
         (("control", "min_pivot"), 1.0, "min_pivot"),
         (("control", "max_iterations"), 0, "max_iterations"),
+        (("control", "feasibility_tolerance"), 0.0, "feasibility_tolerance"),
+        (("constraints", 0, "name"), "", "name is empty"),
+        (("constraints", 0, "high", "cohort"), "CCC", "which the spec does not declare"),
+        (("constraints", 0, "high", "effects"), [], "does not say how term 'currency' enters"),
+        (("constraints", 0, "high"), {"kind": "constant", "value": 0.0}, "both sides are constants"),
+        (
+            ("constraints", 0, "low"),
+            {"kind": "row", "cohort": "AA", "effects": [{"kind": "average", "term": "currency"}]},
+            "needs the cohort mode 'joint'",
+        ),
+        (("constraints", 0, "grid", "column"), "spread", "not the spline's x column"),
+        (("constraints", 0, "grid", "points", "step"), 0.0, "step must be finite and positive"),
     ],
 )
 def test_the_constructor_rejects_a_spec_that_breaks_a_rule(path: tuple[Any, ...], value: Any, fragment: str) -> None:
@@ -102,6 +114,43 @@ def test_a_shared_term_belongs_to_a_joint_fit_and_takes_one_weight() -> None:
         ModelSpec(missing)
 
 
+def test_a_ladder_is_stated_in_full_and_belongs_to_a_joint_fit() -> None:
+    ladder = {
+        "kind": "ordered_ladder",
+        "name": "rating_order",
+        "across": ["AAA", "AA", "A"],
+        "within": None,
+        "others": [{"kind": "level", "term": "currency", "level": "USD"}],
+        "grid": {
+            "column": "duration",
+            "points": {"kind": "stepped", "over": "union", "step": 0.5},
+            "pairing": "same",
+        },
+        "gap": 0.0,
+    }
+    joint = example()
+    joint["cohort"]["mode"] = "joint"
+    joint["constraints"].append(ladder)
+    spec = ModelSpec(joint)
+    assert json.loads(spec.to_json())["constraints"][1] == ladder
+    assert ModelSpec.from_json(spec.to_json()) == spec
+
+    # Cohorts fitted one at a time cannot be held in order.
+    apart = copy.deepcopy(joint)
+    apart["cohort"]["mode"] = "independent"
+    with pytest.raises(ValueError, match="orders 3 cohorts, which needs the cohort mode 'joint'"):
+        ModelSpec(apart)
+
+    # `within` takes None for an order across cohorts alone, and is written.
+    unstated = copy.deepcopy(joint)
+    del unstated["constraints"][1]["within"]
+    with pytest.raises(ValueError, match="within"):
+        ModelSpec(unstated)
+    by_level = copy.deepcopy(joint)
+    by_level["constraints"][1].update(within={"term": "currency", "levels": ["USD", "EUR"]}, others=[])
+    assert ModelSpec(by_level) != spec
+
+
 def test_the_constructor_rejects_a_mapping_of_the_wrong_shape() -> None:
     unknown = example()
     unknown["terms"][0]["extra"] = 1
@@ -112,6 +161,11 @@ def test_the_constructor_rejects_a_mapping_of_the_wrong_shape() -> None:
     del missing["control"]
     with pytest.raises(ValueError, match="control"):
         ModelSpec(missing)
+
+    no_constraints = example()
+    del no_constraints["constraints"]
+    with pytest.raises(ValueError, match="constraints"):
+        ModelSpec(no_constraints)
 
     not_finite = example()
     not_finite["search"]["values"]["lambda_a"] = {"scalar": float("nan")}

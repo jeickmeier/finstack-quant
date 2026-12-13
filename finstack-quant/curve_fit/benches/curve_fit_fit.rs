@@ -8,12 +8,16 @@
 //! worth proposing. The joint group fits the same rows as one dense system
 //! of `8 * cohorts + 3` coefficients, against the independent fits, which
 //! is what decides whether a joint fit needs a sparse factorization. The
+//! constrained group holds those joint fits to an order across their
+//! cohorts, which adds one constrained solve under squared loss and one per
+//! reweighting under the Huber loss. The
 //! serving groups time one `value` call, which rebuilds the
 //! node basis every time, against the node count and against a 20-cohort
 //! curve with a level to look up. Before timing, the run prints the
 //! number of reweighted solves small Huber cohorts need, which is what the
-//! iteration budget of the crate README's example is set from. Pass
-//! `--filter report` to print that table alone.
+//! iteration budget of the crate README's example is set from, and what
+//! the constrained fits come to: their rows, how many bind and how many
+//! solves they take. Pass `--filter report` to print those tables alone.
 //!
 //! ```sh
 //! mise run rust-bench-crate -- finstack-quant-curve_fit curve_fit_fit
@@ -117,8 +121,10 @@ fn pooled_with(knot_count: usize, loss: Value, tolerance: f64, max_iterations: u
         "loss": loss,
         "search": { "kind": "fixed", "values": { "lambda": { "scalar": 2.0 } } },
         "control": {
-            "tolerance": tolerance, "max_iterations": max_iterations, "min_pivot": 1e-10
-        }
+            "tolerance": tolerance, "max_iterations": max_iterations, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
     }))
 }
 
@@ -143,7 +149,32 @@ fn by_cohort(cohorts: usize, huber: bool) -> ModelSpec {
 /// [`by_cohort`] under the cohort mode `mode`, with the currency effect of
 /// scope `currency_scope`.
 fn by_cohort_in(mode: &str, currency_scope: &str, cohorts: usize, huber: bool) -> ModelSpec {
-    spec(json!({
+    spec(by_cohort_value(mode, currency_scope, cohorts, huber))
+}
+
+/// The joint fit of [`bench_joint`] with its cohorts held in order: each
+/// cohort's curve, at its own average currency mix, at or above the curve of
+/// the cohort before it, at every knot and every whole `x` of the range.
+/// The cohorts are drawn from one curve, so the order is not in the data and
+/// rows bind along the whole range.
+fn ordered(cohorts: usize, huber: bool) -> ModelSpec {
+    let mut value = by_cohort_value("joint", "shared", cohorts, huber);
+    value["constraints"] = json!([{
+        "kind": "ordered_ladder", "name": "cohort_order",
+        "across": cohort_labels(cohorts), "within": null,
+        "others": [{ "kind": "average", "term": "currency" }],
+        "grid": {
+            "column": "x",
+            "points": { "kind": "stepped", "over": "union", "step": 1.0 },
+            "pairing": "same"
+        },
+        "gap": 0.0
+    }]);
+    spec(value)
+}
+
+fn by_cohort_value(mode: &str, currency_scope: &str, cohorts: usize, huber: bool) -> Value {
+    json!({
         "schema": "finstack_quant.curve_fit_spec/1",
         "cohort": { "mode": mode, "column": "cohort", "levels": cohort_labels(cohorts) },
         "response": { "column": "y", "transform": "identity", "unit": "bp" },
@@ -166,8 +197,12 @@ fn by_cohort_in(mode: &str, currency_scope: &str, cohorts: usize, huber: bool) -
         "search": { "kind": "fixed", "values": {
             "lambda": { "scalar": 2.0 }, "ridge": { "scalar": 1.0 }
         } },
-        "control": { "tolerance": 1e-8, "max_iterations": BUDGET, "min_pivot": 1e-10 }
-    }))
+        "control": {
+            "tolerance": 1e-8, "max_iterations": BUDGET, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
+    })
 }
 
 /// Rows for [`by_cohort`], `rows_each` per cohort, interleaved so that the
@@ -249,6 +284,22 @@ fn bench_joint(c: &mut Criterion) {
         ];
         for (name, mode, scope, huber) in cases {
             let spec = by_cohort_in(mode, scope, cohorts, huber);
+            group.bench_with_input(BenchmarkId::new(name, cohorts), &data, |b, data| {
+                b.iter(|| black_box(fit(&spec, data).expect("fit")));
+            });
+        }
+    }
+    group.finish();
+}
+
+/// The joint fits of [`bench_joint`] held to an order across their cohorts.
+fn bench_constrained(c: &mut Criterion) {
+    let mut group = c.benchmark_group("fit_constrained_cohorts");
+    group.sample_size(10);
+    for cohorts in [5_usize, 20] {
+        let data = cohort_rows(cohorts, 500);
+        for (name, huber) in [("ordered_squared", false), ("ordered_huber", true)] {
+            let spec = ordered(cohorts, huber);
             group.bench_with_input(BenchmarkId::new(name, cohorts), &data, |b, data| {
                 b.iter(|| black_box(fit(&spec, data).expect("fit")));
             });
@@ -389,12 +440,47 @@ fn report_iterations() {
     }
 }
 
+/// Print what the constrained fits of [`bench_constrained`] come to.
+fn report_constrained() {
+    println!("report: joint fits held to an order across their cohorts (tolerance 1e-8)");
+    println!(
+        "report: {:>7} {:>8} {:>6} {:>8} {:>11} {:>16}",
+        "cohorts", "loss", "rows", "binding", "iterations", "free iterations"
+    );
+    for cohorts in [5_usize, 20] {
+        let data = cohort_rows(cohorts, 500);
+        for huber in [false, true] {
+            let free = fit(&by_cohort_in("joint", "shared", cohorts, huber), &data).expect("fit");
+            let held = fit(&ordered(cohorts, huber), &data).expect("fit");
+            let diagnostics = held.get_diagnostics();
+            let summary = &diagnostics.cohorts[0];
+            assert_eq!(
+                serde_json::to_value(summary.outcome).expect("an outcome")["status"],
+                "converged"
+            );
+            let rows: usize = diagnostics
+                .constraints
+                .iter()
+                .map(|constraint| constraint.rows.len())
+                .sum();
+            println!(
+                "report: {cohorts:>7} {:>8} {rows:>6} {:>8} {:>11} {:>16}",
+                if huber { "huber" } else { "squared" },
+                summary.binding_rows.expect("a converged fit"),
+                summary.iterations,
+                free.get_diagnostics().cohorts[0].iterations,
+            );
+        }
+    }
+}
+
 criterion_group!(
     benches,
     bench_coefficients,
     bench_rows,
     bench_cohorts,
     bench_joint,
+    bench_constrained,
     bench_predict,
     bench_value_nodes,
     bench_value_cohorts
@@ -402,6 +488,7 @@ criterion_group!(
 
 fn main() {
     report_iterations();
+    report_constrained();
     benches();
     Criterion::default().configure_from_args().final_summary();
 }

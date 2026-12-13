@@ -1,12 +1,17 @@
-//! Per-cohort outcomes and diagnostics of a fit.
+//! Per-cohort outcomes and diagnostics of a fit, and what its constraints
+//! came to.
 //!
 //! What the data of one cohort cannot support is an outcome recorded here,
-//! not an error: one thin cohort does not fail a run.
+//! not an error: one thin cohort does not fail a run. A comparison that
+//! could not be made is recorded here too, as skipped with its reason.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Diagnostics of a fit: one summary per declared cohort, in declared order.
+use crate::constraint::Comparison;
+
+/// Diagnostics of a fit: one summary per declared cohort, in declared order,
+/// and one per comparison of the spec's constraints.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostics {
@@ -18,6 +23,10 @@ pub struct Diagnostics {
     /// of the joint fit. Zero when no term is shared. Present only for a
     /// joint fit that converged.
     pub shared_degrees_of_freedom: Option<f64>,
+    /// One summary per plain comparison of the spec's constraints, in
+    /// declared order, with each ladder replaced by the comparisons it
+    /// stands for. Empty when the spec has no constraint.
+    pub constraints: Vec<ConstraintSummary>,
 }
 
 /// What a fit recorded about one cohort.
@@ -46,6 +55,13 @@ pub struct CohortSummary {
     /// [`Diagnostics::shared_degrees_of_freedom`]. Present only for a
     /// converged cohort.
     pub degrees_of_freedom: Option<f64>,
+    /// Number of constraint rows that bind at the fit of the cohort's
+    /// problem: its own fit, or the one fit of a joint spec, whose cohorts
+    /// all report the same count. `degrees_of_freedom` does not subtract
+    /// them, so it overstates the freedom of a fit this count is not zero
+    /// for. Zero when the spec has no constraint. Present only for a
+    /// converged cohort.
+    pub binding_rows: Option<usize>,
     /// Residual scale the Huber threshold was last set from, on the fitting
     /// scale: 1.4826 times the weighted median absolute deviation. Absent
     /// under squared loss and for a cohort whose first solve was rejected.
@@ -107,6 +123,100 @@ pub enum IdentifiabilityCheck {
     /// The penalized matrix was rejected by the factorization, or its
     /// smallest scaled pivot fell below `control.min_pivot`.
     Pivot,
+}
+
+/// What one comparison of the spec's constraints came to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConstraintSummary {
+    /// The comparison: a declared one, or one of those a ladder stands for,
+    /// which carries the ladder's name.
+    pub comparison: Comparison,
+    /// Whether the fit was held to it.
+    pub outcome: ConstraintOutcome,
+    /// One entry per grid row, in grid order. Empty when the comparison was
+    /// skipped.
+    pub rows: Vec<ConstraintRow>,
+    /// Largest amount by which the fitted curves miss the comparison on a
+    /// finer grid, on the fitting scale: how far `high - low` falls short
+    /// of the gap under `ge`, how far it is from the gap under `eq`, and
+    /// zero when it is met everywhere. The finer grid is the comparison's
+    /// own points and both ends of each side's supported range, which span
+    /// the union of the two ranges, with every interval between them cut
+    /// into eight equal steps.
+    /// The fit holds the comparison at its own grid points only, so this is
+    /// what the grid misses: between its points, and from its ends to the
+    /// ends of the union. For an equality held at a few fixed points it
+    /// measures the rest of the range as well, where nothing holds the
+    /// curve to the gap. Under the `consecutive` pairing the finer points
+    /// are compared neighbor to neighbor with an eighth of the gap, which
+    /// is the grid's own requirement only when the gap is zero or the
+    /// finer points are the eighths of the grid's own intervals. Absent
+    /// when the comparison was skipped.
+    pub max_violation: Option<f64>,
+}
+
+/// Whether a fit was held to a comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ConstraintOutcome {
+    /// Its rows were part of the fit, which satisfies each of them within
+    /// `control.feasibility_tolerance`.
+    Enforced {},
+    /// It gave no rows, and the fit does not answer for it.
+    Skipped {
+        /// Why it gave no rows.
+        reason: SkipReason,
+    },
+}
+
+/// Why a comparison gave no rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    /// A cohort it names has no converged fit: it has no rows, the data
+    /// does not identify it, or its fit did not converge, with the
+    /// constraints or before them. Its neighbors in a ladder are not
+    /// compared with one another in its place.
+    CohortNotFitted,
+    /// It names a level that the term did not see in the rows it was fitted
+    /// on, and the term's `unseen` policy is `error`: the level cannot be
+    /// served for that cohort, so there is no value to compare. Under
+    /// `unseen: zero` the level is compared at an effect of zero, as it is
+    /// served.
+    UnseenLevel,
+    /// Its stepped grid has no point, because the supported ranges of its
+    /// two sides do not overlap, or has a single point under the
+    /// `consecutive` pairing, because the span it covers is one point.
+    EmptyGrid,
+}
+
+/// One grid row of a comparison at the fit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConstraintRow {
+    /// Where the high side is read, in the units of the spline's `x`
+    /// column.
+    pub high_x: f64,
+    /// Where the low side is read. Equal to `high_x` under the `same`
+    /// pairing, and the grid point before it under `consecutive`.
+    pub low_x: f64,
+    /// `high - low - gap` at the fit, on the fitting scale: not below minus
+    /// `control.feasibility_tolerance` under `ge`, and within it of zero
+    /// under `eq`.
+    pub slack: f64,
+    /// Whether the row binds: its slack is within
+    /// `control.feasibility_tolerance` of zero, and the row involves at
+    /// least one coefficient. A row both of whose sides are read at the
+    /// same clamped point of the same curve involves none and never binds.
+    pub binding: bool,
+    /// Lagrange multiplier of the row at the weights of the final solve:
+    /// the rate at which the fit's objective falls as the gap is relaxed.
+    /// Zero for a row that does not bind. Not unique when rows that bind
+    /// depend on one another, which a grid denser than the spline produces
+    /// as a matter of course; the fitted curves and the slacks are unique
+    /// all the same.
+    pub multiplier: f64,
 }
 
 impl Outcome {

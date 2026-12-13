@@ -34,7 +34,11 @@
 //!   }],
 //!   "loss": { "kind": "squared" },
 //!   "search": { "kind": "fixed", "values": { "lambda": { "scalar": 1.0 } } },
-//!   "control": { "tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10 }
+//!   "control": {
+//!     "tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10,
+//!     "feasibility_tolerance": 1e-9
+//!   },
+//!   "constraints": []
 //! }"#;
 //! let spec = ModelSpec::from_slice_strict(json.as_bytes(), &LoadLimits::default())?;
 //! assert_eq!(spec.terms.len(), 1);
@@ -70,6 +74,7 @@
 )]
 #![doc(test(attr(allow(clippy::expect_used))))]
 
+mod constraint;
 mod data;
 mod design;
 mod diagnostics;
@@ -83,7 +88,14 @@ mod spec;
 mod terms;
 mod weights;
 
-pub use diagnostics::{CohortSummary, Diagnostics, IdentifiabilityCheck, Outcome};
+pub use constraint::{
+    Comparison, ConstraintSpec, Grid, GridPoints, GridSpan, OrderedLadder, OrderedLevels, Pairing,
+    Relation, RowTemplate, Side, TemplateEffect,
+};
+pub use diagnostics::{
+    CohortSummary, ConstraintOutcome, ConstraintRow, ConstraintSummary, Diagnostics,
+    IdentifiabilityCheck, Outcome, SkipReason,
+};
 pub use fit::{FittedModel, fit};
 pub use publish::{
     CohortCurve, CurvePoint, CurveQuery, Effect, PublishedCohort, PublishedCurve,

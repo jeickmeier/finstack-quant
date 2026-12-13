@@ -169,7 +169,11 @@ fn a_small_heavily_contaminated_cohort_needs_a_budget_in_the_hundreds() {
             }],
             "loss": { "kind": "huber", "multiple": 1.345, "floor": 0.5, "burn_in": 5 },
             "search": { "kind": "fixed", "values": { "lambda": { "scalar": 2.0 } } },
-            "control": { "tolerance": 1e-8, "max_iterations": max_iterations, "min_pivot": 1e-10 }
+            "control": {
+                "tolerance": 1e-8, "max_iterations": max_iterations, "min_pivot": 1e-10,
+                "feasibility_tolerance": 1e-9
+            },
+            "constraints": []
         });
         let model = fit(&spec(value), &xyw(&x, &y, &w)).expect("fit");
         model.get_diagnostics().cohorts[0].clone()
@@ -192,7 +196,10 @@ fn a_budget_that_runs_out_is_reported_and_not_predicted() {
     let tight = with(
         huber(1.5, 1),
         "/control",
-        json!({ "tolerance": 1e-10, "max_iterations": 2, "min_pivot": 1e-10 }),
+        json!({
+            "tolerance": 1e-10, "max_iterations": 2, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        }),
     );
     let model = fit(&spec(tight), &xyw(&x, &y, &w)).expect("fit");
     let cohort = &model.get_diagnostics().cohorts[0];

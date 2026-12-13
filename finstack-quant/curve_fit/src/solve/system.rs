@@ -84,7 +84,6 @@ pub(crate) struct Solution {
     order: Vec<usize>,
     /// The problem's scaling, `1 / sqrt` of the diagonal the penalized
     /// matrix has at unit robustness weights, in declared order.
-    #[cfg(test)]
     scaling: Vec<f64>,
 }
 
@@ -228,7 +227,6 @@ impl<'a> System<'a> {
             factor,
             gram: ordered_gram,
             order,
-            #[cfg(test)]
             scaling: self.scaling.clone(),
         }))
     }
@@ -299,7 +297,6 @@ impl Solution {
     /// elimination order, the whitened coordinates are `v = L' D^-1 theta`.
     /// In them the objective `1/2 theta' G theta - b' theta` is
     /// `1/2 |v - v0|^2` up to a constant, with `v0` this solution.
-    #[cfg(test)]
     pub(super) fn whiten(&self, row: &[f64]) -> Vec<f64> {
         let width = self.order.len();
         let mut normal = vec![0.0; width];
@@ -317,7 +314,6 @@ impl Solution {
     /// The change of the coefficients, in original units, that a change
     /// `step` of the whitened coordinates of [`whiten`](Self::whiten) is:
     /// `D L^-T step`.
-    #[cfg(test)]
     pub(super) fn unwhiten(&self, step: &[f64]) -> Vec<f64> {
         let width = self.order.len();
         let mut ordered = vec![0.0; width];

@@ -36,7 +36,7 @@ const PUBLISHED_CURVE_CONTRACT: ContractDescriptor =
 /// A range end closer than this fraction of the node span to a node already
 /// present is not added as a node: two nearly coincident nodes make the
 /// interpolation ill-conditioned, and a coincident pair divides by zero.
-const NODE_MERGE: f64 = 1e-6;
+pub(crate) const NODE_MERGE: f64 = 1e-6;
 
 /// Number of equal steps the check grid cuts every node interval into.
 const CHECK_STEPS: u32 = 8;

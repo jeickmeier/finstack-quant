@@ -14,10 +14,11 @@ from finstack_quant.curve_fit._spec import ModelSpec
 
 class Diagnostics(_FactoryOnly):
     """
-    What a fit recorded about each declared cohort.
+    What a fit recorded about each declared cohort and each constraint.
 
     One summary per cohort the spec declares, in declared order, whether or
-    not the cohort was fitted. What the data of one cohort cannot support is
+    not the cohort was fitted, and one per comparison of the spec's
+    constraints. What the data of one cohort cannot support is
     an outcome here, not an exception: a cohort with no rows, a cohort the
     data cannot identify and a cohort that ran out of iterations are each
     reported, and the other cohorts are fitted as usual. Under the ``joint``
@@ -44,6 +45,7 @@ class Diagnostics(_FactoryOnly):
     ...                 "effective_sample_size": 0.0,
     ...                 "iterations": 0,
     ...                 "degrees_of_freedom": None,
+    ...                 "binding_rows": None,
     ...                 "scale": None,
     ...                 "threshold": None,
     ...                 "min_pivot": None,
@@ -52,12 +54,15 @@ class Diagnostics(_FactoryOnly):
     ...             }
     ...         ],
     ...         "shared_degrees_of_freedom": None,
+    ...         "constraints": [],
     ...     })
     ... )
     >>> diagnostics.cohorts[0]["outcome"]
     {'status': 'no_data'}
     >>> diagnostics.shared_degrees_of_freedom is None
     True
+    >>> diagnostics.constraints
+    []
     >>> diagnostics == Diagnostics.from_json(diagnostics.to_json())
     True
     """
@@ -83,7 +88,13 @@ class Diagnostics(_FactoryOnly):
             their shared solve); ``degrees_of_freedom`` (effective degrees of
             freedom, ``None`` unless converged; in a joint fit the part on
             the cohort's own coefficients, with the coefficients of shared
-            terms counted in :attr:`shared_degrees_of_freedom`); ``scale`` and
+            terms counted in :attr:`shared_degrees_of_freedom`; it does not
+            subtract binding constraint rows, so it overstates the freedom
+            of a fit that has any); ``binding_rows`` (the number of
+            constraint rows that bind at the fit of the cohort's problem:
+            its own fit, or the one fit of a joint spec, whose cohorts all
+            report the same count; zero when the spec has no constraint;
+            ``None`` unless converged); ``scale`` and
             ``threshold``
             (the Huber residual scale, 1.4826 times the weighted median
             absolute deviation, and the threshold set from it, both on the
@@ -132,6 +143,59 @@ class Diagnostics(_FactoryOnly):
         """
         ...
 
+    @property
+    def constraints(self) -> list[dict[str, Any]]:
+        """
+        What each comparison of the spec's constraints came to.
+
+        One summary per plain comparison, in the order the spec declares its
+        constraints, with every ladder replaced by the comparisons it stands
+        for, each under the ladder's name. A comparison that could not be
+        made is listed as skipped with its reason; it is never dropped
+        silently and never raised.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Empty when the spec has no constraint. Each summary has the keys
+            ``comparison`` (the comparison in the spec's own wire shape:
+            ``name``, ``high``, ``low``, ``grid``, ``relation``, ``gap``);
+            ``outcome`` (``{"status": "enforced"}`` when its rows were part
+            of the fit, or ``{"status": "skipped", "reason":
+            "cohort_not_fitted" | "unseen_level" | "empty_grid"}``: a cohort
+            it names has no converged fit; it names a level a term did not
+            see for that cohort and the term's ``unseen`` policy is
+            ``"error"``; or its stepped grid has no point because the two
+            ranges do not overlap); ``rows`` (one entry per grid row, empty
+            when skipped, each with ``high_x`` and ``low_x``, where the two
+            sides are read, in the units of the spline's ``x`` column;
+            ``slack``, which is ``high - low - gap`` on the fitting scale;
+            ``binding``, true when the slack is within
+            ``control.feasibility_tolerance`` of zero and the row holds at
+            least one coefficient, which a row that reads one curve twice
+            at one clamped point does not; and ``multiplier``,
+            the row's Lagrange multiplier at the weights of the final solve,
+            zero for a row that does not bind and not unique when binding
+            rows depend on one another, as they do on a grid denser than the
+            spline); and ``max_violation`` (the largest amount by which the
+            fitted curves miss the comparison on a finer grid, on the fitting
+            scale; ``None`` when skipped). The finer grid is the comparison's
+            own points and both ends of each side's supported range, which
+            span the union of the two ranges, with every interval cut into
+            eight equal steps; under the ``"consecutive"`` pairing its
+            neighboring points are compared with an eighth of the gap. It
+            shows what the grid misses, between its points and
+            beyond its ends. For an equality held at a few fixed points it
+            therefore measures the rest of the range too, where nothing
+            holds the curve to the gap: a pin that is met exactly reports
+            how far the curve is from the pinned value elsewhere.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
     def to_json(self) -> str:
         """
         Serialize to compact JSON that :meth:`from_json` loads.
@@ -139,8 +203,8 @@ class Diagnostics(_FactoryOnly):
         Returns
         -------
         str
-            JSON document with the keys ``cohorts`` and
-            ``shared_degrees_of_freedom``.
+            JSON document with the keys ``cohorts``,
+            ``shared_degrees_of_freedom`` and ``constraints``.
 
         Raises
         ------
@@ -158,8 +222,9 @@ class Diagnostics(_FactoryOnly):
         ----------
         json : str
             JSON document in the ``Diagnostics`` wire shape: ``{"cohorts":
-            [...], "shared_degrees_of_freedom": ...}`` with every key of
-            each summary present. An unknown key is rejected.
+            [...], "shared_degrees_of_freedom": ..., "constraints": [...]}``
+            with every key of each summary present. An unknown key is
+            rejected.
 
         Returns
         -------
@@ -175,7 +240,7 @@ class Diagnostics(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.curve_fit import Diagnostics
-        >>> Diagnostics.from_json('{"cohorts": []}').cohorts
+        >>> Diagnostics.from_json('{"cohorts": [], "constraints": []}').cohorts
         []
         """
         ...
@@ -233,7 +298,13 @@ class FittedModel(_FactoryOnly):
     ...     ],
     ...     "loss": {"kind": "squared"},
     ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    ...     "control": {
+    ...         "tolerance": 1e-8,
+    ...         "max_iterations": 50,
+    ...         "min_pivot": 1e-10,
+    ...         "feasibility_tolerance": 1e-9,
+    ...     },
+    ...     "constraints": [],
     ... })
     >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
     >>> training = pd.DataFrame({
@@ -311,7 +382,13 @@ class FittedModel(_FactoryOnly):
         ...     ],
         ...     "loss": {"kind": "squared"},
         ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ...     "control": {
+        ...         "tolerance": 1e-8,
+        ...         "max_iterations": 50,
+        ...         "min_pivot": 1e-10,
+        ...         "feasibility_tolerance": 1e-9,
+        ...     },
+        ...     "constraints": [],
         ... })
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pl.DataFrame({
@@ -360,7 +437,13 @@ class FittedModel(_FactoryOnly):
         ...     ],
         ...     "loss": {"kind": "squared"},
         ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ...     "control": {
+        ...         "tolerance": 1e-8,
+        ...         "max_iterations": 50,
+        ...         "min_pivot": 1e-10,
+        ...         "feasibility_tolerance": 1e-9,
+        ...     },
+        ...     "constraints": [],
         ... })
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({
@@ -430,7 +513,13 @@ class FittedModel(_FactoryOnly):
         ...     ],
         ...     "loss": {"kind": "squared"},
         ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-        ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        ...     "control": {
+        ...         "tolerance": 1e-8,
+        ...         "max_iterations": 50,
+        ...         "min_pivot": 1e-10,
+        ...         "feasibility_tolerance": 1e-9,
+        ...     },
+        ...     "constraints": [],
         ... })
         >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
         >>> training = pd.DataFrame({
@@ -472,6 +561,16 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     rejected pivot or an exhausted iteration budget is the outcome of all of
     them.
 
+    The spec's constraints are held at their grid points. A problem is first
+    fitted without them. When that fit already satisfies every row it is the
+    result, unchanged to the last bit. Otherwise the fit is the minimizer
+    among the coefficients the rows allow; under the Huber loss the scale
+    and threshold stay the ones the first fit froze, and the reweighted
+    solves of both stages count against the one ``max_iterations``. A
+    comparison that names a cohort with no converged fit, a level that
+    cannot be served for its cohort, or a grid with no point gives no rows
+    and is reported as skipped in :attr:`Diagnostics.constraints`.
+
     Parameters
     ----------
     spec : ModelSpec
@@ -503,7 +602,17 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
         If a column the spec names is absent or has the wrong type, or a
         value is missing, non-finite, a weight that is not positive, an
         empty level or an undeclared cohort. The message names the column
-        and the first offending row, counted from zero.
+        and the first offending row, counted from zero. Also if no
+        coefficients satisfy the constraints, or an equality contradicts
+        the equalities before it, naming the constraint, its two sides and
+        the grid point; or if a stepped grid would have more than 10,000
+        points.
+    RuntimeError
+        If the constrained solve does not finish or leaves a row outside
+        ``control.feasibility_tolerance``. That tolerance is absolute; the
+        error is reached when it is below what the arithmetic resolves on a
+        problem close to the pivot threshold. It fails the whole call, the
+        other cohorts included.
 
     Examples
     --------
@@ -527,7 +636,13 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     ...     ],
     ...     "loss": {"kind": "squared"},
     ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-    ...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+    ...     "control": {
+    ...         "tolerance": 1e-8,
+    ...         "max_iterations": 50,
+    ...         "min_pivot": 1e-10,
+    ...         "feasibility_tolerance": 1e-9,
+    ...     },
+    ...     "constraints": [],
     ... })
     >>> duration = [1.0, 2.0, 3.0, 5.0, 8.0, 10.0]
     >>> training = pd.DataFrame({
@@ -540,5 +655,32 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     >>> fit(spec, training.drop(columns="weight"))
     Traceback (most recent call last):
     ValueError: ...
+
+    The same curve held at or below 65, which its long end exceeds:
+
+    >>> import json
+    >>> capped = json.loads(spec.to_json())
+    >>> capped["constraints"] = [
+    ...     {
+    ...         "kind": "compare",
+    ...         "name": "capped",
+    ...         "high": {"kind": "constant", "value": 65.0},
+    ...         "low": {"kind": "row", "cohort": "ALL", "effects": []},
+    ...         "grid": {
+    ...             "column": "duration",
+    ...             "points": {"kind": "stepped", "over": "union", "step": 1.0},
+    ...             "pairing": "same",
+    ...         },
+    ...         "relation": "ge",
+    ...         "gap": 0.0,
+    ...     }
+    ... ]
+    >>> held = fit(ModelSpec(capped), training)
+    >>> held.get_diagnostics().constraints[0]["outcome"]
+    {'status': 'enforced'}
+    >>> held.get_diagnostics().cohorts[0]["binding_rows"] > 0
+    True
+    >>> bool(max(held.predict(training)) <= 65.0 + 1e-9)
+    True
     """
     ...

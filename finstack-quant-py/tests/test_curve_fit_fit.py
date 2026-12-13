@@ -31,6 +31,7 @@ SUMMARY_KEYS = {
     "effective_sample_size",
     "iterations",
     "degrees_of_freedom",
+    "binding_rows",
     "scale",
     "threshold",
     "min_pivot",
@@ -73,7 +74,13 @@ def spec_dict() -> dict[str, Any]:
                 "ridge": {"scalar": INPUTS["lambda_ridge"]},
             },
         },
-        "control": {"tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10},
+        "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9,
+        },
+        "constraints": [],
     }
 
 
@@ -173,6 +180,9 @@ def test_diagnostics_report_every_declared_cohort() -> None:
     assert fitted["scale"] is None
     assert fitted["threshold"] is None
     assert 0.0 < fitted["min_pivot"] <= 1.0
+    # A spec with no constraint has no row to bind and no summary of one.
+    assert fitted["binding_rows"] == 0
+    assert diagnostics.constraints == []
     assert empty == {
         "cohort": "BBB",
         "outcome": {"status": "no_data"},
@@ -181,6 +191,7 @@ def test_diagnostics_report_every_declared_cohort() -> None:
         "effective_sample_size": 0.0,
         "iterations": 0,
         "degrees_of_freedom": None,
+        "binding_rows": None,
         "scale": None,
         "threshold": None,
         "min_pivot": None,
@@ -203,10 +214,12 @@ def test_diagnostics_are_a_value_with_a_wire_form() -> None:
     assert again.to_json() == text
     assert pickle.loads(pickle.dumps(diagnostics)) == diagnostics  # noqa: S301 - trusted in-process round trip
     assert repr(diagnostics).startswith("Diagnostics(")
-    assert diagnostics != Diagnostics.from_json('{"cohorts": []}')
+    assert diagnostics != Diagnostics.from_json('{"cohorts": [], "constraints": []}')
     assert diagnostics != "not diagnostics"
     with pytest.raises(ValueError, match="extra"):
-        Diagnostics.from_json('{"cohorts": [], "extra": 1}')
+        Diagnostics.from_json('{"cohorts": [], "constraints": [], "extra": 1}')
+    with pytest.raises(ValueError, match="constraints"):
+        Diagnostics.from_json('{"cohorts": []}')
     with pytest.raises(TypeError):
         Diagnostics()  # type: ignore[call-arg]
 
@@ -272,6 +285,104 @@ def test_a_joint_fit_equals_the_reference_and_counts_its_shared_term_once() -> N
     claimed["shared_degrees_of_freedom"] = 1.0
     with pytest.raises(ValueError, match="shared_degrees_of_freedom"):
         PublishedCurve.from_json(json.dumps(claimed))
+
+
+def floor_at(name: str, value: float, cohort: str = "ALL") -> dict[str, Any]:
+    """Return a constraint that keeps a cohort's base curve at or above ``value``."""
+    return {
+        "kind": "compare",
+        "name": name,
+        "high": {"kind": "row", "cohort": cohort, "effects": [{"kind": "average", "term": "ccy"}]},
+        "low": {"kind": "constant", "value": value},
+        "grid": {
+            "column": "x",
+            "points": {"kind": "stepped", "over": "union", "step": 0.25},
+            "pairing": "same",
+        },
+        "relation": "ge",
+        "gap": 0.0,
+    }
+
+
+def test_a_constraint_that_binds_moves_the_fit_and_reports_every_row() -> None:
+    frame = pd.DataFrame(columns())
+    free = fit(ModelSpec(spec_dict()), frame)
+    lowest = free.get_diagnostics().cohorts[0]["min_curve_value"]
+
+    # A floor the free curve clears changes nothing, to the bit.
+    loose = spec_dict()
+    loose["constraints"] = [floor_at("loose", lowest - 1.0)]
+    unmoved = fit(ModelSpec(loose), frame)
+    assert unmoved.predict(frame) == free.predict(frame)
+    assert unmoved.get_diagnostics().cohorts[0]["binding_rows"] == 0
+
+    # A floor half a unit above its lowest point is met at every grid row.
+    spec = spec_dict()
+    spec["constraints"] = [floor_at("loose", lowest - 1.0), floor_at("tight", lowest + 0.5)]
+    held = fit(ModelSpec(spec), frame)
+    diagnostics = held.get_diagnostics()
+    assert held.predict(frame) != free.predict(frame)
+    assert [summary["comparison"]["name"] for summary in diagnostics.constraints] == ["loose", "tight"]
+    for summary, declared in zip(diagnostics.constraints, spec["constraints"], strict=True):
+        assert set(summary) == {"comparison", "outcome", "rows", "max_violation"}
+        assert {"kind": "compare", **summary["comparison"]} == declared
+        assert summary["outcome"] == {"status": "enforced"}
+        assert summary["rows"]
+        for row in summary["rows"]:
+            assert set(row) == {"high_x", "low_x", "slack", "binding", "multiplier"}
+            assert row["high_x"] == row["low_x"]
+            assert row["slack"] >= -1e-9
+            assert row["binding"] == (abs(row["slack"]) <= 1e-9)
+            assert row["binding"] or row["multiplier"] == 0.0
+    loose_rows, tight_rows = (summary["rows"] for summary in diagnostics.constraints)
+    assert not any(row["binding"] for row in loose_rows)
+    binding = sum(row["binding"] for row in tight_rows)
+    assert binding > 0
+    assert diagnostics.cohorts[0]["binding_rows"] == binding
+    # Between its grid points the curve may dip under the floor, by far
+    # less than the half unit it was raised.
+    assert 0.0 <= diagnostics.constraints[1]["max_violation"] < 0.05
+    assert diagnostics.constraints[0]["max_violation"] == 0.0
+    assert diagnostics.cohorts[0]["min_curve_value"] > lowest + 0.45
+
+    again = Diagnostics.from_json(diagnostics.to_json())
+    assert again == diagnostics
+    assert again.constraints == diagnostics.constraints
+    assert pickle.loads(pickle.dumps(diagnostics)) == diagnostics  # noqa: S301 - trusted in-process round trip
+
+
+def test_a_comparison_that_cannot_be_made_is_skipped_with_its_reason() -> None:
+    spec, frame = by_rating()
+    declared = json.loads(spec.to_json())
+    declared["constraints"] = [floor_at("a_floor", 0.0, "A"), floor_at("bbb_floor", 0.0, "BBB")]
+    diagnostics = fit(ModelSpec(declared), frame).get_diagnostics()
+    made, skipped = diagnostics.constraints
+    assert made["outcome"] == {"status": "enforced"}
+    assert skipped == {
+        "comparison": {key: value for key, value in declared["constraints"][1].items() if key != "kind"},
+        "outcome": {"status": "skipped", "reason": "cohort_not_fitted"},
+        "rows": [],
+        "max_violation": None,
+    }
+
+
+def test_constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point() -> None:
+    frame = pd.DataFrame(columns())
+    spec = spec_dict()
+    cap = floor_at("cap", 0.0)
+    cap["high"], cap["low"] = {"kind": "constant", "value": 0.0}, cap["high"]
+    spec["constraints"] = [floor_at("floor", 1.0), cap]
+    with pytest.raises(ValueError, match=r"constraint '(floor|cap)' \(.*\) at x .* cannot all hold"):
+        fit(ModelSpec(spec), frame)
+
+    # Two pins of one point to two values contradict one another.
+    pin = floor_at("pin", 10.0)
+    pin.update(relation="eq", grid={"column": "x", "points": {"kind": "fixed", "values": [5.0]}, "pairing": "same"})
+    other = {**copy.deepcopy(pin), "name": "other_pin"}
+    other["low"]["value"] = 11.0
+    spec["constraints"] = [pin, other]
+    with pytest.raises(ValueError, match=r"constraint 'other_pin' .* at x 5 is an equality that contradicts"):
+        fit(ModelSpec(spec), frame)
 
 
 def test_a_fitted_model_has_no_wire_form() -> None:

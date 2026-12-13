@@ -92,6 +92,77 @@ test('a shared term belongs to a joint fit and takes one weight', () => {
   assert.throws(() => curve_fit.modelSpecNew(missing), validation(/scope/));
 });
 
+test('a constraint is checked against the terms, the cohorts and the grid', () => {
+  const change = (edit) => {
+    const spec = example();
+    edit(spec);
+    return () => curve_fit.modelSpecNew(spec);
+  };
+  const cases = [
+    [(spec) => (spec.control.feasibility_tolerance = 0), /feasibility_tolerance/],
+    [(spec) => delete spec.constraints, /constraints/],
+    [(spec) => (spec.constraints[0].name = ''), /name is empty/],
+    [(spec) => (spec.constraints[0].high.cohort = 'CCC'), /which the spec does not declare/],
+    [(spec) => (spec.constraints[0].high.effects = []), /does not say how term 'currency' enters/],
+    [
+      (spec) => (spec.constraints[0].high = { kind: 'constant', value: 1 }),
+      /both sides are constants/,
+    ],
+    [
+      (spec) =>
+        (spec.constraints[0].low = {
+          kind: 'row',
+          cohort: 'AA',
+          effects: [{ kind: 'average', term: 'currency' }],
+        }),
+      /needs the cohort mode 'joint'/,
+    ],
+    [(spec) => (spec.constraints[0].grid.column = 'spread'), /not the spline's x column/],
+    [(spec) => (spec.constraints[0].grid.points.step = 0), /step must be finite and positive/],
+    [(spec) => (spec.constraints[0].extra = 1), /extra/],
+  ];
+  for (const [edit, pattern] of cases) {
+    assert.throws(change(edit), validation(pattern), String(pattern));
+  }
+});
+
+test('a ladder is stated in full and belongs to a joint fit', () => {
+  const ladder = {
+    kind: 'ordered_ladder',
+    name: 'rating_order',
+    across: ['AAA', 'AA', 'A'],
+    within: null,
+    others: [{ kind: 'level', term: 'currency', level: 'USD' }],
+    grid: {
+      column: 'duration',
+      points: { kind: 'stepped', over: 'union', step: 0.5 },
+      pairing: 'same',
+    },
+    gap: 0,
+  };
+  const joint = example();
+  joint.cohort.mode = 'joint';
+  joint.constraints.push(ladder);
+  assert.deepEqual(curve_fit.modelSpecNew(joint), joint);
+
+  // Cohorts fitted one at a time cannot be held in order.
+  const apart = structuredClone(joint);
+  apart.cohort.mode = 'independent';
+  assert.throws(
+    () => curve_fit.modelSpecNew(apart),
+    validation(/orders 3 cohorts, which needs the cohort mode 'joint'/)
+  );
+
+  // `within` takes null for an order across cohorts alone, and is written.
+  const unstated = structuredClone(joint);
+  delete unstated.constraints[1].within;
+  assert.throws(() => curve_fit.modelSpecNew(unstated), validation(/within/));
+  const byLevel = structuredClone(joint);
+  byLevel.constraints[1].within = { term: 'currency', levels: ['USD', 'EUR'] };
+  byLevel.constraints[1].others = [];
+  assert.deepEqual(curve_fit.modelSpecNew(byLevel), byLevel);
+});
+
 test('JSON text goes through the strict loader and reports contract findings', () => {
   const newer = example();
   newer.schema = 'finstack_quant.curve_fit_spec/2';
@@ -166,7 +237,13 @@ const referenceSpec = () => ({
       ridge: { scalar: REFERENCE.inputs.lambda_ridge },
     },
   },
-  control: { tolerance: 1e-10, max_iterations: 200, min_pivot: 1e-10 },
+  control: {
+    tolerance: 1e-10,
+    max_iterations: 200,
+    min_pivot: 1e-10,
+    feasibility_tolerance: 1e-9,
+  },
+  constraints: [],
 });
 const floats = (name, values) => ({ name, data: { type: 'float64', values: [...values] } });
 const strings = (name, values) => ({ name, data: { type: 'string', values: [...values] } });
@@ -218,8 +295,11 @@ test('diagnostics report every declared cohort as a plain value', () => {
   );
   const model = curve_fit.fit(spec, table);
   try {
-    const { cohorts } = model.getDiagnostics();
+    const { cohorts, constraints } = model.getDiagnostics();
     assert.equal(cohorts.length, 2);
+    // A spec with no constraint has no row to bind and no summary of one.
+    assert.deepEqual(constraints, []);
+    assert.equal(cohorts[0].binding_rows, 0);
     const [fitted, empty] = cohorts;
     assert.equal(fitted.cohort, 'A');
     assert.deepEqual(fitted.outcome, { status: 'converged' });
@@ -236,6 +316,7 @@ test('diagnostics report every declared cohort as a plain value', () => {
       effective_sample_size: 0,
       iterations: 0,
       degrees_of_freedom: null,
+      binding_rows: null,
       scale: null,
       threshold: null,
       min_pivot: null,
@@ -255,6 +336,134 @@ test('diagnostics report every declared cohort as a plain value', () => {
   } finally {
     model.free();
   }
+});
+
+const floorAt = (name, value, cohort = 'ALL') => ({
+  kind: 'compare',
+  name,
+  high: { kind: 'row', cohort, effects: [{ kind: 'average', term: 'ccy' }] },
+  low: { kind: 'constant', value },
+  grid: {
+    column: 'x',
+    points: { kind: 'stepped', over: 'union', step: 0.25 },
+    pairing: 'same',
+  },
+  relation: 'ge',
+  gap: 0,
+});
+
+test('a constraint that binds moves the fit and reports every row', () => {
+  const free = curve_fit.fit(referenceSpec(), referenceTable());
+  const lowest = free.getDiagnostics().cohorts[0].min_curve_value;
+  const unmoved = referenceSpec();
+  unmoved.constraints = [floorAt('loose', lowest - 1)];
+  const spec = referenceSpec();
+  spec.constraints = [floorAt('loose', lowest - 1), floorAt('tight', lowest + 0.5)];
+  const loose = curve_fit.fit(unmoved, referenceTable());
+  const held = curve_fit.fit(spec, referenceTable());
+  try {
+    // A floor the free curve clears changes nothing, to the bit.
+    assert.deepEqual(loose.predict(referenceTable()), free.predict(referenceTable()));
+    assert.equal(loose.getDiagnostics().cohorts[0].binding_rows, 0);
+
+    const diagnostics = held.getDiagnostics();
+    assert.notDeepEqual(held.predict(referenceTable()), free.predict(referenceTable()));
+    assert.equal(diagnostics.constraints.length, 2);
+    diagnostics.constraints.forEach((summary, index) => {
+      assert.deepEqual(Object.keys(summary).sort(), [
+        'comparison',
+        'max_violation',
+        'outcome',
+        'rows',
+      ]);
+      assert.deepEqual({ kind: 'compare', ...summary.comparison }, spec.constraints[index]);
+      assert.deepEqual(summary.outcome, { status: 'enforced' });
+      assert.ok(summary.rows.length > 0);
+      for (const row of summary.rows) {
+        assert.deepEqual(Object.keys(row).sort(), [
+          'binding',
+          'high_x',
+          'low_x',
+          'multiplier',
+          'slack',
+        ]);
+        assert.equal(row.high_x, row.low_x);
+        assert.ok(row.slack >= -1e-9);
+        assert.equal(row.binding, Math.abs(row.slack) <= 1e-9);
+        assert.ok(row.binding || row.multiplier === 0);
+      }
+    });
+    const [looseRows, tightRows] = diagnostics.constraints.map((summary) => summary.rows);
+    assert.ok(looseRows.every((row) => !row.binding));
+    const binding = tightRows.filter((row) => row.binding).length;
+    assert.ok(binding > 0);
+    assert.equal(diagnostics.cohorts[0].binding_rows, binding);
+    // Between its grid points the curve may dip under the floor, by far
+    // less than the half unit it was raised.
+    assert.equal(diagnostics.constraints[0].max_violation, 0);
+    assert.ok(
+      diagnostics.constraints[1].max_violation >= 0 &&
+        diagnostics.constraints[1].max_violation < 0.05
+    );
+    assert.ok(diagnostics.cohorts[0].min_curve_value > lowest + 0.45);
+  } finally {
+    free.free();
+    loose.free();
+    held.free();
+  }
+});
+
+test('a comparison that cannot be made is skipped with its reason', () => {
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] };
+  spec.constraints = [floorAt('a_floor', 0, 'A'), floorAt('bbb_floor', 0, 'BBB')];
+  const table = referenceTable();
+  table.columns.push(
+    strings(
+      'rating',
+      REFERENCE.inputs.x.map(() => 'A')
+    )
+  );
+  const model = curve_fit.fit(spec, table);
+  try {
+    const [made, skipped] = model.getDiagnostics().constraints;
+    assert.deepEqual(made.outcome, { status: 'enforced' });
+    const comparison = structuredClone(spec.constraints[1]);
+    delete comparison.kind;
+    assert.deepEqual(skipped, {
+      comparison,
+      outcome: { status: 'skipped', reason: 'cohort_not_fitted' },
+      rows: [],
+      max_violation: null,
+    });
+  } finally {
+    model.free();
+  }
+});
+
+test('constraints no fit satisfies are an error naming the constraint and the point', () => {
+  const spec = referenceSpec();
+  const cap = floorAt('cap', 0);
+  [cap.high, cap.low] = [{ kind: 'constant', value: 0 }, cap.high];
+  spec.constraints = [floorAt('floor', 1), cap];
+  assert.throws(
+    () => curve_fit.fit(spec, referenceTable()),
+    validation(/constraint '(floor|cap)' \(.*\) at x .* cannot all hold/)
+  );
+
+  // Two pins of one point to two values contradict one another.
+  const pin = {
+    ...floorAt('pin', 10),
+    relation: 'eq',
+    grid: { column: 'x', points: { kind: 'fixed', values: [5] }, pairing: 'same' },
+  };
+  const other = { ...structuredClone(pin), name: 'other_pin' };
+  other.low.value = 11;
+  spec.constraints = [pin, other];
+  assert.throws(
+    () => curve_fit.fit(spec, referenceTable()),
+    validation(/constraint 'other_pin' .* at x 5 is an equality that contradicts/)
+  );
 });
 
 test('fit names the column and the row it rejects', () => {

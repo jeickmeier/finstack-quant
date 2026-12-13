@@ -4,7 +4,10 @@
 fit and what the Python host returns for them: the diagnostics, the published
 curve, predictions, a grid of queries and the errors a reader of the curve
 meets. It also holds the same rows fitted jointly, with the sector effect
-shared by the cohorts. This module pins Python to that file and
+shared by the cohorts, and that joint fit held to constraints: an order
+across the cohorts that binds, a curve that may not fall, a gap between two
+levels of the shared term, a comparison that is skipped, and a pair of
+constraints no fit satisfies. This module pins Python to that file and
 ``finstack-quant-wasm/tests/facade/curve_fit_parity.test.mjs`` pins the WASM
 ``curve_fit`` namespace to the same file, so each case is a cross-host
 golden: both hosts call the same Rust entry point.
@@ -78,7 +81,13 @@ def spec(unseen: str) -> dict[str, Any]:
                 "lambda_s": {"per_cohort": {"A": 2.0, "B": 1.0, "BB": 1.0, "BBB": 1.0}},
             },
         },
-        "control": {"tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10},
+        "control": {
+            "tolerance": 1e-8,
+            "max_iterations": 400,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9,
+        },
+        "constraints": [],
     }
 
 
@@ -88,6 +97,82 @@ def joint_spec() -> dict[str, Any]:
     joint["cohort"]["mode"] = "joint"
     joint["terms"][1]["scope"] = "shared"
     return joint
+
+
+def fin_row(cohort: str, sector: str = "FIN") -> dict[str, Any]:
+    """One side of a constraint: a cohort's curve at one sector."""
+    return {"kind": "row", "cohort": cohort, "effects": [{"kind": "level", "term": "sector", "level": sector}]}
+
+
+def constrained_spec() -> dict[str, Any]:
+    """The joint model held to three constraints.
+
+    ``rating_order`` asks each rating to sit 80 above the one before it at
+    one sector, over the union of the two ranges; the data put BBB 66 to 81
+    above A, so it binds, and its step from BBB to BB is skipped because BB
+    is not fitted. ``a_rises`` asks A's curve not to fall from one grid point
+    to the next. ``utility_premium`` asks for a gap of 8 between two levels
+    of the shared sector effect, which the data put near 5.
+    """
+    constrained = joint_spec()
+    stepped = {"column": "duration", "points": {"kind": "stepped", "over": "union", "step": 0.5}}
+    constrained["constraints"] = [
+        {
+            "kind": "ordered_ladder",
+            "name": "rating_order",
+            "across": ["A", "BBB", "BB"],
+            "within": None,
+            "others": [{"kind": "level", "term": "sector", "level": "FIN"}],
+            "grid": {**stepped, "pairing": "same"},
+            "gap": 80.0,
+        },
+        {
+            "kind": "compare",
+            "name": "a_rises",
+            "high": fin_row("A"),
+            "low": fin_row("A"),
+            "grid": {**stepped, "pairing": "consecutive"},
+            "relation": "ge",
+            "gap": 0.0,
+        },
+        {
+            "kind": "compare",
+            "name": "utility_premium",
+            "high": fin_row("A", "UTIL"),
+            "low": fin_row("A", "TECH"),
+            "grid": {"column": "duration", "points": {"kind": "fixed", "values": [4.0]}, "pairing": "same"},
+            "relation": "ge",
+            "gap": 8.0,
+        },
+    ]
+    return constrained
+
+
+def infeasible_spec() -> dict[str, Any]:
+    """The constrained model with a cap and a floor no curve meets together."""
+    infeasible = constrained_spec()
+    at_four = {"column": "duration", "points": {"kind": "fixed", "values": [4.0]}, "pairing": "same"}
+    infeasible["constraints"] += [
+        {
+            "kind": "compare",
+            "name": "capped",
+            "high": {"kind": "constant", "value": 100.0},
+            "low": fin_row("BBB"),
+            "grid": at_four,
+            "relation": "ge",
+            "gap": 0.0,
+        },
+        {
+            "kind": "compare",
+            "name": "floored",
+            "high": fin_row("BBB"),
+            "low": {"kind": "constant", "value": 150.0},
+            "grid": at_four,
+            "relation": "ge",
+            "gap": 0.0,
+        },
+    ]
+    return infeasible
 
 
 def training_columns() -> dict[str, list[Any]]:
@@ -156,6 +241,15 @@ def failure(curve: PublishedCurve, query: dict[str, Any]) -> dict[str, Any]:
     raise AssertionError(query)
 
 
+def fit_failure(model_spec: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
+    """The exception a fit raises, as the golden stores it."""
+    try:
+        fit(ModelSpec(model_spec), rows)
+    except ValueError as error:
+        return {"exception": type(error).__name__, "message": error.args[0]}
+    raise AssertionError("the fit was expected to fail")
+
+
 def compute() -> dict[str, Any]:
     """Inputs and Python outputs of the golden."""
     data = envelope(training_columns())
@@ -168,6 +262,7 @@ def compute() -> dict[str, Any]:
     published = model.publish(AS_OF)
     strict = fit(ModelSpec(spec("error")), frame(data)).publish(AS_OF)
     joint = fit(ModelSpec(joint_spec()), frame(data))
+    constrained = fit(ModelSpec(constrained_spec()), frame(data))
     queries = [
         {"query": query, "value": published.value(query)}
         for cohort in ("A", "BBB")
@@ -184,14 +279,16 @@ def compute() -> dict[str, Any]:
         "spec": spec("zero"),
         "strict_spec": spec("error"),
         "joint_spec": joint_spec(),
+        "constrained_spec": constrained_spec(),
+        "infeasible_spec": infeasible_spec(),
         "data": data,
         "probe": probe,
         "tolerance": {
             "relative": 1e-12,
             "reason": (
                 "Both hosts call one Rust implementation whose arithmetic is addition, multiplication, "
-                "division and square root, so equal results are expected; the tolerance allows for a "
-                "target that rounds a last bit differently."
+                "division and square root, the constrained solve included, so equal results are "
+                "expected; the tolerance allows for a target that rounds a last bit differently."
             ),
         },
         "expected": {
@@ -216,6 +313,12 @@ def compute() -> dict[str, Any]:
                 "diagnostics": json.loads(joint.get_diagnostics().to_json()),
                 "published": json.loads(joint.publish(AS_OF).to_json()),
                 "predicted": joint.predict(frame(probe)),
+            },
+            "constrained": {
+                "diagnostics": json.loads(constrained.get_diagnostics().to_json()),
+                "published": json.loads(constrained.publish(AS_OF).to_json()),
+                "predicted": constrained.predict(frame(probe)),
+                "infeasible": fit_failure(infeasible_spec(), frame(data)),
             },
         },
     }
@@ -341,6 +444,61 @@ def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None
     assert [cohort["outcome"] for cohort in expected["diagnostics"]["cohorts"]] == [
         cohort["outcome"] for cohort in golden["expected"]["diagnostics"]["cohorts"]
     ]
+
+
+def test_the_constrained_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None:
+    relative = golden["tolerance"]["relative"]
+    expected = golden["expected"]["constrained"]
+    held = fit(ModelSpec(golden["constrained_spec"]), frame(golden["data"]))
+    diagnostics = held.get_diagnostics()
+    assert_matches(json.loads(diagnostics.to_json()), expected["diagnostics"], relative)
+    assert_matches(diagnostics.constraints, expected["diagnostics"]["constraints"], relative)
+    assert_matches(json.loads(held.publish(golden["as_of"]).to_json()), expected["published"], relative)
+    assert_matches(held.predict(frame(golden["probe"])), expected["predicted"], relative)
+
+    # What the golden's constrained fit holds: the ladder's two steps, the
+    # second skipped; a curve that may not fall, read at neighbouring points;
+    # and a gap inside the shared term.
+    order, skipped, rises, premium = expected["diagnostics"]["constraints"]
+    assert [summary["comparison"]["name"] for summary in (order, skipped, rises, premium)] == [
+        "rating_order",
+        "rating_order",
+        "a_rises",
+        "utility_premium",
+    ]
+    assert (order["comparison"]["high"]["cohort"], order["comparison"]["low"]["cohort"]) == ("BBB", "A")
+    assert skipped["outcome"] == {"status": "skipped", "reason": "cohort_not_fitted"}
+    assert skipped["rows"] == []
+    assert skipped["max_violation"] is None
+    for summary in (order, rises, premium):
+        assert summary["outcome"] == {"status": "enforced"}
+        assert all(row["slack"] >= -1e-9 for row in summary["rows"])
+    assert any(row["binding"] for row in order["rows"])
+    assert all(row["low_x"] < row["high_x"] for row in rises["rows"])
+    assert [row["binding"] for row in premium["rows"]] == [True]
+    binding = sum(row["binding"] for summary in (order, rises, premium) for row in summary["rows"])
+    cohorts = expected["diagnostics"]["cohorts"]
+    assert [cohort["binding_rows"] for cohort in cohorts] == [binding, binding, None, None]
+    assert [cohort["binding_rows"] for cohort in golden["expected"]["joint"]["diagnostics"]["cohorts"]] == [
+        0,
+        0,
+        None,
+        None,
+    ]
+    # The constraints moved the fit, and the curve carries them in its spec.
+    assert expected["predicted"] != golden["expected"]["joint"]["predicted"]
+    assert expected["published"]["spec"]["constraints"] == golden["constrained_spec"]["constraints"]
+
+
+def test_infeasible_constraints_match_the_shared_golden(golden: dict[str, Any]) -> None:
+    case = golden["expected"]["constrained"]["infeasible"]
+    assert case["exception"] == "ValueError"
+    with pytest.raises(ValueError, match="cannot all hold") as raised:
+        fit(ModelSpec(golden["infeasible_spec"]), frame(golden["data"]))
+    assert type(raised.value) is ValueError
+    assert raised.value.args[0] == case["message"]
+    assert "'capped'" in case["message"] or "'floored'" in case["message"]
+    assert "duration 4" in case["message"]
 
 
 if __name__ == "__main__":

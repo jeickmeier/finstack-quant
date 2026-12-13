@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
-      "bytes": 9264,
+      "bytes": 28344,
       "kind": "output",
       "path": "schemas/curve_fit/1/diagnostics.schema.json",
       "summary": "Per-cohort outcomes and diagnostics of a curve fit.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
-      "bytes": 20273,
+      "bytes": 35112,
       "kind": "input",
       "path": "schemas/curve_fit/1/model_spec.schema.json",
       "summary": "Declarative specification of a penalized additive curve fit.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
-      "bytes": 34958,
+      "bytes": 49796,
       "kind": "output",
       "path": "schemas/curve_fit/1/published_curve.schema.json",
       "summary": "The curves of one fit as served and stored, with the spec that produced them.",

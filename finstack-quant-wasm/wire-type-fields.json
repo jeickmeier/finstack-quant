@@ -1415,6 +1415,7 @@
   "Cohort": ["mode"],
   "CohortCurve": ["effects", "nodes", "x_max", "x_min"],
   "CohortSummary": [
+    "binding_rows",
     "cohort",
     "degrees_of_freedom",
     "effective_sample_size",
@@ -1632,6 +1633,7 @@
     "ufcf",
     "yield_pct"
   ],
+  "Comparison": ["gap", "grid", "high", "low", "name", "relation"],
   "ComparisonOp": [],
   "CompositeExclusion": [],
   "CompositeExposureReport": ["aggregates", "paths", "reporting_currency"],
@@ -1692,6 +1694,10 @@
   "ConfigExtensions": [],
   "ConstituentReference": ["kind", "value"],
   "Constraint": [],
+  "ConstraintOutcome": ["status"],
+  "ConstraintRow": ["binding", "high_x", "low_x", "multiplier", "slack"],
+  "ConstraintSpec": ["gap", "grid", "kind", "name"],
+  "ConstraintSummary": ["comparison", "max_violation", "outcome", "rows"],
   "ContextStats": [
     "cap_floor_hw1f_model_count",
     "credit_index_count",
@@ -2293,7 +2299,7 @@
     "revision_id",
     "severity"
   ],
-  "Diagnostics": ["cohorts", "shared_degrees_of_freedom"],
+  "Diagnostics": ["cohorts", "constraints", "shared_degrees_of_freedom"],
   "DieboldLi": ["dynamics", "factors", "lambda", "tenors"],
   "DietzFlow": ["amount", "fraction_of_period_remaining"],
   "DigitalPayoutType": [],
@@ -3530,6 +3536,7 @@
   ],
   "GoalSeekTarget": ["kind", "node"],
   "GreeksResult": ["adjusted_r_squared", "alpha", "beta", "n_obs", "r_squared"],
+  "Grid": ["column", "pairing", "points"],
   "GridAttributionResult": [
     "active_return",
     "benchmark_return",
@@ -3556,8 +3563,10 @@
     "portfolio_weight"
   ],
   "GridMode": [],
+  "GridPoints": ["kind"],
   "GridPosition": ["cell", "sector", "total_return", "weight"],
   "GridSectorEffect": ["allocation_effect", "cell", "sector", "selection_effect"],
+  "GridSpan": [],
   "GroupContribution": ["contribution", "key"],
   "GrowthPctParams": ["max", "min", "rate", "start"],
   "Haircut01": ["collateral_value", "current_haircut", "pv_change"],
@@ -4552,7 +4561,17 @@
   "ModelEdit": ["edit"],
   "ModelKey": [],
   "ModelParamsSnapshot": [],
-  "ModelSpec": ["cohort", "control", "loss", "response", "schema", "search", "terms", "weights"],
+  "ModelSpec": [
+    "cohort",
+    "constraints",
+    "control",
+    "loss",
+    "response",
+    "schema",
+    "search",
+    "terms",
+    "weights"
+  ],
   "ModelSpecSchema": [],
   "ModificationSpec": ["rate_reduction_bp", "share_of_delinquent", "term_extension_months"],
   "Money": ["amount", "currency"],
@@ -4830,6 +4849,7 @@
   "OptionModel": ["expiry", "is_call", "kind", "strike"],
   "OptionSolve": ["kind"],
   "OptionType": [],
+  "OrderedLevels": ["levels", "term"],
   "OrdinaryDeltaStatus": [],
   "OtcMarginSpec": ["clearing_status", "csa", "simm_credit_classification"],
   "Outcome": ["status"],
@@ -4849,6 +4869,7 @@
   "PacCollar": ["lower_speed_multiplier", "upper_speed_multiplier"],
   "PacPayment": ["date", "principal"],
   "PacSchedule": ["collar", "payments"],
+  "Pairing": [],
   "PairwiseOp": [],
   "PanelFrequency": [],
   "PanelOperation": ["family", "input", "name", "op", "params"],
@@ -5717,6 +5738,7 @@
   ],
   "ReinvestmentCriteria": ["max_price_pct", "min_yield"],
   "ReinvestmentPeriod": ["amortizing_tranches", "assumptions", "criteria", "end", "is_active"],
+  "Relation": [],
   "RelativeValueCompany": ["id", "is_subject", "values"],
   "RelativeValueDimension": [
     "direction",
@@ -6223,6 +6245,7 @@
   "ShockNode": ["tenor", "value"],
   "ShockUnit": [],
   "ShortRateTreeModel": [],
+  "Side": ["kind"],
   "SifmaSettlementClass": [],
   "SignConventionCheck": ["negative_nodes", "positive_nodes"],
   "SignConventionPolicy": [],
@@ -6292,6 +6315,7 @@
     "excess_spread"
   ],
   "SimulationRun": ["diagnostics", "tranches"],
+  "SkipReason": [],
   "SkippedMetric": ["metric_id", "position_id", "value"],
   "Snowball": [
     "attributes",
@@ -6316,7 +6340,7 @@
   "SnowballVariant": [],
   "SobolConstruction": [],
   "SobolProfile": ["construction", "points_per_replicate", "replicates", "seed"],
-  "SolveControl": ["max_iterations", "min_pivot", "tolerance"],
+  "SolveControl": ["feasibility_tolerance", "max_iterations", "min_pivot", "tolerance"],
   "SolverConfig": ["max_iterations", "tolerance"],
   "SolverMethod": [],
   "SourceCell": [],
@@ -6632,6 +6656,7 @@
   ],
   "TaylorAttributionConfig": ["credit_spread_bump_bp", "include_gamma", "rate_bump_bp", "vol_bump"],
   "TbaTerm": [],
+  "TemplateEffect": ["kind", "term"],
   "TemplateMetadata": [
     "asset_classes",
     "components",

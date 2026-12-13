@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. Built on the proposal of open decision D4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed: the solver is chosen by a prototype, and a library is kept if it builds for wasm32, passes the dependency audit and gives the same results on both targets. The prototype was run and its results are below. Five rules the specification leaves open are proposed here: items 3 to 7.
 
-**Implementation status:** Observed for one private function, `constrain`, which is compiled for the crate's tests only. No fit calls it: a model spec cannot yet name a constraint, and the feasibility tolerance is not yet a field of the spec. Both arrive with the constraints themselves.
+**Implementation status:** Observed for one private function, `constrain`. Every fit of a spec that names a constraint reaches it through the fit under rows of [CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md), with the spec's `control.feasibility_tolerance`. When this record was first written the function had no caller; the measurements below are of the function alone.
 
 **Validation status:** Checks executed on 2026-12-13: the function's fourteen unit tests pass, and its results on 31 problems are identical to the bit on the native target and on wasm32. That comparison was taken before item 7 and the last sentence of item 6 were added; neither changes a program that has no empty row and is not made of equalities alone, and none of the 31 is either. See Evidence for what the tests are independent of.
 
@@ -20,7 +20,7 @@
 
 ## Scope and actual selection
 
-One function in the solve module, reached by nothing but its tests. The implementation plan adds the feasibility tolerance to the spec with the solver; it is left to arrive with its first reader. The rows are plain coefficient vectors over the problem's coefficients with a bound on the fitting scale; what a comparison, a ladder or a grid puts in a row is not decided here. Independent, pooled and joint fits are unchanged, and no host sees this function.
+One function in the solve module, called by the fit under rows (CURVE-FIT-009) and by its own tests. The implementation plan adds the feasibility tolerance to the spec with the solver; it was added with the constraints, its first reader. The rows are plain coefficient vectors over the problem's coefficients with a bound on the fitting scale; what a comparison, a ladder or a grid puts in a row is decided in CURVE-FIT-009, not here. A fit of a spec with no constraint does not reach this function.
 
 ## Ordered computation
 
@@ -105,7 +105,7 @@ The active set as built formed its basis of held rows again each time it let a r
 
 ## Limitations and failure behavior
 
-- The function has no caller. Its error kind is asserted in Rust; what a host raises for it is not exercised until a fit can reach it.
+- The computation error is asserted in Rust. By the hosts' general error mapping it is a `RuntimeError` in Python and an error of kind `computation` in WASM; no host test raises it.
 - The library's tolerances are relative to the size of the program, while the feasibility tolerance is absolute on the fitting scale. No factor makes one imply the other; the check of step 6 is what holds the contract. A tolerance below what the arithmetic of the problem resolves is a computation error, not a looser answer.
 - The factor `1e-3`, the floor `1e-13` and the dependence threshold `sqrt(f64::EPSILON)` are each the one value tested. None was calibrated beyond the 31 problems.
 - The multipliers are not unique when rows that bind depend on one another, and the library returns one set of them. The minimizer and the slacks are unique.
@@ -125,7 +125,7 @@ The active set as built formed its basis of held rows again each time it let a r
 - The comparison of the two candidates and of the two targets was run from temporary code that this record's commit does not contain: a second solver behind the same signature, the same tests run over both, and a report of every coefficient's bits compared between a native test and a wasm32 test. The numbers above are copied from those runs.
 - The enumeration and the conditions of optimality are independent of the library and of the whitening. They share the unconstrained solve and the test's own assembly of `G`.
 
-Not shown: real data; a program whose rows come from a spec's constraints; a constrained robust fit, where the solve sits inside the reweighting loop; a joint fit with constraints between cohorts; any tolerance factor or floor but the ones chosen; a host raising the computation error; and a wasm32 host other than Node.
+Not shown: real data; any tolerance factor or floor but the ones chosen; a host raising the computation error; and a wasm32 host other than Node. Programs whose rows come from a spec's constraints, constrained robust fits and joint fits with constraints between cohorts are in CURVE-FIT-009.
 
 ## Follow-up tracking
 

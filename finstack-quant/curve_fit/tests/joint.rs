@@ -96,7 +96,11 @@ fn rated(mode: &str, ratings: &[&str], spline: &str, levels: &str) -> Value {
             "lambda": { "scalar": 1.0 },
             "ridge": { "scalar": 0.5 }
         } },
-        "control": { "tolerance": 1e-10, "max_iterations": 400, "min_pivot": 1e-10 }
+        "control": {
+            "tolerance": 1e-10, "max_iterations": 400, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
     })
 }
 

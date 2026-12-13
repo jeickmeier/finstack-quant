@@ -223,7 +223,8 @@ fn a_huber_fit_equals_the_reference_loop_and_an_independent_minimizer() {
         json!({
             "tolerance": inputs["tolerance"],
             "max_iterations": inputs["max_iterations"],
-            "min_pivot": 1e-10
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
         }),
     );
     let x = numbers(&inputs["x"]);
@@ -471,8 +472,10 @@ fn joint_spec(inputs: &Value, loss: Value) -> Value {
         "control": {
             "tolerance": inputs["tolerance"],
             "max_iterations": inputs["max_iterations"],
-            "min_pivot": 1e-10
-        }
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
     })
 }
 

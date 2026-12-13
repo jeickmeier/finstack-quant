@@ -4,14 +4,17 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::table::TableEnvelope;
 use finstack_quant_core::{Error, Result};
 
+use crate::constraint::{Comparison, Fitted, Problem, plan, skipped};
 use crate::data::Frame;
 use crate::design::{CohortDesign, UnseenLevel};
-use crate::diagnostics::{CohortSummary, Diagnostics, IdentifiabilityCheck, Outcome};
+use crate::diagnostics::{
+    CohortSummary, ConstraintSummary, Diagnostics, IdentifiabilityCheck, Outcome, SkipReason,
+};
 use crate::index::CoefficientIndex;
 use crate::publish::{
     CohortCurve, PublishedCohort, PublishedCurve, PublishedCurveSchema, tabulate,
 };
-use crate::solve::{Block, System, solve_problem};
+use crate::solve::{Block, Fit, System, solve_problem};
 use crate::spec::{Knots, ModelSpec, Scope, Term};
 use crate::terms::{CategoricalState, NaturalCubic};
 use crate::weights::{fitting_weights, summarize};
@@ -63,6 +66,19 @@ struct Inputs<'a> {
     frame: &'a Frame<'a>,
     /// The declared cohort labels.
     labels: &'a [&'a str],
+    /// The plain comparisons of the spec's constraints, in declared order.
+    comparisons: &'a [Comparison],
+}
+
+/// What the problems of a fit write.
+#[derive(Debug)]
+struct Outputs {
+    /// One summary per declared cohort.
+    summaries: Vec<CohortSummary>,
+    /// The fit of each declared cohort that converged.
+    cohorts: Vec<Option<FittedCohort>>,
+    /// What each comparison came to, for those a converged problem holds.
+    constraints: Vec<Option<ConstraintSummary>>,
 }
 
 /// Fit `spec` to `data`.
@@ -85,6 +101,15 @@ struct Inputs<'a> {
 /// cohorts that do enter share one solve, so a rejected pivot or an
 /// exhausted budget is the outcome of all of them.
 ///
+/// The spec's constraints are held at their grid points. A problem is first
+/// fitted without them; when that fit already satisfies every row it is the
+/// result, unchanged. Otherwise the fit is the minimizer among the
+/// coefficients the rows allow, and under a robust loss the loop goes on at
+/// the thresholds the first fit froze. A comparison that names a cohort
+/// with no converged fit, a level that cannot be served for its cohort, or
+/// a grid with no point gives no rows and is reported as skipped in
+/// [`FittedModel::get_diagnostics`].
+///
 /// # Arguments
 ///
 /// * `spec` - The model to fit. It must pass [`ModelSpec::validate`].
@@ -102,8 +127,14 @@ struct Inputs<'a> {
 /// column the spec names is absent or has another type; or when a value is
 /// null, non-finite, a non-positive weight, an empty level or an undeclared
 /// cohort, naming the column and the first offending row (counted from
-/// zero). Also fails when the normal equations of a solve overflow to a
-/// non-finite number.
+/// zero); when no coefficients satisfy the constraints, or an equality
+/// contradicts those before it, naming the constraint, its two sides and
+/// the grid point; or when a stepped grid would have more than 10,000
+/// points. Also fails when the normal equations of a solve overflow to a
+/// non-finite number, and with a computation error when the constrained
+/// solve does not finish or leaves a row outside
+/// `control.feasibility_tolerance`, which happens when that tolerance is
+/// below what the arithmetic of a nearly unidentified problem resolves.
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
     let frame = Frame::training(spec, data)?;
@@ -127,30 +158,44 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
         }
     }
 
+    let comparisons = spec.comparisons();
     let inputs = Inputs {
         spec,
         basis: &basis,
         frame: &frame,
         labels: &labels,
+        comparisons: &comparisons,
     };
-    let mut cohorts: Vec<Option<FittedCohort>> = labels.iter().map(|_| None).collect();
+    let mut outputs = Outputs {
+        summaries,
+        cohorts: labels.iter().map(|_| None).collect(),
+        constraints: comparisons.iter().map(|_| None).collect(),
+    };
     let mut shared_degrees_of_freedom = None;
     if spec.cohort.is_joint() {
         if !members.is_empty() {
-            shared_degrees_of_freedom =
-                fit_problem(&inputs, &members, &mut summaries, &mut cohorts)?;
+            shared_degrees_of_freedom = fit_problem(&inputs, &members, &mut outputs)?;
         }
     } else {
         for member in members.chunks(1) {
-            fit_problem(&inputs, member, &mut summaries, &mut cohorts)?;
+            fit_problem(&inputs, member, &mut outputs)?;
         }
     }
+    // A comparison no converged problem holds names a cohort with no fit.
+    let constraints = comparisons
+        .iter()
+        .zip(outputs.constraints)
+        .map(|(comparison, summary)| {
+            summary.unwrap_or_else(|| skipped(comparison, SkipReason::CohortNotFitted))
+        })
+        .collect();
     Ok(FittedModel {
         spec: spec.clone(),
-        cohorts,
+        cohorts: outputs.cohorts,
         diagnostics: Diagnostics {
-            cohorts: summaries,
+            cohorts: outputs.summaries,
             shared_degrees_of_freedom,
+            constraints,
         },
     })
 }
@@ -174,6 +219,7 @@ fn admit(
         effective_sample_size: weight_summary.effective_sample_size,
         iterations: 0,
         degrees_of_freedom: None,
+        binding_rows: None,
         scale: None,
         threshold: None,
         min_pivot: None,
@@ -200,23 +246,29 @@ fn admit(
     (summary, Some(weights))
 }
 
-/// Fit the cohorts `problem` in one solve, writing each one's outcome into
-/// its summary and, when the solve converged, its fit into `cohorts`.
+/// Fit the cohorts `problem` in one solve under the comparisons that name
+/// them, writing each cohort's outcome into its summary and, when the solve
+/// converged, its fit and what each comparison came to.
 ///
 /// Returns the part of the effective degrees of freedom on the coefficients
 /// of shared terms when the solve converged.
 fn fit_problem(
     inputs: &Inputs<'_>,
     problem: &[Member<'_>],
-    summaries: &mut [CohortSummary],
-    cohorts: &mut [Option<FittedCohort>],
+    outputs: &mut Outputs,
 ) -> Result<Option<f64>> {
     let Inputs {
         spec,
         basis,
         frame,
         labels,
+        comparisons,
     } = *inputs;
+    let Outputs {
+        summaries,
+        cohorts,
+        constraints,
+    } = outputs;
     let shared = shared_levels(spec, frame, problem);
     let designs: Vec<CohortDesign> = problem
         .iter()
@@ -272,7 +324,18 @@ fn fit_problem(
         }
         return Ok(None);
     };
-    let solve = solve_problem(&system, &spec.loss, &spec.control)?;
+    let held = Problem {
+        spec,
+        basis,
+        labels: problem.iter().map(|member| labels[member.cohort]).collect(),
+        designs: &designs,
+        index: &index,
+    };
+    let plan = plan(&held, comparisons)?;
+    let solve = match solve_problem(&system, &spec.loss, &spec.control, &plan.rows)? {
+        Fit::Ended(solve) => *solve,
+        Fit::Refused(refusal) => return Err(plan.refusal(comparisons, refusal)),
+    };
     for (position, member) in problem.iter().enumerate() {
         let summary = &mut summaries[member.cohort];
         summary.outcome = solve.outcome;
@@ -287,6 +350,28 @@ fn fit_problem(
     let Some(solution) = solve.solution else {
         return Ok(None);
     };
+    let (slacks, multipliers) = solve
+        .rows
+        .map(|rows| (rows.slacks, rows.multipliers))
+        .unwrap_or_default();
+    let reports = plan.report(
+        &held,
+        comparisons,
+        &Fitted {
+            coefficients: &solution.coefficients,
+            slacks: &slacks,
+            multipliers: &multipliers,
+            tolerance: spec.control.feasibility_tolerance,
+        },
+    );
+    let binding = reports
+        .iter()
+        .flat_map(|(_, summary)| &summary.rows)
+        .filter(|row| row.binding)
+        .count();
+    for (comparison, summary) in reports {
+        constraints[comparison] = Some(summary);
+    }
     let trace = solution.degrees_of_freedom(index.owners(), problem.len() + 1)?;
     for (position, (member, design)) in problem.iter().zip(designs).enumerate() {
         let coefficients: Vec<f64> = index
@@ -297,6 +382,7 @@ fn fit_problem(
         let tabulated = tabulate(spec, &design, &coefficients)?;
         let summary = &mut summaries[member.cohort];
         summary.degrees_of_freedom = Some(trace[position]);
+        summary.binding_rows = Some(binding);
         summary.min_curve_value = Some(tabulated.min_value);
         summary.tabulation_error = Some(tabulated.tabulation_error);
         cohorts[member.cohort] = Some(FittedCohort {

@@ -5,8 +5,9 @@ Bindings for the ``finstack-quant-curve_fit`` crate
 (``finstack_quant.curve_fit``). A model is a :class:`ModelSpec`: how rows are
 grouped into cohorts, the response column, the weight scheme, the additive
 terms (one natural cubic spline that carries the level, plus categorical
-effects) with their penalties, the loss, the hyperparameter values and the
-solve controls. The spec names every column it reads and defaults nothing.
+effects) with their penalties, the loss, the hyperparameter values, the solve
+controls and the constraints the fitted curves are held to. The spec names
+every column it reads and defaults nothing.
 
 The toolkit never converts units: the response's ``unit`` label is carried to
 the outputs unchanged. A penalty weight is not scale-free; it depends on the
@@ -16,6 +17,14 @@ weight scheme and on the units of the spline's ``x`` column.
 :class:`FittedModel`, which predicts and reports a :class:`Diagnostics` entry
 for every declared cohort. What the data of one cohort cannot support is an
 outcome in those diagnostics, not an exception.
+
+A spec may hold the fitted curves to orders, bounds and pins: one cohort's
+curve at or above another's, a curve that does not fall, a curve at or above
+zero, a curve through a known value. Each constraint compares two hypothetical
+observations over a grid of the spline's ``x`` and is held at the grid points.
+The diagnostics report, for every comparison, each grid row's slack and
+whether it binds, and the largest violation on a finer grid. Constraints no
+fit satisfies are a ``ValueError`` naming the constraint and the grid point.
 
 :meth:`FittedModel.publish` gives a :class:`PublishedCurve`: every cohort's
 curve tabulated at nodes, with the spec that produced it. It is the form that
@@ -43,7 +52,13 @@ Examples
 ...     ],
 ...     "loss": {"kind": "squared"},
 ...     "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}}},
-...     "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+...     "control": {
+...         "tolerance": 1e-8,
+...         "max_iterations": 50,
+...         "min_pivot": 1e-10,
+...         "feasibility_tolerance": 1e-9,
+...     },
+...     "constraints": [],
 ... })
 >>> ModelSpec.from_json(spec.to_json()) == spec
 True

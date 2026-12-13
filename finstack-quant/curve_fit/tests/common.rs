@@ -49,7 +49,11 @@ pub(crate) fn pooled(knots: &[f64], lambda: f64) -> Value {
         }],
         "loss": { "kind": "squared" },
         "search": { "kind": "fixed", "values": { "lambda": { "scalar": lambda } } },
-        "control": { "tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10 }
+        "control": {
+            "tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9
+        },
+        "constraints": []
     })
 }
 

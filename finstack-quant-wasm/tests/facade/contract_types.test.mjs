@@ -419,7 +419,13 @@ test('namespace results match their published result types', () => {
     ],
     loss: { kind: 'huber', multiple: 1.345, floor: 0.5, burn_in: 3 },
     search: { kind: 'fixed', values: { lambda: { scalar: 1 }, ridge: { scalar: 0.5 } } },
-    control: { tolerance: 1e-8, max_iterations: 200, min_pivot: 1e-10 },
+    control: {
+      tolerance: 1e-8,
+      max_iterations: 200,
+      min_pivot: 1e-10,
+      feasibility_tolerance: 1e-9,
+    },
+    constraints: [],
   });
   const fittedCurve = curve_fit.fit(curveSpec, {
     row_count: 6,

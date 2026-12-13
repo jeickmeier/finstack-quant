@@ -901,7 +901,13 @@ def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
         ],
         "loss": {"kind": "squared"},
         "search": {"kind": "fixed", "values": {"lambda": {"scalar": 1.0}, "ridge": {"scalar": 0.5}}},
-        "control": {"tolerance": 1e-8, "max_iterations": 50, "min_pivot": 1e-10},
+        "control": {
+            "tolerance": 1e-8,
+            "max_iterations": 50,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-9,
+        },
+        "constraints": [],
     })
     duration = [1, 2, 3, 5, 8, 10, 1, 4, 6, 9]
     data = {

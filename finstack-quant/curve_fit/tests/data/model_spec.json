@@ -36,5 +36,26 @@
       }
     }
   },
-  "control": { "tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10 }
+  "control": {
+    "tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10,
+    "feasibility_tolerance": 1e-9
+  },
+  "constraints": [
+    {
+      "kind": "compare",
+      "name": "aaa_not_negative",
+      "high": {
+        "kind": "row", "cohort": "AAA",
+        "effects": [{ "kind": "average", "term": "currency" }]
+      },
+      "low": { "kind": "constant", "value": 0.0 },
+      "grid": {
+        "column": "duration",
+        "points": { "kind": "stepped", "over": "overlap", "step": 0.5 },
+        "pairing": "same"
+      },
+      "relation": "ge",
+      "gap": 0.0
+    }
+  ]
 }

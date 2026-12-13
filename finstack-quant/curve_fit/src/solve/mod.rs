@@ -1,11 +1,14 @@
 //! Solving one problem: the checked penalized normal equations, the robust
-//! residual scale, and the reweighting loop over them.
+//! residual scale, the reweighting loop over them, and the minimum of a
+//! solve under linear rows.
 
-mod irls;
 #[cfg(test)]
+mod fixtures;
+mod irls;
 mod qp;
 mod scale;
 mod system;
 
-pub(crate) use irls::solve_problem;
+pub(crate) use irls::{Fit, Refusal, solve_problem};
+pub(crate) use qp::Row;
 pub(crate) use system::{Block, System};

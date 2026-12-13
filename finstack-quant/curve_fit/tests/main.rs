@@ -7,6 +7,10 @@
 mod calibration;
 #[path = "common.rs"]
 mod common;
+#[path = "constraint_spec.rs"]
+mod constraint_spec;
+#[path = "constraints.rs"]
+mod constraints;
 #[path = "contracts.rs"]
 mod contracts;
 #[path = "errors.rs"]

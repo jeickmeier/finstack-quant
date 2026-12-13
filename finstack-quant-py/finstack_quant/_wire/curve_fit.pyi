@@ -83,6 +83,52 @@ Results, diagnostics and published rows follow the declared order in
 every mode.
 """
 
+class ConstraintOutcomeEnforced(TypedDict):
+    """
+    Its rows were part of the fit, which satisfies each of them within
+    `control.feasibility_tolerance`.
+    """
+
+    status: Literal["enforced"]
+
+class ConstraintRow(TypedDict):
+    """
+    One grid row of a comparison at the fit.
+    """
+
+    binding: bool
+    """
+    Whether the row binds: its slack is within
+    `control.feasibility_tolerance` of zero, and the row involves at
+    least one coefficient. A row both of whose sides are read at the
+    same clamped point of the same curve involves none and never binds.
+    """
+    high_x: float
+    """
+    Where the high side is read, in the units of the spline's `x`
+    column.
+    """
+    low_x: float
+    """
+    Where the low side is read. Equal to `high_x` under the `same`
+    pairing, and the grid point before it under `consecutive`.
+    """
+    multiplier: float
+    """
+    Lagrange multiplier of the row at the weights of the final solve:
+    the rate at which the fit's objective falls as the gap is relaxed.
+    Zero for a row that does not bind. Not unique when rows that bind
+    depend on one another, which a grid denser than the spline produces
+    as a matter of course; the fitted curves and the slacks are unique
+    all the same.
+    """
+    slack: float
+    """
+    `high - low - gap` at the fit, on the fitting scale: not below minus
+    `control.feasibility_tolerance` under `ge`, and within it of zero
+    under `eq`.
+    """
+
 class CurvePoint(TypedDict):
     """
     One node of a tabulated base curve.
@@ -139,6 +185,25 @@ class Effect(TypedDict):
     The level's offset from the base curve, on the fitting scale. Under
     the identity transform that is the response's own unit.
     """
+
+class GridPointsFixed(TypedDict):
+    """
+    The points as given.
+    """
+
+    kind: Literal["fixed"]
+    values: list[float]
+    """
+    The points, in the units of the spline's `x` column: finite,
+    strictly increasing, at least one, and at least two under the
+    `consecutive` pairing. A point outside a side's supported range
+    is read at the nearer end of that range.
+    """
+
+GridSpan: TypeAlias = Literal["overlap", "union"]
+"""
+The span of `x` a stepped grid covers.
+"""
 
 class HyperparameterScalar(TypedDict):
     """
@@ -221,6 +286,22 @@ ModelSpecSchema: TypeAlias = Literal["finstack_quant.curve_fit_spec/1"]
 Exact schema marker of a persisted [`ModelSpec`].
 """
 
+class OrderedLevels(TypedDict):
+    """
+    The levels of one categorical term in the order a ladder asks for.
+    """
+
+    levels: list[str]
+    """
+    Its levels, the one with the lowest values first: nonempty, distinct,
+    at least one. A categorical's levels sort lexicographically, which
+    says nothing here.
+    """
+    term: str
+    """
+    Name of the categorical term.
+    """
+
 class OutcomeConverged(TypedDict):
     """
     The stop test passed after the scale was frozen; under squared loss,
@@ -264,6 +345,11 @@ Outcome: TypeAlias = OutcomeConverged | OutcomeNotConverged | OutcomeUnidentifie
 How a cohort's fit ended.
 """
 
+Pairing: TypeAlias = Literal["same", "consecutive"]
+"""
+Which point of the high side meets which point of the low side.
+"""
+
 class PenaltyCurvature(TypedDict):
     """
     The exact integral of the squared second derivative of a spline.
@@ -301,6 +387,11 @@ PublishedCurveSchema: TypeAlias = Literal["finstack_quant.curve_fit_published_cu
 Exact schema marker of a persisted [`PublishedCurve`].
 """
 
+Relation: TypeAlias = Literal["ge", "eq"]
+"""
+How the difference of a comparison relates to its gap.
+"""
+
 Scope: TypeAlias = Literal["per_cohort", "shared"]
 """
 Whether a term's coefficients belong to one cohort or to all of them.
@@ -318,11 +409,43 @@ class Search(TypedDict):
     key a penalty names must be present, and no other.
     """
 
+class SideConstant(TypedDict):
+    """
+    A fixed number.
+    """
+
+    kind: Literal["constant"]
+    value: float
+    """
+    The number, on the fitting scale; finite.
+    """
+
+SkipReason: TypeAlias = Literal["cohort_not_fitted", "unseen_level", "empty_grid"]
+"""
+Why a comparison gave no rows.
+"""
+
 class SolveControl(TypedDict):
     """
     Numerical controls of a fit. None has a default.
     """
 
+    feasibility_tolerance: float
+    """
+    How far a constraint row may be from satisfied, on the fitting
+    scale: an inequality holds when its slack is no less than minus this
+    tolerance, an equality when its slack is within it of zero, and a
+    row binds when its slack is within it of zero. Finite and positive.
+    Required even when the spec has no constraints.
+
+    It is an absolute amount in the response's fitting units, not a
+    fraction of anything, and it cannot sit below the rounding of the
+    fitted values themselves: a fit whose solve cannot bring every row
+    within it fails with a computation error. That is reached when the
+    coefficients are large and the problem is close to the pivot
+    threshold; `1e-9` against coefficients near `4e5` is a dozen units
+    in the last place.
+    """
     max_iterations: int
     """
     Largest number of reweighted solves; at least one.
@@ -340,6 +463,56 @@ class SolveControl(TypedDict):
     coefficient change relative to the largest absolute coefficient.
     Strictly between zero and one.
     """
+
+class TemplateEffectAverage(TypedDict):
+    """
+    The term contributes zero: the weighted-average mix of the rows the
+    term was fitted on. Two cohorts with different mixes are then not
+    compared like for like.
+    """
+
+    kind: Literal["average"]
+    term: str
+    """
+    Name of the categorical term.
+    """
+
+class TemplateEffectLevel(TypedDict):
+    """
+    The effect of one level.
+    """
+
+    kind: Literal["level"]
+    level: str
+    """
+    The level, as it appears in the term's column; nonempty.
+    """
+    term: str
+    """
+    Name of the categorical term.
+    """
+
+class TemplateEffectMix(TypedDict):
+    """
+    A weighted sum of level effects: the same hypothetical mix on
+    whichever cohort it is asked of.
+    """
+
+    kind: Literal["mix"]
+    shares: dict[str, float]
+    """
+    Share of each level: finite, not negative, summing to one
+    within `1e-9`. At least one level.
+    """
+    term: str
+    """
+    Name of the categorical term.
+    """
+
+TemplateEffect: TypeAlias = TemplateEffectAverage | TemplateEffectLevel | TemplateEffectMix
+"""
+How one categorical term enters a hypothetical observation.
+"""
 
 class TermSpline(TypedDict):
     """
@@ -452,6 +625,15 @@ class CohortSummary(TypedDict):
     What a fit recorded about one cohort.
     """
 
+    binding_rows: NotRequired[int | None]
+    """
+    Number of constraint rows that bind at the fit of the cohort's
+    problem: its own fit, or the one fit of a joint spec, whose cohorts
+    all report the same count. `degrees_of_freedom` does not subtract
+    them, so it overstates the freedom of a fit this count is not zero
+    for. Zero when the spec has no constraint. Present only for a
+    converged cohort.
+    """
     cohort: str
     """
     The cohort's label: a declared level, or the pooled label.
@@ -525,23 +707,50 @@ class CohortSummary(TypedDict):
     Sum of the weight column over the cohort's rows, as given.
     """
 
-class DiagnosticsDict(TypedDict):
+class ConstraintOutcomeSkipped(TypedDict):
     """
-    Per-cohort outcomes and diagnostics of a curve fit.
+    It gave no rows, and the fit does not answer for it.
     """
 
-    cohorts: list[CohortSummary]
+    reason: SkipReason
     """
-    One summary per declared cohort, in the order the spec declares them.
+    Why it gave no rows.
     """
-    shared_degrees_of_freedom: NotRequired[float | None]
+    status: Literal["skipped"]
+
+ConstraintOutcome: TypeAlias = ConstraintOutcomeEnforced | ConstraintOutcomeSkipped
+"""
+Whether a fit was held to a comparison.
+"""
+
+class GridPointsStepped(TypedDict):
     """
-    The part of a joint fit's effective degrees of freedom that lies on
-    the coefficients of its `shared` terms, which no cohort owns. The
-    cohorts' own `degrees_of_freedom` and this number add up to the trace
-    of the joint fit. Zero when no term is shared. Present only for a
-    joint fit that converged.
+    Points generated from the supported ranges of the two sides once the
+    data is known: both ends of the span; every end of a side's range
+    and every knot strictly inside it, which are the points where a
+    served curve changes its form; and a point every `step` from its
+    lower end. A point closer than `1e-6` of the span to one already
+    taken, in that order, is not added. More than 10,000 points is an
+    error.
     """
+
+    kind: Literal["stepped"]
+    over: GridSpan
+    """
+    Which span of the two sides' supported ranges the points cover.
+    A constant side has no range, and the span is then the other
+    side's range.
+    """
+    step: float
+    """
+    Distance between generated points, in the units of the spline's
+    `x` column; finite and positive.
+    """
+
+GridPoints: TypeAlias = GridPointsFixed | GridPointsStepped
+"""
+Where the points of a grid come from.
+"""
 
 class PublishedCohort(TypedDict):
     """
@@ -576,6 +785,27 @@ class ResponseSpec(TypedDict):
     Caller-declared unit label, carried to the outputs unchanged. The
     toolkit never converts units.
     """
+
+class SideRow(TypedDict):
+    """
+    A hypothetical observation.
+    """
+
+    cohort: str
+    """
+    Label of the cohort: a declared level, or the pooled label.
+    """
+    effects: list[TemplateEffect]
+    """
+    One entry for every categorical term of the spec, in any order.
+    Nothing is defaulted: a term left out is an error.
+    """
+    kind: Literal["row"]
+
+Side: TypeAlias = SideRow | SideConstant
+"""
+One side of a comparison.
+"""
 
 class TermCategorical(TypedDict):
     """
@@ -614,6 +844,207 @@ Term: TypeAlias = TermSpline | TermCategorical
 One additive component of the prediction.
 """
 
+class Grid(TypedDict):
+    """
+    The points a comparison is made at.
+    """
+
+    column: str
+    """
+    Name of the spline's `x` column, which states the units the points
+    are in. It must be the column the spec's spline term reads.
+    """
+    pairing: Pairing
+    """
+    Which point of the high side meets which point of the low side.
+    """
+    points: GridPoints
+    """
+    Where the points come from.
+    """
+
+class Comparison(TypedDict):
+    """
+    One comparison: over the grid, `high - low` is at least `gap`, or equal
+    to it.
+
+    ```text
+    pairing same:          value(high, x_j)   - value(low, x_j)  >= gap
+    pairing consecutive:   value(high, x_j+1) - value(low, x_j)  >= gap
+    ```
+
+    A side's value is on the fitting scale and is what the fit serves: the
+    spline is clamped to the supported range of the side's own cohort.
+    """
+
+    gap: float
+    """
+    The difference `high - low` asked for, on the fitting scale; finite.
+    Zero asks for an order with no margin.
+    """
+    grid: Grid
+    """
+    The points the comparison is made at.
+    """
+    high: Side
+    """
+    The side that must not be smaller.
+    """
+    low: Side
+    """
+    The side that must not be larger.
+    """
+    name: str
+    """
+    Name of the constraint, unique among the spec's constraints. Errors
+    and diagnostics report it.
+    """
+    relation: Relation
+    """
+    Whether the difference is at least the gap or equal to it.
+    """
+
+class ConstraintSpecCompare(TypedDict):
+    """
+    One comparison of two sides over a grid.
+    """
+
+    gap: float
+    """
+    The difference `high - low` asked for, on the fitting scale; finite.
+    Zero asks for an order with no margin.
+    """
+    grid: Grid
+    """
+    The points the comparison is made at.
+    """
+    high: Side
+    """
+    The side that must not be smaller.
+    """
+    kind: Literal["compare"]
+    low: Side
+    """
+    The side that must not be larger.
+    """
+    name: str
+    """
+    Name of the constraint, unique among the spec's constraints. Errors
+    and diagnostics report it.
+    """
+    relation: Relation
+    """
+    Whether the difference is at least the gap or equal to it.
+    """
+
+class ConstraintSpecOrderedLadder(TypedDict):
+    """
+    An order across cohorts and, inside each, across the levels of one
+    categorical term. It stands for the plain comparisons it expands
+    into.
+    """
+
+    across: list[str]
+    """
+    Cohorts in the order asked for, the one with the lowest values
+    first: declared, distinct, at least one. `cohort.levels` is an
+    output order and says nothing here.
+    """
+    gap: float
+    """
+    The difference asked for at every step of the ladder, on the fitting
+    scale; finite.
+    """
+    grid: Grid
+    """
+    The points every comparison is made at.
+    """
+    kind: Literal["ordered_ladder"]
+    name: str
+    """
+    Name of the constraint, unique among the spec's constraints. Every
+    comparison the ladder stands for carries it.
+    """
+    others: list[TemplateEffect]
+    """
+    How every other categorical term enters both sides of every
+    comparison: one entry for each categorical term but the one `within`
+    names, in any order.
+    """
+    within: OrderedLevels | None
+    """
+    The categorical term ordered inside each cohort, with its levels;
+    `null` for an order across cohorts only. The key itself is required.
+    """
+
+ConstraintSpec: TypeAlias = ConstraintSpecCompare | ConstraintSpecOrderedLadder
+"""
+One constraint on the fitted curves.
+"""
+
+class ConstraintSummary(TypedDict):
+    """
+    What one comparison of the spec's constraints came to.
+    """
+
+    comparison: Comparison
+    """
+    The comparison: a declared one, or one of those a ladder stands for,
+    which carries the ladder's name.
+    """
+    max_violation: NotRequired[float | None]
+    """
+    Largest amount by which the fitted curves miss the comparison on a
+    finer grid, on the fitting scale: how far `high - low` falls short
+    of the gap under `ge`, how far it is from the gap under `eq`, and
+    zero when it is met everywhere. The finer grid is the comparison's
+    own points and both ends of each side's supported range, which span
+    the union of the two ranges, with every interval between them cut
+    into eight equal steps.
+    The fit holds the comparison at its own grid points only, so this is
+    what the grid misses: between its points, and from its ends to the
+    ends of the union. For an equality held at a few fixed points it
+    measures the rest of the range as well, where nothing holds the
+    curve to the gap. Under the `consecutive` pairing the finer points
+    are compared neighbor to neighbor with an eighth of the gap, which
+    is the grid's own requirement only when the gap is zero or the
+    finer points are the eighths of the grid's own intervals. Absent
+    when the comparison was skipped.
+    """
+    outcome: ConstraintOutcome
+    """
+    Whether the fit was held to it.
+    """
+    rows: list[ConstraintRow]
+    """
+    One entry per grid row, in grid order. Empty when the comparison was
+    skipped.
+    """
+
+class DiagnosticsDict(TypedDict):
+    """
+    Per-cohort outcomes and diagnostics of a curve fit.
+    """
+
+    cohorts: list[CohortSummary]
+    """
+    One summary per declared cohort, in the order the spec declares them.
+    """
+    constraints: list[ConstraintSummary]
+    """
+    One summary per plain comparison of the spec's constraints, in
+    declared order, with each ladder replaced by the comparisons it
+    stands for. Empty when the spec has no constraint.
+    """
+    shared_degrees_of_freedom: NotRequired[float | None]
+    """
+    The part of a joint fit's effective degrees of freedom that lies on
+    the coefficients of its `shared` terms, which no cohort owns. The
+    cohorts' own `degrees_of_freedom` and this number add up to the trace
+    of the joint fit. Zero when no term is shared. Present only for a
+    joint fit that converged.
+    """
+
 class ModelSpecDict(TypedDict):
     """
     Declarative specification of a penalized additive curve fit.
@@ -623,9 +1054,15 @@ class ModelSpecDict(TypedDict):
     """
     How rows are grouped into cohorts, and the order results follow.
     """
+    constraints: list[ConstraintSpec]
+    """
+    Orders, bounds and pins the fitted curves are held to, on the
+    fitting scale. An empty list means none, and the fit is then the
+    unconstrained one.
+    """
     control: SolveControl
     """
-    Tolerance, iteration budget and identifiability threshold.
+    Tolerances, iteration budget and identifiability threshold.
     """
     loss: Loss
     """
@@ -698,26 +1135,40 @@ __all__ = [
     "Cohort",
     "CohortCurve",
     "CohortSummary",
+    "Comparison",
+    "ConstraintOutcome",
+    "ConstraintRow",
+    "ConstraintSpec",
+    "ConstraintSummary",
     "CurvePoint",
     "CurveQuery",
     "DateWire",
     "Diagnostics",
     "Effect",
+    "Grid",
+    "GridPoints",
+    "GridSpan",
     "Hyperparameter",
     "IdentifiabilityCheck",
     "Knots",
     "Loss",
     "ModelSpec",
     "ModelSpecSchema",
+    "OrderedLevels",
     "Outcome",
+    "Pairing",
     "Penalty",
     "PublishedCohort",
     "PublishedCurve",
     "PublishedCurveSchema",
+    "Relation",
     "ResponseSpec",
     "Scope",
     "Search",
+    "Side",
+    "SkipReason",
     "SolveControl",
+    "TemplateEffect",
     "Term",
     "Transform",
     "Unseen",

@@ -12,13 +12,13 @@ autobenches = false
 autotests = false
 
 [dependencies]
+clarabel = "0.11"
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-clarabel = "0.11"
 criterion = { workspace = true }
 indexmap = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }

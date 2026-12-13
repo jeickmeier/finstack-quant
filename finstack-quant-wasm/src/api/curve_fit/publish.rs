@@ -53,7 +53,11 @@ use wasm_bindgen::prelude::*;
 ///     ],
 ///     loss: { kind: "squared" },
 ///     search: { kind: "fixed", values: { lambda: { scalar: 1 } } },
-///     control: { tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10 },
+///     control: {
+///       tolerance: 1e-8, max_iterations: 50, min_pivot: 1e-10,
+///       feasibility_tolerance: 1e-9,
+///     },
+///     constraints: [],
 ///   },
 ///   {
 ///     row_count: 6,
