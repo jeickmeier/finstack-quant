@@ -306,7 +306,10 @@ How the import reads a document:
   (`"Revenue (1)"`, `"Revenue¹"`), with punctuation read as a space, and by
   `occurrence` for a label the section repeats.
 - A total row and a row it lists in `total_of` cannot map to the same item:
-  the item would count the child twice, and the import refuses.
+  the item would count the child twice, and the import refuses. The same
+  holds for a row beneath a child that is itself a total. A total mapped
+  beside its lines with no `total_of` imports, and coverage reports it as
+  `double_counted`.
 - A text cell is read strictly, in the mapping's `number_format`
   (`comma_dot` for `1,234.56`, the default; `dot_comma` for `1.234,56`;
   `space_comma` for `1 234,56`): a number with an optional
@@ -361,7 +364,9 @@ let no_data = report.metrics.iter().filter(|m| m.status == MetricStatus::NoData)
   negative in every reported period), `repeated_row` (two rows of one section with one
   label and the same figures) and `double_counted` (two rows mapped to one
   item with the same figures, such as net income mapped from the income
-  statement and again from the cash flow statement). None changes a number.
+  statement and again from the cash flow statement; or one of three or more
+  rows of an item that equals the sum of the others in every period, a
+  total mapped beside its lines). None changes a number.
 - `to_items_table`, `to_metrics_table`, `to_unmapped_table` and
   `to_findings_table` give one table each.
 - The report works where `build` would fail on a metric added by name, and

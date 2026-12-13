@@ -48,8 +48,12 @@ roll-forward are still errors.
   conflict. Only a node holding a forecast alone combines with a mapping.
 - New coverage finding `double_counted`: two rows mapped to one item hold the
   same figures in every period, such as net income mapped from the income
-  statement and again from the cash flow statement. `FindingCode` gains the
-  variant; schema `mapping_report` follows.
+  statement and again from the cash flow statement, or one of three or more
+  rows of an item equals the sum of the others in every period (a total
+  mapped beside its lines). `FindingCode` gains the variant; schema
+  `mapping_report` follows.
+- The import also refuses a total row mapped to the item of a row beneath
+  one of its `total_of` children (a total over a subtotal over the lines).
 - Suggestions keep `to` and `from` as words, so "Due to affiliates" and "Due
   from affiliates" no longer score as one label.
 

@@ -679,6 +679,112 @@ fn a_total_and_its_children_cannot_map_to_one_item() {
 }
 
 #[test]
+fn a_total_and_a_row_beneath_its_subtotal_cannot_map_to_one_item() {
+    let table = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Q2 25"],
+        &[
+            ("Product", vec![Some(60.0), Some(50.0)]),
+            ("Service", vec![Some(40.0), Some(30.0)]),
+            ("Net sales", vec![Some(100.0), Some(80.0)]),
+            ("Total revenue", vec![Some(100.0), Some(80.0)]),
+        ],
+    )
+    .expect("valid table");
+    let mapping = SourceMapping::from_json_str(&format!(
+        r#"{{ "taxonomy": "corporate", "columns": [ {BY_HEADER} ],
+              "rows": [
+                {{ "source": "Product", "section": "income", "to": "revenue" }},
+                {{ "source": "Service", "section": "income", "to": "revenue" }},
+                {{ "source": "Net sales", "section": "income", "kind": "flow",
+                   "total_of": ["Product", "Service"] }},
+                {{ "source": "Total revenue", "section": "income", "to": "revenue",
+                   "total_of": ["Net sales"] }} ] }}"#
+    ))
+    .expect("valid mapping");
+    let error = builder()
+        .import_mapped(&table, &mapping)
+        .expect_err("double count through the subtotal")
+        .to_string();
+    assert!(
+        error.contains(
+            "total row 'Total revenue' (section 'income') and row 'Product' (section 'income'), \
+             which it totals through 'Net sales' (section 'income'), both map to 'revenue'"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_total_mapped_beside_its_lines_is_a_coverage_finding() {
+    // No `total_of`, so the import cannot see the total; coverage does.
+    let mapping = revenue_mapping(BY_HEADER, r#""to": "revenue""#);
+    let mut builder = builder();
+    builder
+        .import_mapped(&revenue_table(&["Q1 25", "Q2 25"]), &mapping)
+        .expect("import");
+    let report = builder
+        .coverage(&Registry::with_builtins().expect("catalogue"))
+        .expect("report");
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.item.as_deref() == Some("revenue"))
+        .expect("a finding on revenue");
+    assert!(
+        finding.message.contains(
+            "row 'Total revenue' (section 'income') equals the sum of the other rows mapped to \
+             'revenue' in every period"
+        ),
+        "{}",
+        finding.message
+    );
+    assert_eq!(finding.rows.len(), 3);
+
+    // The total may report a period its lines do not; the item is doubled
+    // in the periods they share.
+    let longer = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Q2 25", "Q3 25"],
+        &[
+            ("Product", vec![Some(60.0), Some(50.0), None]),
+            ("Service", vec![Some(40.0), Some(30.0), None]),
+            ("Total revenue", vec![Some(100.0), Some(80.0), Some(90.0)]),
+        ],
+    )
+    .expect("valid table");
+    let three = revenue_mapping(
+        &format!(r#"{BY_HEADER}, {{ "header": "Q3 25", "period": "2025Q3" }}"#),
+        r#""to": "revenue""#,
+    );
+    let mut builder = self::builder();
+    builder.import_mapped(&longer, &three).expect("import");
+    let report = builder
+        .coverage(&Registry::with_builtins().expect("catalogue"))
+        .expect("report");
+    assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+    assert_eq!(report.findings[0].item.as_deref(), Some("revenue"));
+
+    // Three lines of one item that do not sum to one another raise nothing.
+    let lines = SourceTable::from_rows(
+        "income",
+        &["Q1 25", "Q2 25"],
+        &[
+            ("Product", vec![Some(60.0), Some(50.0)]),
+            ("Service", vec![Some(40.0), Some(30.0)]),
+            ("Total revenue", vec![Some(25.0), Some(80.0)]),
+        ],
+    )
+    .expect("valid table");
+    let mut builder = self::builder();
+    builder.import_mapped(&lines, &mapping).expect("import");
+    let report = builder
+        .coverage(&Registry::with_builtins().expect("catalogue"))
+        .expect("report");
+    assert!(report.findings.is_empty(), "{:?}", report.findings);
+}
+
+#[test]
 fn an_unknown_field_in_a_total_child_is_refused() {
     let error = SourceMapping::from_json_str(
         r#"{ "taxonomy": "corporate", "columns": [ { "header": "Q1 25", "period": "2025Q1" } ],

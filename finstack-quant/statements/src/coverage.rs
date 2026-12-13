@@ -204,7 +204,11 @@ pub enum FindingCode {
     RepeatedRow,
     /// Two rows mapped to one item hold the same figures in every period,
     /// so the item counts one reported figure twice: net income mapped from
-    /// the income statement and again from the cash flow statement.
+    /// the income statement and again from the cash flow statement. Also
+    /// one of three or more rows of an item that equals the signed sum of
+    /// the others in every period the item is reported (every row holds a
+    /// figure), within its tie-out tolerance: a total mapped beside its
+    /// lines.
     DoubleCounted,
 }
 

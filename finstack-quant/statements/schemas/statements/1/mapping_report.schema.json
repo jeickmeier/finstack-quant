@@ -15,7 +15,7 @@
         },
         {
           "const": "double_counted",
-          "description": "Two rows mapped to one item hold the same figures in every period,\nso the item counts one reported figure twice: net income mapped from\nthe income statement and again from the cash flow statement.",
+          "description": "Two rows mapped to one item hold the same figures in every period,\nso the item counts one reported figure twice: net income mapped from\nthe income statement and again from the cash flow statement. Also\none of three or more rows of an item that equals the signed sum of\nthe others in every period the item is reported (every row holds a\nfigure), within its tie-out tolerance: a total mapped beside its\nlines.",
           "type": "string"
         }
       ]

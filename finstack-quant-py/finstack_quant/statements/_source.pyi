@@ -385,7 +385,8 @@ class SourceMapping(_FactoryOnly):
     percentage). A scalar row is still multiplied by the mapping's
     ``scale`` unless it states its own: give a headcount ``"scale": 1``.
     A total row and a row it lists in ``total_of`` cannot map to the same
-    item, which would count the child twice.
+    item, which would count the child twice; nor can a total and a row
+    beneath a child that is itself a total.
 
     **Tie-outs.** ``total_of`` on a row lists the rows of its section it is
     the reported total of: a label, or ``{"source", "occurrence", "sign"}``

@@ -240,6 +240,46 @@ test('a total and its children cannot map to one item', () => {
   );
 });
 
+test('a total and a row beneath its subtotal cannot map to one item', () => {
+  const table = statements.sourceTableFromRows(
+    'income',
+    ['Q1 25', 'Q2 25'],
+    [...REVENUE_ROWS.slice(0, 2), ['Net sales', [100, 80]], REVENUE_ROWS[2]]
+  );
+  const doubled = {
+    taxonomy: 'corporate',
+    columns: MAPPING.columns,
+    rows: [
+      { source: 'Product', section: 'income', to: 'revenue' },
+      { source: 'Service', section: 'income', to: 'revenue' },
+      { source: 'Net sales', section: 'income', kind: 'flow', total_of: ['Product', 'Service'] },
+      { source: 'Total revenue', section: 'income', to: 'revenue', total_of: ['Net sales'] },
+    ],
+  };
+  assert.throws(
+    () => builder().importMapped(table, doubled),
+    /which it totals through 'Net sales' \(section 'income'\), both map to 'revenue'/
+  );
+});
+
+test('a total mapped beside its lines is a coverage finding', () => {
+  const b = builder();
+  b.importMapped(
+    statements.sourceTableFromRows('income', ['Q1 25', 'Q2 25'], REVENUE_ROWS),
+    revenueMapping(MAPPING.columns, { to: 'revenue' })
+  );
+  const findings = b.coverage(statements.Registry.withBuiltins()).findings;
+  assert.deepEqual(
+    findings.map((finding) => [finding.code, finding.item]),
+    [['double_counted', 'revenue']]
+  );
+  assert.match(
+    findings[0].message,
+    /row 'Total revenue' \(section 'income'\) equals the sum of the other rows/
+  );
+  assert.equal(findings[0].rows.length, 3);
+});
+
 test('a position entry that states its header matches only that column', () => {
   const columns = [
     { section: 'income', column: 1, header: 'Q1 25', period: '2025Q1' },

@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
-      "bytes": 12641,
+      "bytes": 12856,
       "kind": "output",
       "path": "schemas/statements/1/mapping_report.schema.json",
       "summary": "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.",

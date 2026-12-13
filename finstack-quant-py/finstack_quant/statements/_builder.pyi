@@ -977,7 +977,8 @@ class ModelBuilder:
             is not a taxonomy item; a ``total_of`` child that is not a row
             of the total's section, that the mapping ignores, that differs
             from the total in unit or kind, or that maps to the total's own
-            item; a text
+            item (as does a row beneath such a child through its own
+            ``total_of``); a text
             cell that is not a number, a dash when the mapping states no
             ``dash``, or a percentage on a row that is not ``scalar``; two
             rows with one ``src.*`` id, a ``src.*`` id the model already

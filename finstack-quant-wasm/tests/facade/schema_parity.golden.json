@@ -2553,7 +2553,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
             "kind": "output",
-            "bytes": 12641
+            "bytes": 12856
           },
           {
             "path": "schemas/statements/1/metric_registry.schema.json",
@@ -5850,7 +5850,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
             "type_name": "MappingReport",
             "kind": "output",
-            "bytes": 12641
+            "bytes": 12856
           },
           {
             "domain": "statements",

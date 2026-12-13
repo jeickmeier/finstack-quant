@@ -251,6 +251,39 @@ def test_a_total_and_its_children_cannot_map_to_one_item() -> None:
         revenue_mapping(MAPPING["columns"], {"to": "revenue", "total_of": [{"source": "Product", "occurence": 2}]})
 
 
+def test_a_total_and_a_row_beneath_its_subtotal_cannot_map_to_one_item() -> None:
+    rows: list[tuple[str, list[float | None]]] = [*REVENUE_ROWS[:2], ("Net sales", [100.0, 80.0]), REVENUE_ROWS[2]]
+    document = s.SourceMapping.from_json(
+        json.dumps({
+            "taxonomy": "corporate",
+            "columns": MAPPING["columns"],
+            "rows": [
+                {"source": "Product", "section": "income", "to": "revenue"},
+                {"source": "Service", "section": "income", "to": "revenue"},
+                {"source": "Net sales", "section": "income", "kind": "flow", "total_of": ["Product", "Service"]},
+                {"source": "Total revenue", "section": "income", "to": "revenue", "total_of": ["Net sales"]},
+            ],
+        })
+    )
+    table = s.SourceTable.from_rows("income", ["Q1 25", "Q2 25"], rows)
+    with pytest.raises(
+        ValueError, match=r"which it totals through 'Net sales' \(section 'income'\), both map to 'revenue'"
+    ):
+        builder().import_mapped(table, document)
+
+
+def test_a_total_mapped_beside_its_lines_is_a_coverage_finding() -> None:
+    b = builder()
+    b.import_mapped(
+        s.SourceTable.from_rows("income", ["Q1 25", "Q2 25"], REVENUE_ROWS),
+        revenue_mapping(MAPPING["columns"], {"to": "revenue"}),
+    )
+    findings = b.coverage(s.Registry.with_builtins()).findings
+    assert [(finding["code"], finding["item"]) for finding in findings] == [("double_counted", "revenue")]
+    assert "row 'Total revenue' (section 'income') equals the sum of the other rows" in findings[0]["message"]
+    assert len(findings[0]["rows"]) == 3
+
+
 def test_a_position_entry_that_states_its_header_matches_only_that_column() -> None:
     columns = [
         {"section": "income", "column": 1, "header": "Q1 25", "period": "2025Q1"},

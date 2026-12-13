@@ -448,6 +448,7 @@ impl ModelBuilder {
                     })?;
                     Some((source_row(first)?, source_row(row)?))
                 });
+            let repeated = twice.is_some();
             if let Some((first, second)) = twice {
                 findings.push(MappingFinding {
                     code: FindingCode::DoubleCounted,
@@ -459,6 +460,43 @@ impl ModelBuilder {
                     ),
                     item: Some(item.id.clone()),
                     rows: vec![first, second],
+                });
+            }
+            // One row that equals the signed sum of the item's other rows in
+            // every period the item is reported is a total mapped alongside
+            // its lines. `sums` holds the item's figure in each such period.
+            let total = term_nodes
+                .iter()
+                .filter(|_| !repeated && term_nodes.len() > 2)
+                .find(|(sign, row)| {
+                    let tolerance = row
+                        .meta
+                        .get("source")
+                        .and_then(|source| source.get("tolerance")?.as_f64())
+                        .unwrap_or(0.0);
+                    let figures: Vec<f64> = coverage
+                        .reported_periods
+                        .iter()
+                        .filter_map(|period| Some(sign * row.values.as_ref()?.get(period)?.value()))
+                        .collect();
+                    figures.iter().any(|figure| *figure != 0.0)
+                        && figures
+                            .iter()
+                            .zip(&sums)
+                            .all(|(figure, sum)| (2.0 * figure - sum).abs() <= tolerance)
+                })
+                .and_then(|(_, row)| source_row(row));
+            if let Some(total) = total {
+                findings.push(MappingFinding {
+                    code: FindingCode::DoubleCounted,
+                    message: format!(
+                        "row '{}' (section '{}') equals the sum of the other rows mapped to \
+                         '{}' in every period, so the item counts those rows twice; ignore the \
+                         total or its lines",
+                        total.label, total.section, item.id
+                    ),
+                    item: Some(item.id.clone()),
+                    rows: coverage.rows.clone(),
                 });
             }
             items.push(coverage);

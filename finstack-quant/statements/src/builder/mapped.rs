@@ -242,8 +242,8 @@ impl ModelBuilder {
     ///   table does not have, or a target that is not a taxonomy item;
     /// - a `total_of` child that is not a row of the total's section, that
     ///   the mapping ignores, whose unit or kind differs from the total's,
-    ///   or that maps to the total's own item (the item would count it
-    ///   twice);
+    ///   or that maps to the total's own item, as does a row beneath such a
+    ///   child through its own `total_of` (the item would count it twice);
     /// - a text cell that is not a number, a dash when the mapping states no
     ///   `dash`, or a percentage on a row that is not `scalar`;
     /// - two rows with one `src.*` id (a label equal to another label and
@@ -493,6 +493,46 @@ impl ModelBuilder {
                     }
                     Some(child) => children
                         .push(serde_json::json!({ "node": child.node_id.as_str(), "sign": sign })),
+                }
+            }
+            // The same double count through a subtotal: a row beneath one of
+            // the total's children that maps to the total's item.
+            if let Some(item) = &total.item {
+                let child_keys = |rule: &MappedRow| -> Vec<(String, String, u32)> {
+                    rule.total_of
+                        .iter()
+                        .map(|child| {
+                            let (source, occurrence, _) = child.parts();
+                            (fold_label(&rule.section), fold_label(source), occurrence)
+                        })
+                        .collect()
+                };
+                let mut seen: IndexSet<_> = child_keys(row).into_iter().collect();
+                let mut next = 0;
+                while let Some(key) = seen.get_index(next).cloned() {
+                    next += 1;
+                    let Some(rule) = rows_by_key.get(&key) else {
+                        continue;
+                    };
+                    for below in child_keys(rule) {
+                        if !seen.insert(below.clone()) {
+                            continue;
+                        }
+                        if kept
+                            .get(&below)
+                            .is_some_and(|kept| kept.item.as_ref() == Some(item))
+                            && let Some(lower) = rows_by_key.get(&below)
+                        {
+                            problems.push(format!(
+                                "total row {} and row {}, which it totals through {}, both map \
+                                 to '{item}', which would count that row twice; map the total \
+                                 or the rows beneath it",
+                                row.describe(),
+                                lower.describe(),
+                                rule.describe()
+                            ));
+                        }
+                    }
                 }
             }
             if let Some(position) = imported
