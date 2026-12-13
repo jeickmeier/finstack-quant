@@ -382,7 +382,8 @@ mod tests {
                 currency: Currency::USD,
                 discount_factor: 1.0,
             })
-            .expect("pricing");
+            .expect("pricing")
+            .estimate;
 
         let futures = process.futures_price(t);
         let mean = result.mean.amount();

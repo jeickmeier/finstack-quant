@@ -61,6 +61,9 @@ export type {
   CallableRangeAccrual,
   CapFloor,
   CapFloorVolType,
+  CaptureRequest,
+  CapturedCashflow,
+  CapturedPath,
   CardPortfolioSpec,
   CashFlow,
   CashFlowAccrual,
@@ -159,6 +162,7 @@ export type {
   DilutionSecurity,
   DiscountObligationRule,
   DiscountedCashFlow,
+  DistributionSummary,
   DividendAdjustment,
   DollarRoll,
   DrawEvent,
@@ -186,6 +190,7 @@ export type {
   ExplanationTrace,
   Expr,
   ExprNode,
+  FactorDescriptor,
   FeeStep,
   FeeTier,
   FiIndexTotalReturnSwap,
@@ -296,7 +301,6 @@ export type {
   Money,
   MoneyEstimate,
   Monitoring,
-  MonteCarloResult,
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
@@ -316,8 +320,8 @@ export type {
   PacPayment,
   PacSchedule,
   PathDataset,
-  PathPoint,
-  PathSamplingMethod,
+  PathMode,
+  PathRequest,
   PayReceive,
   PaymentCalculation,
   PaymentType,
@@ -338,11 +342,12 @@ export type {
   PrepaymentApplicationOrder,
   PrepaymentPenalty,
   PriceTrigger,
+  PricingCapture,
+  PricingEvent,
   PrivateMarketsFund,
   ProceedsEvent,
   ProceedsSource,
   ProceedsSweepRule,
-  ProcessParams,
   ProjectedFixing,
   ProtectionLegSpec,
   ProtectionStartConvention,
@@ -403,7 +408,6 @@ export type {
   SifmaSettlementClass,
   SimmCreditClassification,
   SimmCreditSector,
-  SimulatedPath,
   Snowball,
   SnowballVariant,
   SobolConstruction,
@@ -445,6 +449,10 @@ export type {
   TrancheReadvance,
   TrancheSeniority,
   TrancheStructure,
+  TreeDataset,
+  TreeEdge,
+  TreeNode,
+  TreeWindow,
   TriggerConsequence,
   TrsDividendSettlement,
   TrsScheduleSpec,
@@ -533,6 +541,10 @@ export type ValuationDetails =
   | {
       data: MonteCarloValuationDetails;
       type: "monte_carlo";
+    }
+  | {
+      data: RevolvingCreditValuationDetails;
+      type: "revolving_credit";
     };
 /**
  * Pricing model selection for the pricer registry.
@@ -1653,6 +1665,12 @@ export interface ValuationResult {
    */
   as_of: _common.DateWire;
   /**
+   * Paths and lattice levels retained by the base pricing algorithm.
+   * Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
+   * Model values precede any scenario price adjustment recorded in `provenance`.
+   */
+  capture?: _common.PricingCapture | null;
+  /**
    * Optional rich model-specific pricing detail.
    */
   details?: ValuationDetails | null;
@@ -1793,6 +1811,11 @@ export interface CreditDerivativeValuationDetails {
  */
 export interface StochasticPricingResult {
   /**
+   * Requested physical paths for direct stochastic prices. Registry
+   * prices attach the same capture once to the outer valuation result.
+   */
+  capture?: _common.PricingCapture | null;
+  /**
    * Clean price (percent of the sum of current tranche balances),
    * UNADJUSTED for accrued interest.
    *
@@ -1826,11 +1849,6 @@ export interface StochasticPricingResult {
    * widen; zero for pools without stochastic revolvers.
    */
   draw_option_cost: _common.Money;
-  /**
-   * Per-path draw option cost in path order (same currency as `npv`),
-   * populated only for pools with stochastic revolvers.
-   */
-  draw_option_cost_paths?: number[];
   /**
    * ES confidence level used
    */
@@ -2063,6 +2081,20 @@ export interface MonteCarloValuationDetails {
    * antithetic partners. Zero when no policy is trained.
    */
   training_simulated_paths: number;
+}
+/**
+ * Monte Carlo estimates from the same set of revolving credit paths.
+ */
+export interface RevolvingCreditValuationDetails {
+  /**
+   * Value to the lender of draws at the contractual margin relative to
+   * the path's fair spread, in the commitment currency.
+   */
+  draw_option_cost: _common.MoneyEstimate;
+  /**
+   * Present value of the facility in the commitment currency.
+   */
+  pv: _common.MoneyEstimate;
 }
 /**
  * How a valuation result was produced.
@@ -2439,101 +2471,6 @@ export interface DiversionRecord {
    * `Reinvest` test retained it as principal proceeds.
    */
   target_tranche: string;
-}
-/**
- * Revolving-credit Monte Carlo value with per-path details.
- */
-export interface EnhancedMonteCarloResult {
-  /**
-   * Monte Carlo estimate of [`PathResult::draw_option_cost`] across paths,
-   * with the same antithetic-aware standard error as the present value.
-   */
-  draw_option_cost: _common.MoneyEstimate;
-  /**
-   * Standard MC statistics (mean, std error, CI)
-   */
-  mc_result: _common.MonteCarloResult;
-  /**
-   * Individual path results for distribution analysis
-   */
-  path_results: PathResult[];
-  [k: string]: unknown;
-}
-/**
- * Result for a single path valuation.
- *
- * Contains the present value, optional 3-factor path data, and the detailed cashflow schedule.
- */
-export interface PathResult {
-  /**
-   * Cashflow schedule for this path
-   */
-  cashflows: _common.CashFlowSchedule;
-  /**
-   * Value to the lender of the path's draws having been made at the
-   * contractual margin instead of the path's fair spread. The fair spread
-   * is anchored to the margin at the valuation date, so each draw is a
-   * forward loan to maturity worth `−ΔD · (s − s₀) · risky annuity`,
-   * summed over the path's draws. Negative when the spread has widened
-   * since the valuation date (the option the borrower holds has been
-   * exercised against the lender); zero for deterministic schedules and
-   * for any constant spread process. Loan-equivalent draws at default
-   * belong to the default leg and are excluded.
-   */
-  draw_option_cost: _common.Money;
-  /**
-   * 3-factor path data (if from MC)
-   */
-  path_data?: ThreeFactorPathData | null;
-  /**
-   * Present value for this path
-   */
-  pv: _common.Money;
-  [k: string]: unknown;
-}
-/**
- * Path data from 3-factor Monte Carlo simulation.
- *
- * Contains the full trajectory of utilization, interest rates, and credit spreads
- * at each observation date (contractual accrual boundaries plus term-index
- * reset dates), enabling cashflow generation and survival probability
- * computation.
- */
-export interface ThreeFactorPathData {
-  /**
-   * Dated pathwise discount factors from valuation, ordered by cash or recovery date.
-   * Present for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.
-   */
-  bank_discounts?: [_common.DateWire, number][] | null;
-  /**
-   * Credit spread trajectory (for survival probability)
-   */
-  credit_spread_path: number[];
-  /**
-   * Observation dates aligned with the trajectories: the contractual
-   * accrual boundaries plus every term-index reset date inside the facility
-   * life, sorted ascending. The name predates the separation of accrual,
-   * reset and adjusted payment dates.
-   */
-  payment_dates: _common.DateWire[];
-  /**
-   * Rate trajectory for floating coupons. Deterministic-forward paths
-   * store raw curve-basis index rates; their baseline is annualized on each
-   * contractual coupon before spread, gearing and bounds are applied.
-   * Stochastic-rate paths store the ACT/365F model short rate, while explicit
-   * zero-volatility constant-rate paths store contractual rates.
-   */
-  short_rate_path: number[];
-  /**
-   * Time points corresponding to each value: years from the commitment date
-   * on the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`).
-   */
-  time_points: number[];
-  /**
-   * Utilization trajectory at each payment date [0, 1]
-   */
-  utilization_path: number[];
-  [k: string]: unknown;
 }
 /**
  * Equity-tranche return metrics: IRR, MOIC, NAV and cash-on-cash.
@@ -3572,6 +3509,10 @@ export interface MertonMcResult {
    */
   average_pik_fraction: number;
   /**
+   * Requested physical-path diagnostics. PVs are dirty amounts in bond currency.
+   */
+  capture?: _common.PricingCapture | null;
+  /**
    * Clean price as percentage of par: `dirty_price_pct` minus the accrued
    * interest at the valuation date.
    */
@@ -3601,6 +3542,10 @@ export interface MertonMcResult {
    * Number of independent estimators used (antithetic pairs count once).
    */
   num_paths: number;
+  /**
+   * Number of physical trajectories, including a reflected leg for each antithetic pair.
+   */
+  num_simulated_paths: number;
   /**
    * Physical-leg PV sample standard deviation (L−1) divided by initial face.
    */
@@ -4060,6 +4005,11 @@ export interface PoolReportFieldUnits {
  * Metric-pricing override patch, market history and step-trace flag of one price call.
  */
 export interface PriceExtras {
+  /**
+   * Diagnostic paths or lattice levels to retain in [`ValuationResult::capture`].
+   * Applies to the base valuation only, independently of `explain`.
+   */
+  capture?: _common.CaptureRequest | null;
   /**
    * Per-request configuration for metric settings and monetary conventions.
    */

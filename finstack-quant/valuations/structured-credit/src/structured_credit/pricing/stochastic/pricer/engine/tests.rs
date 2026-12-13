@@ -87,6 +87,72 @@ mod core_tests {
     }
 
     #[test]
+    fn capture_signed_draws_with_the_exact_discount_used_for_each_payment() {
+        use super::super::capture::SelectedScenario;
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_core::market_data::traits::Discounting;
+        use finstack_quant_models::capture::PathRequest;
+
+        let as_of = test_date();
+        let first = as_of.add_months(6).unwrap();
+        let second = as_of.add_months(27).unwrap();
+        let draw = Money::from((5_i64, Currency::USD));
+        let repayment = Money::from((100_i64, Currency::USD));
+        let zero = Money::zero(Currency::USD);
+        let cashflows = TrancheCashflows {
+            tranche_id: "A".to_string(),
+            cashflows: vec![(second, repayment)],
+            detailed_flows: vec![
+                CashFlowParams::new(first, None, draw.checked_neg(), CFKind::Notional, 0.0, None)
+                    .with_principal(draw, first)
+                    .build()
+                    .unwrap(),
+            ],
+            accrual_periods: Vec::new(),
+            interest_flows: Vec::new(),
+            principal_flows: vec![(second, repayment)],
+            pik_flows: Vec::new(),
+            deferred_flows: Vec::new(),
+            writedown_flows: Vec::new(),
+            final_balance: zero,
+            total_interest: zero,
+            total_principal: repayment,
+            total_pik: zero,
+            total_deferred: zero,
+            total_writedown: zero,
+        };
+
+        let request = PathRequest::all();
+        let mut scenario = SelectedScenario::new(&request, as_of, 0, false);
+        for (time, date) in [(0.0, as_of), (0.5, first), (2.25, second)] {
+            scenario.path.point(time, &[], None);
+            scenario.path.dates.push(Some(date));
+        }
+        let curve = test_discount_curve();
+        let metrics =
+            PathTrancheMetrics::from_cashflows(&cashflows, as_of, &curve, Some(&mut scenario))
+                .expect("path metrics");
+        let receipts = &scenario.path.cashflows;
+        assert_eq!(receipts.len(), 2);
+        assert_eq!(receipts[0].component, "payment::A");
+        assert_eq!(receipts[1].component, "draw::A");
+        assert_eq!(receipts[1].amount, draw.checked_neg());
+        assert_eq!(
+            receipts[0].discount_factor,
+            Some(curve.df_between_dates(as_of, second).unwrap())
+        );
+        assert_eq!(
+            receipts[1].discount_factor,
+            Some(curve.df_between_dates(as_of, first).unwrap())
+        );
+        let pv = receipts
+            .iter()
+            .map(|item| item.amount.amount() * item.discount_factor.unwrap())
+            .sum::<f64>();
+        assert_eq!(pv.to_bits(), metrics.pv.to_bits());
+    }
+
+    #[test]
     fn path_metrics_wal_matches_the_canonical_kernel() {
         let as_of = test_date();
         let first = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
@@ -114,9 +180,13 @@ mod core_tests {
             total_writedown: zero,
         };
 
-        let metrics =
-            PathTrancheMetrics::from_cashflows(&cashflows, as_of, test_discount_curve().as_ref())
-                .expect("path metrics");
+        let metrics = PathTrancheMetrics::from_cashflows(
+            &cashflows,
+            as_of,
+            test_discount_curve().as_ref(),
+            None,
+        )
+        .expect("path metrics");
         let expected = crate::structured_credit::calculate_tranche_wal(&cashflows, as_of)
             .expect("canonical WAL");
 
@@ -126,9 +196,13 @@ mod core_tests {
             final_balance: Money::from((50_i64, Currency::USD)),
             ..cashflows
         };
-        let no_future_principal =
-            PathTrancheMetrics::from_cashflows(&unpaid, second, test_discount_curve().as_ref())
-                .expect("other path metrics remain available");
+        let no_future_principal = PathTrancheMetrics::from_cashflows(
+            &unpaid,
+            second,
+            test_discount_curve().as_ref(),
+            None,
+        )
+        .expect("other path metrics remain available");
         assert_eq!(no_future_principal.wal, None);
     }
 
@@ -867,7 +941,7 @@ mod per_name_copula_tests {
                 let prepared = pricer.prepare_run(&deal, &market).unwrap();
                 let factors = vec![0.0; pricer.month_count(&deal)];
                 let shocks = pricer
-                    .path_shocks_from_factors(&deal, &factors, (0, false), &prepared)
+                    .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
                     .unwrap();
                 let price = |simulator, shocks| {
                     let engine = PerNameDefaultEngine::new(
@@ -878,7 +952,14 @@ mod per_name_copula_tests {
                         prepared.recovery_model,
                     );
                     pricer
-                        .price_path(&deal, &market, &prepared, shocks, Some(engine), (0, false))
+                        .price_path(
+                            &deal,
+                            &market,
+                            &prepared,
+                            shocks,
+                            Some(engine),
+                            (0, false, None),
+                        )
                         .unwrap()
                         .deal_pv
                 };
@@ -1099,12 +1180,12 @@ mod per_name_copula_tests {
             .expect("prepared run");
         assert!(
             pricer
-                .path_shocks_from_factors(&deal, &factors, (0, false), &prepared)
+                .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
                 .is_err()
         );
         factors.resize(pricer.month_count(&deal), 0.0);
         let shocks = pricer
-            .path_shocks_from_factors(&deal, &factors, (0, false), &prepared)
+            .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
             .expect("path shocks");
 
         assert!(!shocks.is_empty(), "must produce at least one period shock");
@@ -1306,7 +1387,7 @@ mod per_name_copula_tests {
         let factors = vec![1.5_f64; pricer.month_count(&deal)];
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
         let _ = pricer
-            .path_shocks_from_factors(&deal, &factors, (0, false), &prepared)
+            .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
             .expect("path shocks");
 
         // Exercise the month loop directly so the state is observable.

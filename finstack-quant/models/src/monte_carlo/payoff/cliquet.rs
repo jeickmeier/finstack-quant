@@ -78,6 +78,7 @@ pub struct CliquetCallParams {
 ///   `global_floor` makes the accumulated global return `G` negative.
 #[derive(Debug, Clone)]
 pub struct CliquetCallPayoff {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Reset dates (time in years, must be sorted)
     reset_dates: Vec<f64>,
     /// Local cap per period (e.g., 0.05 for 5% max per period)
@@ -107,6 +108,8 @@ pub struct CliquetCallPayoff {
 }
 
 impl CliquetCallPayoff {
+    observation_calendar!();
+
     /// Create a new cliquet call payoff.
     ///
     /// # Arguments
@@ -159,6 +162,7 @@ impl CliquetCallPayoff {
 
         let reset_spots = Vec::with_capacity(reset_dates.len());
         Ok(Self {
+            calendar: None,
             reset_dates,
             local_cap,
             local_floor,
@@ -198,6 +202,12 @@ impl CliquetCallPayoff {
         Ok(self.compute_return().max(0.0) * self.notional)
     }
 
+    fn period_return(&self, spot: f64, previous: f64) -> f64 {
+        (spot / previous - 1.0)
+            .max(self.local_floor)
+            .min(self.local_cap)
+    }
+
     /// Compute cliquet return from reset spots.
     ///
     /// Returns accumulated return subject to local and global caps/floors.
@@ -209,9 +219,7 @@ impl CliquetCallPayoff {
 
                 for &spot in &self.reset_spots {
                     // Period return: S_i / S_{i-1} - 1
-                    let raw_return = spot / prev_spot - 1.0;
-                    // Apply local floor and cap
-                    let period_return = raw_return.max(self.local_floor).min(self.local_cap);
+                    let period_return = self.period_return(spot, prev_spot);
                     total_return += period_return;
                     prev_spot = spot;
                 }
@@ -224,8 +232,7 @@ impl CliquetCallPayoff {
                 let mut prev_spot = self.initial_spot;
 
                 for &spot in &self.reset_spots {
-                    let raw_return = spot / prev_spot - 1.0;
-                    let period_return = raw_return.max(self.local_floor).min(self.local_cap);
+                    let period_return = self.period_return(spot, prev_spot);
                     total_growth *= 1.0 + period_return;
                     prev_spot = spot;
                 }
@@ -238,6 +245,38 @@ impl CliquetCallPayoff {
 }
 
 impl Payoff for CliquetCallPayoff {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "cliquet")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if let Some((&spot, earlier)) = self.reset_spots.split_last()
+            && self.reset_dates.get(earlier.len()) == Some(&state.time)
+        {
+            let prev = earlier.last().copied().unwrap_or(self.initial_spot);
+            super::record_event(path, state, "cliquet_reset", self.period_return(spot, prev))?;
+        }
+        Ok(())
+    }
+
     fn event_times(&self) -> &[f64] {
         &self.reset_dates
     }

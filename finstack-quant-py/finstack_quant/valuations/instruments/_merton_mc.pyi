@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.models.capture import PricingCapture
+
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
@@ -795,6 +797,22 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
+    def capture(self) -> PricingCapture | None:
+        """Inspect asset, debt and default-barrier trajectories.
+
+        Returns
+        -------
+        PricingCapture | None
+            Selected paths with dirty PVs in bond currency, or None when disabled.
+            The quoted clean and dirty prices on the result are percentages of par.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def clean_price_pct(self) -> float:
         """
         Clean price as a percentage of par.
@@ -961,6 +979,21 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
+    def num_simulated_paths(self) -> int:
+        """Read the number of physical trajectories priced.
+
+        Returns
+        -------
+        int
+            Full population before capture sampling, counting both legs of each antithetic pair.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
     def standard_error(self) -> float:
         """
         Standard error of the clean price (percentage of par).
@@ -990,7 +1023,7 @@ class MertonMcResult(_FactoryOnly):
             Columns ``clean_price_pct``, ``dirty_price_pct``, ``expected_loss``,
             ``path_pv_dispersion_fraction``, ``expected_shortfall_95``,
             ``average_pik_fraction``, ``effective_spread_bp``, ``num_paths``,
-            ``standard_error``, ``default_rate``, ``avg_default_time``,
+            ``num_simulated_paths``, ``standard_error``, ``default_rate``, ``avg_default_time``,
             ``avg_terminal_notional``, ``avg_recovery_rate`` and
             ``pik_exercise_rate``.
 
@@ -1011,7 +1044,7 @@ class MertonMcResult(_FactoryOnly):
             Columns ``clean_price_pct``, ``dirty_price_pct``, ``expected_loss``,
             ``path_pv_dispersion_fraction``, ``expected_shortfall_95``,
             ``average_pik_fraction``, ``effective_spread_bp``, ``num_paths``,
-            ``standard_error``, ``default_rate``, ``avg_default_time``,
+            ``num_simulated_paths``, ``standard_error``, ``default_rate``, ``avg_default_time``,
             ``avg_terminal_notional``, ``avg_recovery_rate`` and
             ``pik_exercise_rate``.
 

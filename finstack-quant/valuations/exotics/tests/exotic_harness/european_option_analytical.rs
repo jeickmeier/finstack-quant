@@ -76,12 +76,16 @@ fn short_rate_european_call_matches_analytical() {
         currency: Currency::USD,
     };
     let est = pricer
-        .price(|| ShortRateCallPayoff {
-            strike,
-            notional,
-            rate_at_expiry: None,
-        })
-        .expect("MC pricing should succeed");
+        .price(
+            || ShortRateCallPayoff {
+                strike,
+                notional,
+                rate_at_expiry: None,
+            },
+            None,
+        )
+        .expect("MC pricing should succeed")
+        .estimate;
 
     let tol = 5.0 * est.stderr.expect("standard error");
     assert!(

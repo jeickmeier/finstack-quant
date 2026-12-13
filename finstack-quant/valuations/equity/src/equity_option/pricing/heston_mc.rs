@@ -52,7 +52,7 @@ impl EquityOptionHestonMcPricer {
         match stochastic_vol_inputs(inst, market, as_of, model, "Heston Monte Carlo")? {
             ModelInputs::Settled(pv) => Ok((pv, 0.0)),
             ModelInputs::Live(inputs) => self
-                .simulate(inst, market, inputs)
+                .simulate(inst, market, as_of, inputs)
                 .map_err(|e| model_error(inst, model, e)),
         }
     }
@@ -62,6 +62,7 @@ impl EquityOptionHestonMcPricer {
         &self,
         inst: &EquityOption,
         market: &MarketContext,
+        as_of: Date,
         inputs: EquityOptionInputs,
     ) -> finstack_quant_core::Result<(Money, f64)> {
         let (spot, r, q, t) = (inputs.spot, inputs.r, inputs.q, inputs.t_vol);
@@ -72,6 +73,7 @@ impl EquityOptionHestonMcPricer {
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
+                settlement_date: inst.expiry,
                 model_config: &inst.instrument_pricing_overrides.model_config,
                 default_num_paths: self.num_paths,
                 spot,
@@ -88,6 +90,10 @@ impl EquityOptionHestonMcPricer {
                     inst.strike,
                     inst.quantity,
                     grid.num_steps(),
+                ).with_observation_dates(
+                    finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                        grid, as_of, inst.expiry, [],
+                    ),
                 ))
             },
         )

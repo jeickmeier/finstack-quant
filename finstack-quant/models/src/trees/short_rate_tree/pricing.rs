@@ -1,6 +1,7 @@
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::{Error, Result};
 
+use crate::capture::{TreeNode, TreeRecorder};
 use crate::trees::tree_framework::{
     LevelResolveScratch, NodeClaim, NodeState, TreeValuator, checked_node,
     resolve_level_with_scratch, tree_oas_rate,
@@ -49,15 +50,50 @@ impl NodeDiscount {
 }
 
 impl ShortRateTree {
+    fn recorder(&self) -> Option<TreeRecorder> {
+        let model = match self.config.model {
+            ShortRateModel::HoLee => "ho_lee",
+            ShortRateModel::BlackDermanToy => "black_derman_toy",
+            ShortRateModel::BlackKarasinski => "black_karasinski",
+        };
+        TreeRecorder::new(model, self.config.steps, |s| self.rates[s].len())
+    }
+
+    fn capture_level(
+        &self,
+        rec: &mut TreeRecorder,
+        step: usize,
+        claims: &[NodeClaim],
+        values: &[f64],
+        discounts: &[f64],
+    ) {
+        for (index, (&claim, &value)) in claims.iter().zip(values).enumerate() {
+            let mut node = TreeNode {
+                step,
+                index,
+                time: self.time_steps[step],
+                short_rate: Some(self.rates[step][index]),
+                discount_factor: Some(discounts[index]),
+                value: Some(value),
+                ..TreeNode::default()
+            };
+            node.set_claim(claim);
+            rec.node(node);
+        }
+    }
+
     fn terminal_values<V: TreeValuator>(
         &self,
         discount: NodeDiscount,
         valuator: &V,
+        capture: Option<&mut TreeRecorder>,
     ) -> Result<Vec<f64>> {
         let step = self.config.steps;
+        let mut retained = capture.filter(|rec| rec.includes(step));
         self.rates[step]
             .iter()
-            .map(|&rate| {
+            .enumerate()
+            .map(|(index, &rate)| {
                 let state = NodeState {
                     step,
                     oas_bp: if discount.basis == Compounding::Continuous || discount.oas == 0.0 {
@@ -73,7 +109,21 @@ impl ShortRateTree {
                     interest_rate: Some(rate),
                     ..NodeState::default()
                 };
-                checked_node(valuator.value_at_maturity(&state)?)
+                let claim = valuator.claim_at_maturity(&state)?;
+                let value = checked_node(claim.value())?;
+                if let Some(rec) = retained.as_mut() {
+                    let mut node = TreeNode {
+                        step,
+                        index,
+                        time: self.time_steps[step],
+                        short_rate: Some(rate),
+                        value: Some(value),
+                        ..TreeNode::default()
+                    };
+                    node.set_terminal_claim(claim);
+                    rec.node(node);
+                }
+                Ok(value)
             })
             .collect()
     }
@@ -88,7 +138,9 @@ impl ShortRateTree {
         let steps = self.config.steps;
         let j_max = lattice.j_max;
         let dt = discount.dt;
-        let mut values = self.terminal_values(discount, valuator)?;
+        let mut capture = self.recorder();
+        let mut values = self.terminal_values(discount, valuator, capture.as_mut())?;
+        let mut discounts = Vec::new();
         let max_width = 2 * steps.min(j_max) + 1;
         let mut scratch: Vec<f64> = Vec::with_capacity(max_width);
         let mut claims: Vec<NodeClaim> = Vec::with_capacity(max_width);
@@ -108,6 +160,8 @@ impl ShortRateTree {
             };
             let step_rates = &self.rates[step];
 
+            let retain = capture.as_ref().is_some_and(|rec| rec.includes(step));
+            discounts.clear();
             claims.clear();
             for (j, &r) in step_rates.iter().enumerate().take(num_nodes) {
                 let j_signed = j as i32 - curr_j_max as i32;
@@ -142,6 +196,9 @@ impl ShortRateTree {
                     (Compounding::Continuous.df_from_rate(shift, dt)?, bp)
                 };
                 let continuation = checked_node(expected_value * df * spread_df)?;
+                if retain {
+                    discounts.push(df * spread_df);
+                }
                 let state = NodeState {
                     step,
                     oas_bp: node_oas_bp,
@@ -153,12 +210,28 @@ impl ShortRateTree {
             }
             scratch.resize(num_nodes, 0.0);
             resolve_level_with_scratch(&claims, &mut scratch[..num_nodes], &mut resolve_scratch)?;
+            if let Some(rec) = capture.as_mut().filter(|_| retain) {
+                self.capture_level(rec, step, &claims, &scratch, &discounts);
+                for parent in 0..num_nodes {
+                    let j = parent as i32 - curr_j_max as i32;
+                    for (offset, p) in transition_offsets(j, boundary_j_max, lattice.probs_at(j)) {
+                        if let Some(child) = transition_index(j, offset, next_j_max) {
+                            rec.edge(step, parent, child, p);
+                        }
+                    }
+                }
+            }
             std::mem::swap(&mut values, &mut scratch);
         }
 
-        values.first().copied().ok_or_else(|| {
+        let root = values.first().copied().ok_or_else(|| {
             Error::Internal("Black-Karasinski backward induction produced no root value".into())
-        })
+        })?;
+        if let Some(mut rec) = capture {
+            rec.set_root(root);
+            rec.publish();
+        }
+        Ok(root)
     }
 
     /// Direct backward induction over the Ho-Lee or Black-Derman-Toy binomial
@@ -167,15 +240,22 @@ impl ShortRateTree {
         let steps = self.config.steps;
 
         let dt = discount.dt;
-        let mut values = self.terminal_values(discount, valuator)?;
+        let mut capture = self.recorder();
+        let mut values = self.terminal_values(discount, valuator, capture.as_mut())?;
+        let mut discounts = Vec::new();
         let mut claims = Vec::with_capacity(steps + 1);
         let mut resolve_scratch = LevelResolveScratch::default();
 
         for step in (0..steps).rev() {
             let step_rates = &self.rates[step];
+            let retain = capture.as_ref().is_some_and(|rec| rec.includes(step));
+            discounts.clear();
             claims.clear();
             for (i, &r) in step_rates.iter().enumerate() {
                 let (df, node_oas_bp) = discount.discount(r)?;
+                if retain {
+                    discounts.push(df);
+                }
                 let continuation = checked_node(df * (0.5 * values[i + 1] + 0.5 * values[i]))?;
                 let state = NodeState {
                     step,
@@ -188,8 +268,19 @@ impl ShortRateTree {
             }
             values.pop();
             resolve_level_with_scratch(&claims, &mut values, &mut resolve_scratch)?;
+            if let Some(rec) = capture.as_mut().filter(|_| retain) {
+                self.capture_level(rec, step, &claims, &values, &discounts);
+                for parent in 0..=step {
+                    rec.edge(step, parent, parent, 0.5);
+                    rec.edge(step, parent, parent + 1, 0.5);
+                }
+            }
         }
 
+        if let Some(mut rec) = capture {
+            rec.set_root(values[0]);
+            rec.publish();
+        }
         Ok(values[0])
     }
 }

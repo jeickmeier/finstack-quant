@@ -18,6 +18,8 @@ notes.
 
 ## Concepts
 
+- [Pricing paths and lattice windows](PRICING_CAPTURE.md) covers chart data
+  from a base valuation, including bounded exports and per-path cashflows.
 - [`REFERENCES.md`](REFERENCES.md): canonical sources for formulas, conventions,
   and market practice.
 - [Financial methodologies](decisions/financial/README.md): calculation-to-method

@@ -20,7 +20,7 @@ Examples
 ...     option_type="call",
 ... )
 >>> grid = {"type": "times", "times": [0.0, 1.0]}
->>> EuropeanPricer(1000, 42).price_gbm(market, grid).num_paths
+>>> EuropeanPricer(1000, 42).price_gbm(market, grid).estimate.num_paths
 1000
 """
 
@@ -31,6 +31,7 @@ from finstack_quant.models.monte_carlo._results import (
     LsmcResult as LsmcResult,
     LrmGreeks as LrmGreeks,
     MoneyEstimate as MoneyEstimate,
+    MonteCarloResult as MonteCarloResult,
     PathSummary as PathSummary,
 )
 from finstack_quant.models.monte_carlo._engine import (
@@ -57,6 +58,7 @@ __all__ = [
     "LsmcPricer",
     "LsmcResult",
     "MoneyEstimate",
+    "MonteCarloResult",
     "PathDependentPricer",
     "PathSummary",
     "finite_diff_delta",

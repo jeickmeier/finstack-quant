@@ -150,6 +150,7 @@ impl ContinuousExtremum {
 /// ```
 #[derive(Debug, Clone)]
 pub struct Lookback {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Direction (call or put)
     pub option_type: OptionType,
     /// Strike price
@@ -169,6 +170,8 @@ pub struct Lookback {
 }
 
 impl Lookback {
+    observation_calendar!();
+
     /// Create a new fixed-strike lookback option.
     ///
     /// The `extreme_spot` is initialized to:
@@ -181,6 +184,7 @@ impl Lookback {
         };
 
         Self {
+            calendar: None,
             option_type,
             strike,
             notional,
@@ -215,6 +219,7 @@ impl Lookback {
         initial_extremum: f64,
     ) -> Self {
         Self {
+            calendar: None,
             option_type,
             strike,
             notional,
@@ -267,6 +272,44 @@ impl Lookback {
 }
 
 impl Payoff for Lookback {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "lookback")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if state.step <= self.maturity_step && self.monitoring.observes(state.step) {
+            let maximum = self.option_type == OptionType::Call;
+            let kind = if maximum {
+                "running_max"
+            } else {
+                "running_min"
+            };
+            let extreme = self.bridge.as_ref().map_or(self.extreme_spot, |bridge| {
+                bridge.resolved_extreme(self.extreme_spot, maximum)
+            });
+            super::record_event(path, state, kind, extreme)?;
+        }
+        Ok(())
+    }
+
     fn validate_events(
         &self,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
@@ -359,6 +402,7 @@ impl Payoff for Lookback {
 /// to seed the historical minimum (call) or maximum (put).
 #[derive(Debug, Clone)]
 pub struct FloatingStrikeLookback {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Direction (call or put)
     pub option_type: OptionType,
     /// Notional amount
@@ -377,6 +421,8 @@ pub struct FloatingStrikeLookback {
 }
 
 impl FloatingStrikeLookback {
+    observation_calendar!();
+
     /// Create a new floating-strike lookback option.
     ///
     /// The `extreme_spot` is initialized to:
@@ -410,6 +456,7 @@ impl FloatingStrikeLookback {
         initial_extremum: f64,
     ) -> Self {
         Self {
+            calendar: None,
             option_type,
             notional,
             maturity_step,
@@ -462,6 +509,44 @@ impl FloatingStrikeLookback {
 }
 
 impl Payoff for FloatingStrikeLookback {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "lookback")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if state.step <= self.maturity_step && self.monitoring.observes(state.step) {
+            let maximum = self.option_type == OptionType::Put;
+            let kind = if maximum {
+                "running_max"
+            } else {
+                "running_min"
+            };
+            let extreme = self.bridge.as_ref().map_or(self.extreme_spot, |bridge| {
+                bridge.resolved_extreme(self.extreme_spot, maximum)
+            });
+            super::record_event(path, state, kind, extreme)?;
+        }
+        Ok(())
+    }
+
     fn validate_events(
         &self,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
@@ -1147,20 +1232,20 @@ mod tests {
                 for (result, reference) in
                     [(&fixed, fixed_reference), (&floating, floating_reference)]
                 {
-                    let half_width = 2.5758293035489004 * result.stderr.unwrap();
+                    let half_width = 2.5758293035489004 * result.estimate.stderr.unwrap();
                     assert!(
                         half_width < budget,
                         "steps={steps}, seed={seed}, 99% half-width={half_width}"
                     );
                     assert!(
-                        (result.mean.amount() - reference).abs() < budget,
+                        (result.estimate.mean.amount() - reference).abs() < budget,
                         "steps={steps}, seed={seed}, value={}, reference={reference}, stderr={}",
-                        result.mean.amount(),
-                        result.stderr.unwrap()
+                        result.estimate.mean.amount(),
+                        result.estimate.stderr.unwrap()
                     );
                 }
-                fixed_values.push(fixed.mean.amount());
-                floating_values.push(floating.mean.amount());
+                fixed_values.push(fixed.estimate.mean.amount());
+                floating_values.push(floating.estimate.mean.amount());
             }
         }
         for values in [fixed_values, floating_values] {

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 from typing import Any
-from finstack_quant._wire.models import AsianMcSettings, LsmcSettings, SobolProfile, TimeGridSpec
+from finstack_quant._wire.models import AsianMcSettings, LsmcSettings, PathRequest, SobolProfile, TimeGridSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.models._closed_form import OptionMarketParams
-from finstack_quant.models.monte_carlo._results import LrmGreeks, LsmcResult, MoneyEstimate
+from finstack_quant.models.monte_carlo._results import LrmGreeks, LsmcResult, MonteCarloResult
 
 class EuropeanPricer:
     """
@@ -25,7 +25,7 @@ class EuropeanPricer:
     ...         "option_type": "call",
     ...     },
     ...     {"type": "times", "times": [0.0, 1.0]},
-    ... ).num_paths
+    ... ).estimate.num_paths
     1000
     """
 
@@ -131,7 +131,8 @@ class EuropeanPricer:
         market: OptionMarketParams | dict[str, Any],
         time_grid: TimeGridSpec,
         currency: Currency | str | None = None,
-    ) -> MoneyEstimate:
+        capture: PathRequest | None = None,
+    ) -> MonteCarloResult:
         """
         Price a European option under exact GBM on an explicit grid.
 
@@ -149,11 +150,15 @@ class EuropeanPricer:
             for an exact terminal GBM draw.
         currency : Currency or str, optional
             Currency or ISO currency code for the price. Defaults to USD.
+        capture : PathRequest, optional
+            Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
+            an exact positive ``count`` and a decimal-string ``seed`` for selection.
+            Omit to keep capture disabled. See ``finstack_quant.models.capture``.
 
         Returns
         -------
-        MoneyEstimate
-            Discounted price, standard error, 95% confidence interval and path counts.
+        MonteCarloResult
+            Full-run estimate and optional capture. The estimate includes price, standard error, 95% confidence interval and path counts.
 
         Raises
         ------
@@ -183,7 +188,7 @@ class EuropeanPricer:
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
         >>> result = EuropeanPricer(2000, 7).price_gbm(market, grid)
-        >>> result.num_paths
+        >>> result.estimate.num_paths
         2000
         """
         ...
@@ -211,7 +216,7 @@ class PathDependentPricer:
     ...         "fixings": [{"step": 1, "multiplier": 1.0}, {"step": 2, "multiplier": 1.0}],
     ...         "history": [],
     ...     },
-    ... ).num_paths
+    ... ).estimate.num_paths
     600
     """
 
@@ -280,7 +285,8 @@ class PathDependentPricer:
         market: OptionMarketParams | dict[str, Any],
         settings: AsianMcSettings,
         currency: Currency | str | None = None,
-    ) -> MoneyEstimate:
+        capture: PathRequest | None = None,
+    ) -> MonteCarloResult:
         """
         Price an arithmetic or geometric Asian option under GBM.
 
@@ -304,11 +310,15 @@ class PathDependentPricer:
             the full average is already observed.
         currency : Currency or str, optional
             Currency or ISO currency code for the price. Defaults to USD.
+        capture : PathRequest, optional
+            Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
+            an exact positive ``count`` and a decimal-string ``seed`` for selection.
+            Omit to keep capture disabled. See ``finstack_quant.models.capture``.
 
         Returns
         -------
-        MoneyEstimate
-            Discounted price, sampling design and path counts. With Sobol,
+        MonteCarloResult
+            Full-run estimate, sampling design, path counts and optional capture. With Sobol,
             only the descriptive sample standard deviation of replicate means
             is available in ``sampling``. Standard error and confidence bounds
             are None.
@@ -346,7 +356,7 @@ class PathDependentPricer:
         ...     "history": [],
         ... }
         >>> result = PathDependentPricer(2000, 7).price_asian(market, settings)
-        >>> result.num_paths
+        >>> result.estimate.num_paths
         2000
         """
         ...
@@ -677,7 +687,9 @@ class LsmcPricer:
         """
         ...
 
-    def price_american(self, market: OptionMarketParams | dict[str, Any]) -> LsmcResult:
+    def price_american(
+        self, market: OptionMarketParams | dict[str, Any], capture: PathRequest | None = None
+    ) -> LsmcResult:
         """Price on the streams immediately after the training groups.
 
         Parameters
@@ -686,6 +698,10 @@ class LsmcPricer:
             Positive spot and strike in the configured currency, annual
             continuous rate and yield in decimals, nonnegative annual decimal
             volatility, expiry in years matching the grid and call or put direction.
+        capture : PathRequest, optional
+            Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
+            an exact positive ``count`` and a decimal-string ``seed`` for selection.
+            Omit to keep capture disabled. See ``finstack_quant.models.capture``.
 
         Returns
         -------
@@ -701,7 +717,9 @@ class LsmcPricer:
         """
         ...
 
-    def price_american_unbiased(self, market: OptionMarketParams | dict[str, Any], pricing_start: int) -> LsmcResult:
+    def price_american_unbiased(
+        self, market: OptionMarketParams | dict[str, Any], pricing_start: int, capture: PathRequest | None = None
+    ) -> LsmcResult:
         """Price the fitted policy on an explicit range of held-out streams.
 
         Parameters
@@ -713,6 +731,10 @@ class LsmcPricer:
         pricing_start : int
             First pricing stream ID under the configured seed. The range
             must exclude all training streams and fit in unsigned 64-bit IDs.
+        capture : PathRequest, optional
+            Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
+            an exact positive ``count`` and a decimal-string ``seed`` for selection.
+            Omit to keep capture disabled. See ``finstack_quant.models.capture``.
 
         Returns
         -------

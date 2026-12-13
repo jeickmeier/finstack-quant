@@ -16,6 +16,8 @@ use finstack_quant_valuations_core::results::structured_credit::{
 const ES_CONFIDENCE: f64 = 0.95;
 
 pub(super) struct PathScenarioOutput {
+    /// Present only for selected physical IDs, merged on the pricing thread.
+    pub(super) captured: Option<Box<finstack_quant_models::capture::CapturedPath>>,
     pub(super) deal_pv: f64,
     pub(super) deal_loss: f64,
     pub(super) tranches: Vec<(usize, PathTrancheMetrics)>,
@@ -43,15 +45,19 @@ impl PathTrancheMetrics {
         cashflows: &crate::structured_credit::TrancheCashflows,
         as_of: Date,
         discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+        mut selected: Option<&mut super::capture::SelectedScenario<'_>>,
     ) -> Result<Self> {
         let mut pv = 0.0;
         let mut positive_pv = 0.0;
         let mut weighted_duration = 0.0;
-        for (date, amount) in &cashflows.cashflows {
+        for (index, (date, amount)) in cashflows.cashflows.iter().enumerate() {
             if *date <= as_of {
                 continue;
             }
             let df = discount_curve.df_between_dates(as_of, *date)?;
+            if let Some(scenario) = &mut selected {
+                scenario.record_payment(&cashflows.tranche_id, Some(index), *date, *amount, df);
+            }
             let flow_pv = amount.amount() * df;
             pv += flow_pv;
             if flow_pv > 0.0 {
@@ -67,6 +73,15 @@ impl PathTrancheMetrics {
                 && flow.get_date() > as_of
             {
                 let df = discount_curve.df_between_dates(as_of, flow.get_date())?;
+                if let Some(scenario) = &mut selected {
+                    scenario.record_payment(
+                        &cashflows.tranche_id,
+                        None,
+                        flow.get_date(),
+                        flow.get_amount(),
+                        df,
+                    );
+                }
                 pv += flow.get_amount().amount() * df;
             }
         }
@@ -208,9 +223,9 @@ pub(super) struct ScenarioCollector {
     unfunded_paths: usize,
     /// Collateral draws funded per path.
     draw_stats: OnlineStats,
-    /// Per-path draw option cost, retained only for pools with stochastic
-    /// revolvers.
-    option_cost_paths: Option<Vec<f64>>,
+    /// Sum actual minus fair-interest PV in physical path order. The path
+    /// data itself belongs exclusively to the optional capture recorder.
+    option_cost_sum: Option<f64>,
 }
 
 impl ScenarioCollector {
@@ -240,7 +255,7 @@ impl ScenarioCollector {
                 .collect(),
             unfunded_paths: 0,
             draw_stats: OnlineStats::new(),
-            option_cost_paths: track_option_cost.then(|| Vec::with_capacity(num_paths)),
+            option_cost_sum: track_option_cost.then_some(-0.0),
         })
     }
 
@@ -267,8 +282,8 @@ impl ScenarioCollector {
             self.unfunded_paths += 1;
         }
         self.draw_stats.update(output.collateral_draws)?;
-        if let Some(paths) = self.option_cost_paths.as_mut() {
-            paths.push(output.draw_option_cost);
+        if let Some(sum) = self.option_cost_sum.as_mut() {
+            *sum += output.draw_option_cost;
         }
         Ok(())
     }
@@ -341,14 +356,8 @@ impl ScenarioCollector {
             self.unfunded_paths as f64 / self.num_paths.max(1) as f64;
         result.expected_collateral_draws =
             Money::new(self.draw_stats.get_mean()?.unwrap_or(0.0), self.currency)?;
-        if let Some(paths) = self.option_cost_paths.take() {
-            let mean = if paths.is_empty() {
-                0.0
-            } else {
-                paths.iter().sum::<f64>() / paths.len() as f64
-            };
-            result.draw_option_cost = Money::new(mean, self.currency)?;
-            result.draw_option_cost_paths = paths;
+        if let Some(sum) = self.option_cost_sum {
+            result.draw_option_cost = Money::new(sum / self.num_paths as f64, self.currency)?;
         }
         result.tranche_results = self
             .tranche_stats

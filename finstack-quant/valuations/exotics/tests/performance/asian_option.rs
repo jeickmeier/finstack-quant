@@ -9,9 +9,9 @@ use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::closed_form::asian_option_price;
 use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
-use finstack_quant_models::monte_carlo::engine::PathCaptureConfig;
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
@@ -314,15 +314,14 @@ struct Diagnostic {
 fn require_capture(result: &MonteCarloResult, n: usize, steps: usize) {
     assert_eq!(result.estimate.num_paths, n);
     assert_eq!(result.estimate.num_simulated_paths, n);
-    let paths = result.paths.as_ref().expect("full capture");
+    let paths = result
+        .capture
+        .as_ref()
+        .and_then(|c| c.paths.as_ref())
+        .expect("full capture");
     assert_eq!(paths.num_paths_total, n);
     assert_eq!(paths.paths.len(), n);
-    assert!(
-        paths
-            .paths
-            .iter()
-            .all(|path| path.points.len() == steps + 1)
-    );
+    assert!(paths.paths.iter().all(|path| path.times.len() == steps + 1));
 }
 
 fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bool) -> Diagnostic {
@@ -381,10 +380,10 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .expect("fixing multipliers")
     };
     let mut capture_config = config.clone();
-    capture_config.path_capture = PathCaptureConfig::all();
+    capture_config.capture = Some(PathRequest::all());
     let pricer = PathDependentPricer::new(capture_config);
     let arithmetic = pricer
-        .price_with_paths_and_grid(
+        .price(
             &process,
             100.0,
             fixing_grid.time_grid.clone(),
@@ -394,7 +393,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         )
         .expect("arithmetic capture");
     let geometric = pricer
-        .price_with_paths_and_grid(
+        .price(
             &process,
             100.0,
             fixing_grid.time_grid.clone(),
@@ -419,32 +418,40 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     let mut path_state_bits = Vec::new();
     let mut payoff_bits = Vec::new();
     for (index, (a, g)) in arithmetic
-        .paths
+        .capture
         .as_ref()
+        .and_then(|c| c.paths.as_ref())
         .expect("arithmetic paths")
         .paths
         .iter()
-        .zip(&geometric.paths.as_ref().expect("geometric paths").paths)
+        .zip(
+            &geometric
+                .capture
+                .as_ref()
+                .and_then(|c| c.paths.as_ref())
+                .expect("geometric paths")
+                .paths,
+        )
         .enumerate()
     {
         assert_eq!(a.path_id, index);
         assert_eq!(g.path_id, index);
-        for (a_point, g_point) in a.points.iter().zip(&g.points) {
-            assert_eq!(a_point.step, g_point.step);
-            assert_eq!(a_point.time.to_bits(), g_point.time.to_bits());
-            assert_eq!(a_point.state.len(), g_point.state.len());
-            for (a_state, g_state) in a_point.state.iter().zip(&g_point.state) {
-                assert_eq!(a_state.to_bits(), g_state.to_bits());
-                if retain_path_bits {
-                    path_state_bits.push(a_state.to_bits());
-                }
+        assert_eq!(a.times.len(), g.times.len());
+        for (at, gt) in a.times.iter().zip(&g.times) {
+            assert_eq!(at.to_bits(), gt.to_bits());
+        }
+        assert_eq!(a.states.len(), g.states.len());
+        for (a_state, g_state) in a.states.iter().zip(&g.states) {
+            assert_eq!(a_state.to_bits(), g_state.to_bits());
+            if retain_path_bits {
+                path_state_bits.push(a_state.to_bits());
             }
         }
-        assert!(a.final_value.is_finite() && g.final_value.is_finite());
-        xs.push(a.final_value);
-        ys.push(g.final_value);
+        assert!(a.pv.is_finite() && g.pv.is_finite());
+        xs.push(a.pv);
+        ys.push(g.pv);
         if retain_path_bits {
-            payoff_bits.push([a.final_value.to_bits(), g.final_value.to_bits()]);
+            payoff_bits.push([a.pv.to_bits(), g.pv.to_bits()]);
         }
     }
     // Release the full captures before the separate production invocation.
@@ -453,7 +460,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     // Exercise the actual production collector separately from the two
     // captured scalar passes. This also ensures that moments are not merely
     // compared between two test-only versions of the same old algorithm.
-    let candidate = PathDependentPricer::new(config.clone())
+    let (candidate, _) = PathDependentPricer::new(config.clone())
         .price_asian_pair(
             &process,
             100.0,

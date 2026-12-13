@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub(super) struct CashEvent {
+    pub(super) kind: finstack_quant_core::cashflow::CFKind,
     pub(super) amount_at_step: f64,
     pub(super) event_minus_step: f64,
 }
@@ -271,6 +272,8 @@ impl MakeWholeBasis {
 pub(super) struct ReplayBuffers {
     pub(super) step_cash: Vec<f64>,
     pub(super) outstanding_after_events: Vec<f64>,
+    /// Individual floating settlements from this replay, in emission order.
+    pub(super) floating_cash: Option<Vec<f64>>,
 }
 
 #[derive(Clone)]
@@ -346,6 +349,7 @@ pub(super) struct BlockPathRecord {
 
 #[derive(Clone)]
 pub(super) struct ReplayCursor {
+    pub(super) floating_cash: Option<Vec<f64>>,
     pub(super) outstanding: f64,
     pub(super) cumulative_distribution_cash: f64,
     pub(super) cumulative_distribution_target_pv: f64,

@@ -45,6 +45,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LsmcPricer",
             "LsmcResult",
             "MoneyEstimate",
+            "MonteCarloResult",
             "PathDependentPricer",
             "PathSummary",
             "finite_diff_delta",

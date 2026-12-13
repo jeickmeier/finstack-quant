@@ -28,6 +28,80 @@ fn flow(date: Date, amount: f64, kind: CFKind) -> CashFlow {
 }
 
 #[test]
+fn retained_bytes_includes_reserved_rows_and_nested_fixing_storage() {
+    let date = Date::from_calendar_date(2026, Month::August, 1).unwrap();
+    let mut schedule = CashFlowSchedule::from_flows(
+        vec![flow(date, 5.0, CFKind::Fixed)],
+        Notional::par(100.0, Currency::USD).unwrap(),
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )
+    .unwrap();
+    schedule.flows.reserve_exact(127);
+    let mut series_id = String::with_capacity(512);
+    series_id.push_str("FIXING:USD-SOFR");
+    schedule
+        .meta
+        .projected_fixings
+        .push(crate::fixings::ProjectedFixing {
+            series_id,
+            date,
+            value: Some(0.03),
+        });
+    let fixings = &schedule.meta.projected_fixings;
+    let bytes = size_of::<CashFlowSchedule>()
+        + schedule.flows.capacity() * size_of::<CashFlow>()
+        + fixings.capacity() * size_of::<crate::fixings::ProjectedFixing>()
+        + fixings[0].series_id.capacity();
+    assert_eq!(schedule.retained_bytes(), bytes);
+    assert!(schedule.retained_bytes() > schedule.clone().retained_bytes());
+}
+
+#[test]
+fn retained_bytes_counts_shared_parent_and_nominal_date_capacity() {
+    use finstack_quant_core::dates::{DayCountContextState, Tenor};
+    let day = |month| Date::from_calendar_date(2026, month, 15).unwrap();
+    let (start, middle, end) = (day(Month::January), day(Month::April), day(Month::July));
+    let mut dates = Vec::with_capacity(128);
+    dates.extend([start, middle, end]);
+    let capacity = dates.capacity();
+    let context = |period| {
+        DayCountContextState::new(
+            Some("usny".to_owned()),
+            Some(Tenor::quarterly()),
+            None,
+            period,
+            None,
+        )
+        .unwrap()
+    };
+    let parent = CashFlowAccrual::from_nominal_dates(
+        start,
+        end,
+        DayCount::ActActIsma,
+        None,
+        context(None),
+        dates,
+    )
+    .unwrap();
+    let component = CashFlowAccrual::new(
+        start,
+        middle,
+        DayCount::ActActIsma,
+        None,
+        context(Some((start, middle))),
+    )
+    .unwrap()
+    .with_coupon_period(&parent)
+    .unwrap();
+    let expected = 2 * (size_of::<CashFlowAccrual>() + "usny".len())
+        + 4 * size_of::<usize>()
+        + size_of::<Vec<Date>>()
+        + capacity * size_of::<Date>();
+    assert_eq!(component.retained_bytes(), expected);
+}
+
+#[test]
 fn outstanding_on_reads_last_event_on_or_before_date_without_clamping() {
     let day = |d: u8| Date::from_calendar_date(2025, Month::January, d).expect("valid date");
     let usd = |amount: f64| Money::new(amount, Currency::USD).expect("valid money");

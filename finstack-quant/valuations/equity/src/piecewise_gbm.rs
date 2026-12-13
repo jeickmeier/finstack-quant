@@ -111,6 +111,8 @@ pub(crate) struct PiecewiseGbmMc<'a> {
     pub(crate) currency: Currency,
     /// Discount factor applied once to the path payoff (expiry-value units).
     pub(crate) discount_factor: f64,
+    /// Contractual final settlement date for terminal cashflows.
+    pub(crate) settlement_date: Date,
 }
 
 impl PiecewiseGbmMc<'_> {
@@ -130,18 +132,21 @@ impl PiecewiseGbmMc<'_> {
                 "Piecewise GBM requires Philox sampling".into(),
             ));
         }
-        let engine_config = self.config.engine_config(self.time_grid);
-        let engine = McEngine::new(engine_config);
+        let mut engine_config = self.config.engine_config(self.time_grid);
+        engine_config.settlement_date = Some(self.settlement_date);
+        let engine = McEngine::new(engine_config.with_process(self.process));
         let rng = PhiloxRng::new(self.config.seed);
-        let estimate = engine.price(McPricingInputs {
-            rng: &rng,
-            process: self.process,
-            disc: &PiecewiseExactGbm::new(),
-            initial_state: &[self.initial_spot],
-            payoff,
-            currency: self.currency,
-            discount_factor: self.discount_factor,
-        })?;
+        let estimate = engine
+            .price(McPricingInputs {
+                rng: &rng,
+                process: self.process,
+                disc: &PiecewiseExactGbm::new(),
+                initial_state: &[self.initial_spot],
+                payoff,
+                currency: self.currency,
+                discount_factor: self.discount_factor,
+            })?
+            .estimate;
         finstack_quant_valuations_core::instruments::pricing::monte_carlo::check_mc_precision(
             &estimate,
             self.overrides.model_config.mc_target_ci_half_width,

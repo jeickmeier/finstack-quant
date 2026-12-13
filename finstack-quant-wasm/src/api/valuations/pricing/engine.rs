@@ -138,6 +138,7 @@ pub fn validate_instrument_json(
 /// curve, survival probability, present value) summing to the price, capped at
 /// 1000 entries; other models get one `computation_step` entry stating that no
 /// per-flow decomposition exists.
+/// `capture` - optional request retaining sampled pricing paths or a bounded tree window.
 /// @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
 /// `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
 /// model, requested date, declared market dependencies, scenario adjustment and,
@@ -175,7 +176,7 @@ pub fn price_instrument(
 /// @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
 /// @param asOf - ISO-8601 valuation date used to resolve market inputs and option state.
 /// @param model - Registered model key; omit or pass "default" to use the instrument's default.
-/// @param extras - Optional pricing overrides and configuration in the same units as priceInstrument.
+/// @param extras - Optional pricing overrides and configuration in the same units as priceInstrument. Scalar Greek requests reject capture.
 /// @returns Applicable Greek values in native metric units and in STANDARD_OPTION_GREEKS order.
 /// @throws TypeError - An input has an incompatible JavaScript type.
 /// @throws Error - An input or model is invalid, required market data is missing, pricing fails, or a Greek is non-finite.
@@ -202,7 +203,7 @@ pub fn standard_option_greeks(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
+        unchecked_optional_param_type = "Omit<generated.valuations.PriceExtras, 'capture'> | string | null"
     )]
     extras: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {

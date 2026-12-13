@@ -1,5 +1,6 @@
 //! Per-path waterfall execution, per-name copula setup, and instrument-path streams.
 
+use super::capture::SelectedScenario;
 use super::collector::{PathScenarioOutput, PathTrancheMetrics};
 use super::{PreparedRun, StochasticPricer};
 use crate::structured_credit::pricing::simulation_engine::{
@@ -133,8 +134,9 @@ impl StochasticPricer {
         prepared: &PreparedRun,
         shocks: Vec<PeriodPoolShock>,
         per_name_engine: Option<PerNameDefaultEngine>,
-        (path_index, antithetic): (usize, bool),
+        (path_index, antithetic, mut selected): (usize, bool, Option<SelectedScenario<'_>>),
     ) -> Result<PathScenarioOutput> {
+        let observations = selected.as_mut().map(|scenario| &mut scenario.observations);
         // Counterfactual tranche cashflows of the same path with revolver
         // draws accruing at their fair spread; `None` without stochastic
         // revolvers.
@@ -153,7 +155,13 @@ impl StochasticPricer {
                     rng,
                     negate,
                 );
-                let run = simulate_prepared(instrument, context, &prepared.sim, &mut source)?;
+                let run = simulate_prepared(
+                    instrument,
+                    context,
+                    &prepared.sim,
+                    &mut source,
+                    observations,
+                )?;
                 if let Some((shocks, per_name_engine, rng)) = replay {
                     // Same streams, same shocks: only the draw interest differs.
                     let mut replayed = InstrumentPathFlowSource::new(
@@ -166,7 +174,7 @@ impl StochasticPricer {
                     )
                     .with_counterfactual(source.take_draw_records());
                     counterfactual = Some(
-                        simulate_prepared(instrument, context, &prepared.sim, &mut replayed)?
+                        simulate_prepared(instrument, context, &prepared.sim, &mut replayed, None)?
                             .tranches,
                     );
                 }
@@ -177,9 +185,18 @@ impl StochasticPricer {
                     Some(engine) => StochasticPathFlowSource::with_per_name(shocks, engine),
                     None => StochasticPathFlowSource::new(shocks),
                 };
-                simulate_prepared(instrument, context, &prepared.sim, &mut source)?
+                simulate_prepared(
+                    instrument,
+                    context,
+                    &prepared.sim,
+                    &mut source,
+                    observations,
+                )?
             }
         };
+        if let Some(scenario) = &mut selected {
+            scenario.record_waterfall(instrument, prepared, &run.diagnostics);
+        }
         let path_results = run.tranches;
         let unfunded_draws = run.diagnostics.unfunded_draws.amount() > 0.0;
         let collateral_draws = run.diagnostics.draws_from_reserve.amount()
@@ -200,8 +217,9 @@ impl StochasticPricer {
                 tranche_result,
                 self.config.valuation_date,
                 &self.config.discount_curve,
+                selected.as_mut().filter(|s| s.request.cashflows),
             )?;
-            if let Some(fair) = counterfactual
+            let matched_pv = if let Some(fair) = counterfactual
                 .as_ref()
                 .and_then(|results| results.get(tranche.id.as_str()))
             {
@@ -209,16 +227,33 @@ impl StochasticPricer {
                     fair,
                     self.config.valuation_date,
                     &self.config.discount_curve,
+                    None,
                 )?
                 .pv;
                 metrics.option_cost = metrics.pv - fair_pv;
+                Some(fair_pv)
+            } else {
+                None
+            };
+            if let Some(scenario) = &mut selected {
+                scenario.record_tranche(tranche_result, &metrics, matched_pv);
             }
             deal_pv += metrics.pv;
             deal_loss += metrics.loss;
             draw_option_cost += metrics.option_cost;
             tranches.push((idx, metrics));
         }
+        let captured = selected.map(|scenario| {
+            let mut path = scenario.path;
+            path.pv = deal_pv;
+            path.draw_option_cost = counterfactual.is_some().then_some(draw_option_cost);
+            path.outcomes.insert("loss".into(), deal_loss);
+            path.outcomes
+                .insert("collateral_draws".into(), collateral_draws);
+            path
+        });
         Ok(PathScenarioOutput {
+            captured,
             deal_pv,
             deal_loss,
             tranches,

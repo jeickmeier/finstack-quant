@@ -128,6 +128,7 @@ fn price(sc: &StructuredCredit, market: &MarketContext) -> StochasticPricingResu
             num_paths: 512,
             antithetic: false,
         },
+        None,
     )
     .expect("stochastic pricing")
 }

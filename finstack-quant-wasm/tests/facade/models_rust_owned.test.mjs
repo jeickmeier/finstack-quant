@@ -247,7 +247,7 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
   const volatility = Math.sqrt(0.04 * (1 + Math.expm1(-2) / 2));
   const expected = models.bsPrice({ ...contract, volatility });
   assert.ok(Math.abs(models.hestonPrice(contract, dynamics) - expected) < 1e-12);
-  const est = models.monteCarlo.priceHeston(contract, dynamics, {
+  const { estimate: est } = models.monteCarlo.priceHeston(contract, dynamics, {
     num_paths: 4096,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
@@ -263,8 +263,8 @@ test('one-step Heston preserves the forward with tiny positive vol-of-vol', () =
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
   };
-  const call = models.monteCarlo.priceHeston(contract, dynamics, controls);
-  const put = models.monteCarlo.priceHeston(
+  const { estimate: call } = models.monteCarlo.priceHeston(contract, dynamics, controls);
+  const { estimate: put } = models.monteCarlo.priceHeston(
     { ...contract, option_type: 'put' },
     dynamics,
     controls
@@ -273,11 +273,11 @@ test('one-step Heston preserves the forward with tiny positive vol-of-vol', () =
   assert.ok(Math.abs(difference) <= 5 * (call.stderr + put.stderr), `call minus put ${difference}`);
 });
 
-test('priceHeston defaults numPaths and seed from the Rust registry and returns MoneyEstimate', () => {
+test('priceHeston defaults numPaths and seed from the Rust registry and returns a MonteCarloResult with MoneyEstimate', () => {
   const contract = hestonContract('call');
   assert.throws(() => models.monteCarlo.priceHeston(contract, heston));
   assert.throws(() => models.monteCarlo.priceHeston(contract, heston, { num_steps: 1 }));
-  const est = models.monteCarlo.priceHeston(contract, heston, {
+  const { estimate: est } = models.monteCarlo.priceHeston(contract, heston, {
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
   });
   assert.equal(est.num_paths, 100000);
@@ -288,13 +288,13 @@ test('priceHeston defaults numPaths and seed from the Rust registry and returns 
     assert.equal(key in est, false, `${key} is not a MoneyEstimate field`);
   }
   // The registry seed is fixed, so the default run is reproducible.
-  const again = models.monteCarlo.priceHeston(contract, heston, {
+  const { estimate: again } = models.monteCarlo.priceHeston(contract, heston, {
     num_paths: null,
     seed: null,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
   });
   assert.deepEqual(again, est);
-  const explicit = models.monteCarlo.priceHeston(hestonContract('put'), heston, {
+  const { estimate: explicit } = models.monteCarlo.priceHeston(hestonContract('put'), heston, {
     num_paths: 500,
     seed: '7',
     time_grid: { type: 'uniform', expiry: 1, num_steps: 4 },

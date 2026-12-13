@@ -5,7 +5,6 @@
 
 pub(super) mod path_generator;
 mod path_pricing;
-pub(super) mod results;
 mod stochastic;
 pub(super) mod unified;
 

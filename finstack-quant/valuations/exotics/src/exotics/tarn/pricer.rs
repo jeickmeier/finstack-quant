@@ -105,19 +105,12 @@ impl TarnPayoff {
         let period_coupon = coupon_rate * event.accrual_fraction;
         let actual_coupon = tracker.add_coupon(period_coupon);
 
-        ledger.record_cashflow(actual_coupon * notional, event.discount_factor);
-        if tracker.is_knocked_out() && !ledger.is_redeemed() {
-            ledger.record_cashflow(notional, event.discount_factor);
-            ledger.mark_redeemed();
-        }
-        ledger.advance();
-        if !ledger.is_redeemed() {
-            let was_exhausted = ledger.is_exhausted();
-            ledger.add_maturity_redemption_if_pending(notional);
-            if was_exhausted {
-                ledger.mark_redeemed();
-            }
-        }
+        ledger.settle_coupon(
+            actual_coupon * notional,
+            notional,
+            event.discount_factor,
+            tracker.is_knocked_out(),
+        );
     }
 
     /// Settle every coupon deterministically (no Monte-Carlo path), for a
@@ -161,11 +154,34 @@ impl Payoff for TarnPayoff {
         Ok(())
     }
 
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: finstack_quant_core::currency::Currency,
+        path: &mut finstack_quant_models::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let target = self
+            .tracker
+            .is_knocked_out()
+            .then_some(self.tracker.cumulative_coupon);
+        self.ledger.capture(state, currency, path, target)
+    }
+
+    fn economic_end(&self) -> Option<usize> {
+        self.ledger.redemption_step
+    }
+    fn snapshot(
+        &self,
+        _currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<f64>> {
+        Ok(Some(self.ledger.discounted_pv))
+    }
+
     fn value(
         &self,
         currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<Money> {
-        self.ledger.value(self.notional, currency)
+        self.ledger.value(currency)
     }
 
     fn reset(&mut self) {
@@ -269,6 +285,7 @@ mod tests {
     use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_models::monte_carlo::traits::StateKey;
+    use finstack_quant_models::rates::clock::model_time;
     use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
     use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, PeriodForwardCoeffs};
     use finstack_quant_valuations_core::pricer::Pricer;
@@ -454,12 +471,14 @@ mod tests {
         let coeffs = PeriodForwardCoeffs::from_flat_rate(0.01, 1.0);
         let events = vec![
             CouponEvent {
+                payment_date: date(2026, Month::January, 1),
                 accrual_fraction: 1.0,
                 discount_factor: 1.0,
                 forward_coeffs: coeffs,
                 needs_path_sample: true,
             },
             CouponEvent {
+                payment_date: date(2027, Month::January, 1),
                 accrual_fraction: 1.0,
                 discount_factor: 1.0,
                 forward_coeffs: coeffs,
@@ -478,6 +497,45 @@ mod tests {
             (payoff.value(Currency::USD).expect("valid payoff").amount() - 1_100_000.0).abs()
                 < 1e-8
         );
+    }
+
+    #[test]
+    fn one_period_tarn_redeems_once_with_zero_uncapped_or_target_coupon() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        use rust_decimal::Decimal;
+
+        let as_of = date(2025, Month::January, 1);
+        let curves = market(as_of, 0.02, 0.03);
+        let pricer = deterministic_pricer(32);
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        // The single in-advance fixing is known. A target redemption and
+        // contractual maturity would both pay principal on the same date.
+        for (fixed_rate, target) in [
+            (Decimal::ZERO, 1.0),
+            (Decimal::new(6, 2), 1.0),
+            (Decimal::new(6, 2), 0.001),
+        ] {
+            let mut tarn = test_tarn(target);
+            tarn.fixed_rate = fixed_rate;
+            tarn.payment_dates.truncate(1);
+            let expected = expected_deterministic_pv(&tarn, &curves, as_of);
+            let price = || pricer.price_estimate(&tarn, &curves, as_of);
+            let plain = price().expect("known fixing");
+            assert!(
+                (plain.mean.amount() - expected).abs() < 1e-7,
+                "fixed={fixed_rate}, target={target}, actual={}, expected={expected}",
+                plain.mean.amount()
+            );
+            let (observed, capture) = with_capture(Some(&request), price).expect("capture");
+            assert_eq!(observed.mean, plain.mean);
+            assert_eq!(observed.num_paths, 0);
+            assert_eq!(observed.num_simulated_paths, 0);
+            assert!(observed.stderr.is_none() && observed.ci_95.is_none());
+            assert!(capture.expect("requested").paths.is_none());
+        }
     }
 
     /// Deterministic-σ PV must match the **independent in-advance** ground
@@ -669,6 +727,124 @@ mod tests {
             explicit.stderr.expect("standard error").to_bits()
         );
         assert_eq!(estimate.ci_95, explicit.ci_95);
+    }
+
+    #[test]
+    fn tarn_capture_reconciles_payments_at_their_bank_accounts() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, Month::January, 1);
+        let curves = market(as_of, 0.02, 0.03);
+        let mut tarn = test_tarn(1.0);
+        tarn.instrument_pricing_overrides.model_config.mc_paths = Some(16);
+        let pricer =
+            TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.05, 0.015).unwrap());
+        let price = || pricer.price_estimate(&tarn, &curves, as_of);
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(3, 4)),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate.mean, plain.mean);
+        assert_eq!(estimate.stderr, plain.stderr);
+        let paths = result.unwrap().paths.unwrap();
+        assert_eq!(paths.paths.len(), 3);
+        for path in paths.paths {
+            let fixings: Vec<_> = path
+                .events
+                .iter()
+                .filter(|e| e.kind == "coupon_fixing")
+                .map(|e| e.time)
+                .collect();
+            assert_eq!(fixings[0], 0.0);
+            assert_eq!(fixings.len(), tarn.payment_dates.len());
+            assert_eq!(path.cashflows.last().unwrap().component, "redemption");
+            let pv = path
+                .cashflows
+                .iter()
+                .map(|c| {
+                    let date = tarn.payment_dates[c.step - 1];
+                    assert_eq!(c.payment_date, Some(date));
+                    assert_eq!(c.payment_time, Some(model_time(as_of, date)));
+                    assert_eq!(c.discount_factor, Some(path.states[2 * c.step + 1].recip()));
+                    c.amount.amount() * c.discount_factor.unwrap()
+                })
+                .sum::<f64>();
+            assert!((path.pv - pv).abs() < 1e-8 * path.pv.abs().max(1.0));
+        }
+    }
+
+    #[test]
+    fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, Month::January, 1);
+        let curves = market(as_of, 0.02, 0.03);
+        let tarn = test_tarn(0.025);
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let (_, result) = with_capture(Some(&request), || {
+            deterministic_pricer(8).price_estimate(&tarn, &curves, as_of)
+        })
+        .unwrap();
+        for path in result.unwrap().paths.unwrap().paths {
+            let hits: Vec<_> = path
+                .events
+                .iter()
+                .filter(|event| event.kind == "target_reached")
+                .map(|event| event.step)
+                .collect();
+            assert_eq!(hits, [1]);
+            assert_eq!(path.termination_step, Some(2));
+            assert_eq!(
+                path.cashflows.last().unwrap().payment_date,
+                Some(tarn.payment_dates[1])
+            );
+        }
+    }
+
+    #[test]
+    fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, Month::January, 1);
+        let curves = market(as_of, 0.02, 0.03);
+        let tarn = test_tarn(0.0);
+        let pricer = deterministic_pricer(8);
+        let price = || pricer.price_estimate(&tarn, &curves, as_of);
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all().with_payoffs()),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate, plain);
+        for path in result.unwrap().paths.unwrap().paths {
+            let date = tarn.payment_dates[0];
+            assert_eq!(path.times, [0.0, model_time(as_of, date)]);
+            assert_eq!(path.termination_step, Some(1));
+            assert_eq!(path.payoffs[0], Some(0.0));
+            assert!((path.payoffs[1].unwrap() - path.pv).abs() < 1e-8);
+            assert_eq!(
+                path.events
+                    .iter()
+                    .map(|e| (e.kind.as_str(), e.step))
+                    .collect::<Vec<_>>(),
+                [
+                    ("coupon_fixing", 0),
+                    ("target_reached", 0),
+                    ("coupon", 1),
+                    ("redemption", 1)
+                ]
+            );
+            assert_eq!(path.cashflows.len(), 2);
+            assert!(
+                path.cashflows
+                    .iter()
+                    .all(|f| f.payment_date == Some(date) && f.step == 1)
+            );
+            assert_eq!(path.settlement, Some(tarn.notional.amount()));
+        }
     }
 
     /// `model_config.mc_paths` counts independent estimators: under the

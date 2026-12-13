@@ -51,6 +51,8 @@ pub struct HestonMcRequest<'a> {
     pub q: f64,
     /// Discount factor from valuation date to expiry.
     pub discount_factor: f64,
+    /// Contractual terminal payment date, which may follow the last fixing.
+    pub settlement_date: finstack_quant_core::dates::Date,
     /// Payoff and valuation currency.
     pub currency: finstack_quant_core::currency::Currency,
     /// Discretized simulation time grid.
@@ -106,20 +108,25 @@ where
     if let Some(antithetic) = req.model_config.mc_antithetic {
         engine_config.antithetic = antithetic;
     }
-    let engine = McEngine::new(engine_config);
-    let rng = PhiloxRng::new(req.model_config.mc_seed(req.instrument_id));
+    let seed = req.model_config.mc_seed(req.instrument_id);
+    engine_config.seed = Some(seed);
+    engine_config.settlement_date = Some(req.settlement_date);
+    let engine = McEngine::new(engine_config.with_process(&process));
+    let rng = PhiloxRng::new(seed);
     let discretization = QeHeston::new();
     let initial_state = [req.spot, heston_params.v0];
 
-    let result = engine.price(McPricingInputs {
-        rng: &rng,
-        process: &process,
-        disc: &discretization,
-        initial_state: &initial_state,
-        payoff: &payoff,
-        currency: req.currency,
-        discount_factor: req.discount_factor,
-    })?;
+    let result = engine
+        .price(McPricingInputs {
+            rng: &rng,
+            process: &process,
+            disc: &discretization,
+            initial_state: &initial_state,
+            payoff: &payoff,
+            currency: req.currency,
+            discount_factor: req.discount_factor,
+        })?
+        .estimate;
 
     super::monte_carlo::check_mc_precision(&result, req.model_config.mc_target_ci_half_width)?;
     let stderr = result.stderr.ok_or_else(|| {

@@ -9,6 +9,16 @@ use crate::monte_carlo::traits::Payoff;
 use finstack_quant_core::Error;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use std::sync::Arc;
+use time::Date;
+
+/// Calendar information for identifying the cash that contributes to an expiry-valued payoff.
+#[derive(Debug)]
+struct AutocallPayments {
+    future_payments: Vec<(Date, f64)>,
+    expiry: Date,
+    pending_coupons: Vec<(Date, f64, f64)>,
+}
 
 /// Final payoff type for autocallable products.
 #[derive(
@@ -77,6 +87,7 @@ pub struct AutocallableParams {
 /// If not autocalled, final payoff depends on FinalPayoffType and barriers.
 #[derive(Debug, Clone)]
 pub struct AutocallablePayoff {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Observation dates (time in years from valuation)
     observation_dates: Vec<f64>,
     /// Autocall barrier levels at each observation date
@@ -108,9 +119,16 @@ pub struct AutocallablePayoff {
     /// Seed discounted coupon payoff ratio already fixed but unpaid at `as_of`.
     seed_discounted_coupon_ratio: f64,
 
+    payments: Option<Arc<AutocallPayments>>,
     // State variables (tracked during path simulation)
+    /// Raw coupon awarded at the last observed fixing, including released memory.
+    last_coupon: Option<f64>,
     /// Index of observation date when autocalled (None if not autocalled)
     autocalled_at: Option<usize>,
+    /// Actual simulation step of a call, which need not equal its fixing index.
+    call_step: Option<usize>,
+    /// Minimum immediately before the most recent contractual observation.
+    prior_min: f64,
     /// Index of next observation date to check (ensures each date is only checked once)
     next_obs_idx: usize,
     /// Minimum spot observed (for knock-in barriers)
@@ -124,6 +142,8 @@ pub struct AutocallablePayoff {
 }
 
 impl AutocallablePayoff {
+    observation_calendar!();
+
     /// Create a new autocallable payoff.
     ///
     /// # Arguments
@@ -200,6 +220,7 @@ impl AutocallablePayoff {
         }
 
         Ok(Self {
+            calendar: None,
             observation_dates,
             autocall_barriers,
             coupon_barriers,
@@ -214,7 +235,11 @@ impl AutocallablePayoff {
             seed_min_spot: f64::INFINITY,
             seed_memory_coupon_balance: 0.0,
             seed_discounted_coupon_ratio: 0.0,
+            payments: None,
+            last_coupon: None,
             autocalled_at: None,
+            call_step: None,
+            prior_min: f64::INFINITY,
             next_obs_idx: 0,
             min_spot_observed: f64::INFINITY,
             final_spot: None,
@@ -245,6 +270,61 @@ impl AutocallablePayoff {
         self.memory_coupon_balance = prior_memory_coupons;
         self.discounted_coupon_ratio = discounted_coupon_ratio;
         self
+    }
+
+    /// Supply calendar payment information for cashflow capture.
+    ///
+    /// # Arguments
+    ///
+    /// * `future_payments` - Contractual payment date and valuation-date discount
+    ///   factor for each remaining observation, in fixing order.
+    /// * `expiry` - Uncalled principal redemption date.
+    /// * `pending_coupons` - Unpaid coupons already fixed at valuation, in
+    ///   observation order as payment date, fraction of original notional and
+    ///   valuation-date discount factor.
+    pub fn with_payment_schedule(
+        mut self,
+        future_payments: Vec<(Date, f64)>,
+        expiry: Date,
+        pending_coupons: Vec<(Date, f64, f64)>,
+    ) -> finstack_quant_core::Result<Self> {
+        if future_payments.len() != self.observation_dates.len() {
+            return Err(Error::Validation(
+                "autocallable requires one payment date per fixing".into(),
+            ));
+        }
+        self.payments = Some(Arc::new(AutocallPayments {
+            future_payments,
+            expiry,
+            pending_coupons,
+        }));
+        Ok(self)
+    }
+
+    fn record_payment(
+        &self,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+        state: &PathState,
+        currency: Currency,
+        component: &str,
+        ratio: f64,
+        (payment_date, discount_factor): (Option<Date>, Option<f64>),
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().cashflows {
+            return Ok(());
+        }
+        path.cashflow(
+            component,
+            crate::capture::CapturedCashflow {
+                step: state.step,
+                time: state.time,
+                payment_date,
+                payment_time: None,
+                amount: Money::from_model_value(ratio * self.notional, currency)?,
+                discount_factor,
+                component: String::new(),
+            },
+        )
     }
 
     fn amount(&self) -> finstack_quant_core::Result<f64> {
@@ -316,6 +396,108 @@ impl FinalPayoffType {
 }
 
 impl Payoff for AutocallablePayoff {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn economic_end(&self) -> Option<usize> {
+        self.call_step
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let payments = self.payments.as_deref();
+        let threshold = self.initial_spot * self.final_barrier;
+        let monitor = matches!(self.final_payoff_type, FinalPayoffType::KnockInPut { .. });
+        if state.step == 0 {
+            if monitor && self.seed_min_spot <= threshold {
+                super::record_event(path, state, "previous_knock_in", self.seed_min_spot)?;
+            }
+            if path.request().cashflows
+                && let Some(schedule) = payments
+            {
+                for &(date, ratio, df) in &schedule.pending_coupons {
+                    self.record_payment(
+                        path,
+                        state,
+                        currency,
+                        "pending_coupon",
+                        ratio,
+                        (Some(date), Some(df)),
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        let Some(idx) = self.next_obs_idx.checked_sub(1) else {
+            return Ok(());
+        };
+        if self.observation_dates.get(idx) != Some(&state.time) {
+            return Ok(());
+        }
+        if monitor && self.prior_min > threshold && self.min_spot_observed <= threshold {
+            super::record_event(path, state, "knock_in", self.min_spot_observed)?;
+        }
+
+        // The actual coupon and early principal use the fixing's payment
+        // discount, not the generic expiry multiplier. Direct model callers
+        // can instead supply the ratio to expiry without a calendar.
+        let payment = if let Some(schedule) = payments {
+            let (date, df) = schedule.future_payments[idx];
+            (Some(date), Some(df))
+        } else {
+            (
+                None,
+                path.discount_factor()
+                    .map(|df| self.payment_df_ratios[idx] * df),
+            )
+        };
+        if let Some(coupon) = self.last_coupon {
+            super::record_event(path, state, "coupon", coupon * self.notional)?;
+            self.record_payment(path, state, currency, "coupon", coupon, payment)?;
+        } else {
+            super::record_event(
+                path,
+                state,
+                "missed_coupon",
+                self.memory_coupon_balance * self.notional,
+            )?;
+        }
+        if self.autocalled_at == Some(idx) {
+            super::record_event(path, state, "autocall", self.notional)?;
+            self.record_payment(path, state, currency, "principal", 1.0, payment)?;
+        } else if let Some(spot) = self.final_spot {
+            let ratio = self.final_payoff_type.redemption_ratio(
+                spot,
+                self.min_spot_observed,
+                self.initial_spot,
+                self.final_barrier,
+                self.cap_level,
+            );
+            super::record_event(path, state, "maturity", ratio * self.notional)?;
+            self.record_payment(
+                path,
+                state,
+                currency,
+                "principal",
+                ratio,
+                (payments.map(|p| p.expiry), path.discount_factor()),
+            )?;
+        } else {
+            super::record_event(
+                path,
+                state,
+                "continue",
+                self.memory_coupon_balance * self.notional,
+            )?;
+        }
+        Ok(())
+    }
+
     fn event_times(&self) -> &[f64] {
         &self.observation_dates
     }
@@ -342,7 +524,9 @@ impl Payoff for AutocallablePayoff {
         }
 
         self.next_obs_idx += 1;
+        self.prior_min = self.min_spot_observed;
         self.min_spot_observed = self.min_spot_observed.min(spot);
+        self.last_coupon = None;
         if spot >= self.initial_spot * self.coupon_barriers[idx] {
             let coupon = self.coupons[idx]
                 + if self.memory_coupons {
@@ -350,6 +534,7 @@ impl Payoff for AutocallablePayoff {
                 } else {
                     0.0
                 };
+            self.last_coupon = Some(coupon);
             self.discounted_coupon_ratio += coupon * self.payment_df_ratios[idx];
             self.memory_coupon_balance = 0.0;
         } else if self.memory_coupons {
@@ -357,6 +542,7 @@ impl Payoff for AutocallablePayoff {
         }
         if spot >= self.initial_spot * self.autocall_barriers[idx] {
             self.autocalled_at = Some(idx);
+            self.call_step = Some(state.step);
         }
         if self.next_obs_idx == self.observation_dates.len() {
             self.final_spot = Some(spot);
@@ -380,7 +566,10 @@ impl Payoff for AutocallablePayoff {
     }
 
     fn reset(&mut self) {
+        self.last_coupon = None;
         self.autocalled_at = None;
+        self.call_step = None;
+        self.prior_min = self.seed_min_spot;
         self.next_obs_idx = 0;
         // Restore deterministic seasoned state for every path.
         self.min_spot_observed = self.seed_min_spot;
@@ -453,6 +642,76 @@ mod tests {
         let value = payoff.value(Currency::USD).expect("valid payoff");
         // Should be coupon (0.08) + principal (1.0) = 1.08 * notional
         assert!((value.amount() - 108_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
+        use time::macros::date;
+        let dates = [
+            date!(2026 - 04 - 03),
+            date!(2026 - 07 - 03),
+            date!(2026 - 10 - 05),
+        ];
+        let mut payoff = AutocallablePayoff::new(AutocallableParams {
+            observation_dates: vec![0.25, 0.50, 0.75],
+            autocall_barriers: vec![1.10; 3],
+            coupon_barriers: vec![0.90; 3],
+            coupons: vec![0.02, 0.03, 0.04],
+            memory_coupons: true,
+            final_barrier: 0.70,
+            final_payoff_type: FinalPayoffType::Participation {
+                participation_rate: 1.0,
+            },
+            cap_level: 1.5,
+            notional: 1000.0,
+            initial_spot: 100.0,
+            payment_df_ratios: vec![1.02, 1.01, 1.00],
+        })
+        .unwrap()
+        .with_payment_schedule(
+            dates.into_iter().zip([0.969, 0.9595, 0.95]).collect(),
+            dates[2],
+            vec![],
+        )
+        .unwrap();
+        let mut path = crate::capture::CapturedPath::new(0);
+        let request = crate::capture::PathRequest::all();
+        let budget = std::sync::atomic::AtomicUsize::new(8192);
+        let mut writer = crate::monte_carlo::traits::PayoffCapture::new(
+            &mut path,
+            &request,
+            &budget,
+            Some(0.95),
+        );
+        for (step, spot) in [100., 80., 120., 125.].into_iter().enumerate() {
+            let mut node = PathState::new(step, step as f64 * 0.25);
+            node.set(state_keys::SPOT, spot);
+            payoff.on_event(&mut node).unwrap();
+            payoff.capture(&node, Currency::USD, &mut writer).unwrap();
+        }
+        assert_eq!(payoff.economic_end(), Some(2));
+        let pv = path
+            .cashflows
+            .iter()
+            .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
+            .sum::<f64>();
+        assert!((pv - payoff.value(Currency::USD).unwrap().amount() * 0.95).abs() < 1e-10);
+        assert_eq!(path.cashflows.len(), 2);
+        assert_eq!(path.cashflows[0].amount.amount(), 50.0);
+        assert_eq!(path.cashflows[1].amount.amount(), 1000.0);
+        assert!(
+            path.cashflows
+                .iter()
+                .all(|f| f.step == 2 && f.payment_date == Some(dates[1]))
+        );
+        assert_eq!(
+            path.events
+                .iter()
+                .map(|e| e.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["missed_coupon", "continue", "coupon", "autocall"]
+        );
+        assert!((payoff.value(Currency::USD).unwrap().amount() - 1050.0 * 1.01).abs() < 1e-10);
     }
 
     #[test]

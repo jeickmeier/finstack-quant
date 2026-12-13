@@ -49,6 +49,7 @@ The crate enables `json-schema` by default (`default = ["json-schema", "finstack
 | `trees` | Equity, short-rate, and multi-factor tree engines |
 | `credit` | Structural credit, rating-factor tables, migration, PD calibration, scoring, LGD/EAD, recovery waterfalls, liability-management analytics, structured-credit pool default/prepayment/correlation engines, dynamic recovery, endogenous hazard, and toggle exercise. Defaults are loaded from `data/credit/credit_assumptions.v1.json` under `models.credit_assumptions.v1`. |
 | `correlation` | Copulas, recovery models, latent-factor models, and portfolio-loss simulation |
+| `capture` | Pricing path and tree recorders, shared events, distribution summaries and tables |
 | `monte_carlo` | Random streams, stochastic processes, discretizations, payoffs, execution engines, pricers, Greeks, results, and embedded defaults |
 
 `monte_carlo::simulate::simulate_paths` returns compact simulated paths for any
@@ -112,13 +113,13 @@ what dropping discrete dividends or jumps would do).
 
 1. Build an `McEngineConfig` with a time grid and runtime options, then pass it
    to `McEngine::new`.
-2. Construct an RNG. The seed lives on the RNG, not on the engine.
+2. Construct the pricing RNG. Set `config.seed` to record its seed when known.
 3. Pick a `StochasticProcess` and a compatible `Discretization`.
 4. Supply the initial state as a raw `&[f64]` of length `process.dim()`.
 5. Pick or implement a `Payoff`.
 6. Bundle them in `McPricingInputs` with the currency and scalar discount
-   factor, then call `price()` for the aggregate estimate, or
-   `price_with_capture()` for the estimate plus a captured path dataset.
+   factor, then call `price()`. The result includes an estimate, run metadata
+   and any requested diagnostics.
 
 The engine owns the path loop, Welford online statistics, deterministic chunked
 reduction and optional path capture. Every run uses its full path budget.
@@ -158,7 +159,7 @@ let result = engine
     })
     .expect("pricing should succeed");
 
-println!("{result}");
+println!("{}", result.estimate);
 ```
 
 `discount_factor` is a scalar, not a rate: the engine imposes no compounding or
@@ -168,62 +169,50 @@ year fraction should build it with
 
 ### Pricing with captured paths
 
-`price_with_capture()` returns the aggregate estimate plus a subset of paths for
-plotting, debugging, or event inspection. Beside the `McPricingInputs` it
-takes `ProcessParams`, which names the raw state-vector positions so downstream
-consumers can interpret them.
+Set `McEngineConfig::capture` to retain selected physical trajectories from
+the actual price. Use `with_process` to attach the model’s coordinate names and parameters.
+The sample seed controls membership independently of the pricing stream.
 
 ```rust
 use finstack_quant_core::currency::Currency;
+use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
-use finstack_quant_models::monte_carlo::engine::{
-    McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-};
-use finstack_quant_models::monte_carlo::paths::ProcessParams;
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::types::OptionType;
-use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
+use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+use finstack_quant_models::types::OptionType;
 
-let engine = McEngine::new(
-    McEngineConfig::uniform(10_000, 1.0, 12)
-        .expect("valid Monte Carlo configuration")
-        .path_capture(PathCaptureConfig::sample(200, 17).with_payoffs())
-        .parallel(false),
-);
+let process = GbmProcess::new(GbmParams::new(0.03, 0.01, 0.20).expect("valid GBM"));
+let mut config = McEngineConfig::uniform(10_000, 1.0, 12)
+    .expect("valid grid")
+    .capture(PathRequest::sample(200, 17).with_payoffs())
+    .with_process(&process)
+    .antithetic(true)
+    .parallel(false);
+config.seed = Some(11);
 
-let rng = PhiloxRng::new(11);
-let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).expect("valid GBM parameters");
-let disc = ExactGbm::new();
-let payoff = European::new(OptionType::Call, 100.0, 1.0, 12);
-let process_params = ProcessParams::new("GBM").with_factors(vec!["spot".to_string()]);
+let result = McEngine::new(config)
+    .price(McPricingInputs {
+        rng: &PhiloxRng::new(11),
+        process: &process,
+        disc: &ExactGbm::new(),
+        initial_state: &[100.0],
+        payoff: &European::new(OptionType::Call, 100.0, 1.0, 12),
+        currency: Currency::USD,
+        discount_factor: (-0.03_f64).exp(),
+    })
+    .expect("valid price");
 
-let result = engine
-    .price_with_capture(
-        McPricingInputs {
-            rng: &rng,
-            process: &process,
-            disc: &disc,
-            initial_state: &[100.0],
-            payoff: &payoff,
-            currency: Currency::USD,
-            discount_factor: (-0.03_f64).exp(),
-        },
-        process_params,
-    )
-    .expect("pricing with capture should succeed");
-
-println!("estimate={}", result.estimate.mean);
-
-if let Some(paths) = result.paths.as_ref() {
-    println!("captured={} of {}", paths.paths.len(), paths.num_paths_total);
-    println!("sampling={:?}", paths.sampling_method);
-    println!("state_keys={:?}", paths.state_var_keys());
-}
+assert_eq!(result.estimate.num_paths, 10_000);
+let capture = result.capture.expect("capture requested");
+assert!(capture.error.is_none());
+let paths = capture.paths.expect("retained trajectories");
+assert_eq!(paths.paths.len(), 200);
+assert_eq!(paths.num_paths_total, 20_000);
+assert_eq!(paths.paths[0].times.len(), 13);
+let outcomes = paths.outcomes_table().expect("path PV table");
 ```
-
-`MonteCarloResult::paths` and `MonteCarloResult::run` are public fields, not
-accessor methods.
 
 ### American-style exercise on a finite grid
 
@@ -419,14 +408,11 @@ The engine rejects these configurations instead of proceeding:
   rough Heston scheme whose Hurst parameter or stored knots differ.
 - `discount_factor` non-finite or negative; any non-finite discounted path value.
 - `use_parallel = true` with a non-splittable RNG.
-- Path capture combined with `antithetic = true`.
-- Requested or retained paths above `MAX_CAPTURED_PATHS` (`100_000`), a sample
-  `count` outside `1..=num_paths`, or captured points exceeding the storage
-  budget of 512,000,000 bytes. The budget accounts for retained points,
-  state storage, the sampled ID index and retained values for quantiles.
-- An invalid `ProcessParams` (`price_with_capture` only).
+- In-memory capture of over 100,000 physical paths, a sample count outside
+  `1..=num_simulated_paths`, or retained data exceeding 512,000,000 bytes.
+- Invalid `ProcessParams` including inconsistent factor names or correlations.
 
-`PathCaptureMode::Sample { count, seed }` ranks physical path IDs by seeded
+`PathRequest::sample(count, seed)` ranks physical path IDs by seeded
 integer score, breaking ties by ID. It retains exactly `count` IDs in ascending
 path order. A payoff snapshot can be absent before any fixing becomes available.
 Zero is an observed amount. The final point reuses the undiscounted settlement.
@@ -441,8 +427,9 @@ Zero is an observed amount. The final point reuses the undiscounted settlement.
   derivative pricing belongs in the valuations pathwise-numeraire pricers.
   Do not pass a curve discount factor on top of `lmm_numeraire`.
 - Confidence intervals are reported on discounted path values.
-- Captured-path statistics (`median`, `percentile_25`, `percentile_75`, `min`,
-  `max`) describe the **retained subset**, not the full Monte Carlo population.
+- `PathDataset::distribution` describes the retained discounted PVs with
+  minimum, interpolated quartiles, median and maximum. Full-run price
+  uncertainty remains based on all independent estimator groups.
 - With `antithetic = true`, `num_paths` counts independent estimators, while
   `num_simulated_paths` counts raw simulated paths (`2 * num_paths`). Both are
   reported on `Estimate` and `MoneyEstimate`.
@@ -481,20 +468,32 @@ units. This spread is descriptive. Standard error, relative error, confidence
 bounds and pooled path deviation are unavailable. A fixed root seed determines
 all permutations, so even zero observed spread gives no accuracy guarantee.
 
-`MonteCarloResult` adds `paths: Option<PathDataset>` and
-`run: Option<RunMetadata>`. `RunMetadata` stamps `seed`, `use_parallel`,
-`antithetic`, the resolved `chunk_size`, and `num_steps` so a run is auditable
-and replayable. The engine cannot observe the seed (it receives a constructed
-stream), so `run.seed` is filled by pricers that derive the stream from a seed.
+`MonteCarloResult` carries `estimate`, optional `run` metadata and optional
+`capture`. `RunMetadata` records the seed when known, the actual execution
+mode, pairing, resolved chunk size and step count. Pair group *g* uses physical
+IDs *2g* and *2g + 1*. Sobol records identify their replicate and point.
 
-`PathDataset` holds the retained `SimulatedPath` values, `num_paths_total`, the
-`PathSamplingMethod`, and the `ProcessParams`. Each `SimulatedPath` carries
-`PathPoint` entries per captured step (time, raw state vector, optional payoff
-snapshot, typed cashflows), a `final_value`, and an optional `irr`.
+`PathDataset` stores each selected `CapturedPath` in physical ID order. Query
+`path(id)` by original ID. Inspect factor descriptors, raw state coordinates,
+available payoff snapshots, timed economic events, payments, final settlement
+and discounted PV. Generic scalar-discount runs store the applied factor under
+`parameters["settlement_discount_factor"]`. Export and restoration check each
+path's PV against its settlement times this factor, even for outcomes-only
+captures. Terminal option payments must agree with the settlement amount and
+factor. Timed rebates and autocall payments keep their own payment clocks.
+Project `points_table()`, `outcomes_table()`, `events_table()`
+or `cashflows_table()` for plotting. Per-path control values retain the
+discounted companion payoff used by an arithmetic Asian control variate.
 
-Supplying `ProcessParams::with_factors(...)` lets consumers call
-`PathDataset::state_var_keys()` to recover stable names for each state-vector
-position.
+For full exports, wrap the pricing call in `capture::with_path_chunks` and
+request `PathRequest::all()`. The callback receives ordered bounded blocks
+on the pricing thread in a single valuation. Both Python and WASM require
+synchronous pricing and consumer callbacks. Returning a generator or an
+awaitable from the consumer fails the export and leaves the price available.
+Disable states, events, cashflows
+and snapshots to retain only economic outcomes. Commit exported data only when
+`capture.error` is absent and `streamed_paths` equals the physical population.
+Diagnostic failures invalidate the export independently of the price.
 
 ## Runtime defaults registry
 

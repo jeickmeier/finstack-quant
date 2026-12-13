@@ -55,7 +55,7 @@ impl PyStructuredCredit {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.price_stochastic")]
-    #[pyo3(signature = (market, as_of, num_paths=None, antithetic=None))]
+    #[pyo3(signature = (market, as_of, num_paths=None, antithetic=None,capture=None))]
     fn price_stochastic(
         &self,
         py: Python<'_>,
@@ -63,13 +63,15 @@ impl PyStructuredCredit {
         as_of: &Bound<'_, PyAny>,
         num_paths: Option<usize>,
         antithetic: Option<bool>,
+        capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyStochasticPricingResult> {
+        let capture = crate::bindings::json_bridge::opt_py_to_serde(py, capture, "CaptureRequest")?;
         let market = &market.inner;
         let as_of = py_to_date(as_of)?;
         let inner = py
             .detach(|| {
                 self.inner
-                    .price_stochastic(market, as_of, num_paths, antithetic)
+                    .price_stochastic(market, as_of, num_paths, antithetic, capture.as_ref())
             })
             .map_err(core_to_py)?;
         Ok(PyStochasticPricingResult { inner })

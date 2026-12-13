@@ -250,12 +250,15 @@ pub struct Asian {
     averaging: AveragingMethod,
     /// Each ordered row contributes one observation, including repeated indices.
     fixings: Arc<[AsianFixing]>,
+    calendar: Option<Arc<[Option<time::Date>]>>,
     totals: FixingTotals,
     history: FixingTotals,
     observed_sum: NeumaierAccumulator,
 }
 
 impl Asian {
+    observation_calendar!();
+
     /// Create an Asian option with at least one scheduled fixing and no history.
     ///
     /// Fixing indices must be nondecreasing. Every repeated index contributes
@@ -367,6 +370,7 @@ impl Asian {
             notional,
             averaging,
             fixings,
+            calendar: None,
             observed_sum,
             totals: history,
             history,
@@ -468,6 +472,43 @@ impl Asian {
 }
 
 impl Payoff for Asian {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "asian")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        // A knot can carry multiple contractual observations with distinct
+        // forward multipliers. Read only the rows just applied by on_event.
+        let end = self.totals.count - self.history.count;
+        let rows = &self.fixings[..end];
+        if rows.last().is_some_and(|row| row.step == state.step) {
+            let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            let start = rows.partition_point(|row| row.step < state.step);
+            for row in &rows[start..] {
+                super::record_event(path, state, "asian_fixing", spot * row.multiplier)?;
+            }
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.fixings.first().is_some_and(|row| row.step != 0)
     }
@@ -567,6 +608,36 @@ impl AsianPair {
 }
 
 impl Payoff for AsianPair {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.arithmetic.observation_dates()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        self.arithmetic.capture_settlement(step, time, amount, path)
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        self.arithmetic.capture(state, currency, path)
+    }
+
+    fn snapshot(&self, currency: Currency) -> Result<Option<f64>> {
+        self.arithmetic.snapshot(currency)
+    }
+
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> Result<()> {
         // Both accumulators share the identical fixing schedule; look up once

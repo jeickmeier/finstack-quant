@@ -84,6 +84,7 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: (n_paths) / 2,
         seed: 42,
         antithetic: true,
@@ -124,6 +125,7 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: (PATHS) / 2,
         seed: 42,
         antithetic: true,
@@ -164,6 +166,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_on_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -173,6 +176,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_off_run = MertonMcRun {
+        capture: None,
         num_paths: 10_000,
         seed: 42,
         antithetic: false,
@@ -249,6 +253,7 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
         .expect("deterministic benchmark");
 
     let run = MertonMcRun {
+        capture: None,
         num_paths: 5_000,
         seed: 42,
         antithetic: true,
@@ -292,6 +297,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .barrier_crossing(BarrierCrossing::Discrete);
     let config_terminal_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -302,6 +308,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .barrier_crossing(BarrierCrossing::BrownianBridge);
     let config_fp_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,

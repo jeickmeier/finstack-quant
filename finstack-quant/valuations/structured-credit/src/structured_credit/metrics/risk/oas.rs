@@ -331,11 +331,11 @@ pub fn tranche_oas(
                     rng.substream(2 * path as u64 + OAS_INSTRUMENT_STREAM_OFFSET),
                     false,
                 );
-                simulate_prepared(&resolved, market, &prepared, &mut source)?.tranches
+                simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
             }
             None => {
                 let mut source = modulation;
-                simulate_prepared(&resolved, market, &prepared, &mut source)?.tranches
+                simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
             }
         };
         let cashflows = &results

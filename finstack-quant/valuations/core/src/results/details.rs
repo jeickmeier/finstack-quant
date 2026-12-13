@@ -1,6 +1,7 @@
 //! Model-specific valuation details attached to [`ValuationResult`](super::ValuationResult).
 
 use crate::pricer::ModelKey;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 
 use super::composite::CompositeValuationDetails;
 use super::structured_credit::StochasticPricingResult;
@@ -32,6 +33,19 @@ pub enum ValuationDetails {
     Fx(FxValuationDetails),
     /// Monte Carlo estimator and reproducibility metadata.
     MonteCarlo(MonteCarloValuationDetails),
+    /// Joint estimates for a stochastically drawn revolving facility.
+    RevolvingCredit(RevolvingCreditValuationDetails),
+}
+
+/// Monte Carlo estimates from the same set of revolving credit paths.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevolvingCreditValuationDetails {
+    /// Present value of the facility in the commitment currency.
+    pub pv: MoneyEstimate,
+    /// Value to the lender of draws at the contractual margin relative to
+    /// the path's fair spread, in the commitment currency.
+    pub draw_option_cost: MoneyEstimate,
 }
 
 /// Metadata for CDS-family valuation paths.
@@ -153,6 +167,18 @@ mod tests {
         let mut mc_json = serde_json::to_value(&mc).expect("serialize");
         mc_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<MonteCarloValuationDetails>(mc_json).is_err());
+
+        let usd = finstack_quant_core::currency::Currency::USD;
+        let revolver = RevolvingCreditValuationDetails {
+            pv: MoneyEstimate::deterministic((100_i64, usd).into()),
+            draw_option_cost: MoneyEstimate::deterministic((-2_i64, usd).into()),
+        };
+        let mut json = serde_json::to_value(ValuationDetails::RevolvingCredit(revolver))
+            .expect("serialize revolver estimates");
+        assert_eq!(json["type"], "revolving_credit");
+        assert!(serde_json::from_value::<ValuationDetails>(json.clone()).is_ok());
+        json["data"]["unexpected"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<ValuationDetails>(json).is_err());
 
         let mut envelope_json = serde_json::to_value(ValuationDetails::Fx(FxValuationDetails {
             fx_triangulated: Some(true),

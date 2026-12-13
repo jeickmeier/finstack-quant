@@ -322,7 +322,7 @@ impl Pricer for BermudanSwaptionLmmPricer {
         let exercise_times = swaption.exercise_times(as_of)?;
         if exercise_times.is_empty() {
             let mut result = settled_result(swaption, as_of);
-            apply_exercise_today(swaption, market, as_of, &mut result)?;
+            apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
             return Ok(result);
         }
 
@@ -378,7 +378,7 @@ impl Pricer for BermudanSwaptionLmmPricer {
                 stderr,
             );
         }
-        apply_exercise_today(swaption, market, as_of, &mut result)?;
+        apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
     }
 }

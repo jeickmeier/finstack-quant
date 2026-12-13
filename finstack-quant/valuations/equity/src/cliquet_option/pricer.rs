@@ -174,6 +174,13 @@ impl CliquetOptionMcPricer {
             .chain(reset_times.iter().copied())
             .collect();
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
+        let dates =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                future_resets[future_resets.len() - 1],
+                check_points,
+            );
 
         // Build payoff (consumes reset_times via move). The first simulated
         // period anchors to the last observed level (`sim_anchor`), and the
@@ -188,7 +195,8 @@ impl CliquetOptionMcPricer {
             initial_spot: sim_anchor,
             payoff_type: inst.payoff_type,
         })?
-        .with_prior_locked_returns(locked_sum, locked_growth);
+        .with_prior_locked_returns(locked_sum, locked_growth)
+        .with_observation_dates(dates);
 
         // The payoff is FIXED on the last reset date but PAID at the contract
         // expiry (settlement), so the terminal cashflow is discounted from
@@ -204,6 +212,7 @@ impl CliquetOptionMcPricer {
             process: &process,
             initial_spot,
             currency: inst.notional.currency(),
+            settlement_date: inst.expiry,
             discount_factor,
         }
         .price(&payoff)?;
@@ -339,6 +348,44 @@ mod tests {
             .attributes(Attributes::new())
             .build()
             .expect("cliquet option")
+    }
+
+    #[test]
+    fn capture_cliquet_dates_separate_reset_grid_from_deferred_payment() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2024, 1, 1);
+        let market = market(as_of);
+        let mut option = live_option();
+        option.reset_dates = vec![
+            date(2024, 3, 31),
+            date(2024, 6, 30),
+            date(2024, 9, 30),
+            date(2024, 12, 31),
+        ];
+        option.expiry = date(2025, 2, 1);
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
+        let price = || compute_pv(&option, &market, as_of);
+        let ordinary = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(3, 17)),
+            tree: None,
+        };
+        let (observed, capture) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(ordinary, observed);
+        let data = capture.unwrap().paths.unwrap();
+        assert_eq!(data.as_of, Some(as_of));
+        let expected = std::iter::once(Some(as_of))
+            .chain(option.reset_dates.iter().copied().map(Some))
+            .collect::<Vec<_>>();
+        for path in &data.paths {
+            assert_eq!(path.dates, expected);
+            assert_eq!(path.times.len(), 5);
+            assert_eq!(path.cashflows[0].payment_date, Some(option.expiry));
+            assert_eq!(
+                path.cashflows[0].discount_factor,
+                Some(data.parameters["settlement_discount_factor"])
+            );
+        }
     }
 
     /// A negative `global_floor` is a silently-inert knob on this instrument:

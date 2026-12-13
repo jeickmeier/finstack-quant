@@ -543,6 +543,28 @@ test('structured-credit deal analytics match Python', () => {
     8
   );
   assert.equal(priced.num_paths, sc.stochastic_paths);
+  const observed = instruments.StructuredCredit.fromJson(sc.stochastic_deal).priceStochastic(
+    sc.market,
+    sc.as_of,
+    8,
+    true,
+    { paths: { mode: 'all', states: false, events: false, cashflows: false } }
+  );
+  assert.equal(observed.capture.error, null);
+  assert.equal(observed.capture.paths.paths.length, 16);
+  assert.equal('draw_option_cost_paths' in observed, false);
+  // No revolving collateral means no matched counterfactual. Distinguish the
+  // absent per-path option cost from a measured zero collateral draw.
+  const outcomes = observed.capture.paths.paths;
+  assert.ok(outcomes.every((path) => path.draw_option_cost === null));
+  assert.ok(outcomes.every((path) => path.outcomes.collateral_draws === 0));
+  assert.equal(Number(observed.draw_option_cost.amount), 0);
+  close(
+    outcomes.reduce((sum, path) => sum + path.pv, 0) / outcomes.length,
+    Number(observed.npv.amount),
+    LOOSE,
+    'captured deal value'
+  );
   close(Number(priced.npv.amount), sc.stochastic_npv, 1e-4, 'stochastic npv');
   assert.equal(Object.hasOwn(simulation.tranches, 'Z'), false);
 
@@ -658,6 +680,48 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
   );
   const result = instruments.Bond.fromJson(merton.bond).priceMertonMc(config, 0.04, '2024-01-15');
   assert.equal(result.num_paths, merton.num_paths);
+  assert.equal(result.num_simulated_paths, merton.num_simulated_paths);
+  const withPaths = instruments.Bond.fromJson(merton.bond).priceMertonMc(
+    config,
+    0.04,
+    '2024-01-15',
+    {
+      mode: 'sample',
+      count: 3,
+      seed: '42',
+    }
+  );
+  assert.equal(withPaths.clean_price_pct, result.clean_price_pct);
+  assert.equal(withPaths.expected_loss, result.expected_loss);
+  assert.equal(withPaths.capture.error, null);
+  assert.equal(withPaths.capture.paths.paths.length, 3);
+  assert.equal(result.num_simulated_paths, withPaths.capture.paths.num_paths_total);
+  assert.equal(withPaths.num_simulated_paths, result.num_simulated_paths);
+  assert.equal(withPaths.capture.paths.factors.length, 3);
+  const paths = withPaths.capture.paths;
+  const points = paths.pointsTable();
+  assert.equal(points.metadata.as_of, '2024-01-15');
+  const dates = points.columns.find((c) => c.name === 'date').data.values;
+  assert.deepEqual(
+    dates,
+    paths.paths.flatMap((p) => p.dates)
+  );
+  assert.ok(dates.some((d) => d === null));
+  const factors = paths.cashflowsTable().columns.find((c) => c.name === 'discount_factor')
+    .data.values;
+  assert.ok(factors.every(Number.isFinite));
+  assert.deepEqual(
+    factors,
+    paths.paths.flatMap((p) => p.cashflows.map((flow) => flow.discount_factor))
+  );
+  for (const path of paths.paths) {
+    assert.equal(path.dates[0], '2024-01-15');
+    const pv = path.cashflows.reduce(
+      (sum, flow) => sum + Number(flow.amount.amount) * flow.discount_factor,
+      0
+    );
+    close(pv, path.pv, TIGHT, 'Merton cashflows discounted to path PV');
+  }
   close(result.clean_price_pct, merton.clean_price_pct, LOOSE, 'clean price');
   close(result.expected_loss, merton.expected_loss, LOOSE, 'expected loss');
   close(result.expected_shortfall_95, merton.expected_shortfall_95, LOOSE, 'tail loss fraction');

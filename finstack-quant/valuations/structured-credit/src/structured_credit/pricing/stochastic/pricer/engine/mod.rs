@@ -1,5 +1,6 @@
 //! Stochastic structured-credit scenario waterfall pricing engine.
 
+mod capture;
 mod collector;
 mod factors;
 mod path;

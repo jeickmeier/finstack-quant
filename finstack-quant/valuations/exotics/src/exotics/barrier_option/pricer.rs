@@ -137,11 +137,15 @@ pub(crate) fn knocked_in_vanilla_value(
 /// the same continuous rate as the engine's settlement discount.
 pub(crate) fn barrier_payoff(
     inst: &BarrierOption,
+    as_of: Date,
     bridge: BarrierBridge,
     time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     monitoring: finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring,
     r: f64,
 ) -> BarrierOptionPayoff {
+    let dates = inst
+        .monitoring
+        .capture_dates(time_grid, as_of, inst.expiry, None, &monitoring);
     let payoff = BarrierOptionPayoff::new(BarrierOptionParams {
         strike: inst.strike,
         barrier: inst.barrier,
@@ -153,7 +157,8 @@ pub(crate) fn barrier_payoff(
         bridge,
         time_grid,
         monitoring,
-    });
+    })
+    .with_observation_dates(dates);
     if wants_at_hit_rebate(inst) {
         payoff.with_rebate_at_hit(r)
     } else {
@@ -215,6 +220,7 @@ impl BarrierOptionMcPricer {
         // Payoff on the vol surface time basis used for the barrier adjustment.
         let payoff = barrier_payoff(
             inst,
+            as_of,
             BarrierBridge::Gbm { sigma },
             &time_grid,
             monitoring,
@@ -222,7 +228,7 @@ impl BarrierOptionMcPricer {
         );
 
         // Price using path-dependent pricer (using vol surface time basis for simulation)
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         let result = pricer.price(
             &process,
             spot,
@@ -232,7 +238,7 @@ impl BarrierOptionMcPricer {
             discount_factor,
         )?;
 
-        Ok(result.mean)
+        Ok(result.estimate.mean)
     }
 }
 
@@ -525,6 +531,53 @@ mod tests {
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
             attributes: Attributes::new(),
+        }
+    }
+
+    #[test]
+    fn capture_barrier_labels_only_the_mapped_civil_dates_under_gbm_and_heston() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, 1, 1);
+        let expiry = date(2026, 1, 1);
+        let observation = date(2025, 6, 5);
+        let mut inst = down_and_out_call(expiry, 100.0, 70.0);
+        inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+            observation_dates: vec![observation, expiry],
+        };
+        inst.instrument_pricing_overrides.model_config.mc_paths = Some(8);
+        let mut market = market(as_of, 100.0, 0.2, 0.03, 0.0);
+        for (id, value) in [
+            ("HESTON_KAPPA", 1.0),
+            ("HESTON_THETA", 0.04),
+            ("HESTON_SIGMA_V", 0.2),
+            ("HESTON_RHO", -0.5),
+            ("HESTON_V0", 0.04),
+        ] {
+            market = market.insert_price(id, MarketScalar::unitless(value).unwrap());
+        }
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(2, 11)),
+            tree: None,
+        };
+        let gbm = BarrierOptionMcPricer::new();
+        let heston = super::super::heston_mc_pricer::BarrierOptionHestonMcPricer::new();
+        for pricer in [&gbm as &dyn Pricer, &heston] {
+            let price = || pricer.price_dyn(&inst, &market, as_of);
+            let reference = price().unwrap();
+            let (observed, captured) = with_capture(Some(&request), price).unwrap();
+            assert_eq!(observed.value, reference.value);
+            let data = captured.unwrap().paths.unwrap();
+            assert_eq!(data.factors[0].unit, "spot_quote");
+            if data.model == "Heston" {
+                assert_eq!(data.factors[1].unit, "annual_variance");
+            }
+            for path in &data.paths {
+                assert!(path.dates.iter().any(Option::is_none));
+                assert_eq!(
+                    path.dates.iter().flatten().copied().collect::<Vec<_>>(),
+                    [as_of, observation, expiry]
+                );
+            }
         }
     }
 

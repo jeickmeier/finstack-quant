@@ -917,6 +917,40 @@
     "utilization"
   ],
   "CapitalStructureWarning": ["amount", "instrument_id", "kind", "node_id", "shortfall"],
+  "CaptureRequest": ["paths", "tree"],
+  "CapturedCashflow": [
+    "amount",
+    "component",
+    "discount_factor",
+    "payment_date",
+    "payment_time",
+    "step",
+    "time"
+  ],
+  "CapturedPath": [
+    "antithetic",
+    "bank_discounts",
+    "cashflows",
+    "control",
+    "dates",
+    "draw_option_cost",
+    "events",
+    "group",
+    "outcomes",
+    "partner",
+    "path_id",
+    "payoffs",
+    "point_index",
+    "pv",
+    "replicate",
+    "schedule",
+    "settlement",
+    "simulation_states",
+    "simulation_times",
+    "states",
+    "termination_step",
+    "times"
+  ],
   "CardPortfolioSpec": [
     "charge_off_rate",
     "fixed_allocation_decimal",
@@ -2240,6 +2274,7 @@
   "DegradedPosition": ["message", "position_id"],
   "DelinquencyModel": ["advancing", "cure_rates", "modification", "roll_rates"],
   "DeliverableBond": ["bond_id", "conversion_factor"],
+  "DensePaths": ["mask", "steps", "values"],
   "DependencyFilter": ["curve_type", "dependency_type", "id"],
   "DependencyGraph": ["initial_ids", "nodes"],
   "DependencyNode": ["kind", "reads", "step_id", "step_index", "writes"],
@@ -2352,6 +2387,16 @@
     "start",
     "std_dev"
   ],
+  "DistributionSummary": [
+    "count",
+    "currency",
+    "max",
+    "median",
+    "min",
+    "percentile_25",
+    "percentile_75",
+    "population"
+  ],
   "DiversionRecord": ["amount", "reason", "source_tier", "target_tranche"],
   "Dividend": [],
   "DividendAdjustment": [],
@@ -2440,7 +2485,6 @@
   ],
   "EligibleCollateralSchedule": ["default_haircut", "eligible"],
   "EndogenousHazardSpec": ["base_hazard_rate", "base_leverage", "leverage_hazard_map"],
-  "EnhancedMonteCarloResult": ["draw_option_cost", "mc_result", "path_results"],
   "Entity": ["id", "meta", "name", "tags"],
   "EnvelopeError": [
     "available",
@@ -2603,19 +2647,7 @@
   ],
   "EquityUnderlyingParams": ["currency", "div_yield_id", "spot_id", "ticker"],
   "ErrorKind": [],
-  "Estimate": [
-    "ci_95",
-    "max",
-    "mean",
-    "median",
-    "min",
-    "num_paths",
-    "num_simulated_paths",
-    "percentile_25",
-    "percentile_75",
-    "std_dev",
-    "stderr"
-  ],
+  "Estimate": ["ci_95", "mean", "num_paths", "num_simulated_paths", "std_dev", "stderr"],
   "EvalWarning": [],
   "ExCouponRule": ["calendar_id", "days_before_coupon"],
   "ExcessCollateral": ["collateral_value", "excess", "required_value"],
@@ -2754,6 +2786,7 @@
   "FactorCorrelationMatrix": ["data", "factor_ids"],
   "FactorCovarianceMatrix": ["data", "factor_ids", "n"],
   "FactorDefinition": ["description", "factor_type", "id", "market_mapping"],
+  "FactorDescriptor": ["name", "unit"],
   "FactorHistories": ["dates", "values"],
   "FactorModelConfig": [
     "bump_config",
@@ -3579,7 +3612,7 @@
     "weighting_scheme"
   ],
   "HedgeSwap": ["notional", "priority", "swap"],
-  "HestonMcSettings": ["currency", "num_paths", "seed", "time_grid"],
+  "HestonMcSettings": ["capture", "currency", "num_paths", "seed", "time_grid"],
   "HestonParams": ["kappa", "rho", "theta", "v0", "vol_of_vol"],
   "HierarchicalConfig": ["dependency_filter", "root"],
   "HierarchyDimension": [],
@@ -3605,6 +3638,7 @@
   "HorizonSummary": ["annualized_return", "currency", "factor_contributions", "total_return"],
   "HostValuationResult": [
     "as_of",
+    "capture",
     "details",
     "explanation",
     "instrument_id",
@@ -4174,9 +4208,10 @@
   "LookbackType": [],
   "LossAllocationPolicy": [],
   "LossRecognition": [],
-  "LrmGreeks": ["delta", "price", "vega"],
+  "LrmGreeks": ["delta", "price", "price_distribution", "vega"],
   "LsmcResult": [
     "basis_degree",
+    "capture",
     "deterministic_step",
     "estimate",
     "exercise_boundary",
@@ -4383,12 +4418,14 @@
   ],
   "MertonMcResult": [
     "average_pik_fraction",
+    "capture",
     "clean_price_pct",
     "dirty_price_pct",
     "effective_spread_bp",
     "expected_loss",
     "expected_shortfall_95",
     "num_paths",
+    "num_simulated_paths",
     "path_pv_dispersion_fraction",
     "path_statistics",
     "standard_error"
@@ -4531,14 +4568,9 @@
   "Money": ["amount", "currency"],
   "MoneyEstimate": [
     "ci_95",
-    "max",
     "mean",
-    "median",
-    "min",
     "num_paths",
     "num_simulated_paths",
-    "percentile_25",
-    "percentile_75",
     "sampling",
     "std_dev",
     "stderr"
@@ -4569,7 +4601,7 @@
     "undefined_base_as_tail"
   ],
   "MonteCarloIncomplete": ["metric", "missing_samples", "path", "period", "reason"],
-  "MonteCarloResult": ["estimate", "paths", "run"],
+  "MonteCarloResult": ["capture", "estimate", "run"],
   "MonteCarloResults": [
     "forecast_periods",
     "incomplete",
@@ -4839,10 +4871,25 @@
     "model"
   ],
   "PartialCalibrationStepFields": [],
-  "PathDataset": ["num_paths_total", "paths", "process_params", "sampling_method"],
-  "PathPoint": ["payoff_value", "state", "step", "time"],
-  "PathResult": ["cashflows", "draw_option_cost", "path_data", "pv"],
-  "PathSamplingMethod": [],
+  "PathDataset": [
+    "as_of",
+    "basis",
+    "chunk_start",
+    "correlation",
+    "currency",
+    "distribution",
+    "factors",
+    "model",
+    "num_paths_total",
+    "parameters",
+    "paths",
+    "points_per_replicate",
+    "request",
+    "run",
+    "simulation_factors"
+  ],
+  "PathMode": [],
+  "PathRequest": ["cashflows", "count", "events", "mode", "payoffs", "seed", "states"],
   "PathShockMode": [],
   "PathSimulationSpec": [
     "antithetic",
@@ -5338,6 +5385,7 @@
   ],
   "PriceDatum": ["id", "scalar"],
   "PriceExtras": [
+    "capture",
     "config",
     "explain",
     "instrument_pricing_overrides",
@@ -5345,6 +5393,8 @@
     "metric_pricing_overrides"
   ],
   "PriceTrigger": ["observation_days", "required_days_above", "threshold_pct"],
+  "PricingCapture": ["error", "events", "paths", "source", "streamed_paths", "tree"],
+  "PricingEvent": ["continuation", "exercise", "kind", "step", "time", "value"],
   "PricingFlowSelection": ["currency", "date_convention", "node_id", "periods", "sign"],
   "PrimitiveAggregate": [
     "gross_measures",
@@ -5396,7 +5446,6 @@
     "source",
     "sweep_fraction"
   ],
-  "ProcessParams": ["correlation", "factor_names", "parameters", "process_type"],
   "ProcessSpec": ["type"],
   "ProjectedFixing": ["date", "series_id", "value"],
   "PropertyTemplateNodes": [
@@ -5906,6 +5955,7 @@
     "upfront_fee",
     "usage_fee_tiers"
   ],
+  "RevolvingCreditValuationDetails": ["draw_option_cost", "pv"],
   "RiskBudgetResult": ["has_breach", "positions", "total_overbudget"],
   "RiskDecomposition": [
     "factor_contributions",
@@ -6236,7 +6286,6 @@
     "tenor",
     "weighted_sensitivity"
   ],
-  "SimulatedPath": ["final_value", "path_id", "points"],
   "SimulatedPaths": ["asset_values", "num_paths", "num_steps", "times"],
   "SimulationDiagnostics": [
     "draws_from_principal",
@@ -6374,10 +6423,10 @@
   "StochasticDefaultSpec": ["model"],
   "StochasticPrepaySpec": ["cpr_volatility", "factor_loading", "model"],
   "StochasticPricingResult": [
+    "capture",
     "clean_price",
     "dirty_price",
     "draw_option_cost",
-    "draw_option_cost_paths",
     "es_confidence",
     "expected_collateral_draws",
     "expected_loss",
@@ -6660,14 +6709,6 @@
     "type"
   ],
   "ThetaDayBasis": [],
-  "ThreeFactorPathData": [
-    "bank_discounts",
-    "credit_spread_path",
-    "payment_dates",
-    "short_rate_path",
-    "time_points",
-    "utilization_path"
-  ],
   "ThreeStatementPolicy": ["config", "opening_cash", "opening_retained_earnings"],
   "ThresholdDirection": [],
   "ThresholdSchedule": [],
@@ -6825,6 +6866,50 @@
   "TrancheSolveFieldUnits": ["breakeven_cdr", "discount_margin", "oas"],
   "TrancheStructure": ["tranches"],
   "TransitionMatrix": ["data", "horizon", "scale"],
+  "TreeDataset": [
+    "basis",
+    "currency",
+    "edges",
+    "end_step",
+    "model",
+    "nodes",
+    "pre_settlement_pv",
+    "quantity",
+    "reference_price",
+    "root_value",
+    "settlement_discount_factor",
+    "start_step",
+    "total_steps",
+    "truncated"
+  ],
+  "TreeEdge": ["child", "log_probability", "parent", "probability", "step"],
+  "TreeNode": [
+    "call_friction",
+    "call_value",
+    "cash_discount_factor",
+    "cash_value",
+    "cashflow",
+    "continuation",
+    "conversion_value",
+    "cum_exercise_value",
+    "cum_spot",
+    "decision",
+    "discount_factor",
+    "exercise_value",
+    "hazard_rate",
+    "index",
+    "put_value",
+    "raw_value",
+    "recovery",
+    "short_rate",
+    "spot",
+    "state_price",
+    "step",
+    "survival_probability",
+    "time",
+    "value"
+  ],
+  "TreeWindow": ["levels", "max_nodes", "start_step"],
   "TriggerConsequence": [],
   "TrsDividendSettlement": [],
   "TrsScheduleSpec": ["end", "params", "start"],
@@ -6871,6 +6956,7 @@
   ],
   "ValuationResult": [
     "as_of",
+    "capture",
     "details",
     "explanation",
     "instrument_id",

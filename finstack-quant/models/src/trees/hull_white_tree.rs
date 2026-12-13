@@ -37,6 +37,7 @@
 //! - Hull, J. (2018). *Options, Futures, and Other Derivatives*, 10th ed.
 //!   Chapter 31: Interest Rate Derivatives: Models of the Short Rate `docs/REFERENCES.md#hull-options-futures`
 
+use crate::capture::{TreeNode, TreeRecorder};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
@@ -955,7 +956,9 @@ impl HullWhiteTree {
     ///   kink in them with [`smoothed_max`] or [`smoothed_min`] first.
     /// * `level_fn` - Called once per step, from the last step before maturity
     ///   back to the root, with the step index and that level's discounted
-    ///   continuation values ordered by state. It adjusts the values in place
+    ///   continuation values ordered by state, and an optional matching slice
+    ///   of captured nodes to annotate with the instrument's exercise terms
+    ///   and cashflows. It adjusts the values in place
     ///   for coupons and exercise. Apply an exercise right to the whole level
     ///   with [`smoothed_max`] (holder) or [`smoothed_min`] (issuer) rather
     ///   than a node-by-node `max`: a kink sampled at the nodes makes the
@@ -975,7 +978,7 @@ impl HullWhiteTree {
         mut level_fn: F,
     ) -> finstack_quant_core::Result<f64>
     where
-        F: FnMut(usize, &mut [f64]) -> Result<()>,
+        F: FnMut(usize, &mut [f64], Option<&mut [TreeNode]>) -> Result<()>,
     {
         let n = self.num_steps();
 
@@ -998,6 +1001,25 @@ impl HullWhiteTree {
         let mut values = vec![0.0; max_nodes];
         values[..terminal_values.len()].copy_from_slice(terminal_values);
         let mut scratch = vec![0.0; max_nodes];
+        let mut capture = TreeRecorder::new("hull_white", n, |step| self.num_nodes(step));
+        let node = |step, index| TreeNode {
+            step,
+            index,
+            time: self.time_at_step(step),
+            state_price: Some(self.state_price(step, index)),
+            short_rate: Some(self.rate_at_node(step, index)),
+            ..TreeNode::default()
+        };
+        if let Some(rec) = capture.as_mut().filter(|r| r.includes(n)) {
+            for (index, &value) in terminal_values.iter().enumerate() {
+                rec.node(TreeNode {
+                    value: Some(value),
+                    decision: Some("maturity".into()),
+                    ..node(n, index)
+                });
+            }
+        }
+        let mut observed = Vec::new();
 
         for step in (0..n).rev() {
             let start = self.branch_offsets[step];
@@ -1016,7 +1038,27 @@ impl HullWhiteTree {
             if out.iter().any(|v| !v.is_finite()) {
                 return Err(Error::Validation("Hull-White continuation overflow".into()));
             }
-            level_fn(step, out)?;
+            let retained = capture.as_mut().filter(|r| r.includes(step));
+            if let Some(rec) = retained {
+                for (index, &continuation) in out.iter().enumerate() {
+                    let (center, (up, mid, down)) = step_branches[index];
+                    rec.edge(step, index, center + 1, up);
+                    rec.edge(step, index, center, mid);
+                    rec.edge(step, index, center - 1, down);
+                    observed.push(TreeNode {
+                        continuation: Some(continuation),
+                        discount_factor: Some(step_dfs[index]),
+                        ..node(step, index)
+                    });
+                }
+                level_fn(step, out, Some(&mut observed))?;
+                for (mut state, &value) in observed.drain(..).zip(out.iter()) {
+                    state.value = Some(value);
+                    rec.node(state);
+                }
+            } else {
+                level_fn(step, out, None)?;
+            }
             if out.iter().any(|v| !v.is_finite()) {
                 return Err(Error::Validation("invalid Hull-White level value".into()));
             }
@@ -1024,10 +1066,15 @@ impl HullWhiteTree {
             std::mem::swap(&mut values, &mut scratch);
         }
 
-        values
+        let root = values
             .first()
             .copied()
-            .ok_or_else(|| Error::Internal("missing Hull-White root".into()))
+            .ok_or_else(|| Error::Internal("missing Hull-White root".into()))?;
+        if let Some(mut rec) = capture {
+            rec.set_root(root);
+            rec.publish();
+        }
+        Ok(root)
     }
 
     /// Map a finite year fraction to an exact grid point.
@@ -1079,6 +1126,67 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("Valid curve")
+    }
+
+    #[test]
+    fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
+        use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+        use crate::trees::tree_framework::NodeClaim;
+
+        let tree = HullWhiteTree::calibrate(
+            HullWhiteTreeConfig::new(0.03, 0.01, 8),
+            &test_discount_curve(),
+            2.0,
+            &[0.37],
+        )?;
+        let end = tree.num_steps();
+        let event = tree.step_at_time(0.37)?;
+        let terminal = vec![1.0; tree.num_nodes(end)];
+        let price = || {
+            tree.backward_induction(&terminal, |step, values, observed| {
+                if step == event {
+                    if let Some(nodes) = observed {
+                        for (node, &hold) in nodes.iter_mut().zip(values.iter()) {
+                            node.set_claim(NodeClaim {
+                                hold,
+                                recovery: None,
+                                floor: Some(1.5),
+                                cap: None,
+                                cashflow: 0.0,
+                            });
+                        }
+                    }
+                    for value in values {
+                        *value = value.max(1.5);
+                    }
+                }
+                Ok(())
+            })
+        };
+        let expected = price()?;
+        let request = CaptureRequest {
+            tree: Some(TreeWindow {
+                start_step: event,
+                levels: 2,
+                ..Default::default()
+            }),
+            paths: None,
+        };
+        let (actual, capture) = with_capture(Some(&request), price)?;
+        let data = capture.unwrap().tree.unwrap();
+        data.validate()?;
+        assert_eq!(actual.to_bits(), expected.to_bits());
+        assert_eq!(data.root_value, Some(expected));
+        assert!(data.truncated);
+        assert_eq!(data.nodes[0].time, 0.37);
+        assert_eq!(data.nodes[0].decision.as_deref(), Some("put"));
+        assert_eq!(data.nodes[0].value, Some(1.5));
+        for edge in &data.edges {
+            let center = tree.branch_center(event, edge.parent);
+            let (up, mid, down) = tree.probabilities(event, edge.parent);
+            assert_eq!(edge.probability, [down, mid, up][edge.child + 1 - center]);
+        }
+        Ok(())
     }
 
     #[test]
@@ -1157,7 +1265,7 @@ mod tests {
         assert!(valid.bond_price(0, 1, 0.0, &curve).is_err());
         assert!(valid.bond_price(usize::MAX, 0, 1.0, &curve).is_err());
         let terminal = vec![1.0; valid.num_nodes(valid.num_steps())];
-        let failed = valid.backward_induction(&terminal, |_, _| {
+        let failed = valid.backward_induction(&terminal, |_, _, _| {
             Err(Error::Validation("exercise lookup failed".into()))
         });
         assert!(matches!(failed, Err(Error::Validation(msg)) if msg == "exercise lookup failed"));
@@ -1299,7 +1407,7 @@ mod tests {
         let final_step = tree.num_steps();
         let terminal = vec![1.0; tree.num_nodes(final_step)];
         let value = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("terminal values sized to final step");
         let target_df = steep_curve.df(10.0).expect("valid");
         let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
@@ -1346,7 +1454,7 @@ mod tests {
 
         let terminal = vec![0.0; tree.num_nodes(10)];
         let value = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("terminal values sized to final step");
 
         assert!(value.abs() < 1e-10, "Zero payoff should give zero value");
@@ -1364,7 +1472,7 @@ mod tests {
 
         let terminal = vec![1.0; tree.num_nodes(final_step)];
         let value = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("terminal values sized to final step");
 
         let target_df = curve.df(1.0).expect("valid");
@@ -1501,7 +1609,7 @@ mod tests {
         for bad_len in [0, expected - 1, expected + 1] {
             let terminal = vec![1.0; bad_len];
             let err = tree
-                .backward_induction(&terminal, |_, _| Ok(()))
+                .backward_induction(&terminal, |_, _, _| Ok(()))
                 .expect_err("mis-sized terminal values must be rejected");
             assert!(
                 err.to_string().contains("terminal_values"),
@@ -1595,7 +1703,7 @@ mod tests {
         let final_step = tree.num_steps();
         let terminal = vec![1.0; tree.num_nodes(final_step)];
         let value = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("terminal values sized to final step");
         let target_df = curve.df(5.0).expect("valid");
         let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
@@ -1684,7 +1792,7 @@ mod tests {
         let final_step = tree.num_steps();
         let terminal = vec![1.0; tree.num_nodes(final_step)];
         let value = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("terminal values sized to final step");
         let target_df = steep_curve.df(10.0).expect("valid");
         let error_bp = ((value - target_df) / target_df).abs() * 10000.0;
@@ -1709,7 +1817,7 @@ mod tests {
                 .expect("calibration succeeds");
             let n = tree.num_steps();
             let zcb = tree
-                .backward_induction(&vec![1.0; tree.num_nodes(n)], |_, _| Ok(()))
+                .backward_induction(&vec![1.0; tree.num_nodes(n)], |_, _, _| Ok(()))
                 .expect("backward induction");
             let target = curve.df(5.0).expect("df");
             assert!(

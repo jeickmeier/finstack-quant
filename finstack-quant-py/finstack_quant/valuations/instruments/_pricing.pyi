@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant._wire.models import CaptureRequest
+
 import datetime
 from typing import Any, Literal
 import pandas as pd
@@ -41,6 +43,7 @@ class PriceExtras:
         market_history: MarketHistory | None = None,
         explain: bool = False,
         config: FinstackConfig | None = None,
+        capture: CaptureRequest | None = None,
     ) -> None:
         """Build transient pricing inputs for the instrument pricing entry points.
 
@@ -61,6 +64,10 @@ class PriceExtras:
             Attach the native valuation trace to the result when true.
         config : FinstackConfig, optional
             Per-request metric and monetary configuration. Omit to use defaults.
+        capture : CaptureRequest, optional
+            Optional ``paths`` and/or ``tree`` observation requests. Omit for no capture.
+            For example, ``{"tree": {"start_step": 0, "levels": 5}}`` keeps the first
+            five complete pricing levels within the node budget.
 
         Raises
         ------
@@ -69,6 +76,21 @@ class PriceExtras:
         ValueError
             If a supplied patch is not a finite JSON-compatible object.
             The merged controls are validated at pricing time.
+        """
+        ...
+
+    @property
+    def capture(self) -> dict[str, Any] | None:
+        """Read the requested paths and lattice window.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Decoded selection and field switches, or None when capture is disabled.
+
+        Notes
+        -----
+        This property does not raise.
         """
         ...
 
@@ -194,6 +216,12 @@ def price_instrument(
         Additional pricing inputs as a ``PriceExtras`` or a dict in the shape of
         Rust ``PriceExtras``. Every key is optional and an unknown key raises
         ``ValueError``.
+        ``capture`` requests observations of the base valuation. For example,
+        ``{"capture": {"paths": {"mode": "sample", "count": 10, "seed": "42"}}}``
+        selects ten physical paths by an independent seed.
+        ``{"capture": {"tree": {"start_step": 2, "levels": 3}}}`` selects
+        complete lattice levels two through four when available.
+        See ``finstack_quant.models.capture`` for content switches and streaming.
         ``metric_pricing_overrides`` (a ``MetricPricingOverridesPatch`` dict):
         metric-time overrides merged into
         ``instrument.spec.metric_pricing_overrides`` before pricing:
@@ -230,6 +258,8 @@ def price_instrument(
         ``result.provenance`` records the model, requested date, declared
         market dependencies, scenario adjustment and, when metrics are
         requested, the finite-difference bump sizes.
+        Check ``result.capture.error`` when capture was requested. A valid
+        price can still be returned when the model cannot provide observations.
 
     Raises
     ------
@@ -313,7 +343,8 @@ def standard_option_greeks(
         Canonical registered pricing model key. The default selects the model
         registered as the instrument's default.
     extras : PriceExtras or PriceExtrasWire, optional
-        Request options and pricing patches accepted by price_instrument.
+        Pricing patches accepted by price_instrument. This Greeks-only call
+        rejects capture requests.
         Omit to use the instrument's stored controls and the default configuration.
 
     Returns
@@ -330,7 +361,7 @@ def standard_option_greeks(
         If the instrument, market, date or extras has an incompatible type.
     ValueError
         If an input or model is invalid, the merged pricing patch fails
-        validation or a returned Greek is non-finite.
+        validation, capture is requested on this Greeks-only route, or a returned Greek is non-finite.
     KeyError
         If required market data is missing.
     RuntimeError

@@ -203,7 +203,11 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     revolver = builder(stochastic_spec(0.25, market_anchored(), credit=True), credit=True).build()
     deal = pool_deal(revolver, reserve=40_000_000.0)
     ctx = market()
-    result = deal.price_stochastic(ctx, AS_OF, num_paths=16)
+    result = deal.price_stochastic(ctx, AS_OF, num_paths=16, capture={"paths": {"mode": "all"}})
+    ordinary = deal.price_stochastic(ctx, AS_OF, num_paths=16)
+    assert ordinary.capture is None
+    assert ordinary.npv == result.npv
+    assert ordinary.draw_option_cost == result.draw_option_cost
     assert isinstance(result, StochasticPricingResult)
     # 16 antithetic estimators simulate 32 mirrored paths.
     assert result.num_paths == 32
@@ -212,7 +216,7 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert result.expected_collateral_draws.amount > 15_000_000.0
     assert 0.0 <= result.unfunded_draw_path_fraction <= 1.0
     assert result.draw_option_cost.amount < 0.0
-    assert len(result.draw_option_cost_paths) == 32
+    assert result.npv.amount == pytest.approx(54408127.271626286, rel=1e-12)
     assert result.pv_confidence_interval[0] <= result.npv.amount <= result.pv_confidence_interval[1]
     assert 0.0 < result.es_confidence < 1.0
     assert result.dirty_price > 0.0
@@ -227,8 +231,16 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     frame = result.to_pandas()
     assert list(frame["tranche_id"]) == ["EQ", "A"]
     assert frame["draw_option_cost"].sum() == pytest.approx(result.draw_option_cost.amount, rel=1e-6)
-    distribution = result.draw_option_cost_table().to_pandas()
-    assert list(distribution.columns) == ["path", "draw_option_cost"]
+    assert result.capture is not None
+    assert result.capture.error is None
+    paths = result.capture.paths
+    assert paths is not None
+    assert paths.is_complete()
+    distribution = paths.outcomes_table().to_pandas()
+    assert list(distribution["path_id"]) == list(range(32))
+    costs = list(distribution["draw_option_cost"])
+    assert costs[:3] == pytest.approx([-586915.4812023928, -1036343.3517588533, -1183499.3080057928], rel=1e-12)
+    assert costs[-1] == pytest.approx(-743401.5800676653, rel=1e-12)
     assert distribution["draw_option_cost"].mean() == pytest.approx(result.draw_option_cost.amount)
     assert result.to_arrow().num_rows == 2
     assert result.to_polars().height == 2

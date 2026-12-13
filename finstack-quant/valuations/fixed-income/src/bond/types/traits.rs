@@ -479,6 +479,8 @@ impl Bond {
     ///   The Merton model supplies its own drift rate.
     /// * `as_of` - Valuation date from which remaining maturity and coupon times
     ///   are measured under the bond cashflow day-count convention.
+    /// * `capture` - Optional diagnostics on physical trajectories of the pricing run,
+    ///   independent of the PIK election and calibration streams.
     ///
     /// # Errors
     ///
@@ -492,12 +494,25 @@ impl Bond {
         config: &crate::MertonMcConfig,
         discount_rate: f64,
         as_of: finstack_quant_core::dates::Date,
+        capture: Option<&finstack_quant_models::capture::PathRequest>,
     ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcResult> {
-        let run = crate::bond::pricing::merton_mc::MertonMcRun::resolve(
+        let _capture_scope = finstack_quant_models::capture::enter_direct_price(capture.copied());
+        let run = self.merton_mc_run(capture.copied())?;
+        self.price_merton_mc_with_run(config, &run, discount_rate, as_of)
+    }
+
+    /// Resolve physical sampling and the reporting currency for the full
+    /// direct or registered Merton price. Calibration uses a separate run.
+    pub(crate) fn merton_mc_run(
+        &self,
+        capture: Option<finstack_quant_models::capture::PathRequest>,
+    ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcRun> {
+        let mut run = crate::bond::pricing::merton_mc::MertonMcRun::resolve(
             &self.id,
             &self.instrument_pricing_overrides.model_config,
         )?;
-        self.price_merton_mc_with_run(config, &run, discount_rate, as_of)
+        run.capture = capture.map(|request| (request, self.notional.currency()));
+        Ok(run)
     }
 
     /// Merton Monte Carlo price with explicit sampling settings.
@@ -542,6 +557,7 @@ impl Bond {
 
         let schedule = crate::bond::pricing::time_basis::bond_model_schedule(self, as_of)?;
         let terms = MertonBondTerms {
+            calendar: Some((as_of, &schedule)),
             notional,
             maturity_years: schedule.maturity_years,
             coupons: schedule

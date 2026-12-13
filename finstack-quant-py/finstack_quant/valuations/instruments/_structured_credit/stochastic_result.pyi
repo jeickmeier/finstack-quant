@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.models.capture import PricingCapture
+
 from typing import Any
 import pandas as pd
 import polars as pl
@@ -227,24 +229,23 @@ class StochasticPricingResult(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
-    def draw_option_cost_table(self) -> ArrowTable:
-        """
-        The per-path draw option cost distribution as an :class:`~finstack_quant.core.table.ArrowTable`.
-
-        Columns: ``path`` (index in path order) and ``draw_option_cost``
-        (currency units). Empty for pools without stochastic revolvers.
+    @property
+    def capture(self) -> PricingCapture | None:
+        """Inspect realized waterfall outcomes and individual draw costs.
 
         Returns
         -------
-        ArrowTable
-            One row per path.
+        PricingCapture | None
+            Requested observations, or None when disabled. The ``draw_option_cost``
+            column of ``paths.outcomes_table()`` uses the deal currency. Use all
+            physical paths for a complete distribution.
 
-        Raises
-        ------
-        ValueError
-            If the rows cannot be serialized.
+        Notes
+        -----
+        This property does not raise.
         """
         ...
+
     @property
     def npv(self) -> Money:
         """
@@ -449,21 +450,6 @@ class StochasticPricingResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def draw_option_cost_paths(self) -> list[float]:
-        """
-        Per-path draw option cost in path order (empty for pools without stochastic revolvers).
-
-        Returns
-        -------
-        list[float]
-            Per-path costs in currency units.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored values.
         """
         ...
     @property

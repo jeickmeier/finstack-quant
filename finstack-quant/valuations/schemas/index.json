@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
-      "bytes": 26117,
+      "bytes": 31532,
       "kind": "input",
       "path": "schemas/common/1/price_extras.schema.json",
       "summary": "Metric-pricing override patch, market history and step-trace flag of one price call.",
@@ -1189,15 +1189,6 @@
       "type_name": "CurrencyLadder"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/results/1/enhanced_monte_carlo_result.schema.json",
-      "bytes": 97310,
-      "kind": "output",
-      "path": "schemas/results/1/enhanced_monte_carlo_result.schema.json",
-      "summary": "Revolving-credit Monte Carlo value with per-path details.",
-      "title": "EnhancedMonteCarloResult",
-      "type_name": "EnhancedMonteCarloResult"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/results/1/equity_metrics.schema.json",
       "bytes": 2772,
       "kind": "output",
@@ -1253,7 +1244,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
-      "bytes": 4486,
+      "bytes": 109943,
       "kind": "output",
       "path": "schemas/results/1/merton_mc_result.schema.json",
       "summary": "Merton Monte Carlo price of a PIK or toggle bond with path statistics.",
@@ -1397,7 +1388,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
-      "bytes": 83127,
+      "bytes": 191381,
       "kind": "output",
       "path": "schemas/results/1/valuation_result.schema.json",
       "summary": "PV plus requested measures, with rounding and FX policy stamps.",

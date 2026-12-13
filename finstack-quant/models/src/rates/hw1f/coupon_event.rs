@@ -11,6 +11,8 @@ use crate::rates::hw1f::PeriodForwardCoeffs;
 /// sampled **at the period start** — which is when the event fires.
 #[derive(Debug, Clone, Copy)]
 pub struct CouponEvent {
+    /// Contractual date on which this coupon and any associated redemption are paid.
+    pub payment_date: finstack_quant_core::dates::Date,
     /// Year fraction of the accrual period under the contract day-count.
     pub accrual_fraction: f64,
     /// Risk-free discount factor from `as_of` to the coupon payment date.

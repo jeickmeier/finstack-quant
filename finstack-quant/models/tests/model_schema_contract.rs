@@ -2,18 +2,18 @@
 //!
 //! Covers the contracts with a custom wire shape: `try_from` raw/wire
 //! structs, hand-written `Serialize`/`Deserialize`, nalgebra matrices (a
-//! `[data, nrows, ncols]` tuple), `SmallVec` state vectors and date adapters.
+//! `[data, nrows, ncols]` tuple), flattened state vectors and date adapters.
 //! Each value is serialized, validated against the schema the registry
 //! publishes for its type (a root artifact or a `$defs` entry of one) and read
 //! back for inputs. Read-only outputs have serialization checks only.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_models::capture::CapturedPath;
 use finstack_quant_models::credit::migration::{
     GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix,
 };
 use finstack_quant_models::credit::pd::MasterScale;
 use finstack_quant_models::liquidity::{LiquidityProfile, lvar_bangia};
-use finstack_quant_models::monte_carlo::paths::PathPoint;
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPanel, YieldPca};
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
@@ -238,7 +238,7 @@ fn liquidity_input_schemas_enforce_positive_quotes_clocks_and_coefficients() {
 }
 
 #[test]
-fn liquidity_profile_and_path_point_validate_against_their_schemas() {
+fn liquidity_profile_and_captured_path_validate_against_their_schemas() {
     let profile = LiquidityProfile::new("BOND-1", 99.5, 100.5, 1.0e6, 20, None).expect("profile");
     assert_wire_matches_schema("LiquidityProfile", &profile);
     let mut unknown = serde_json::to_value(&profile).expect("serialize");
@@ -252,11 +252,12 @@ fn liquidity_profile_and_path_point_validate_against_their_schemas() {
     );
     assert!(serde_json::from_value::<LiquidityProfile>(unknown).is_err());
 
-    let point: PathPoint = serde_json::from_value(json!({
-        "step": 3, "time": 0.25, "state": [101.0, 0.04], "payoff_value": null
-    }))
-    .expect("path point");
-    assert_wire_matches_schema("PathPoint", &point);
+    let mut path = CapturedPath::new(3);
+    path.point(0.0, &[100.0, 0.04], None);
+    path.point(0.25, &[101.0, 0.04], Some(1.0));
+    path.settlement = Some(1.0);
+    path.pv = 0.99;
+    assert_wire_matches_schema("CapturedPath", &path);
 }
 
 #[test]

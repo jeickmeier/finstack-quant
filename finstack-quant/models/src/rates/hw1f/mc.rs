@@ -17,10 +17,14 @@
 //! simulated cashflows with this pathwise factor — not the deterministic
 //! time-0 curve DF, which would drop the payoff/numeraire correlation.
 
+use crate::capture::{CapturedPath, PathRecorder, path_request, publish};
 use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::results::MoneyEstimate;
+use crate::monte_carlo::results::RunMetadata;
 use crate::monte_carlo::rng::philox::PhiloxRng;
-use crate::monte_carlo::traits::{PathState, Payoff, RandomStream, StateKey, settlement_amount};
+use crate::monte_carlo::traits::{
+    PathState, Payoff, PayoffCapture, RandomStream, StateKey, settlement_amount,
+};
 use crate::rates::hw1f::FittedHullWhite;
 use crate::rates::hw1f::config::{Hw1fMcConfig, SampleSplit};
 use finstack_quant_core::currency::Currency;
@@ -28,6 +32,7 @@ use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
+use std::sync::atomic::AtomicUsize;
 
 /// HW1F Monte Carlo pricer for path-dependent rate exotics without exercise.
 ///
@@ -58,6 +63,7 @@ impl Hw1fMcPricer {
     ///
     /// * `payoff_factory` - Creates a fresh payoff accumulator for each simulated
     ///   path, including a separate accumulator for each antithetic leg.
+    /// * `capture` - Optional physical path diagnostics. Only pricing streams can be selected.
     ///
     /// # Errors
     ///
@@ -65,11 +71,16 @@ impl Hw1fMcPricer {
     /// the positive horizon, if fewer than two independent pricing
     /// estimators remain after any split-sample partition, or if the internal
     /// time grid cannot be built.
-    pub fn price<F, P>(&self, payoff_factory: F) -> Result<MoneyEstimate>
+    pub fn price<F, P>(
+        &self,
+        payoff_factory: F,
+        capture: Option<crate::capture::PathRequest>,
+    ) -> Result<crate::monte_carlo::results::MonteCarloResult>
     where
         F: Fn() -> P + Sync,
         P: Payoff + 'static,
     {
+        let _capture_scope = crate::capture::enter_direct_price(capture);
         let pricing_estimators = if self.config.oos_lsmc {
             self.config.num_paths / 2
         } else {
@@ -99,6 +110,8 @@ impl Hw1fMcPricer {
         path_values
             .try_reserve_exact(legs)
             .map_err(|_| Error::Internal("Unable to allocate Hull-White path values".into()))?;
+        let mut recorder =
+            rate_recorder(&self.config, self.currency, &grid, "hull_white", 0, capture)?;
         Hw1fPaths {
             model: &self.model,
             grid: &grid,
@@ -107,18 +120,91 @@ impl Hw1fMcPricer {
         }
         .simulate(
             payoff_factory,
-            |_, _, _, _, _| Ok(()),
+            0..self.config.num_paths,
+            recorder.as_mut(),
+            |_, _, _, _, _, _| Ok(false),
             |_, payoff| {
-                path_values.push(settlement_amount(
-                    payoff.value(self.currency)?,
-                    self.currency,
-                )?);
-                Ok(())
+                let pv = settlement_amount(payoff.value(self.currency)?, self.currency)?;
+                path_values.push(pv);
+                Ok(pv)
             },
         )?;
-
-        money_estimate_from_pairs(&path_values, self.config.split(), 1.0, self.currency)
+        let estimate =
+            money_estimate_from_pairs(&path_values, self.config.split(), 1.0, self.currency)?;
+        Ok(rate_result(
+            estimate,
+            &self.config,
+            &grid,
+            recorder,
+            capture.is_some(),
+        ))
     }
+}
+
+pub(super) fn rate_recorder(
+    config: &Hw1fMcConfig,
+    currency: Currency,
+    grid: &TimeGrid,
+    model: &str,
+    training: usize,
+    request: Option<crate::capture::PathRequest>,
+) -> Result<Option<PathRecorder>> {
+    let Some(request) = request.or_else(path_request) else {
+        return Ok(None);
+    };
+    let estimators = if config.oos_lsmc {
+        config.num_paths / 2
+    } else {
+        config.num_paths
+    };
+    let legs = estimators * config.split().multiplicity;
+    request.storage_bytes_for_run(legs, grid.num_steps(), 2, false, config.antithetic)?;
+    let mut recorder = PathRecorder::new(
+        request,
+        legs,
+        currency,
+        model,
+        &["short_rate", "bank_account"],
+    )?;
+    let data = recorder.dataset_mut();
+    data.factors[0].unit = "annual_decimal".into();
+    data.factors[1].unit = "ratio".into();
+    data.parameters.insert(
+        "training_groups".into(),
+        (training + config.num_paths - estimators) as f64,
+    );
+    data.run = Some(rate_run(config, grid));
+    Ok(Some(recorder))
+}
+
+fn rate_run(config: &Hw1fMcConfig, grid: &TimeGrid) -> RunMetadata {
+    RunMetadata {
+        seed: Some(config.seed),
+        use_parallel: false,
+        antithetic: config.antithetic,
+        chunk_size: 1,
+        num_steps: grid.num_steps(),
+    }
+}
+
+pub(super) fn rate_result(
+    estimate: MoneyEstimate,
+    config: &Hw1fMcConfig,
+    grid: &TimeGrid,
+    recorder: Option<PathRecorder>,
+    explicit: bool,
+) -> crate::monte_carlo::results::MonteCarloResult {
+    let mut result = crate::monte_carlo::results::MonteCarloResult::new(estimate)
+        .with_run_metadata(rate_run(config, grid));
+    if let Some(rec) = recorder {
+        let trace = rec.finish();
+        if explicit {
+            result.capture = Some(trace);
+        } else {
+            publish(trace);
+        }
+    }
+    result
 }
 
 /// Shared HW1F short-rate path driver for [`Hw1fMcPricer`] and
@@ -134,6 +220,41 @@ pub(super) struct Hw1fPaths<'a> {
     pub(super) config: &'a Hw1fMcConfig,
 }
 
+/// A single live pricing leg. Projection failures never change a policy decision.
+pub(super) struct RateTrace<'a> {
+    recorder: &'a mut PathRecorder,
+    path: CapturedPath,
+    remaining: AtomicUsize,
+}
+
+impl RateTrace<'_> {
+    pub(super) fn write(
+        &mut self,
+        bank: f64,
+        project: impl FnOnce(&mut PayoffCapture<'_>) -> Result<()>,
+    ) {
+        if !self.recorder.includes(self.path.path_id) {
+            return;
+        }
+        let mut writer = PayoffCapture::new(
+            &mut self.path,
+            self.recorder.request(),
+            &self.remaining,
+            Some(bank.recip()),
+        );
+        if let Err(error) = project(&mut writer) {
+            self.recorder.fail(error.to_string());
+        }
+    }
+
+    fn records_points(&self) -> bool {
+        let request = self.recorder.request();
+        self.path.termination_step.is_none()
+            && (request.states || request.payoffs)
+            && self.recorder.includes(self.path.path_id)
+    }
+}
+
 impl Hw1fPaths<'_> {
     /// Simulate every path and leg with exact HW1F steps.
     ///
@@ -147,8 +268,10 @@ impl Hw1fPaths<'_> {
     pub(super) fn simulate<F, P>(
         &self,
         payoff_factory: F,
-        mut on_event: impl FnMut(usize, usize, &P, f64, f64) -> Result<()>,
-        mut on_path_end: impl FnMut(usize, &P) -> Result<()>,
+        streams: std::ops::Range<usize>,
+        mut recorder: Option<&mut PathRecorder>,
+        mut on_event: impl FnMut(usize, usize, &P, f64, f64, Option<&mut RateTrace<'_>>) -> Result<bool>,
+        mut on_path_end: impl FnMut(usize, &P) -> Result<f64>,
     ) -> Result<()>
     where
         F: Fn() -> P,
@@ -159,6 +282,21 @@ impl Hw1fPaths<'_> {
         } else {
             None
         };
+        let initial_rate = match (initial_rate, recorder.as_mut()) {
+            (None, Some(r)) if r.request().states || r.request().payoffs => {
+                match self.model.get_initial_rate() {
+                    Ok(x) => Some(x),
+                    Err(e) => {
+                        r.fail(e.to_string());
+                        None
+                    }
+                }
+            }
+            (rate, _) => rate,
+        };
+        if let Some(rec) = recorder.as_mut() {
+            self.model.record_parameters(rec.dataset_mut());
+        }
         let prepared = self.model.prepare_grid(self.grid)?;
         let base_rng = PhiloxRng::new(self.config.seed);
 
@@ -168,8 +306,9 @@ impl Hw1fPaths<'_> {
         let mut state = PathState::new(0, 0.0);
 
         let multiplicity = self.config.split().multiplicity;
-        let mut path_cursor = 0usize;
-        for path_id in 0..self.config.num_paths {
+        let mut path_cursor = streams.start * multiplicity;
+        let mut priced = 0;
+        for path_id in streams {
             let mut rng = base_rng.substream(path_id as u64);
             rng.fill_std_normals(&mut shocks)?;
             for anti in 0..multiplicity {
@@ -180,6 +319,41 @@ impl Hw1fPaths<'_> {
                 payoff.reset();
                 state.reset(0, 0.0);
 
+                let mut trace = if self.config.split().is_price(path_cursor) {
+                    let id = priced;
+                    priced += 1;
+                    recorder
+                        .as_deref_mut()
+                        .filter(|r| r.includes(id))
+                        .and_then(|r| {
+                            let mut path = CapturedPath::new(id);
+                            if self.config.antithetic {
+                                path.pair(id / 2, anti == 1);
+                            }
+                            let remaining = AtomicUsize::new(r.remaining_bytes());
+                            if let Err(error) = r.request().reserve_points(
+                                &mut path,
+                                &remaining,
+                                prepared.len() + 1,
+                                2,
+                            ) {
+                                r.fail(error.to_string());
+                                return None;
+                            }
+                            let mut leg = RateTrace {
+                                recorder: r,
+                                path,
+                                remaining,
+                            };
+                            leg.write(1.0, |writer| {
+                                writer.outcome("simulation_path_id", path_cursor as f64)
+                            });
+                            Some(leg)
+                        })
+                } else {
+                    None
+                };
+                let mut terminated = false;
                 let mut next_event = 0usize;
                 for node in 0..=prepared.len() {
                     let r = if node == 0 {
@@ -193,13 +367,17 @@ impl Hw1fPaths<'_> {
                         let (next, increment) = interval.advance(x, z0, z1)?;
                         x = next;
                         log_bank += increment;
-                        if self.event_step_indices.get(next_event) != Some(&node) {
+                        if self.event_step_indices.get(next_event) != Some(&node)
+                            && !trace.as_ref().is_some_and(RateTrace::records_points)
+                        {
                             continue;
                         }
                         interval.short_rate(x)
                     };
                     let bank = log_bank.exp();
-                    if !bank.is_finite() || bank <= 0.0 || !r.is_finite() {
+                    if self.event_step_indices.get(next_event) == Some(&node)
+                        && (!bank.is_finite() || bank <= 0.0 || !r.is_finite())
+                    {
                         return Err(finstack_quant_core::Error::Internal(
                             "Hull–White event short rate or bank account out of range".into(),
                         ));
@@ -210,12 +388,63 @@ impl Hw1fPaths<'_> {
                         state.set_key(StateKey::ShortRate, r);
                         state.set_key(StateKey::BankAccount, bank);
                         payoff.on_event(&mut state)?;
-                        on_event(path_cursor, next_event, &payoff, r, bank)?;
+                        if !terminated
+                            && let Some(leg) = &mut trace
+                            && leg.path.termination_step.is_none()
+                        {
+                            let currency = leg.recorder.dataset_mut().currency;
+                            leg.write(bank, |writer| payoff.capture(&state, currency, writer));
+                        }
+                        if !terminated {
+                            terminated = on_event(
+                                path_cursor,
+                                next_event,
+                                &payoff,
+                                r,
+                                bank,
+                                trace.as_mut(),
+                            )?;
+                        }
                         next_event += 1;
+                    }
+                    if let Some(leg) = &mut trace
+                        && leg.path.termination_step.is_none()
+                    {
+                        if leg.records_points() {
+                            let snapshot = if leg.recorder.request().payoffs {
+                                payoff
+                                    .snapshot(leg.recorder.dataset_mut().currency)
+                                    .unwrap_or_else(|error| {
+                                        leg.recorder.fail(error.to_string());
+                                        None
+                                    })
+                                    .or(leg.path.settlement)
+                            } else {
+                                None
+                            };
+                            let coordinates = [r, bank];
+                            let raw = if leg.recorder.request().states {
+                                &coordinates[..]
+                            } else {
+                                &[]
+                            };
+                            leg.path.point(self.grid.time(node), raw, snapshot);
+                        }
+                        // A fixing alone does not end exposure. Keep observations through
+                        // the payment node, then continue the pricing simulation unaltered.
+                        if node < prepared.len()
+                            && (terminated || payoff.economic_end() == Some(node))
+                        {
+                            leg.path.termination_step = Some(node);
+                        }
                     }
                 }
 
-                on_path_end(path_cursor, &payoff)?;
+                let pv = on_path_end(path_cursor, &payoff)?;
+                if let Some(mut leg) = trace {
+                    leg.path.pv = pv;
+                    leg.recorder.push(leg.path);
+                }
                 path_cursor += 1;
             }
         }
@@ -532,7 +761,9 @@ mod tests {
                                         driver
                                             .simulate(
                                                 RateTracePayoff::default,
-                                                |path_id, event_id, payoff, rate, bank| {
+                                                0..config.num_paths,
+                                                None,
+                                                |path_id, event_id, payoff, rate, bank, _| {
                                                     assert_eq!(
                                                         payoff.observations.len(),
                                                         event_id + 1
@@ -548,12 +779,12 @@ mod tests {
                                                         bank.to_bits()
                                                     );
                                                     event_order.push((path_id, event_id));
-                                                    Ok(())
+                                                    Ok(false)
                                                 },
                                                 |path_id, payoff| {
                                                     assert_eq!(path_id, actual.len());
                                                     actual.push(payoff.observations.clone());
-                                                    Ok(())
+                                                    Ok(0.0)
                                                 },
                                             )
                                             .expect("prepared path simulation");
@@ -647,7 +878,10 @@ mod tests {
             };
             assert!(
                 pricer
-                    .price(|| -> ZcbPayoff { panic!("invalid run must not create a payoff") })
+                    .price(
+                        || -> ZcbPayoff { panic!("invalid run must not create a payoff") },
+                        None
+                    )
                     .is_err()
             );
         }
@@ -668,13 +902,47 @@ mod tests {
             },
             currency: Currency::USD,
         };
-        let est = pricer.price(PathwiseZcbPayoff::default).expect("ok");
+        let est = pricer
+            .price(PathwiseZcbPayoff::default, None)
+            .expect("ok")
+            .estimate;
         assert!(
             (est.mean.amount() - (-r0).exp()).abs() < 1e-10,
             "pathwise ZCB {} should equal e^(-r0) = {}",
             est.mean.amount(),
             (-r0).exp()
         );
+    }
+
+    #[test]
+    fn direct_hw_capture_keeps_origin_sampling_knots_and_estimate() {
+        use crate::capture::PathRequest;
+        let pricer = Hw1fMcPricer {
+            model: test_model(0.05, 0.01, 0.03),
+            terminal_time: 1.0,
+            sampling_times: vec![0.25, 0.5],
+            event_times: vec![1.0],
+            config: Hw1fMcConfig {
+                num_paths: 8,
+                antithetic: true,
+                ..Default::default()
+            },
+            currency: Currency::USD,
+        };
+        let plain = pricer.price(PathwiseZcbPayoff::default, None).unwrap();
+        let observed = pricer
+            .price(PathwiseZcbPayoff::default, Some(PathRequest::sample(5, 7)))
+            .unwrap();
+        observed.validate().unwrap();
+        assert_eq!(plain.estimate.mean, observed.estimate.mean);
+        assert_eq!(plain.estimate.stderr, observed.estimate.stderr);
+        let dataset = observed.capture.unwrap().paths.unwrap();
+        assert_eq!(dataset.paths.len(), 5);
+        for path in dataset.paths {
+            assert_eq!(path.times, vec![0.0, 0.25, 0.5, 1.0]);
+            assert_eq!(path.states[1], 1.0);
+            assert!((path.pv - 1.0 / path.states[7]).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -690,13 +958,16 @@ mod tests {
             },
             currency: Currency::USD,
         };
-        let est = pricer.price(ZcbPayoff::default).expect("ok");
+        let est = pricer.price(ZcbPayoff::default, None).expect("ok").estimate;
         assert!((est.mean.amount() - 1.0).abs() < 1e-12);
         let error = pricer
-            .price(|| ZcbPayoff {
-                settlement: Some(Currency::EUR),
-                ..Default::default()
-            })
+            .price(
+                || ZcbPayoff {
+                    settlement: Some(Currency::EUR),
+                    ..Default::default()
+                },
+                None,
+            )
             .expect_err("cannot relabel a EUR settlement as USD");
         assert!(matches!(error, Error::CurrencyMismatch { .. }));
     }
@@ -746,10 +1017,12 @@ mod tests {
         driver
             .simulate(
                 RateTracePayoff::default,
-                |_, event, trace, _, _| {
+                0..driver.config.num_paths,
+                None,
+                |_, event, trace, _, _, _| {
                     assert_eq!(trace.observations.len(), event + 1);
                     assert_eq!(trace.observations[event].step, indices[event]);
-                    Ok(())
+                    Ok(false)
                 },
                 |_, trace| {
                     let seen = &trace.observations;
@@ -758,7 +1031,7 @@ mod tests {
                     assert_eq!(seen[0].rate_bits, model.get_initial_rate()?.to_bits());
                     assert_eq!(seen[0], seen[1]);
                     assert_eq!(seen[2], seen[3]);
-                    Ok(())
+                    Ok(0.0)
                 },
             )
             .unwrap();
@@ -801,11 +1074,13 @@ mod tests {
             currency: Currency::USD,
         };
         let anti = make(2_000, true)
-            .price(PathwiseZcbPayoff::default)
-            .expect("ok");
+            .price(PathwiseZcbPayoff::default, None)
+            .expect("ok")
+            .estimate;
         let iid = make(4_000, false)
-            .price(PathwiseZcbPayoff::default)
-            .expect("ok");
+            .price(PathwiseZcbPayoff::default, None)
+            .expect("ok")
+            .estimate;
         assert_eq!(anti.num_paths, 2_000);
         assert_eq!(anti.num_simulated_paths, 4_000);
         assert!(

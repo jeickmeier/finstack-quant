@@ -7,6 +7,7 @@ use finstack_quant_core::{Error, Result};
 #[derive(Debug, Clone)]
 pub struct LsmcPricer {
     pub(super) settings: LsmcSettings,
+    pub(super) capture: Option<crate::capture::PathRequest>,
     pub(super) grid: TimeGrid,
     pub(super) dates: Vec<usize>,
 }
@@ -46,9 +47,21 @@ impl LsmcPricer {
         let grid = settings.time_grid.build()?;
         Ok(Self {
             settings,
+            capture: None,
             grid,
             dates,
         })
+    }
+
+    /// Retain selected physical paths from each valuation.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - Selection and payload settings, independent of the pricing seed.
+    #[must_use]
+    pub fn with_capture(mut self, request: crate::capture::PathRequest) -> Self {
+        self.capture = Some(request);
+        self
     }
 
     /// Borrow the immutable training, pricing and regression controls.

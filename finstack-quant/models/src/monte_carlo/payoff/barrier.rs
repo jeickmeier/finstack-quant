@@ -151,6 +151,7 @@ pub struct BarrierOptionParams<'a> {
 /// and an optional cash rebate at expiry or at the first qualifying knock-out.
 #[derive(Debug, Clone)]
 pub struct BarrierOptionPayoff {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Strike price
     strike: f64,
     /// Barrier level
@@ -193,6 +194,8 @@ pub struct BarrierOptionPayoff {
 }
 
 impl BarrierOptionPayoff {
+    observation_calendar!();
+
     /// Create a new barrier option payoff.
     ///
     /// Rebate timing is at-expiry unless [`Self::with_rebate_at_hit`] is
@@ -220,6 +223,7 @@ impl BarrierOptionPayoff {
         let times = time_grid.times().to_vec();
 
         Self {
+            calendar: None,
             strike,
             barrier,
             barrier_type,
@@ -508,6 +512,104 @@ fn first_passage(left: f64, right: f64, a: f64, c: f64, log_target: f64) -> Resu
 }
 
 impl Payoff for BarrierOptionPayoff {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let component = if self.is_active() {
+            "option"
+        } else if self.rebate_at_hit_rate.is_none() && self.rebate.is_some() {
+            "rebate"
+        } else {
+            // A timed rebate has already been emitted at its original cash amount.
+            return Ok(());
+        };
+        super::record_settlement(
+            path,
+            step,
+            time,
+            Some(self.times[self.maturity_step]),
+            amount,
+            component,
+        )
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if state.step > self.maturity_step {
+            return Ok(());
+        }
+        let new_hit = self.barrier_hit
+            && self.hit_time <= state.time
+            && (state.step == 0 || self.hit_time > self.times[state.step - 1]);
+        if new_hit {
+            let kind = match (self.initial_barrier_hit, self.barrier_type.is_knock_out()) {
+                (true, true) => "previous_knock_out",
+                (true, false) => "previous_knock_in",
+                (false, true) => "knock_out",
+                (false, false) => "knock_in",
+            };
+            // The engine samples interior first passage only for timed rebates.
+            // With cell-level detection its recorded time is the receiving knot.
+            path.event(
+                kind,
+                crate::capture::PricingEvent {
+                    step: state.step,
+                    time: self.hit_time,
+                    value: Some(self.barrier),
+                    ..Default::default()
+                },
+            )?;
+            if path.request().cashflows
+                && let Some(rate) = self.rebate_at_hit_rate
+                && let Some(rebate) = self.rebate
+            {
+                // At-hit cash is carried forward to maturity inside the
+                // payoff before the engine applies its pricing multiplier.
+                let discount_factor = path
+                    .discount_factor()
+                    .map(|df| df * (rate * (self.times[self.maturity_step] - self.hit_time)).exp());
+                let payment_date = if self.hit_time.to_bits() == state.time.to_bits() {
+                    self.observation_dates().get(state.step).copied().flatten()
+                } else {
+                    None
+                };
+                path.cashflow(
+                    "rebate",
+                    crate::capture::CapturedCashflow {
+                        step: state.step,
+                        time: state.time,
+                        payment_time: Some(self.hit_time),
+                        payment_date,
+                        discount_factor,
+                        amount: rebate,
+                        component: String::new(),
+                    },
+                )?;
+            }
+        }
+        if state.step == self.maturity_step && self.is_active() {
+            let kind = if self.option_type.intrinsic(self.terminal_spot, self.strike) > 0.0 {
+                "exercise"
+            } else {
+                "expire"
+            };
+            super::record_event(path, state, kind, self.terminal_spot)?;
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.maturity_step > 0
             && matches!(self.monitoring, BarrierMonitoring::Discrete { .. })
@@ -675,6 +777,38 @@ mod tests {
         payoff.on_event(&mut create_path_state(0, 0.0, left, 0.0))?;
         payoff.on_event(&mut create_path_state(1, 1.0, right, u))?;
         Ok(payoff)
+    }
+
+    #[test]
+    fn capture_preserves_interior_passage_and_original_rebate() {
+        let payoff = up_out_cell(96.0, 106.0, 0.20, 0.50).unwrap();
+        let node = create_path_state(1, 1.0, 106.0, 0.50);
+        let mut path = crate::capture::CapturedPath::new(7);
+        let request = crate::capture::PathRequest::all();
+        let budget = std::sync::atomic::AtomicUsize::new(8192);
+        let mut writer = crate::monte_carlo::traits::PayoffCapture::new(
+            &mut path,
+            &request,
+            &budget,
+            Some(0.93),
+        );
+        payoff.capture(&node, Currency::USD, &mut writer).unwrap();
+        let settlement = payoff.value(Currency::USD).unwrap();
+        payoff
+            .capture_settlement(node.step, node.time, settlement, &mut writer)
+            .unwrap();
+        assert!(
+            (path.cashflows[0].discount_factor.unwrap() - settlement.amount() * 0.93).abs() < 1e-12
+        );
+        assert_eq!(path.events.len(), 1);
+        assert_eq!(path.events[0].kind, "knock_out");
+        assert_eq!(path.events[0].time, payoff.hit_time);
+        assert!(payoff.hit_time > 0.0 && payoff.hit_time < node.time);
+        assert_eq!(path.cashflows.len(), 1);
+        assert_eq!(path.cashflows[0].time, node.time);
+        assert_eq!(path.cashflows[0].payment_time, Some(payoff.hit_time));
+        assert_eq!(path.cashflows[0].amount.amount(), 1.0);
+        assert!(settlement.amount() > path.cashflows[0].amount.amount());
     }
 
     #[test]

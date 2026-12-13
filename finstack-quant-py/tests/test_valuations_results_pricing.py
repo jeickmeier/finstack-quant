@@ -30,6 +30,7 @@ from finstack_quant.valuations.instruments import (
     instrument_envelope_from_spec,
     metric_metadata,
     price_instrument,
+    standard_option_greeks,
     validate_instrument_json,
 )
 from tests.tests_typed_helpers import projection_curve
@@ -277,6 +278,28 @@ def test_unknown_metric_error_is_short_and_case_folded() -> None:
 
 
 # price_instrument signature: `instrument` keyword, typed/dict options
+
+
+def test_capture_scope_is_limited_to_the_base_price() -> None:
+    market = _market()
+    bond = _bond()
+    baseline = price_instrument(bond, market, AS_OF, metrics=["dv01"])
+    extras = PriceExtras(capture={"tree": {}}, explain=True)
+    restored = PriceExtras.from_json(extras.to_json())
+    assert restored.capture == extras.capture
+    for instrument, options in [(bond, restored), (json.loads(bond.to_json()), json.loads(extras.to_json()))]:
+        result = price_instrument(instrument, market, AS_OF, metrics=["dv01"], extras=options)
+        assert result.price == baseline.price
+        assert result.metrics == baseline.metrics
+        assert result.explanation
+        assert result.capture.error
+        assert result.capture.tree is None
+        assert result.capture.paths is None
+        assert ValuationResult.from_json(result.to_json()).capture.error == result.capture.error
+        with pytest.raises(ValueError, match="capture"):
+            standard_option_greeks(instrument, market, AS_OF, extras=options)
+    with pytest.raises(ValueError, match="capture"):
+        price_instrument(bond, market, AS_OF, extras={"capture": {}})
 
 
 def test_price_instrument_keyword_and_typed_options() -> None:

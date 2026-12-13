@@ -876,17 +876,11 @@ fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
     };
     facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(stochastic));
     facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
-    let result = facility.price_with_paths(&market, as_of).unwrap();
-    assert!(!result.path_results.is_empty());
-    for path in result.path_results {
-        let flows = path.cashflows.get_flows();
-        let bank = path
-            .path_data
-            .as_ref()
-            .unwrap()
-            .bank_discounts
-            .as_ref()
-            .unwrap();
+    let (_, result) = crate::revolving_credit::captured(&facility, &market, as_of);
+    assert!(!result.paths.is_empty());
+    for path in result.paths {
+        let flows = path.schedule.as_ref().expect("path schedule").get_flows();
+        let bank = path.bank_discounts.as_ref().expect("discounts");
         // Jan 1 to Jan 19 and Jan 19 to Apr 1 are funded separately. The
         // step itself posts on Jan 19. Terminal cash settles after maturity.
         for date in [

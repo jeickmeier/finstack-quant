@@ -178,6 +178,7 @@ fn price(sc: &StructuredCredit, num_paths: usize) -> StochasticPricingResult {
             num_paths,
             antithetic: false,
         },
+        None,
     )
     .expect("stochastic pricing")
 }

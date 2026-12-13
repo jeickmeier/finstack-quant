@@ -556,9 +556,10 @@ impl JsStructuredCredit {
     /// @param asOf - ISO-8601 valuation date.
     /// @param numPaths - Optional number of independent estimators; omit to use `model_config.mc_paths` (default 5,000).
     /// @param antithetic - Optional antithetic pairing (`true` simulates `2 x numPaths` scenario paths); omit to use `model_config.mc_antithetic` (default `true`).
+    /// @param capture - Optional capture request for selected trajectories from this valuation. Omit to disable path retention.
     /// @returns `StochasticPricingResult` plain object with NPV, expected and unexpected loss, expected shortfall and per-tranche results.
     /// @throws Error - Throws with kind `not_found` if a curve is missing, kind `validation` if an input is malformed or the deal has no stochastic specs, and kind `computation` if the simulation fails.
-    #[wasm_bindgen(js_name = priceStochastic, unchecked_return_type = "generated.valuations.StochasticPricingResult")]
+    #[wasm_bindgen(js_name = priceStochastic, unchecked_return_type = "StochasticPricingResult")]
     pub fn price_stochastic(
         &self,
         #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
@@ -569,15 +570,20 @@ impl JsStructuredCredit {
         #[wasm_bindgen(unchecked_optional_param_type = "boolean | null")] antithetic: Option<
             JsValue,
         >,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.CaptureRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let capture = crate::utils::input::opt_from_js_json(capture.as_ref(), "capture")?;
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let num_paths = crate::utils::input::js_opt_uint(num_paths.as_ref(), "numPaths")?;
         let antithetic = crate::utils::input::js_opt_bool(antithetic.as_ref(), "antithetic")?;
-        crate::utils::to_js_value(
+        crate::api::models::capture::result_value(
             &self
                 .inner
-                .price_stochastic(&market, as_of, num_paths, antithetic)
+                .price_stochastic(&market, as_of, num_paths, antithetic, capture.as_ref())
                 .map_err(to_js_err)?,
         )
     }

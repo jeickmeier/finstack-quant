@@ -3,10 +3,11 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_models::monte_carlo::greeks::lrm::LrmGreeks;
 use finstack_quant_models::monte_carlo::pricer::lsmc::{ExerciseBoundaryPoint, LsmcResult};
-use finstack_quant_models::monte_carlo::results::MoneyEstimate;
+use finstack_quant_models::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
 use finstack_quant_models::monte_carlo::simulate::PathSummary;
 use numpy::{PyArray1, PyArray3, PyArrayMethods};
 use pyo3::prelude::*;
@@ -113,6 +114,64 @@ wire_methods!(
     validate
 );
 
+#[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MonteCarloResult")]
+#[pyclass(
+    name = "MonteCarloResult",
+    module = "finstack_quant.models.monte_carlo",
+    frozen
+)]
+pub(super) struct PyMonteCarloResult {
+    inner: MonteCarloResult,
+}
+
+impl PyMonteCarloResult {
+    pub(super) fn from_inner(inner: MonteCarloResult) -> Self {
+        Self { inner }
+    }
+}
+
+#[pymethods]
+impl PyMonteCarloResult {
+    fn __repr__(&self) -> String {
+        let estimate = &self.inner.estimate;
+        format!(
+            "MonteCarloResult(mean={}, num_paths={}, num_simulated_paths={}, capture={})",
+            estimate.mean,
+            estimate.num_paths,
+            estimate.num_simulated_paths,
+            crate::bindings::repr_support::py_bool(self.inner.capture.is_some())
+        )
+    }
+}
+
+#[pymethods]
+impl PyMonteCarloResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.monte_carlo._results", "MonteCarloResult.capture")]
+    #[getter]
+    fn capture(slf: &Bound<'_, Self>) -> Option<PyPricingCapture> {
+        PyPricingCapture::from_parent(slf, |owner| owner.get().inner.capture.as_ref())
+    }
+}
+
+py_getters!(PyMonteCarloResult("MonteCarloResult", module = "finstack_quant.models.monte_carlo._results") |s| {
+    estimate -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.estimate.clone());
+});
+crate::bindings::macros::serde_getters!(
+    PyMonteCarloResult(
+        "MonteCarloResult",
+        module = "finstack_quant.models.monte_carlo._results"
+    ) | s
+        | {
+            run = &s.inner.run;
+        }
+);
+wire_methods!(
+    PyMonteCarloResult,
+    MonteCarloResult,
+    "MonteCarloResult",
+    module = "finstack_quant.models.monte_carlo._results"
+);
+
 #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate")]
 #[pyclass(
     name = "MoneyEstimate",
@@ -153,11 +212,6 @@ py_getters!(PyMoneyEstimate("MoneyEstimate", module = "finstack_quant.models.mon
     ci_upper -> Option<PyMoney> = s.inner.ci_95.map(|ci| PyMoney::from_inner(ci.1));
     num_paths -> usize = s.inner.num_paths;
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
-    median -> Option<f64> = s.inner.median;
-    percentile_25 -> Option<f64> = s.inner.percentile_25;
-    percentile_75 -> Option<f64> = s.inner.percentile_75;
-    min -> Option<f64> = s.inner.min;
-    max -> Option<f64> = s.inner.max;
 });
 
 wire_methods!(
@@ -195,11 +249,6 @@ py_getters!(PyEstimate("Estimate", module = "finstack_quant.models.monte_carlo._
     ci_upper -> f64 = s.inner.ci_95.1;
     num_paths -> usize = s.inner.num_paths;
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
-    median -> Option<f64> = s.inner.median;
-    percentile_25 -> Option<f64> = s.inner.percentile_25;
-    percentile_75 -> Option<f64> = s.inner.percentile_75;
-    min -> Option<f64> = s.inner.min;
-    max -> Option<f64> = s.inner.max;
 });
 
 wire_methods!(
@@ -226,6 +275,15 @@ impl PyLrmGreeks {
 }
 
 serde_repr!(PyLrmGreeks, "LrmGreeks", field_order);
+crate::bindings::macros::serde_getters!(
+    PyLrmGreeks(
+        "LrmGreeks",
+        module = "finstack_quant.models.monte_carlo._results"
+    ) | s
+        | {
+            price_distribution = &s.inner.price_distribution;
+        }
+);
 
 py_getters!(PyLrmGreeks("LrmGreeks", module = "finstack_quant.models.monte_carlo._results") |s| {
     price -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.price.clone());
@@ -310,6 +368,15 @@ impl PyLsmcResult {
     }
 }
 
+#[pymethods]
+impl PyLsmcResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.monte_carlo._results", "LsmcResult.capture")]
+    #[getter]
+    fn capture(slf: &Bound<'_, Self>) -> Option<PyPricingCapture> {
+        PyPricingCapture::from_parent(slf, |owner| owner.get().inner.capture.as_ref())
+    }
+}
+
 py_getters!(PyLsmcResult("LsmcResult", module = "finstack_quant.models.monte_carlo._results") |s| {
     estimate -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.estimate.clone());
     training_groups -> usize = s.inner.training_groups;
@@ -332,6 +399,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPathSummary>()?;
     m.add_class::<PyLrmGreeks>()?;
     m.add_class::<PyMoneyEstimate>()?;
+    m.add_class::<PyMonteCarloResult>()?;
     m.add_class::<PyExerciseBoundaryPoint>()?;
     m.add_class::<PyLsmcResult>()?;
     m.add_class::<PyEstimate>()?;

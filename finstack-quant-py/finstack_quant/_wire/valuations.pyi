@@ -19,7 +19,6 @@ from finstack_quant.valuations.instruments import CdsIndexParams as _host_CdsInd
 from finstack_quant.valuations.instruments import CdsTrancheParams as _host_CdsTrancheParams
 from finstack_quant.valuations.instruments import ConvertibleSpotLadder as _host_ConvertibleSpotLadder
 from finstack_quant.valuations.instruments import ConvertibleSpotRow as _host_ConvertibleSpotRow
-from finstack_quant.valuations.instruments import EnhancedMonteCarloResult as _host_EnhancedMonteCarloResult
 from finstack_quant.valuations.instruments import EquityMetrics as _host_EquityMetrics
 from finstack_quant.valuations.instruments import FacilityProjection as _host_FacilityProjection
 from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope as _host_InstrumentCashflowEnvelope
@@ -106,6 +105,9 @@ from finstack_quant._wire._common import (
     CallableRangeAccrual as CallableRangeAccrual,
     CapFloor as CapFloor,
     CapFloorVolType as CapFloorVolType,
+    CaptureRequest as CaptureRequest,
+    CapturedCashflow as CapturedCashflow,
+    CapturedPath as CapturedPath,
     CardPortfolioSpec as CardPortfolioSpec,
     CashFlow as CashFlow,
     CashFlowAccrual as CashFlowAccrual,
@@ -205,6 +207,7 @@ from finstack_quant._wire._common import (
     DilutionSecurity as DilutionSecurity,
     DiscountObligationRule as DiscountObligationRule,
     DiscountedCashFlow as DiscountedCashFlow,
+    DistributionSummary as DistributionSummary,
     DividendAdjustment as DividendAdjustment,
     DollarRoll as DollarRoll,
     DrawEvent as DrawEvent,
@@ -232,6 +235,7 @@ from finstack_quant._wire._common import (
     ExplanationTrace as ExplanationTrace,
     Expr as Expr,
     ExprNode as ExprNode,
+    FactorDescriptor as FactorDescriptor,
     FeeStep as FeeStep,
     FeeTier as FeeTier,
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
@@ -342,7 +346,6 @@ from finstack_quant._wire._common import (
     Money as Money,
     MoneyEstimate as MoneyEstimate,
     Monitoring as Monitoring,
-    MonteCarloResult as MonteCarloResult,
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
@@ -362,8 +365,8 @@ from finstack_quant._wire._common import (
     PacPayment as PacPayment,
     PacSchedule as PacSchedule,
     PathDataset as PathDataset,
-    PathPoint as PathPoint,
-    PathSamplingMethod as PathSamplingMethod,
+    PathMode as PathMode,
+    PathRequest as PathRequest,
     PayReceive as PayReceive,
     PaymentCalculation as PaymentCalculation,
     PaymentType as PaymentType,
@@ -385,11 +388,12 @@ from finstack_quant._wire._common import (
     PrepaymentModelSpec as PrepaymentModelSpec,
     PrepaymentPenalty as PrepaymentPenalty,
     PriceTrigger as PriceTrigger,
+    PricingCapture as PricingCapture,
+    PricingEvent as PricingEvent,
     PrivateMarketsFund as PrivateMarketsFund,
     ProceedsEvent as ProceedsEvent,
     ProceedsSource as ProceedsSource,
     ProceedsSweepRule as ProceedsSweepRule,
-    ProcessParams as ProcessParams,
     ProjectedFixing as ProjectedFixing,
     ProtectionLegSpec as ProtectionLegSpec,
     ProtectionStartConvention as ProtectionStartConvention,
@@ -451,7 +455,6 @@ from finstack_quant._wire._common import (
     SifmaSettlementClass as SifmaSettlementClass,
     SimmCreditClassification as SimmCreditClassification,
     SimmCreditSector as SimmCreditSector,
-    SimulatedPath as SimulatedPath,
     Snowball as Snowball,
     SnowballVariant as SnowballVariant,
     SobolConstruction as SobolConstruction,
@@ -493,6 +496,10 @@ from finstack_quant._wire._common import (
     TrancheReadvance as TrancheReadvance,
     TrancheSeniority as TrancheSeniority,
     TrancheStructure as TrancheStructure,
+    TreeDataset as TreeDataset,
+    TreeEdge as TreeEdge,
+    TreeNode as TreeNode,
+    TreeWindow as TreeWindow,
     TriggerConsequence as TriggerConsequence,
     TrsDividendSettlement as TrsDividendSettlement,
     TrsScheduleSpec as TrsScheduleSpec,
@@ -2480,6 +2487,21 @@ class RecoveryContribution(TypedDict):
     Scenario-adjusted PV in the envelope reporting currency.
     """
 
+class RevolvingCreditValuationDetails(TypedDict):
+    """
+    Monte Carlo estimates from the same set of revolving credit paths.
+    """
+
+    draw_option_cost: MoneyEstimate
+    """
+    Value to the lender of draws at the contractual margin relative to
+    the path's fair spread, in the commitment currency.
+    """
+    pv: MoneyEstimate
+    """
+    Present value of the facility in the commitment currency.
+    """
+
 class RiskFactorTypeDiscountRate(TypedDict):
     """
     Discount curve rate at a specific tenor (in years).
@@ -2844,50 +2866,6 @@ class SwaptionConventionsDict(TypedDict):
     Settlement lag in business days.
     """
 
-class ThreeFactorPathData(TypedDict):
-    """
-    Path data from 3-factor Monte Carlo simulation.
-
-    Contains the full trajectory of utilization, interest rates, and credit spreads
-    at each observation date (contractual accrual boundaries plus term-index
-    reset dates), enabling cashflow generation and survival probability
-    computation.
-    """
-
-    bank_discounts: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]] | None]
-    """
-    Dated pathwise discount factors from valuation, ordered by cash or recovery date.
-    Present for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.
-    """
-    credit_spread_path: list[float]
-    """
-    Credit spread trajectory (for survival probability)
-    """
-    payment_dates: list[DateWire]
-    """
-    Observation dates aligned with the trajectories: the contractual
-    accrual boundaries plus every term-index reset date inside the facility
-    life, sorted ascending. The name predates the separation of accrual,
-    reset and adjusted payment dates.
-    """
-    short_rate_path: list[float]
-    """
-    Rate trajectory for floating coupons. Deterministic-forward paths
-    store raw curve-basis index rates; their baseline is annualized on each
-    contractual coupon before spread, gearing and bounds are applied.
-    Stochastic-rate paths store the ACT/365F model short rate, while explicit
-    zero-volatility constant-rate paths store contractual rates.
-    """
-    time_points: list[float]
-    """
-    Time points corresponding to each value: years from the commitment date
-    on the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`).
-    """
-    utilization_path: list[float]
-    """
-    Utilization trajectory at each payment date [0, 1]
-    """
-
 class TrancheAccrualPeriod(TypedDict):
     """
     Contractual coupon accrual retained independently of paid or deferred cash.
@@ -3235,6 +3213,14 @@ class ValuationDetailsMonteCarlo(TypedDict):
 
     data: MonteCarloValuationDetails
     type: Literal["monte_carlo"]
+
+class ValuationDetailsRevolvingCredit(TypedDict):
+    """
+    Joint estimates for a stochastically drawn revolving facility.
+    """
+
+    data: RevolvingCreditValuationDetails
+    type: Literal["revolving_credit"]
 
 class ValuationProvenance(TypedDict):
     """
@@ -3899,6 +3885,10 @@ class MertonMcResultDict(TypedDict):
     """
     Average PIK fraction across all coupon dates and paths.
     """
+    capture: NotRequired[PricingCapture | None]
+    """
+    Requested physical-path diagnostics. PVs are dirty amounts in bond currency.
+    """
     clean_price_pct: float
     """
     Clean price as percentage of par: `dirty_price_pct` minus the accrued
@@ -3928,6 +3918,10 @@ class MertonMcResultDict(TypedDict):
     num_paths: int
     """
     Number of independent estimators used (antithetic pairs count once).
+    """
+    num_simulated_paths: int
+    """
+    Number of physical trajectories, including a reflected leg for each antithetic pair.
     """
     path_pv_dispersion_fraction: float
     """
@@ -3973,38 +3967,6 @@ class NonWaterfallPayment(TypedDict):
     tranche_id: str
     """
     Id of the tranche paid (`Tranche::id`), equity classes included.
-    """
-
-class PathResult(TypedDict):
-    """
-    Result for a single path valuation.
-
-    Contains the present value, optional 3-factor path data, and the detailed cashflow schedule.
-    """
-
-    cashflows: CashFlowSchedule
-    """
-    Cashflow schedule for this path
-    """
-    draw_option_cost: Money
-    """
-    Value to the lender of the path's draws having been made at the
-    contractual margin instead of the path's fair spread. The fair spread
-    is anchored to the margin at the valuation date, so each draw is a
-    forward loan to maturity worth `−ΔD · (s − s₀) · risky annuity`,
-    summed over the path's draws. Negative when the spread has widened
-    since the valuation date (the option the borrower holds has been
-    exercised against the lender); zero for deterministic schedules and
-    for any constant spread process. Loan-equivalent draws at default
-    belong to the default leg and are excluded.
-    """
-    path_data: NotRequired[ThreeFactorPathData | None]
-    """
-    3-factor path data (if from MC)
-    """
-    pv: Money
-    """
-    Present value for this path
     """
 
 class PeriodDiagnostics(TypedDict):
@@ -4354,6 +4316,11 @@ class StochasticPricingResultDict(TypedDict):
     Stochastic pricing result for a structured credit deal.
     """
 
+    capture: NotRequired[PricingCapture | None]
+    """
+    Requested physical paths for direct stochastic prices. Registry
+    prices attach the same capture once to the outer valuation result.
+    """
     clean_price: float
     """
     Clean price (percent of the sum of current tranche balances),
@@ -4387,11 +4354,6 @@ class StochasticPricingResultDict(TypedDict):
     value of the actual tranche cashflows less that of a counterfactual
     run where every draw accrues at its fair spread. Negative when spreads
     widen; zero for pools without stochastic revolvers.
-    """
-    draw_option_cost_paths: NotRequired[list[float]]
-    """
-    Per-path draw option cost in path order (same currency as `npv`),
-    populated only for pools with stochastic revolvers.
     """
     es_confidence: float
     """
@@ -4503,25 +4465,6 @@ class BondWorkoutLadderDict(TypedDict):
     theirs. A bond with no exercise rights has one maturity row.
     """
 
-class EnhancedMonteCarloResultDict(TypedDict):
-    """
-    Revolving-credit Monte Carlo value with per-path details.
-    """
-
-    draw_option_cost: MoneyEstimate
-    """
-    Monte Carlo estimate of [`PathResult::draw_option_cost`] across paths,
-    with the same antithetic-aware standard error as the present value.
-    """
-    mc_result: MonteCarloResult
-    """
-    Standard MC statistics (mean, std error, CI)
-    """
-    path_results: list[PathResult]
-    """
-    Individual path results for distribution analysis
-    """
-
 class FacilityProjectionDict(TypedDict):
     """
     Projected cashflows of an asset-backed facility and its residual.
@@ -4596,6 +4539,11 @@ class PriceExtrasDict(TypedDict):
     Metric-pricing override patch, market history and step-trace flag of one price call.
     """
 
+    capture: NotRequired[CaptureRequest | None]
+    """
+    Diagnostic paths or lattice levels to retain in [`ValuationResult::capture`].
+    Applies to the base valuation only, independently of `explain`.
+    """
     config: NotRequired[dict[str, Any] | None]
     """
     Per-request configuration for metric settings and monetary conventions.
@@ -4702,6 +4650,7 @@ ValuationDetails: TypeAlias = (
     | ValuationDetailsStructuredCreditStochastic
     | ValuationDetailsFx
     | ValuationDetailsMonteCarlo
+    | ValuationDetailsRevolvingCredit
 )
 """
 Model-specific typed valuation details.
@@ -4718,6 +4667,12 @@ class ValuationResultDict(TypedDict):
     as_of: DateWire
     """
     Valuation date (T+0) for the calculation.
+    """
+    capture: NotRequired[PricingCapture | None]
+    """
+    Paths and lattice levels retained by the base pricing algorithm.
+    Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
+    Model values precede any scenario price adjustment recorded in `provenance`.
     """
     details: NotRequired[ValuationDetails | None]
     """
@@ -4823,8 +4778,6 @@ CompositeRebalanceResult: TypeAlias = _host_CompositeRebalanceResult | Composite
 ConvertibleSpotLadder: TypeAlias = _host_ConvertibleSpotLadder | ConvertibleSpotLadderDict
 
 ConvertibleSpotRow: TypeAlias = _host_ConvertibleSpotRow | ConvertibleSpotRowDict
-
-EnhancedMonteCarloResult: TypeAlias = _host_EnhancedMonteCarloResult | EnhancedMonteCarloResultDict
 
 EquityMetrics: TypeAlias = _host_EquityMetrics | EquityMetricsDict
 
@@ -4946,6 +4899,9 @@ __all__ = [
     "CapFloor",
     "CapFloorParams",
     "CapFloorVolType",
+    "CaptureRequest",
+    "CapturedCashflow",
+    "CapturedPath",
     "CardPortfolioSpec",
     "CashFlow",
     "CashFlowAccrual",
@@ -5067,6 +5023,7 @@ __all__ = [
     "DilutionSecurity",
     "DiscountObligationRule",
     "DiscountedCashFlow",
+    "DistributionSummary",
     "DiversionRecord",
     "DividendAdjustment",
     "DollarRoll",
@@ -5079,7 +5036,6 @@ __all__ = [
     "EligibilityRule",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
-    "EnhancedMonteCarloResult",
     "Equity",
     "EquityBridge",
     "EquityComparison",
@@ -5099,6 +5055,7 @@ __all__ = [
     "Expr",
     "ExprNode",
     "FacilityProjection",
+    "FactorDescriptor",
     "FeeStep",
     "FeeTier",
     "FiIndexTotalReturnSwap",
@@ -5232,7 +5189,6 @@ __all__ = [
     "Money",
     "MoneyEstimate",
     "Monitoring",
-    "MonteCarloResult",
     "MonteCarloValuationDetails",
     "Ndf",
     "NdfFixingSource",
@@ -5258,9 +5214,8 @@ __all__ = [
     "PacPayment",
     "PacSchedule",
     "PathDataset",
-    "PathPoint",
-    "PathResult",
-    "PathSamplingMethod",
+    "PathMode",
+    "PathRequest",
     "PathStatistics",
     "PayReceive",
     "PaymentCalculation",
@@ -5290,13 +5245,14 @@ __all__ = [
     "PrepaymentPenalty",
     "PriceExtras",
     "PriceTrigger",
+    "PricingCapture",
+    "PricingEvent",
     "PrimitiveAggregate",
     "PrimitiveExposure",
     "PrivateMarketsFund",
     "ProceedsEvent",
     "ProceedsSource",
     "ProceedsSweepRule",
-    "ProcessParams",
     "ProjectedFixing",
     "ProtectionLegSpec",
     "ProtectionStartConvention",
@@ -5337,6 +5293,7 @@ __all__ = [
     "RevolverTermOutSpec",
     "RevolvingCredit",
     "RevolvingCreditFees",
+    "RevolvingCreditValuationDetails",
     "RiskFactorShift",
     "RiskFactorType",
     "RollRule",
@@ -5367,7 +5324,6 @@ __all__ = [
     "SifmaSettlementClass",
     "SimmCreditClassification",
     "SimmCreditSector",
-    "SimulatedPath",
     "SimulationDiagnostics",
     "SimulationFieldUnits",
     "SimulationRun",
@@ -5404,7 +5360,6 @@ __all__ = [
     "TermOutSpec",
     "TerminalValueSpec",
     "ThetaDayBasis",
-    "ThreeFactorPathData",
     "ThresholdDirection",
     "ThresholdToggle",
     "ToggleExerciseModel",
@@ -5424,6 +5379,10 @@ __all__ = [
     "TrancheSeniority",
     "TrancheSolveFieldUnits",
     "TrancheStructure",
+    "TreeDataset",
+    "TreeEdge",
+    "TreeNode",
+    "TreeWindow",
     "TriggerConsequence",
     "TrsDividendSettlement",
     "TrsScheduleSpec",

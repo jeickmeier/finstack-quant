@@ -23,8 +23,8 @@
 //! };
 //! use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 //! let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 1 };
-//! let estimate = pricer.price_gbm(&params, &grid, None).expect("valid inputs");
-//! assert!(estimate.mean.amount() > 0.0);
+//! let result = pricer.price_gbm(&params, &grid, None).expect("valid inputs");
+//! assert!(result.estimate.mean.amount() > 0.0);
 //! ```
 
 use std::str::FromStr;

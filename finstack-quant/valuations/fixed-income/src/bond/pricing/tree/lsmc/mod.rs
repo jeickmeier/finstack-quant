@@ -5,6 +5,18 @@
 //! accrued-interest, and cumulative-distribution state, then frozen before
 //! the pricing paths are sampled.
 //!
+//! Captured pricing paths end at exercise or redemption. Each `put_alternative`
+//! event records the holder's floor and each `call_threshold` event reports the
+//! issuer's post-put comparison, friction-inclusive threshold (`value`) and
+//! proceeds excluding friction (`exercise`). The following decision reports
+//! the selected right, or the sole rejected right if the bond stays outstanding.
+//!
+//! A path samples factors while integrating default continuously. Promised cash
+//! uses survival-weighted discount factors including OAS. Each `expected_recovery`
+//! row pairs recoverable principal with the interval's discounted default weight,
+//! so summing amount times factor across all rows recovers path PV. Recovery
+//! rows have no single payment instant. Their PV subtotal is `recovery_pv`.
+//!
 //! Floating PIK changes principal at the economic accrual boundary while cash
 //! settles independently on the adjusted payment date. Stochastic floating PIK
 //! combined with amortization is rejected: the replay template does not carry
@@ -13,6 +25,7 @@
 
 pub(super) mod build;
 pub(super) mod engine;
+mod observations;
 pub(super) mod policy;
 mod replay;
 pub(super) mod state;

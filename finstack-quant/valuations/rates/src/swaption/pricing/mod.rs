@@ -14,6 +14,7 @@
 
 pub(crate) mod bermudan;
 pub(crate) mod black;
+mod capture;
 mod hull_white;
 pub(crate) mod hw_cashflows;
 pub(crate) mod lmm;

@@ -331,9 +331,7 @@ mod tests {
 
     #[test]
     fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
-        use crate::monte_carlo::engine::{
-            McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-        };
+        use crate::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
         use crate::monte_carlo::rng::philox::PhiloxRng;
         use crate::monte_carlo::traits::{Payoff, ProcessMetadata};
         use finstack_quant_core::currency::Currency;
@@ -402,12 +400,16 @@ mod tests {
             McEngine::new(config.clone().antithetic(true))
                 .price(inputs())
                 .unwrap();
-            let captured = McEngine::new(config.path_capture(PathCaptureConfig::all()))
-                .price_with_capture(inputs(), process.metadata())
-                .unwrap();
-            assert_eq!(captured.estimate.mean, plain.mean);
-            for path in captured.paths.unwrap().paths {
-                assert!(path.points.iter().all(|point| point.state.len() == 2));
+            let captured = McEngine::new(
+                config
+                    .capture(crate::capture::PathRequest::all())
+                    .process_params(process.metadata()),
+            )
+            .price(inputs())
+            .unwrap();
+            assert_eq!(captured.estimate.mean, plain.estimate.mean);
+            for path in captured.capture.unwrap().paths.unwrap().paths {
+                assert_eq!(path.states.len(), 2 * path.times.len());
             }
         }
     }

@@ -1,0 +1,33 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/models/1/tree_window.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Bounded window of complete priced levels.",
+  "properties": {
+    "levels": {
+      "default": 5,
+      "description": "Maximum number of levels including the first, from 1 to 256.",
+      "format": "uint32",
+      "maximum": 256,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "max_nodes": {
+      "default": 4096,
+      "description": "Maximum total number of nodes, from 1 to 100,000. A level that\ndoes not fit and every subsequent level are excluded.",
+      "format": "uint32",
+      "maximum": 100000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "start_step": {
+      "default": 0,
+      "description": "First retained level, counted from zero at the root of the actual grid.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "TreeWindow",
+  "type": "object"
+}

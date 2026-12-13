@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, OvernightProjection, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -3871,6 +3871,126 @@ export interface FeaturesNamespace {
 }
 
 /**
+ * Rust-backed projections of actual pricing paths and trees.
+ * @example
+ * ```typescript
+ * import init, { models } from "finstack-quant-wasm";
+ * await init();
+ * const pricer = new models.monteCarlo.EuropeanPricer(32, 7);
+ * const result = pricer.priceGbm(
+ *   { spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, volatility: 0.2, time_to_expiry: 1, option_type: "call" },
+ *   { type: "uniform", expiry: 1, num_steps: 4 }, "USD", { mode: "sample", count: 3, seed: "42" }
+ * );
+ * const paths = result.capture?.paths;
+ * if (paths) console.log(paths.pointsTable(), models.capture.pathDense(paths).values);
+ * pricer.free();
+ * ```
+ */
+export interface ModelsCaptureNamespace {
+  /**
+   * Deliver complete paths to a synchronous consumer in bounded chunks.
+   * @param onChunk - Synchronous function receiving each dataset in physical path order. An exception, async or generator function, or returned thenable or generator object stops delivery and sets capture.error.
+   * @param price - Synchronous function requesting a full path capture.
+   * @returns The price result with completion status and streamed count. Discard provisional chunks on failure.
+   * @throws TypeError for invalid callbacks, async or generator prices, or prices returning thenables or generator objects. Pricing exceptions propagate.
+   */
+  readonly withPathChunks: <T, U>(onChunk: (chunk: PathDataset) => Exclude<U, PromiseLike<unknown> | Generator | AsyncGenerator>, price: () => Exclude<T, PromiseLike<unknown> | Generator | AsyncGenerator>) => T;
+  /**
+   * Restore a base price's diagnostics and bind table projections after JSON transport.
+   * @param input - PricingCapture object or JSON string containing complete data or a diagnostic failure.
+   * @returns A checked capture with live methods on any retained paths and lattice.
+   * @throws FinstackError for inconsistent identifiers, shapes, economic data or completion status.
+   */
+  readonly pricingCapture: typeof wasm.pricingCapture;
+  /**
+   * Test whether the exact physical population was retained.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns True when every physical trajectory is present, including a full-size sample.
+   * @throws FinstackError for a malformed or inconsistent dataset.
+   */
+  readonly pathIsComplete: typeof wasm.pathIsComplete;
+  /**
+   * Look up a captured path by its original physical identifier.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @param pathId - Nonnegative physical simulation index, independent of the sample ordering.
+   * @returns The captured trajectory, or null when the identifier was not retained.
+   * @throws TypeError for a malformed identifier and FinstackError for inconsistent data.
+   */
+  readonly path: typeof wasm.path;
+  /**
+   * Get each retained trajectory's last observed coordinate, including early exits.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @param factor - Factor name or zero-based index in the reported coordinate order.
+   * @returns Terminal coordinates in physical path order with the selected factor's units.
+   * @throws FinstackError for an unknown factor, missing states or an inconsistent dataset.
+   */
+  readonly pathTerminalValues: typeof wasm.pathTerminalValues;
+  /**
+   * Export states and their observation mask as contiguous arrays.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Row-major path by step by factor values, a path by step presence mask (1 for present), and the padded step count.
+   * @throws FinstackError for an inconsistent dataset or an unavailable or oversized projection.
+   */
+  readonly pathDense: typeof wasm.pathDense;
+  /**
+   * Each actual state observation with its physical path ID, time and model factors.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly pathPointsTable: typeof wasm.pathPointsTable;
+  /**
+   * Model drivers on their simulation grid, separate from contractual observations.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with the physical path ID and model time.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly pathSimulationTable: typeof wasm.pathSimulationTable;
+  /**
+   * Per-path discounted values and product-specific outcomes in simulation order.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly pathOutcomesTable: typeof wasm.pathOutcomesTable;
+  /**
+   * Economic decisions at their actual observation times, including exercise choices.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly pathEventsTable: typeof wasm.pathEventsTable;
+  /**
+   * Signed cashflows with distinct event times and payment dates or times.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly pathCashflowsTable: typeof wasm.pathCashflowsTable;
+  /**
+   * Lattice states and valuation decisions indexed by original level and node.
+   * @param dataset - Captured tree dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly treeNodesTable: typeof wasm.treeNodesTable;
+  /**
+   * Visible parent and child identities with their original branch probabilities.
+   * @param dataset - Captured tree dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly treeEdgesTable: typeof wasm.treeEdgesTable;
+  /**
+   * Economic actions and cashflows at visible lattice nodes.
+   * @param dataset - Captured tree dataset as an object or canonical JSON string.
+   * @returns Columnar data in native model units with nulls for unavailable values.
+   * @throws FinstackError for malformed data or a failed table projection.
+   */
+  readonly treeEventsTable: typeof wasm.treeEventsTable;
+}
+
+/**
  * Namespaced TypeScript entry points for correlation calculations and types.
  * @example
  * ```typescript
@@ -5101,7 +5221,7 @@ export interface ModelsLiquidityNamespace {
  * await init();
  * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.05, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
  * const heston = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
- * const estimate = models.monteCarlo.priceHeston(contract, heston, {
+ * const { estimate } = models.monteCarlo.priceHeston(contract, heston, {
  *   time_grid: { type: "uniform", expiry: 1, num_steps: 52 },
  *   num_paths: 5000,
  *   seed: "42",
@@ -5114,11 +5234,18 @@ export interface ModelsMonteCarloNamespace {
   readonly PathDependentPricer: typeof wasm.PathDependentPricer;
   readonly LsmcPricer: typeof wasm.LsmcPricer;
   /**
+   * Restore a serialized pricing result and reattach diagnostics for plotting.
+   * @param input - MonteCarloResult object or JSON string with estimate, execution metadata and optional capture.
+   * @returns The checked result with live table methods on captured path data.
+   * @throws FinstackError if the estimate and run disagree or the captured data are invalid.
+   */
+  readonly monteCarloResult: typeof wasm.monteCarloResult;
+  /**
    * Price a European Heston option by quadratic-exponential Monte Carlo.
    * @param contract - Spot and strike in quote currency, positive expiry in years, annual continuous rates, and call or put payoff.
    * @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-   * @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults.
-   * @returns Discounted price, standard error, confidence interval, and path counts as MoneyEstimate.
+   * @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults. Set `capture` to an optional path request to retain simulated spot and variance.
+   * @returns Full-run estimate, run metadata and optional pricing paths.
    * @throws TypeError for non-JSON inputs and FinstackError for invalid dynamics, settings, or simulated discounted payoffs.
    * @example
    * ```typescript
@@ -5126,7 +5253,7 @@ export interface ModelsMonteCarloNamespace {
    * await init();
    * const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
    * const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-   * const estimate = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
+   * const { estimate } = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
    * console.log(estimate.mean.amount, estimate.stderr);
    * ```
    */
@@ -5219,7 +5346,7 @@ export interface ModelsMonteCarloNamespace {
    * Relative standard error of a Monte Carlo money estimate, `stderr / |mean|`.
    *
    * Twin of the Rust and Python `MoneyEstimate.relative_stderr`.
-   * @param estimate - `MoneyEstimate` object or JSON, as returned by the pricing functions of this namespace.
+   * @param estimate - `MoneyEstimate` object or JSON, available from the pricing result’s `estimate` field.
    * @returns Standard error divided by absolute mean, or null for zero mean, unavailable inference or an unrepresentable ratio.
    *
    * # Errors
@@ -5847,6 +5974,7 @@ export interface ModelsVolatilityNamespace {
  * ```
  */
 export interface ModelsNamespace {
+  readonly capture: ModelsCaptureNamespace;
   readonly correlation: ModelsCorrelationNamespace;
   readonly credit: ModelsCreditNamespace;
   readonly factor: ModelsFactorNamespace;
@@ -7450,6 +7578,7 @@ export interface ValuationsInstrumentsNamespace {
    * curve, survival probability, present value) summing to the price, capped at
    * 1000 entries; other models get one `computation_step` entry stating that no
    * per-flow decomposition exists.
+   * `capture` - optional request retaining sampled pricing paths or a bounded tree window.
    * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
    * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
    * model, requested date, declared market dependencies, scenario adjustment and,
@@ -7470,7 +7599,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
    * @param asOf - ISO-8601 valuation date used to resolve market inputs and option state.
    * @param model - Registered model key; omit or pass "default" to use the instrument's default.
-   * @param extras - Optional pricing overrides and configuration in the same units as priceInstrument.
+   * @param extras - Optional pricing overrides and configuration in the same units as priceInstrument. Scalar Greek requests reject capture.
    * @returns Applicable Greek values in native metric units and in STANDARD_OPTION_GREEKS order.
    * @throws TypeError - An input has an incompatible JavaScript type.
    * @throws Error - An input or model is invalid, required market data is missing, pricing fails, or a Greek is non-finite.

@@ -732,3 +732,68 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
             .is_err()
     );
 }
+
+#[test]
+fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core::Result<()> {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let mut terms = FutureOptionTerms::example()?;
+    terms.contracts = 3.0;
+    terms.multiplier = 100.0;
+    terms.exercise_style = ExerciseStyle::American;
+    terms.premium_style = FutureOptionPremiumStyle::FuturesStyle;
+    terms.option_reference_price = Some(3.25);
+    terms.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: terms.expiry,
+        underlying_settlement_date: terms.expiry,
+        underlying_settlement_price: None,
+    };
+    let market = MarketContext::new();
+    let config = ModelConfig {
+        tree_steps: Some(3),
+        ..ModelConfig::default()
+    };
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    for (model, vol, name) in [
+        (FutureOptionModel::Normal, 20.0, "normal_futures"),
+        (FutureOptionModel::Black76, 0.20, "leisen_reimer"),
+    ] {
+        terms.model = model;
+        let price = || {
+            terms.npv_raw(
+                &InstrumentId::new("listed"),
+                &config,
+                Some(vol),
+                &market,
+                terms.expiry - time::Duration::days(365),
+            )
+        };
+        let (pv, capture) = with_capture(Some(&request), || {
+            let value = price()?;
+            let delta = terms.cash_delta(
+                &config,
+                Some(vol),
+                &market,
+                terms.expiry - time::Duration::days(365),
+            )?;
+            assert!(delta.is_finite());
+            Ok::<_, finstack_quant_core::Error>(value)
+        })?;
+        assert_eq!(pv.to_bits(), price()?.to_bits());
+        let tree = capture.expect("capture").tree.expect("futures option tree");
+        assert_eq!(tree.model, name);
+        assert_eq!(tree.currency.as_deref(), Some("USD"));
+        assert_eq!(tree.quantity, Some(300.0));
+        assert_eq!(tree.reference_price, Some(3.25));
+        assert_eq!(tree.nodes.len(), 10);
+        assert_eq!(tree.edges.len(), 12);
+        assert_eq!(tree.nodes[0].value, tree.root_value);
+        assert_eq!(pv, (tree.root_value.expect("root") - 3.25) * 300.0);
+        if model == FutureOptionModel::Normal {
+            assert!(tree.edges.iter().all(|e| e.probability == 0.5));
+        }
+    }
+    Ok(())
+}

@@ -181,7 +181,7 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
       );
       assert.throws(() => calibrator.withMaxIterations(count), invalidCount('maxIterations'));
     }
-    const estimate = models.monteCarlo.priceHeston(
+    const { estimate } = models.monteCarlo.priceHeston(
       {
         spot: 100,
         strike: 100,

@@ -2,7 +2,7 @@
 
 Mirrors the Rust ``revolving_credit`` surface: envelope round trips, the
 builder one setter per Rust setter, deterministic and stochastic pricing, the
-path-retaining ``price_with_paths`` and the draw option cost metric.
+path retention via ``price_instrument`` and the draw option cost metric.
 """
 
 from __future__ import annotations
@@ -21,8 +21,12 @@ from finstack_quant.core.market_data import (
     ScalarTimeSeries,
 )
 from finstack_quant.core.money import Money
+from finstack_quant.models.capture import PathDataset, with_path_chunks
+from finstack_quant.models.monte_carlo import MoneyEstimate
+from finstack_quant.valuations import ValuationResult
+from finstack_quant.valuations.composite import CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod
 from finstack_quant.valuations.instruments import (
-    EnhancedMonteCarloResult,
+    PriceExtras,
     RevolvingCredit,
     RevolvingCreditBuilder,
     instrument_cashflows,
@@ -195,8 +199,11 @@ def test_deterministic_facility_prices_the_same_typed_and_as_json() -> None:
         price_instrument(facility.to_json(), ctx, AS_OF, "default", metrics=["dv01"])
     # A deterministic schedule has no simulated draws, hence no draw option cost.
     assert price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"])["draw_option_cost"] == 0.0
-    with pytest.raises(ValueError, match="stochastic"):
-        facility.price_with_paths(ctx, AS_OF)
+    requested = price_instrument(facility, ctx, AS_OF, extras={"capture": {"paths": {"mode": "all"}}})
+    assert requested.price == typed.price
+    assert requested.capture is not None
+    assert requested.capture.error
+    assert requested.capture.paths is None
 
 
 def test_raw_cashflow_schedule_matches_the_json_schedule() -> None:
@@ -211,58 +218,129 @@ def test_raw_cashflow_schedule_matches_the_json_schedule() -> None:
     assert len(json.loads(schedule.to_json())["flows"]) == len(via_json["flows"])
 
 
-def test_price_with_paths_returns_every_path_and_the_option_cost() -> None:
+def test_capture_returns_every_path_and_the_option_cost() -> None:
     facility = with_sampling(builder(stochastic_spec(0.25, market_anchored(), credit=True), credit=True).build())
     assert facility.is_stochastic
     ctx = market()
-    result = facility.price_with_paths(ctx, AS_OF)
-    assert isinstance(result, EnhancedMonteCarloResult)
-    assert result.num_simulated_paths == 16
-    assert result.num_paths == 8  # antithetic pairs
-    assert result.pv.currency == Currency("USD")
-    assert len(result.path_pvs) == 16
-    assert len(result.path_draw_option_costs) == 16
-    assert len(result.utilization_paths) == 16
-    assert len(result.credit_spread_paths) == 16
-    assert len(result.observation_dates) == len(result.utilization_paths[0])
-    # Draws at a margin below a widening fair spread cost the lender.
-    assert result.draw_option_cost.amount < 0.0
-    assert result.draw_option_cost_std_error is not None
-    assert result.pv_std_error is not None
-    assert result.draw_option_cost_ci_95 is not None
-    assert result.pv_ci_95 is not None
-    low, high = result.draw_option_cost_ci_95
-    assert low.amount <= result.draw_option_cost.amount <= high.amount
-    wire = json.loads(result.to_json())
-    assert wire["mc_result"]["estimate"]["sampling"]["type"] == "antithetic"
-    assert wire["draw_option_cost"]["sampling"]["type"] == "antithetic"
-    assert result.pv_ci_95[0].amount <= result.pv.amount <= result.pv_ci_95[1].amount
+    extras = PriceExtras(capture={"paths": {"mode": "all"}})
+    assert extras.capture["paths"]["mode"] == "all"
+    result = price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"], extras=extras)
+    ordinary = price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"])
+    assert ordinary.capture is None
+    assert result.details == ordinary.details
+    assert result.details["type"] == "revolving_credit"
+    data = result.details["data"]
+    pv = MoneyEstimate.from_json(json.dumps(data["pv"]))
+    cost = MoneyEstimate.from_json(json.dumps(data["draw_option_cost"]))
+    assert pv.num_paths == cost.num_paths == 8
+    assert pv.num_simulated_paths == cost.num_simulated_paths == 16
+    assert pv.mean.currency == Currency("USD")
+    assert pv.mean.amount == result.price == ordinary.price
+    assert cost.mean.amount == result["draw_option_cost"] == ordinary["draw_option_cost"]
+    assert pv.sampling == cost.sampling == {"type": "antithetic"}
 
-    frame = result.to_pandas()
-    assert list(frame.columns) == ["path", "pv", "draw_option_cost"]
-    assert len(frame) == 16
-    assert frame["draw_option_cost"].mean() == pytest.approx(sum(result.path_draw_option_costs) / 16)
-    assert result.to_arrow().num_rows == 16
-    assert result.to_polars().height == 16
+    # Golden values recorded before migration, including paired estimator errors.
+    assert pv.mean.amount == pytest.approx(7830930.357251186, rel=1e-12)
+    assert cost.mean.amount == pytest.approx(-951569.5391225326, rel=1e-12)
+    assert pv.stderr == pytest.approx(58494.56844087667, rel=1e-12)
+    assert cost.stderr == pytest.approx(44622.91047264888, rel=1e-12)
+    for estimate in (pv, cost):
+        assert estimate.ci_lower.amount <= estimate.mean.amount <= estimate.ci_upper.amount
 
-    # JSON, dict and pickle round trips.
-    again = EnhancedMonteCarloResult.from_json(result.to_json())
-    assert again.draw_option_cost == result.draw_option_cost
+    assert result.capture is not None
+    assert result.capture.error is None
+    paths = result.capture.paths
+    assert paths is not None
+    assert paths.is_complete()
+    assert paths.num_paths_total == 16
+    assert [factor["name"] for factor in paths.factors] == ["utilization", "short_rate", "credit_spread"]
+    states = paths.to_numpy()
+    assert states.shape[0] == 16
+    assert states.shape[2] == 3
+    path = paths.path(0)
+    assert paths.as_of == AS_OF
+    assert paths.simulation_factors == paths.factors
+    simulation = paths.simulation_table().to_pandas()
+    first = simulation[simulation.path_id == 0]
+    assert first.time.tolist() == path["simulation_times"]
+    assert len(first) == paths.run["num_steps"] + 1
+    columns = [factor["name"] for factor in paths.simulation_factors]
+    assert first[columns].to_numpy().ravel().tolist() == path["simulation_states"]
+    assert path["dates"][0] == AS_OF.isoformat()
+    assert len(path["dates"]) == len(path["times"]) == states.shape[1]
+    assert set(path["schedule"]) == {"flows", "notional", "day_count", "meta"}
+    assert paths.cashflows_table().num_rows > 0
+    assert paths.points_table().num_rows == 16 * states.shape[1]
+    table = paths.outcomes_table()
+    frame = table.to_pandas()
+    assert table.num_rows == table.to_polars().height == 16
+    assert list(frame["path_id"]) == list(range(16))
+    assert list(frame["partner"]) == [i ^ 1 for i in range(16)]
+    assert list(frame["pv"][:3]) == pytest.approx([8462050.494481923, 7491523.822760139, 8363054.4400785025])
+    assert list(frame["draw_option_cost"][:3]) == pytest.approx([
+        -552577.8684967834,
+        -1316557.9831656176,
+        -659553.7894312188,
+    ])
+    assert frame["draw_option_cost"].mean() == pytest.approx(cost.mean.amount)
+
+    again = ValuationResult.from_json(result.to_json())
+    assert again.capture.paths.path(0) == path
+    wrong_count = json.loads(result.to_json())
+    wrong_count["capture"] = {"streamed_paths": 1}
+    with pytest.raises(ValueError, match=r"capture|path"):
+        ValuationResult.from_json(json.dumps(wrong_count))
     restored = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-process round trip
-    assert restored.pv == result.pv
-    assert set(json.loads(result.to_json())) == {"mc_result", "path_results", "draw_option_cost"}
-    assert "EnhancedMonteCarloResult" in repr(result)
+    assert restored.capture.paths.to_json() == paths.to_json()
 
-    # The metric reports the same Monte Carlo mean.
-    metric = price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"])["draw_option_cost"]
-    assert metric == pytest.approx(result.draw_option_cost.amount, rel=1e-9)
+
+def test_composite_capture_identifies_one_leg_and_closes_failed_delivery() -> None:
+    def stochastic(name: str) -> RevolvingCredit:
+        return with_sampling(
+            builder(stochastic_spec(0.25, market_anchored(), credit=True), credit=True).id(name).build()
+        )
+
+    ctx = market()
+    first = stochastic("FIRST")
+
+    def price(other: RevolvingCredit) -> ValuationResult:
+        spec = CompositeSpec(
+            "FACILITIES",
+            "USD",
+            Money(100.0, "USD"),
+            [CompositeLegSpec(leg.id, leg, 1.0) for leg in (first, other)],
+            WeightingMethod.fixed_quantity(),
+            RebalanceRule.manual(),
+        )
+        instrument = spec.initialize(ctx, AS_OF).instrument
+        return price_instrument(instrument, ctx, AS_OF, extras={"capture": {"paths": {"mode": "all"}}})
+
+    unique = price(builder().id("DETERMINISTIC").build())
+    assert unique.capture.source == first.id
+    assert ValuationResult.from_json(unique.to_json()).capture.source == first.id
+    assert unique.capture.paths.is_complete()
+    calls = []
+
+    def reject(block: PathDataset) -> None:
+        calls.append(block.chunk_start)
+        raise ValueError("stop after the first leg")
+
+    second = stochastic("SECOND")
+    result = with_path_chunks(reject, lambda: price(second))
+    assert result.price == price(second).price
+    assert calls == [0]
+    assert "stop after the first leg" in result.capture.error
+    assert result.capture.streamed_paths == 0
+    assert result.capture.paths is None
 
 
 def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
     facility = with_sampling(builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build())
-    result = facility.price_with_paths(market(), AS_OF)
-    assert all(cost == 0.0 for cost in result.path_draw_option_costs)
-    assert result.draw_option_cost.amount == 0.0
+    result = price_instrument(
+        facility, market(), AS_OF, metrics=["draw_option_cost"], extras={"capture": {"paths": {"mode": "all"}}}
+    )
+    assert (result.capture.paths.outcomes_table().to_pandas()["draw_option_cost"] == 0.0).all()
+    assert result["draw_option_cost"] == 0.0
 
 
 def test_builder_accepts_dated_commitment_margin_and_fee_steps() -> None:

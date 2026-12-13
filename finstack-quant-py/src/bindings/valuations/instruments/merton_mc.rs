@@ -3,6 +3,7 @@
 use crate::bindings::dataframe_utils::real;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
+use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::models::credit::{
     PyDynamicRecoverySpec, PyEndogenousHazardSpec, PyMertonModel, PyToggleExerciseModel,
 };
@@ -273,6 +274,15 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments._merton_mc"
 );
 
+#[pymethods]
+impl PyMertonMcResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult.capture")]
+    #[getter]
+    fn capture(slf: &Bound<'_, Self>) -> Option<PyPricingCapture> {
+        PyPricingCapture::from_parent(slf, |owner| owner.get().inner.capture.as_ref())
+    }
+}
+
 crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     clean_price_pct -> f64 = s.inner.clean_price_pct;
 
@@ -292,6 +302,8 @@ crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module =
         PyPathStatistics::from_inner(s.inner.path_statistics.clone());
 
     num_paths -> usize = s.inner.num_paths;
+
+    num_simulated_paths -> usize = s.inner.num_simulated_paths;
 
     standard_error -> f64 = s.inner.standard_error;
 });

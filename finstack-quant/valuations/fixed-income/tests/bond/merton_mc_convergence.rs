@@ -76,6 +76,7 @@ fn mc_converges_as_paths_increase() {
     let config_1k =
         MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_1k_run = MertonMcRun {
+        capture: None,
         num_paths: 1_000,
         seed: 42,
         antithetic: false,
@@ -83,12 +84,14 @@ fn mc_converges_as_paths_increase() {
     let config_5k =
         MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_5k_run = MertonMcRun {
+        capture: None,
         num_paths: 5_000,
         seed: 42,
         antithetic: false,
     };
     let config_25k = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_25k_run = MertonMcRun {
+        capture: None,
         num_paths: 25_000,
         seed: 42,
         antithetic: false,
@@ -144,6 +147,7 @@ fn higher_asset_vol_increases_spread_differential() {
     let config_low_cash =
         MertonMcConfig::new(merton_low.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_low_cash_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -152,6 +156,7 @@ fn higher_asset_vol_increases_spread_differential() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_low_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -159,6 +164,7 @@ fn higher_asset_vol_increases_spread_differential() {
     let config_high_cash =
         MertonMcConfig::new(merton_high.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_high_cash_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -167,6 +173,7 @@ fn higher_asset_vol_increases_spread_differential() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_high_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -233,6 +240,7 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
     let merton = base_merton();
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -244,6 +252,7 @@ fn zero_pik_coupon_matches_zero_coupon_bond() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -286,6 +295,7 @@ fn no_endogenous_no_dynamic_recovery_matches_standard() {
     let config_plain =
         MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_plain_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -299,6 +309,7 @@ fn no_endogenous_no_dynamic_recovery_matches_standard() {
         .endogenous_hazard(endo)
         .dynamic_recovery(dyn_rec);
     let config_with_extras_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -365,12 +376,14 @@ fn antithetic_and_plain_prices_are_consistent() {
     let config_no_anti =
         MertonMcConfig::new(merton.clone(), 0.40).expect("0.40 recovery should be valid");
     let config_no_anti_run = MertonMcRun {
+        capture: None,
         num_paths: 10_000,
         seed: 42,
         antithetic: false,
     };
     let config_anti = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_anti_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -424,6 +437,7 @@ fn default_rate_increases_with_leverage() {
     let config_low =
         MertonMcConfig::new(merton_low_leverage, 0.40).expect("0.40 recovery should be valid");
     let config_low_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -431,6 +445,7 @@ fn default_rate_increases_with_leverage() {
     let config_high =
         MertonMcConfig::new(merton_high_leverage, 0.40).expect("0.40 recovery should be valid");
     let config_high_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -467,6 +482,7 @@ fn pik_accrual_increases_terminal_notional() {
     let merton = base_merton();
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -478,6 +494,7 @@ fn pik_accrual_increases_terminal_notional() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -528,6 +545,7 @@ fn higher_default_rate_implies_higher_expected_loss() {
     let config_safe =
         MertonMcConfig::new(merton_safe, 0.40).expect("0.40 recovery should be valid");
     let config_safe_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -535,6 +553,7 @@ fn higher_default_rate_implies_higher_expected_loss() {
     let config_risky =
         MertonMcConfig::new(merton_risky, 0.40).expect("0.40 recovery should be valid");
     let config_risky_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -577,6 +596,7 @@ fn price_bounded_between_zero_and_risk_free() {
     let merton = base_merton();
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -608,6 +628,7 @@ fn longer_maturity_increases_expected_loss() {
 
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,

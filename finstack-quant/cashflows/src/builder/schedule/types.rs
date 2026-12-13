@@ -137,6 +137,72 @@ impl<'de> serde::Deserialize<'de> for CashFlowSchedule {
 }
 
 impl CashFlowSchedule {
+    /// Conservative retained size in bytes, including the inline schedule.
+    ///
+    /// Includes spare vector and string capacity, nested accruals, projected
+    /// fixings and identifiers. Shared allocations are charged in full for each
+    /// reference so the bound remains valid when other owners release them.
+    #[must_use]
+    pub fn retained_bytes(&self) -> usize {
+        fn storage<T>(values: &Vec<T>) -> usize {
+            values.capacity().saturating_mul(size_of::<T>())
+        }
+        fn shared_id(value: &str) -> usize {
+            // Arc<str> includes the strong and weak counts plus tail padding.
+            (2 * size_of::<usize>()).saturating_add(
+                value
+                    .len()
+                    .div_ceil(size_of::<usize>())
+                    .saturating_mul(size_of::<usize>()),
+            )
+        }
+        let amortization = match &self.notional.amort {
+            AmortizationSpec::StepRemaining { schedule: items }
+            | AmortizationSpec::CustomPrincipal { items }
+            | AmortizationSpec::Sculpted { items } => storage(items),
+            AmortizationSpec::WeightedSchedule { weights, .. } => storage(weights),
+            AmortizationSpec::None
+            | AmortizationSpec::LinearTo { .. }
+            | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
+            | AmortizationSpec::PercentOfRemainingPerPeriod { .. }
+            | AmortizationSpec::LinearBetween { .. }
+            | AmortizationSpec::LevelPayment { .. } => 0,
+        };
+        let meta = &self.meta;
+        let mut bytes = size_of::<Self>()
+            .saturating_add(storage(&self.flows))
+            .saturating_add(amortization)
+            .saturating_add(storage(&meta.calendar_ids))
+            .saturating_add(storage(&meta.projected_fixings))
+            .saturating_add(storage(&meta.overnight_coupons));
+        for value in &meta.calendar_ids {
+            bytes = bytes.saturating_add(value.capacity());
+        }
+        for fixing in &meta.projected_fixings {
+            bytes = bytes.saturating_add(fixing.series_id.capacity());
+        }
+        for parent in &meta.overnight_coupons {
+            let rate = &parent.spec.rate_spec;
+            bytes = bytes
+                .saturating_add(shared_id(rate.index_id.as_str()))
+                .saturating_add(shared_id(rate.forward_curve_id.as_str()))
+                .saturating_add(shared_id(parent.spec.schedule.calendar_id.as_str()));
+            if let Some(id) = &rate.fixing_calendar_id {
+                bytes = bytes.saturating_add(shared_id(id.as_str()));
+            }
+        }
+        let accruals = self
+            .flows
+            .iter()
+            .filter_map(|flow| flow.get_accrual().as_ref())
+            .chain(meta.overnight_coupons.iter().map(|coupon| &coupon.accrual));
+        for accrual in accruals {
+            // Its inline fields were charged with the row containing it.
+            bytes = bytes.saturating_add(accrual.retained_bytes() - std::mem::size_of_val(accrual));
+        }
+        bytes
+    }
+
     /// Construct a canonical schedule from classified flow rows.
     ///
     /// Every [`CashFlow`] is already valid (record CORE-CONVENTIONS-015 #10),

@@ -68,6 +68,11 @@ fn price_with_tree(
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
             let state = TreeValuation::new(inst, curves, as_of)?;
+            finstack_quant_models::capture::update_tree(|tree| {
+                tree.quantity = Some(inst.quantity);
+                tree.currency = Some(ccy.to_string());
+                tree.basis = Some("equity_unit_premium".into());
+            });
             (state.unit_price, Some(state))
         }
     };
@@ -307,13 +312,15 @@ pub(crate) fn compute_greeks(
             })
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let state = TreeValuation::new(inst, curves, as_of)?;
-            Ok(EquityOptionGreeks {
-                delta: state.delta()? * inst.quantity,
-                gamma: state.gamma()? * inst.quantity,
-                vega: state.vega(inst, as_of)? * inst.quantity,
-                theta: state.theta(inst, as_of)? * inst.quantity,
-                rho: state.rho()? * inst.quantity / 100.0,
+            finstack_quant_models::capture::without_capture(|| {
+                let state = TreeValuation::new(inst, curves, as_of)?;
+                Ok(EquityOptionGreeks {
+                    delta: state.delta()? * inst.quantity,
+                    gamma: state.gamma()? * inst.quantity,
+                    vega: state.vega(inst, as_of)? * inst.quantity,
+                    theta: state.theta(inst, as_of)? * inst.quantity,
+                    rho: state.rho()? * inst.quantity / 100.0,
+                })
             })
         }
     }

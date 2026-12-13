@@ -120,9 +120,16 @@ impl SimpleBondMertonMcPricer {
         };
 
         // ---- Full pricing pass -----------------------------------------
-        let mc_result = bond
-            .price_merton_mc(&effective_config, discount_rate, as_of)
+        let request = finstack_quant_models::capture::path_request();
+        let mut mc_result = bond
+            .merton_mc_run(request)
+            .and_then(|run| {
+                bond.price_merton_mc_with_run(&effective_config, &run, discount_rate, as_of)
+            })
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
+        if let Some(captured) = mc_result.capture.take() {
+            finstack_quant_models::capture::publish(captured);
+        }
         Ok((mc_result, calibration))
     }
 
@@ -174,6 +181,11 @@ impl Pricer for SimpleBondMertonMcPricer {
             mc_result.average_pik_fraction,
         );
         measures.insert(MetricId::custom("mc_stderr"), mc_result.standard_error);
+        measures.insert(MetricId::custom("mc_num_paths"), mc_result.num_paths as f64);
+        measures.insert(
+            MetricId::custom("mc_num_simulated_paths"),
+            mc_result.num_simulated_paths as f64,
+        );
         measures.insert(
             MetricId::custom("path_pv_dispersion_fraction"),
             mc_result.path_pv_dispersion_fraction,
@@ -276,14 +288,16 @@ mod tests {
         bond.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
         let as_of = date!(2025 - 01 - 15);
 
-        let base = bond.price_merton_mc(&config, 0.03, as_of).expect("base");
+        let base = bond
+            .price_merton_mc(&config, 0.03, as_of, None)
+            .expect("base");
         let mut relabelled = bond.clone();
         relabelled
             .instrument_pricing_overrides
             .model_config
             .mc_seed_scenario = Some("alt".to_string());
         let alt = relabelled
-            .price_merton_mc(&config, 0.03, as_of)
+            .price_merton_mc(&config, 0.03, as_of, None)
             .expect("relabelled");
         assert_ne!(
             base.clean_price_pct.to_bits(),
@@ -295,6 +309,7 @@ mod tests {
             .price_merton_mc_with_run(
                 &config,
                 &super::super::MertonMcRun {
+                    capture: None,
                     num_paths: 2_000,
                     seed: 42,
                     antithetic: false,
@@ -465,7 +480,7 @@ mod tests {
         assert!((pv - (dirty_pv - accrued * df(coupon_dates[0]))).abs() > 1.0);
 
         let direct = bond
-            .price_merton_mc(&default_free_config(), r, as_of)
+            .price_merton_mc(&default_free_config(), r, as_of, None)
             .expect("direct Merton pricing");
         assert!(
             (direct.dirty_price_pct - direct.clean_price_pct - accrued).abs() < 1e-9,
@@ -544,7 +559,7 @@ mod tests {
         let (straight, config) = test_bond_and_config();
 
         let direct = straight
-            .price_merton_mc(&config, 0.03, as_of)
+            .price_merton_mc(&config, 0.03, as_of, None)
             .expect("straight Merton pricing remains supported");
         assert!(direct.clean_price_pct.is_finite());
         let registered_straight = crate::FIXED_INCOME
@@ -571,7 +586,7 @@ mod tests {
             puts: Vec::new(),
         });
         let direct_error = callable
-            .price_merton_mc(&config, 0.03, as_of)
+            .price_merton_mc(&config, 0.03, as_of, None)
             .expect_err("typed Merton pricing must reject callable bonds");
         assert_option_guidance(&direct_error.to_string());
 
@@ -600,14 +615,14 @@ mod tests {
             }],
         });
         let put_error = puttable
-            .price_merton_mc(&config, 0.03, as_of)
+            .price_merton_mc(&config, 0.03, as_of, None)
             .expect_err("typed Merton pricing must reject puttable bonds");
         assert_option_guidance(&put_error.to_string());
 
         let mut floored = straight;
         floored.return_floor = Some(ReturnFloorSpec::moic(1.10));
         let floor_error = floored
-            .price_merton_mc(&config, 0.03, as_of)
+            .price_merton_mc(&config, 0.03, as_of, None)
             .expect_err("typed Merton pricing must reject return floors");
         assert_option_guidance(&floor_error.to_string());
 
@@ -617,5 +632,105 @@ mod tests {
             .expect_err("registered raw Merton pricing must reject return floors");
         assert!(matches!(raw_error, PricingError::InvalidInput { .. }));
         assert_option_guidance(&raw_error.to_string());
+    }
+
+    #[test]
+    fn registered_merton_capture_streams_its_own_pricing_population() {
+        use finstack_quant_models::capture::{
+            CaptureRequest, PathRequest, with_capture, with_path_chunks,
+        };
+        use std::{cell::Cell, rc::Rc};
+        let (bond, config) = test_bond_and_config();
+        let as_of = date!(2025 - 01 - 15);
+        let market = test_market();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let observed = Rc::new(Cell::new(0));
+        let count = Rc::clone(&observed);
+        let mut value = with_path_chunks(
+            move |data| {
+                count.set(count.get() + data.paths.len());
+                Ok(())
+            },
+            || {
+                bond.price_with_metrics(
+                    &market,
+                    as_of,
+                    &[],
+                    PricingOptions::default()
+                        .with_model(ModelKey::MertonMc)
+                        .with_capture(request.clone()),
+                )
+            },
+        )
+        .expect("registered price");
+        assert_eq!(observed.get(), 32);
+        assert_eq!(value.capture.as_ref().unwrap().streamed_paths, 32);
+        assert!(serde_json::to_value(&value).is_ok());
+        value.capture.as_mut().unwrap().streamed_paths = 1;
+        assert!(serde_json::to_value(&value).is_err());
+
+        let (direct, outer) = with_path_chunks(
+            |_| panic!("direct price must not deliver to its caller"),
+            || {
+                with_capture(Some(&request), || {
+                    bond.price_merton_mc(&config, 0.03, as_of, request.paths.as_ref())
+                })
+            },
+        )
+        .expect("nested direct price");
+        assert_eq!(direct.capture.unwrap().paths.unwrap().paths.len(), 32);
+        assert_eq!(outer.unwrap().streamed_paths, 0);
+    }
+
+    #[test]
+    fn capture_preserves_merton_legs_and_ordered_economics() {
+        use finstack_quant_models::capture::PathRequest;
+        let (mut bond, config) = test_bond_and_config();
+        bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        let as_of = date!(2025 - 01 - 15);
+        let price = |capture| {
+            bond.price_merton_mc(&config, 0.03, as_of, capture)
+                .expect("price")
+        };
+        let plain = price(None);
+        let result = price(Some(&PathRequest::all().with_payoffs()));
+        assert_eq!(
+            plain.dirty_price_pct.to_bits(),
+            result.dirty_price_pct.to_bits()
+        );
+        assert_eq!(
+            plain.standard_error.to_bits(),
+            result.standard_error.to_bits()
+        );
+        assert_eq!(plain.path_statistics, result.path_statistics);
+        let paths = result.capture.unwrap().paths.unwrap();
+        assert!(paths.is_complete());
+        assert_eq!(paths.as_of, Some(as_of));
+        assert_eq!(paths.paths.len(), 64);
+        for path in &paths.paths {
+            assert_eq!(path.partner, Some(path.path_id ^ 1));
+            assert_eq!(path.times.first(), Some(&0.0));
+            assert_eq!(path.dates.first(), Some(&Some(as_of)));
+            assert_eq!(path.dates.len(), path.times.len());
+            assert_eq!(path.states.len(), 3 * path.times.len());
+            assert_eq!(path.payoffs.last(), Some(&Some(path.pv)));
+            assert!(path.cashflows.iter().all(|c| c.payment_date.is_some()
+                && c.payment_date == path.dates[c.step]
+                && c.discount_factor == Some((-0.03 * c.time).exp())));
+            assert!(
+                path.bank_discounts
+                    .as_ref()
+                    .is_some_and(|factors| !factors.is_empty())
+            );
+            let pv = path
+                .cashflows
+                .iter()
+                .map(|c| c.amount.amount() * (-0.03 * c.time).exp())
+                .sum::<f64>();
+            assert!((pv - path.pv).abs() < 1e-9);
+        }
     }
 }

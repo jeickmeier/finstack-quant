@@ -106,6 +106,13 @@ impl FxBarrierOptionMcPricer {
             t,
             &config,
         )?;
+        let dates = inst.monitoring.capture_dates(
+            &time_grid,
+            as_of,
+            inst.expiry,
+            inst.monitoring_start_date,
+            &monitoring,
+        );
         let mut payoff = BarrierOptionPayoff::new(BarrierOptionParams {
             strike: inst.strike,
             barrier: inst.barrier,
@@ -117,7 +124,8 @@ impl FxBarrierOptionMcPricer {
             bridge: BarrierBridge::Gbm { sigma },
             time_grid: &time_grid,
             monitoring,
-        });
+        })
+        .with_observation_dates(dates);
         // Exact at-hit rebate timing: compound the rebate forward from the
         // hit time at the domestic rate so DF(T) nets to DF(τ).
         if inst.rebate.is_some() && inst.rebate_timing == Some(PayoutTiming::AtHit) {
@@ -125,15 +133,17 @@ impl FxBarrierOptionMcPricer {
         }
 
         let time_grid_values = time_grid.times().to_vec();
-        let pricer = PathDependentPricer::new(config);
-        let result = pricer.price(
-            &process,
-            fx_spot,
-            time_grid,
-            &payoff,
-            inst.quote_currency,
-            discount_factor,
-        )?;
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
+        let result = pricer
+            .price(
+                &process,
+                fx_spot,
+                time_grid,
+                &payoff,
+                inst.quote_currency,
+                discount_factor,
+            )?
+            .estimate;
 
         Ok(FxBarrierPricingOutcome {
             value: result.mean,

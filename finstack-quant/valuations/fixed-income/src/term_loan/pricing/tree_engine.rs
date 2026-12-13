@@ -697,7 +697,7 @@ impl TreeValuator for TermLoanValuator {
         // survival and FRP recovery only to that hold value. Current coupon
         // and (if exercised) call proceeds are cash at this node and must not
         // be survival-weighted over the next interval.
-        let risky_continuation = if let Some(hazard) = state.hazard_rate {
+        let (risky_continuation, recovery) = if let Some(hazard) = state.hazard_rate {
             let hazard = hazard.max(0.0);
             let survival = (-hazard * dt).exp();
             let interval_df = state.df.ok_or_else(|| {
@@ -710,9 +710,9 @@ impl TreeValuator for TermLoanValuator {
                 .recovery_rate
                 .map(|rr| rr.clamp(0.0, 1.0) * self.recovery_outstanding_at(step) * recovery_weight)
                 .unwrap_or(0.0);
-            survival * continuation_value + recovery
+            (survival * continuation_value + recovery, Some(recovery))
         } else {
-            continuation_value
+            (continuation_value, None)
         };
 
         // The borrower's call is left unresolved so the lattice can take the
@@ -720,6 +720,7 @@ impl TreeValuator for TermLoanValuator {
         // threshold; the lender still receives the call price.
         Ok(NodeClaim {
             hold: risky_continuation,
+            recovery,
             floor: None,
             cap: self.call_at(step, oas_rate).map(|price| CallCap {
                 price,
@@ -972,13 +973,21 @@ impl TermLoanTreePricer {
             );
         };
         let settlement_value = Money::new(Self::price_on_tree(&prepared, oas_bp)?, loan.currency)?;
-        super::discounting::TermLoanDiscountingPricer::value_at_as_of(
+        let carry = super::discounting::TermLoanDiscountingPricer::settlement_carry(
             loan,
             market,
             as_of,
             prepared.schedule(),
-            settlement_value,
-        )
+        )?;
+        let pv = carry.apply(settlement_value)?;
+        finstack_quant_models::capture::update_tree(|tree| {
+            tree.currency = Some(loan.currency.to_string());
+            tree.quantity = Some(1.0);
+            tree.settlement_discount_factor = Some(carry.discount_factor);
+            tree.pre_settlement_pv = Some(carry.pre_settlement_pv.amount());
+            tree.basis = Some("settlement value before carry to valuation date".into());
+        });
+        Ok(pv)
     }
 
     /// Calculate OAS (in bp) for a callable term loan given a market clean price (% of par).
@@ -1022,14 +1031,16 @@ impl TermLoanTreePricer {
             Ok(Self::price_on_tree(&prepared, oas_bp)? - dirty_target)
         };
 
-        BrentSolver::new(OAS_TOLERANCE_BP, OAS_MAX_ITERATIONS)?.solve(
-            objective_fn,
-            0.0,
-            -10_000.0,
-            20_000.0,
-            OAS_INITIAL_BRACKET_BP,
-            20,
-        )
+        finstack_quant_models::capture::without_capture(|| {
+            BrentSolver::new(OAS_TOLERANCE_BP, OAS_MAX_ITERATIONS)?.solve(
+                objective_fn,
+                0.0,
+                -10_000.0,
+                20_000.0,
+                OAS_INITIAL_BRACKET_BP,
+                20,
+            )
+        })
     }
 }
 
@@ -1224,6 +1235,36 @@ mod tests {
             .value_at_node(&state, 1_000.0, 1.0)
             .expect("node value");
         assert_eq!(actual, 106.0);
+    }
+
+    #[test]
+    fn capture_loan_excludes_oas_trials() -> Result<()> {
+        use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+        let mut loan = TermLoan::example()?;
+        loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+        let market = MarketContext::new().insert(
+            finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+                "USD-OIS",
+                loan.issue_date,
+                0.04,
+                DayCount::Act365F,
+            )?,
+        )?;
+        let price = || TermLoanTreePricer.price_callable(&loan, &market, loan.issue_date);
+        let request = CaptureRequest {
+            paths: None,
+            tree: Some(TreeWindow::default()),
+        };
+        let (pv, capture) = with_capture(Some(&request), || {
+            let value = price()?;
+            let spread =
+                TermLoanTreePricer.calculate_oas(&loan, &market, loan.issue_date, 100.0)?;
+            assert!(spread.is_finite());
+            Ok::<_, finstack_quant_core::Error>(value)
+        })?;
+        assert_eq!(pv, price()?);
+        assert!(capture.expect("capture").tree.is_some());
+        Ok(())
     }
 
     #[test]

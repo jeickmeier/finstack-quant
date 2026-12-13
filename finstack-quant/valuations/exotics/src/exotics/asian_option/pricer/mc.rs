@@ -55,7 +55,19 @@ impl AsianOptionMcPricer {
             grid.fixing_steps,
             &params.observed_fixings,
         )?
-        .with_fixing_multipliers(&multipliers)?;
+        .with_fixing_multipliers(&multipliers)?
+        .with_observation_dates(
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &grid.time_grid,
+                as_of,
+                inst.expiry,
+                params
+                    .projected_fixings
+                    .iter()
+                    .map(|f| f.time)
+                    .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+            ),
+        );
         let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
@@ -63,7 +75,7 @@ impl AsianOptionMcPricer {
                 &inst.id,
             )?;
 
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         if inst.averaging_method == AveragingMethod::Geometric {
             return Ok(pricer
                 .price(
@@ -74,6 +86,7 @@ impl AsianOptionMcPricer {
                     inst.currency,
                     bs.df,
                 )?
+                .estimate
                 .mean);
         }
 
@@ -81,7 +94,7 @@ impl AsianOptionMcPricer {
         // position. Scale the per-unit geometric expectation exactly once.
         params.averaging = AveragingMethod::Geometric;
         let control = inst.quantity * asian_option_price(&params)?;
-        let moments = pricer.price_asian_pair(
+        let (moments, _) = pricer.price_asian_pair(
             &process,
             bs.spot,
             grid.time_grid,

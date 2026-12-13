@@ -17,8 +17,9 @@ Depends on `finstack_quant_core` for `MarketContext`, the `Discounting` trait,
 instrument pricers listed under
 [Usage in the codebase](#usage-in-the-codebase).
 
-Nothing in this module is bound in Python or WASM; the lattices are reached
-only through the instrument pricers.
+Python and WASM reach the lattices through instrument pricers. A tree
+capture returns a `TreeDataset` from the pricing run, with node, edge and
+event tables. See [the capture module](../capture/tree.rs) for field units.
 
 ## Layout
 
@@ -96,15 +97,54 @@ assert_eq!(tree.steps, 201);
 let american = tree.price_american(&params, &[])?;
 let european = tree.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[])?;
 assert!(american >= european - 1e-9); // early exercise never destroys value
+
+use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+let request = CaptureRequest {
+    paths: None,
+    tree: Some(TreeWindow::default()),
+};
+let (price, capture) = with_capture(Some(&request), || tree.price_american(&params, &[]))?;
+let lattice = capture.and_then(|data| data.tree).expect("priced lattice");
+assert_eq!(lattice.total_steps, 201);
+assert_eq!(lattice.nodes.len(), 15); // levels 0 through 4
+assert_eq!(lattice.root_value, Some(price));
 # Ok::<(), finstack_quant_core::Error>(())
 ```
+
+The retained nodes and edges come from the same rollback as the price.
+At level `step`, node `index` has that many up moves. Its outgoing edges
+lead to indices `index` and `index + 1` on the next level. A zero-volatility
+lattice reports `leisen_reimer_deterministic` with one state per level.
+A window starting after the root still reports the original root price.
+Its final visible row keeps the actual
+continuation and exercise decisions even when later levels are omitted.
+
+`spot` and `exercise_value` are ex-dividend. At a dividend transfer,
+`cum_spot` records the underlying before payment. `cum_exercise_value`
+is populated when the contract permits pre-dividend exercise. A decision
+of `exercise_cum` means this right was optimal. A strict improvement over
+continuation triggers exercise, and ties are displayed as `hold`.
+
+For a registered equity or commodity option, `root_value` is the per-unit
+premium. The reported `quantity` includes the commodity multiplier. For
+listed futures options the state is the futures quote, `quantity` includes
+the position sign, contracts and multiplier, and the pre-scenario value is
+`(root_value - reference_price) * quantity` with zero reference for
+premium-paid positions. Scenario adjustments are reported in valuation
+provenance. The normal futures lattice uses additive moves, including
+negative prices. Fixed-date cash settlement uses an analytic price and
+produces no lattice.
 
 `BinomialTree::new(steps)` records the literal count. Pricing checks that the
 count is positive and odd and that the events land on exact lattice nodes.
 The ordinary rollback uses two rows. When a terminal wing exceeds the
 direct recurrence's numerical range, the lattice centers each row in log
-spot and combines the weighted continuation values in log space. Live
-rights, reserve and rollback buffers are limited to 512,000,000 bytes.
+spot and combines the weighted continuation values in log space.
+In that case each edge retains `log_probability`, the log weight before
+discounting. A rare branch can contribute to the price even if the linear
+probability rounds to zero. For positive child values, use
+`exp(log_probability + ln(child_value))` to recover the weighted value.
+Live rights, reserve and rollback buffers are limited to 512,000,000 bytes.
 `price_american` takes a cash-dividend schedule `&[(time_in_years, amount)]`
 (empty for none); `price_at_nodes(&params, exercise, &dividends)` takes
 prepared lattice nodes, where `LatticeExercise::Bermudan(&nodes)` lists the
@@ -198,14 +238,20 @@ pass the put time to calibration and use its exact step on rollback.
 ```rust
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::kink_smoothing::smoothed_max;
+use finstack_quant_models::trees::tree_framework::NodeClaim;
 
 let config = HullWhiteTreeConfig::new(0.03, 0.01, 100);
 let tree = HullWhiteTree::calibrate(config, discount_curve, 5.0, &[2.5])?;
 let put_step = tree.step_at_time(2.5)?;
 let exercise = vec![0.95; tree.num_nodes(put_step)];
 let terminal = vec![1.0; tree.num_nodes(tree.num_steps())];
-let price = tree.backward_induction(&terminal, |step, continuation| {
+let price = tree.backward_induction(&terminal, |step, continuation, observed| {
     if step == put_step {
+        if let Some(nodes) = observed {
+            for (node, &hold) in nodes.iter_mut().zip(continuation.iter()) {
+                node.set_claim(NodeClaim { floor: Some(0.95), ..NodeClaim::settled(hold) });
+            }
+        }
         smoothed_max(continuation, &exercise);
     }
     Ok(())
@@ -214,7 +260,9 @@ let price = tree.backward_induction(&terminal, |step, continuation| {
 
 `backward_induction` requires one terminal value per node at the final
 level. Its callback updates the discounted continuation values in place,
-one complete level at a time. Failed node bond lookups and callback
+one complete level at a time. When capture includes the level, the third
+argument supplies the matching node rows so the owner can record the
+pointwise decision before smoothing. Failed node bond lookups and callback
 errors stop rollback. `bond_price` requires a finite maturity at or
 after the chosen node and positive finite curve discounts. `step_at_time` requires a finite exact grid
 match. With scalar volatility and no mandatory times, `calibrate` builds

@@ -772,12 +772,25 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
     }
     return {
         "monte_carlo.european": lambda: [
-            _money(european().price_gbm(_gbm("call"), grid)),
-            _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR")),
+            _money(european().price_gbm(_gbm("call"), grid).estimate),
+            _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR").estimate),
         ],
+        "monte_carlo.gbm_capture": lambda: _numeric_amounts(
+            json.loads(
+                monte_carlo
+                .EuropeanPricer(10, 42, False)
+                .price_gbm(
+                    _gbm("call"),
+                    {**grid, "num_steps": 3},
+                    "USD",
+                    capture={"mode": "sample", "count": 3, "seed": "17", "payoffs": True},
+                )
+                .capture.to_json()
+            )
+        ),
         "monte_carlo.asian": lambda: [
-            _money(asian().price_asian(_gbm("call"), settings)),
-            _money(asian().price_asian(_gbm("put"), settings)),
+            _money(asian().price_asian(_gbm("call"), settings).estimate),
+            _money(asian().price_asian(_gbm("put"), settings).estimate),
         ],
         "monte_carlo.lrm_greeks": lambda: [
             _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json())),
@@ -806,8 +819,9 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
         "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call"), grid).relative_stderr(),
-            european().price_gbm(_gbm("call"), grid).stderr / abs(european().price_gbm(_gbm("call"), grid).mean.amount),
+            european().price_gbm(_gbm("call"), grid).estimate.relative_stderr(),
+            european().price_gbm(_gbm("call"), grid).estimate.stderr
+            / abs(european().price_gbm(_gbm("call"), grid).estimate.mean.amount),
         ],
     }
 

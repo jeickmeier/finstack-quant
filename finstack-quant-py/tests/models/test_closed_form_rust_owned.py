@@ -200,8 +200,16 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
     with pytest.raises(ValueError, match="time_grid"):
         price_heston(contract, dynamics, {"num_paths": 4096})
     grid = {"type": "times", "times": [0.0, 1.0]}
-    estimate = price_heston(contract, dynamics, {"num_paths": 4096, "time_grid": grid, "seed": "7"})
+    settings = {"num_paths": 4096, "time_grid": grid, "seed": "7"}
+    estimate = price_heston(contract, dynamics, settings).estimate
     assert abs(estimate.mean.amount - expected) < 5 * estimate.stderr
+    observed = price_heston(contract, dynamics, {**settings, "capture": {"mode": "sample", "count": 3, "seed": "6"}})
+    assert observed.estimate.to_json() == estimate.to_json()
+    states = observed.capture.paths.to_numpy()
+    assert states.shape == (3, 2, 2)
+    assert (states[:, 0, 0] == 100.0).all()
+    assert (states[:, 0, 1] == 0.0).all()
+    assert observed.capture.paths.mask().all()
 
 
 @pytest.mark.parametrize("vol_of_vol", [1e-5, 1e-100])
@@ -210,7 +218,9 @@ def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) 
     dynamics = HestonParams(v0=0.09, kappa=2.0, theta=0.01, vol_of_vol=vol_of_vol, rho=-0.7)
     grid = {"type": "uniform", "expiry": market["time_to_expiry"], "num_steps": 1}
     call, put = (
-        price_heston({**market, "option_type": side}, dynamics, {"num_paths": 8192, "time_grid": grid, "seed": "7"})
+        price_heston(
+            {**market, "option_type": side}, dynamics, {"num_paths": 8192, "time_grid": grid, "seed": "7"}
+        ).estimate
         for side in ("call", "put")
     )
     assert abs(call.mean.amount - put.mean.amount) <= 5 * (call.stderr + put.stderr)

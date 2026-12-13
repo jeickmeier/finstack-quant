@@ -15,6 +15,29 @@ use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::SettlementType;
 
+/// Attach the pointwise policy used for exercise probabilities before
+/// smoothing the price across the boundary.
+pub(super) fn record_exercise(
+    nodes: Option<&mut [finstack_quant_models::capture::TreeNode]>,
+    exercise: &[f64],
+) {
+    if let Some(nodes) = nodes {
+        for (node, &amount) in nodes.iter_mut().zip(exercise) {
+            let hold = node.continuation.unwrap_or_default();
+            node.exercise_value = Some(amount);
+            node.raw_value = Some(amount.max(hold));
+            node.decision = Some(
+                if amount >= hold && amount > 0.0 {
+                    "exercise"
+                } else {
+                    "hold"
+                }
+                .into(),
+            );
+        }
+    }
+}
+
 /// Annuity an exercise pays against, fixed when the cashflows are built.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PayoffAnnuity {
@@ -434,7 +457,7 @@ pub(crate) fn par_yield_annuity(
     )
 }
 
-/// Lift a Bermudan engine value to at least the value of exercising today.
+/// Immediate exercise amount floored at zero on a live Bermudan exercise date.
 ///
 /// The exercise engines model strictly future decision dates. When `as_of` is
 /// itself a live exercise date the holder can still exercise that day, so the
@@ -447,27 +470,17 @@ pub(crate) fn par_yield_annuity(
 /// * `swaption` - Bermudan swaption whose lockout-filtered exercise schedule
 ///   and underlying legs define the exercise.
 /// * `discount` - Discount curve of the single-curve valuation.
-/// * `as_of` - Valuation date; only an exercise date equal to it matters.
-/// * `continuation` - Engine value of the remaining, strictly future exercise
-///   rights in the swaption's currency.
+/// * `as_of` - Valuation date already checked against the effective schedule.
 ///
 /// # Errors
 ///
 /// Returns an error when the underlying legs cannot be scheduled or the curve
 /// cannot be re-based to `as_of`.
-pub(crate) fn value_with_exercise_today(
+pub(super) fn exercise_today_value(
     swaption: &crate::swaption::BermudanSwaption,
     discount: &dyn Discounting,
     as_of: Date,
-    continuation: f64,
 ) -> Result<f64> {
-    if !swaption
-        .exercise_schedule
-        .effective_dates()
-        .contains(&as_of)
-    {
-        return Ok(continuation);
-    }
     let flows = HwSwaptionCashflows::new(
         &swaption.underlying_fixed_leg,
         &swaption.underlying_float_leg,
@@ -486,7 +499,7 @@ pub(crate) fn value_with_exercise_today(
     // mean-reversion argument is then irrelevant.
     let (_, _, exercise_today) =
         flows.evaluate(0.0, 1.0, 0.0, |maturity| curve.get_df(maturity), terms)?;
-    Ok(continuation.max(exercise_today))
+    Ok(exercise_today)
 }
 
 #[derive(Clone, Copy)]

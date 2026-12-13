@@ -75,7 +75,7 @@
 //! let result = pricer
 //!     .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.03_f64).exp())
 //!     .expect("pricing should succeed");
-//! assert!(result.mean.amount().is_finite());
+//! assert!(result.estimate.mean.amount().is_finite());
 //! ```
 //!
 //! # References
@@ -84,7 +84,6 @@
 //! - GBM dynamics: `docs/REFERENCES.md#black-scholes-1973`
 //! - Online mean/variance: `docs/REFERENCES.md#welford-1962`
 
-mod captured_path_stats;
 pub mod discretization;
 pub mod estimate;
 pub mod paths;

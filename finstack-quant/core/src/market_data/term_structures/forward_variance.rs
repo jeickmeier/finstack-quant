@@ -87,6 +87,21 @@ impl TryFrom<RawForwardVarianceCurve> for ForwardVarianceCurve {
 }
 
 impl ForwardVarianceCurve {
+    /// Return the supplied curve coordinates in their original order.
+    ///
+    /// Each pair gives a year fraction and an annualized decimal variance.
+    /// For an interval curve the time is the end of the interval carrying
+    /// this variance. For a linear curve it is the sample time.
+    pub fn knots(&self) -> impl ExactSizeIterator<Item = (f64, f64)> + '_ {
+        self.times.iter().copied().zip(self.values.iter().copied())
+    }
+
+    /// Whether each knot ends a constant-variance interval. Otherwise
+    /// variance interpolates linearly between the supplied point samples.
+    pub fn is_piecewise_constant(&self) -> bool {
+        matches!(self.interpolation, Interpolation::ConstantIntervals)
+    }
+
     /// Creates a flat forward variance curve (constant ξ₀(t) = v0).
     ///
     /// # Arguments

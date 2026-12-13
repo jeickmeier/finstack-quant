@@ -579,6 +579,29 @@ impl CashFlowAccrual {
         self.coupon_period.as_deref()
     }
 
+    /// Bytes held by this accrual including its inline fields and owned allocations.
+    ///
+    /// Count reserved date capacity and both reference counts on each shared
+    /// allocation. Charge each reference in full so a capture never depends on
+    /// how many other schedules currently hold a clone.
+    #[must_use]
+    pub fn retained_bytes(&self) -> usize {
+        let shared_header = 2 * size_of::<usize>();
+        let mut bytes =
+            size_of::<Self>().saturating_add(self.context.get_calendar_id().map_or(0, str::len));
+        if let Some(dates) = &self.nominal_dates {
+            bytes = bytes
+                .saturating_add(shared_header + size_of::<Vec<Date>>())
+                .saturating_add(dates.capacity().saturating_mul(size_of::<Date>()));
+        }
+        if let Some(period) = &self.coupon_period {
+            bytes = bytes
+                .saturating_add(shared_header)
+                .saturating_add(period.retained_bytes());
+        }
+        bytes
+    }
+
     /// Actual accrual-slice start date.
     #[must_use]
     pub fn get_start(&self) -> Date {

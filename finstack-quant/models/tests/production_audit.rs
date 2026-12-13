@@ -305,7 +305,7 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
             })
             .collect();
         let actual = tree
-            .backward_induction(&terminal, |_, _| Ok(()))
+            .backward_induction(&terminal, |_, _, _| Ok(()))
             .expect("rollback");
         errors.push((actual - expected).abs());
     }
@@ -371,7 +371,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         let mut smoothed = vec![0.0; exercise.len()];
         smoothed_max(&mut smoothed, &exercise);
         let price = |terminal: &[f64]| {
-            tree.backward_induction(terminal, |_, _| Ok(()))
+            tree.backward_induction(terminal, |_, _, _| Ok(()))
                 .expect("rollback")
         };
         plain_errors.push(price(&plain) - exact);

@@ -10,6 +10,7 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::InstrumentId;
+use finstack_quant_models::capture::{TreeNode, TreeRecorder, update_tree};
 use finstack_quant_models::closed_form::{bachelier_price, black76_price};
 use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::types::{ExerciseStyle, OptionMarketParams, OptionType};
@@ -143,18 +144,62 @@ impl FutureOptionTerms {
         let dt = t / steps as f64;
         let move_size = volatility * dt.sqrt();
         let discount = (-rate * dt).exp();
+        let mut capture = TreeRecorder::new("normal_futures", steps, |step| step + 1);
+        let price_at = |step: usize, up_moves: usize| {
+            futures_price + (2.0 * up_moves as f64 - step as f64) * move_size
+        };
         let mut values = (0..=steps)
-            .map(|up_moves| {
-                let terminal = futures_price + (2.0 * up_moves as f64 - steps as f64) * move_size;
-                self.intrinsic(terminal)
-            })
+            .map(|up_moves| self.intrinsic(price_at(steps, up_moves)))
             .collect::<Vec<_>>();
+        if let Some(rec) = capture.as_mut().filter(|r| r.includes(steps)) {
+            for (index, &value) in values.iter().enumerate() {
+                rec.node(TreeNode {
+                    step: steps,
+                    index,
+                    time: t,
+                    spot: Some(price_at(steps, index)),
+                    exercise_value: Some(value),
+                    value: Some(value),
+                    decision: Some("maturity".into()),
+                    ..TreeNode::default()
+                });
+            }
+        }
         for step in (0..steps).rev() {
+            let mut visible = capture.as_mut().filter(|r| r.includes(step));
             for up_moves in 0..=step {
                 let continuation = discount * 0.5 * (values[up_moves] + values[up_moves + 1]);
-                let node_price = futures_price + (2.0 * up_moves as f64 - step as f64) * move_size;
-                values[up_moves] = continuation.max(self.intrinsic(node_price));
+                let node_price = price_at(step, up_moves);
+                let exercise = self.intrinsic(node_price);
+                values[up_moves] = continuation.max(exercise);
+                if let Some(rec) = &mut visible {
+                    rec.node(TreeNode {
+                        step,
+                        index: up_moves,
+                        time: dt * step as f64,
+                        spot: Some(node_price),
+                        discount_factor: Some(discount),
+                        continuation: Some(continuation),
+                        exercise_value: Some(exercise),
+                        value: Some(values[up_moves]),
+                        decision: Some(
+                            if exercise > continuation {
+                                "exercise"
+                            } else {
+                                "hold"
+                            }
+                            .into(),
+                        ),
+                        ..TreeNode::default()
+                    });
+                    rec.edge(step, up_moves, up_moves, 0.5);
+                    rec.edge(step, up_moves, up_moves + 1, 0.5);
+                }
             }
+        }
+        if let Some(mut rec) = capture {
+            rec.set_root(values[0]);
+            rec.publish();
         }
         Ok(values[0])
     }
@@ -188,7 +233,7 @@ impl FutureOptionTerms {
         } else {
             crate::instruments::pricing::discounting::zero_rate_from_df(df, t, "FutureOptionTerms")?
         };
-        match self.model {
+        let quote = match self.model {
             FutureOptionModel::Black76 => {
                 let params = OptionMarketParams {
                     spot: futures_price,
@@ -216,7 +261,16 @@ impl FutureOptionTerms {
                 let steps = model_config.tree_steps.unwrap_or(default_steps);
                 self.additive_american_unit_price(futures_price, volatility, t, rate, steps)
             }
-        }
+        }?;
+        update_tree(|tree| {
+            tree.quantity = Some(self.position_scale());
+            tree.currency = Some(self.currency.to_string());
+            tree.basis = Some("futures_option_unit_quote".into());
+            if self.premium_style == FutureOptionPremiumStyle::FuturesStyle {
+                tree.reference_price = self.option_reference_price;
+            }
+        });
+        Ok(quote)
     }
 
     pub(crate) fn position_scale(&self) -> f64 {
@@ -400,6 +454,28 @@ impl FutureOptionTerms {
         }
     }
 
+    /// The finite-difference grid has its own resolution and must never
+    /// replace or duplicate the official lattice in an outer pricing request.
+    fn risk_unit_price(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        futures_price: f64,
+        volatility: f64,
+        model_config: &ModelConfig,
+    ) -> finstack_quant_core::Result<f64> {
+        finstack_quant_models::capture::without_capture(|| {
+            self.live_unit_price(
+                market,
+                as_of,
+                futures_price,
+                volatility,
+                model_config,
+                RISK_TREE_STEPS,
+            )
+        })
+    }
+
     fn cash_delta_with_bump(
         &self,
         model_config: &ModelConfig,
@@ -443,21 +519,19 @@ impl FutureOptionTerms {
                 let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-4));
-                let up = self.live_unit_price(
+                let up = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price + bump,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
-                let down = self.live_unit_price(
+                let down = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price - bump,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - down) / (2.0 * bump),
@@ -511,29 +585,26 @@ impl FutureOptionTerms {
                 let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-3));
-                let base = self.live_unit_price(
+                let base = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
-                let up = self.live_unit_price(
+                let up = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price + bump,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
-                let down = self.live_unit_price(
+                let down = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price - bump,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - 2.0 * base + down) / (bump * bump),
@@ -582,21 +653,19 @@ impl FutureOptionTerms {
                 )?;
                 let bump = vol_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
-                let base = self.live_unit_price(
+                let base = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
-                let up = self.live_unit_price(
+                let up = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price,
                     volatility + bump,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - base) * (0.01 / bump),
@@ -655,21 +724,19 @@ impl FutureOptionTerms {
             OptionLifecycleState::Live => {
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let next_date = (as_of + time::Duration::days(1)).min(self.expiry);
-                let base = self.live_unit_price(
+                let base = self.risk_unit_price(
                     market,
                     as_of,
                     self.futures_price,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
-                let next = self.live_unit_price(
+                let next = self.risk_unit_price(
                     market,
                     next_date,
                     self.futures_price,
                     volatility,
                     model_config,
-                    RISK_TREE_STEPS,
                 )?;
                 finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (next - base),

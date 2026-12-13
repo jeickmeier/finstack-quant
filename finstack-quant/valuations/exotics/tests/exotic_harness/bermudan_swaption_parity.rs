@@ -106,13 +106,17 @@ fn lsmc_proxy_price_is_nonnegative_and_stable() {
         currency: Currency::USD,
     };
     let est = pricer
-        .price(|| SwaptionProxy {
-            strike: 0.03,
-            dcf: 1.0,
-            notional: 1_000_000.0,
-            accrued: 0.0,
-        })
-        .expect("LSMC pricing should succeed");
+        .price(
+            || SwaptionProxy {
+                strike: 0.03,
+                dcf: 1.0,
+                notional: 1_000_000.0,
+                accrued: 0.0,
+            },
+            None,
+        )
+        .expect("LSMC pricing should succeed")
+        .estimate;
 
     assert!(
         est.mean.amount() >= 0.0,

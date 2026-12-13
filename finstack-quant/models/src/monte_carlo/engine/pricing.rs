@@ -1,12 +1,11 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
 //!
 use super::config::{MAX_NUM_PATHS, McEngineConfig};
-use super::path_capture::{PathCaptureMode, PathSelection};
-use super::simulation::{NoiseHook, PathBuffers, PathLoop, run_path_loop};
-use crate::monte_carlo::captured_path_stats::apply_captured_path_statistics;
+use super::simulation::{NoiseHook, PathBuffers, PathLoop, Trace, run_path_loop};
+use crate::capture::{CapturedPath, PathRecorder, PricingCapture};
 use crate::monte_carlo::estimate::Estimate;
-use crate::monte_carlo::paths::{PathDataset, PathSamplingMethod, ProcessParams, SimulatedPath};
-use crate::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
+use crate::monte_carlo::paths::ProcessParams;
+use crate::monte_carlo::results::{MoneyEstimate, MonteCarloResult, RunMetadata};
 use crate::monte_carlo::traits::{
     Discretization, Payoff, RandomStream, StochasticProcess, settlement_amount,
 };
@@ -18,6 +17,7 @@ use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
 use finstack_quant_core::money::Money;
 
 use std::ops::Range;
+use std::sync::atomic::AtomicUsize;
 
 /// Generic Monte Carlo execution engine.
 ///
@@ -81,7 +81,7 @@ where
 
 /// Both execution modes materialize the ranges. Native parallel execution
 /// also holds all fallible chunk results until the ordered merge.
-fn chunk_storage_bytes<T>(
+pub(super) fn chunk_storage_bytes<T>(
     num_paths: usize,
     chunk_size: usize,
     use_parallel: bool,
@@ -89,7 +89,11 @@ fn chunk_storage_bytes<T>(
 ) -> Result<usize> {
     let mut row = size_of::<Range<usize>>();
     if use_parallel && !cfg!(target_arch = "wasm32") {
-        row += size_of::<Result<T>>();
+        row += if capture_bytes > 0 {
+            size_of::<Result<(T, Batch)>>()
+        } else {
+            size_of::<Result<T>>()
+        };
     }
     num_paths
         .div_ceil(chunk_size)
@@ -131,6 +135,11 @@ fn validate_discounted_payoff(
 
 impl McEngine {
     /// Create an engine from an explicit configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Fixed estimator budget, simulation grid, stream execution
+    ///   controls and optional trajectory selection for every price by this engine.
     pub fn new(config: McEngineConfig) -> Self {
         Self { config }
     }
@@ -153,12 +162,7 @@ impl McEngine {
         use_parallel: bool,
         capture_bytes: usize,
     ) -> Result<usize> {
-        chunk_storage_bytes::<(OnlineStats, Vec<SimulatedPath>)>(
-            num_paths,
-            chunk_size,
-            use_parallel,
-            capture_bytes,
-        )
+        chunk_storage_bytes::<OnlineStats>(num_paths, chunk_size, use_parallel, capture_bytes)
     }
 
     /// Validate that a process requiring a dedicated scheme is paired with it.
@@ -261,21 +265,6 @@ impl McEngine {
             ));
         }
 
-        if self.config.path_capture.enabled {
-            if self.config.antithetic {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Path capture is currently unsupported with antithetic=true".to_string(),
-                ));
-            }
-
-            self.config.path_capture.storage_bytes(
-                self.config.num_paths,
-                self.config.time_grid.num_steps(),
-                process.dim(),
-                self.config.use_parallel,
-            )?;
-        }
-
         process.validate_time_grid(&self.config.time_grid)?;
         if let Some(params) = process_params {
             params.validate()?;
@@ -319,8 +308,10 @@ impl McEngine {
     ///
     /// # Returns
     ///
-    /// A discounted Monte Carlo estimate in `currency`, including the mean,
-    /// standard error, and 95% confidence interval of discounted path values.
+    /// A discounted estimate in the requested currency, execution metadata and
+    /// optional diagnostics. The estimate uses every independent group, including
+    /// groups with no retained trajectories. Inspect `capture.error` when a
+    /// requested projection could not be completed.
     ///
     /// # Errors
     ///
@@ -349,6 +340,7 @@ impl McEngine {
     ///
     /// ```
     /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_models::capture::PathRequest;
     /// use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
     /// use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
     /// use finstack_quant_models::monte_carlo::payoff::vanilla::European;
@@ -356,13 +348,14 @@ impl McEngine {
     /// use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
     /// use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
     ///
-    /// let engine = McEngine::new(
-    ///     McEngineConfig::uniform(25_000, 1.0, 252)
-    ///         .expect("valid Monte Carlo configuration"),
-    /// );
-    ///
     /// let rng = PhiloxRng::new(11);
     /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
+    /// let engine = McEngine::new(
+    ///     McEngineConfig::uniform(1_000, 1.0, 252)
+    ///         .expect("valid Monte Carlo configuration")
+    ///         .capture(PathRequest::sample(20, 17))
+    ///         .with_process(&process),
+    /// );
     /// let disc = ExactGbm::new();
     /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
     /// let discount_factor = (-0.03_f64).exp();
@@ -379,18 +372,23 @@ impl McEngine {
     ///     })
     ///     .expect("pricing should succeed");
     ///
-    /// assert!(result.mean.amount() >= 0.0);
+    /// assert!(result.estimate.mean.amount() >= 0.0);
+    /// assert_eq!(result.estimate.num_paths, 1_000);
+    /// let paths = result.capture.unwrap().paths.unwrap();
+    /// assert_eq!(paths.paths.len(), 20);
+    /// assert_eq!(paths.paths[0].times.len(), 253);
     /// ```
     pub fn price<R, P, D, F>(
         &self,
         inputs: McPricingInputs<'_, R, P, D, F>,
-    ) -> Result<MoneyEstimate>
+    ) -> Result<MonteCarloResult>
     where
         R: RandomStream,
         P: StochasticProcess,
         D: Discretization<P> + Clone,
         F: Payoff,
     {
+        let _capture_scope = crate::capture::enter_direct_price(self.config.capture);
         let _span = tracing::info_span!(
             "mc_price",
             num_paths = self.config.num_paths,
@@ -401,26 +399,42 @@ impl McEngine {
         )
         .entered();
 
-        self.validate_inputs(inputs, None)?;
-
-        let estimate = self.run_loops(inputs, /* capture = */ false)?;
-
+        self.validate_inputs(inputs, self.config.process_params.as_ref())?;
+        let mut recorder = self.recorder(
+            inputs.currency,
+            inputs.discount_factor,
+            inputs.process.dim(),
+            None,
+            inputs.payoff,
+        )?;
+        let stats = self.run_loops(
+            inputs,
+            recorder.as_mut(),
+            |stats: &mut OnlineStats, _, _, price| {
+                stats.update(price)?;
+                Ok(None)
+            },
+            OnlineStats::merge,
+        )?;
+        let estimate = self.run_estimate(&stats)?;
         tracing::debug!(
-            mean = estimate.0.mean,
-            stderr = estimate.0.stderr,
-            num_paths = estimate.0.num_paths,
+            mean = estimate.mean,
+            stderr = estimate.stderr,
+            num_paths = estimate.num_paths,
             "mc_price completed"
         );
-
-        MoneyEstimate::from_estimate(estimate.0, inputs.currency)
+        self.finish_result(
+            MoneyEstimate::from_estimate(estimate, inputs.currency)?,
+            recorder,
+        )
     }
 
     /// Collect discounted target/control moments from the same simulated paths.
     ///
     /// The payoff owns both accumulators; the callback only reads the completed
     /// control value. Fixed chunks are merged in path-range order in both serial
-    /// and parallel runs. This moments-only route rejects path capture and
-    /// antithetic sampling.
+    /// and parallel runs. The captured target and control remain separate,
+    /// with discount applied to each leg. Antithetic sampling is unsupported.
     ///
     /// # Arguments
     ///
@@ -434,7 +448,7 @@ impl McEngine {
         &self,
         inputs: McPricingInputs<'_, R, P, D, F>,
         control_value: C,
-    ) -> Result<OnlineCovariance>
+    ) -> Result<(OnlineCovariance, Option<PricingCapture>)>
     where
         R: RandomStream,
         P: StochasticProcess,
@@ -442,81 +456,36 @@ impl McEngine {
         F: Payoff,
         C: Fn(&F, Currency) -> Result<Money> + Sync,
     {
-        self.validate_inputs(inputs, None)?;
+        let _capture_scope = crate::capture::enter_direct_price(self.config.capture);
+        self.validate_inputs(inputs, self.config.process_params.as_ref())?;
         if self.config.antithetic {
             return Err(finstack_quant_core::Error::Validation(
                 "paired moments do not support antithetic sampling".to_string(),
             ));
         }
-        if self.config.path_capture.enabled {
-            return Err(finstack_quant_core::Error::Validation(
-                "paired moments do not support path capture".to_string(),
-            ));
-        }
-        let chunk_size = self.effective_chunk_size();
-        chunk_storage_bytes::<OnlineCovariance>(
-            self.config.num_paths,
-            chunk_size,
-            self.config.use_parallel,
-            0,
+        let mut recorder = self.recorder(
+            inputs.currency,
+            inputs.discount_factor,
+            inputs.process.dim(),
+            None,
+            inputs.payoff,
         )?;
-        let (disc, correlation) = self.prepare_run(inputs.process, inputs.disc)?;
-        let path_inputs = PathInputs {
-            process: inputs.process,
-            disc: &disc,
-            initial_state: inputs.initial_state,
-            correlation: correlation.as_ref(),
-            currency: inputs.currency,
-            discount_factor: inputs.discount_factor,
-        };
-        let chunks = parallel_path_chunks(self.config.num_paths, chunk_size);
-
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.config.use_parallel {
-            use rayon::prelude::*;
-
-            let chunk_results: Vec<Result<OnlineCovariance>> = chunks
-                .into_par_iter()
-                .map(|range| {
-                    let mut scratch = PathScratch::new(path_inputs, inputs.payoff, false);
-                    self.run_pair_chunk(
-                        range,
-                        &mut RngSource::Split(inputs.rng),
-                        path_inputs,
-                        &mut scratch,
-                        &control_value,
-                    )
-                })
-                .collect();
-            let mut combined = OnlineCovariance::new();
-            for result in chunk_results {
-                combined.merge(&result?)?;
-            }
-            return Ok(combined);
-        }
-
-        let mut sequential_rng = (!inputs.rng.supports_splitting()).then(|| inputs.rng.clone());
-        let mut rng_source = match sequential_rng.as_mut() {
-            Some(stream) => RngSource::Sequential(stream),
-            None => RngSource::Split(inputs.rng),
-        };
-        let mut scratch = PathScratch::new(path_inputs, inputs.payoff, false);
-        let mut combined = OnlineCovariance::new();
-        for range in chunks {
-            let moments = self.run_pair_chunk(
-                range,
-                &mut rng_source,
-                path_inputs,
-                &mut scratch,
-                &control_value,
-            )?;
-            combined.merge(&moments)?;
-        }
-        Ok(combined)
+        let moments = self.run_loops(
+            inputs,
+            recorder.as_mut(),
+            |moments: &mut OnlineCovariance, payoff, id, target| {
+                let amount =
+                    settlement_amount(control_value(payoff, inputs.currency)?, inputs.currency)?;
+                let control = validate_discounted_payoff(id, amount, inputs.discount_factor)?;
+                moments.update(target, control)?;
+                Ok(Some(control))
+            },
+            OnlineCovariance::merge,
+        )?;
+        Ok((moments, self.finish_capture(recorder)))
     }
 
-    /// Run every pre-simulation check shared by [`Self::price`] and
-    /// [`Self::price_with_capture`].
+    /// Validate model, scheme and payoff inputs before drawing any paths.
     fn validate_inputs<R, P, D, F>(
         &self,
         inputs: McPricingInputs<'_, R, P, D, F>,
@@ -542,220 +511,91 @@ impl McEngine {
         self.validate_payoff_schedule(inputs.payoff)
     }
 
-    /// Price a payoff and optionally return captured paths.
-    ///
-    /// This method extends [`Self::price`] by validating and attaching
-    /// [`ProcessParams`] metadata and by returning a [`MonteCarloResult`] that
-    /// may include a captured [`crate::monte_carlo::paths::PathDataset`].
-    ///
-    /// # Arguments
-    ///
-    /// * `inputs` - Random stream, process, discretization, initial state,
-    ///   payoff, result currency and scalar discount factor of the run; see
-    ///   [`McPricingInputs`].
-    /// * `process_params` - Metadata describing the captured state layout,
-    ///   process parameters, and optional correlation matrix
-    ///
-    /// # Returns
-    ///
-    /// A Monte Carlo result containing the discounted estimate and, when path
-    /// capture is enabled, a captured-path dataset.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`Self::price`], plus any validation error
-    /// raised by [`ProcessParams::validate`](crate::monte_carlo::paths::ProcessParams::validate).
-    /// The engine also rejects `antithetic = true` together with path capture.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
-    /// use finstack_quant_models::monte_carlo::engine::{
-    ///     McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-    /// };
-    /// use finstack_quant_models::monte_carlo::paths::ProcessParams;
-    /// use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-    /// use finstack_quant_models::types::OptionType;
-    /// use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
-    /// use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-    ///
-    /// let engine = McEngine::new(
-    ///     McEngineConfig::uniform(2_000, 1.0, 12)
-    ///         .expect("valid Monte Carlo configuration")
-    ///         .path_capture(PathCaptureConfig::sample(100, 17).with_payoffs()),
-    /// );
-    ///
-    /// let rng = PhiloxRng::new(5);
-    /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
-    /// let disc = ExactGbm::new();
-    /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 12);
-    /// let discount_factor = (-0.03_f64).exp();
-    /// let process_params = ProcessParams::new("GBM").with_factors(vec!["spot".to_string()]);
-    ///
-    /// let result = engine
-    ///     .price_with_capture(
-    ///         McPricingInputs {
-    ///             rng: &rng,
-    ///             process: &process,
-    ///             disc: &disc,
-    ///             initial_state: &[100.0],
-    ///             payoff: &payoff,
-    ///             currency: Currency::USD,
-    ///             discount_factor,
-    ///         },
-    ///         process_params,
-    ///     )
-    ///     .expect("pricing with capture should succeed");
-    ///
-    /// assert!(result.estimate.mean.amount().is_finite());
-    /// ```
-    pub fn price_with_capture<R, P, D, F>(
-        &self,
-        inputs: McPricingInputs<'_, R, P, D, F>,
-        process_params: ProcessParams,
-    ) -> Result<MonteCarloResult>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P> + Clone,
-        F: Payoff,
-    {
-        self.price_with_optional_capture(inputs, Some(process_params))
-    }
-
-    /// Price with optional capture metadata, avoiding `ProcessParams` construction
-    /// when path capture is disabled.
-    pub(crate) fn price_with_optional_capture<R, P, D, F>(
-        &self,
-        inputs: McPricingInputs<'_, R, P, D, F>,
-        process_params: Option<ProcessParams>,
-    ) -> Result<MonteCarloResult>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P> + Clone,
-        F: Payoff,
-    {
-        self.validate_inputs(inputs, process_params.as_ref())?;
-
-        let capture_enabled = self.config.path_capture.enabled;
-
-        let (estimate, collected_paths) = self.run_loops(inputs, capture_enabled)?;
-
-        self.finalize_captured_money_result(
-            MoneyEstimate::from_estimate(estimate, inputs.currency)?,
-            collected_paths,
-            process_params,
-        )
-    }
-
-    pub(crate) fn finalize_captured_money_result(
-        &self,
-        money_estimate: MoneyEstimate,
-        collected_paths: Vec<SimulatedPath>,
-        process_params: Option<ProcessParams>,
-    ) -> Result<MonteCarloResult> {
-        let money_estimate = apply_captured_path_statistics(money_estimate, &collected_paths)?;
-        let capture_enabled = self.config.path_capture.enabled;
-        let paths = if capture_enabled {
-            let process_params = process_params.ok_or_else(|| {
-                finstack_quant_core::Error::Internal(
-                    "missing process metadata for path capture".to_string(),
-                )
-            })?;
-            let sampling_method = match &self.config.path_capture.capture_mode {
-                PathCaptureMode::All => PathSamplingMethod::All,
-                PathCaptureMode::Sample { count, seed } => PathSamplingMethod::RandomSample {
-                    count: *count,
-                    seed: *seed,
-                },
-            };
-            let num_paths_total = money_estimate.num_simulated_paths;
-            let expected = match &sampling_method {
-                PathSamplingMethod::All => num_paths_total,
-                PathSamplingMethod::RandomSample { count, .. } => *count,
-            };
-            if collected_paths.len() != expected
-                || collected_paths
-                    .windows(2)
-                    .any(|pair| pair[0].path_id >= pair[1].path_id)
-                || collected_paths
-                    .last()
-                    .is_some_and(|p| p.path_id >= num_paths_total)
-            {
-                return Err(finstack_quant_core::Error::Internal(
-                    "incomplete or unordered path capture".into(),
-                ));
-            }
-            Some(PathDataset {
-                paths: collected_paths,
-                num_paths_total,
-                sampling_method,
-                process_params,
-            })
-        } else {
-            None
-        };
-
-        // Stamp the run with its execution policy so results are auditable
-        // and replayable. The engine cannot observe the RNG seed (it receives
-        // a constructed stream); pricers that derive the stream from a seed
-        // fill `run.seed` on the returned result.
-        let run = crate::monte_carlo::results::RunMetadata {
-            seed: None,
-            use_parallel: self.config.use_parallel && !cfg!(target_arch = "wasm32"),
+    fn run_metadata(&self) -> RunMetadata {
+        RunMetadata {
+            seed: self.config.seed,
+            use_parallel: self.config.use_parallel
+                && !cfg!(target_arch = "wasm32")
+                && !crate::capture::streaming(),
             antithetic: self.config.antithetic,
             chunk_size: self.effective_chunk_size(),
             num_steps: self.config.time_grid.num_steps(),
-        };
-        let result = match paths {
-            Some(paths) => MonteCarloResult::with_paths(money_estimate, paths),
-            None => MonteCarloResult::new(money_estimate),
-        };
-        Ok(result.with_run_metadata(run))
+        }
     }
 
-    /// Dispatch to serial or parallel path loop and return the aggregate
-    /// estimate along with any captured paths.
-    ///
-    /// When `capture` is `false`, the returned `Vec<SimulatedPath>` is empty.
-    /// When `capture` is `true`, the engine validates that antithetic is
-    /// disabled (see [`Self::validate_runtime`]) and fills the vector with the
-    /// sampled subset of captured paths in path-id order.
-    fn run_loops<R, P, D, F>(
+    pub(crate) fn recorder(
         &self,
-        inputs: McPricingInputs<'_, R, P, D, F>,
-        capture: bool,
-    ) -> Result<(Estimate, Vec<SimulatedPath>)>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P> + Clone,
-        F: Payoff,
-    {
-        let capture_bytes = if capture {
-            self.config.path_capture.storage_bytes(
-                self.config.num_paths,
-                self.config.time_grid.num_steps(),
-                inputs.process.dim(),
-                self.config.use_parallel,
-            )?
-        } else {
-            0
+        currency: Currency,
+        discount_factor: f64,
+        dim: usize,
+        points_per_replicate: Option<usize>,
+        payoff: &impl Payoff,
+    ) -> Result<Option<PathRecorder>> {
+        let Some(request) = self.config.capture.or_else(crate::capture::path_request) else {
+            return Ok(None);
         };
+        let run = self.run_metadata();
+        let count = self.config.num_paths * if run.antithetic { 2 } else { 1 };
+        let bytes = request.storage_bytes_for_run(
+            count,
+            run.num_steps,
+            dim,
+            run.use_parallel,
+            run.antithetic,
+        )?;
         Self::pricing_storage_bytes(
             self.config.num_paths,
-            self.effective_chunk_size(),
-            self.config.use_parallel,
-            capture_bytes,
+            run.chunk_size,
+            run.use_parallel,
+            bytes,
         )?;
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.config.use_parallel {
-            return self.price_parallel(inputs, capture);
+        let mut params = self
+            .config
+            .process_params
+            .clone()
+            .unwrap_or_else(|| ProcessParams::new("custom"));
+        if params.factor_names.is_empty() {
+            params.factor_names = (0..dim).map(|index| format!("state_{index}")).collect();
         }
-        self.price_serial(inputs, capture)
+        let factors = params
+            .factor_names
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let mut recorder =
+            PathRecorder::new(request, count, currency, &params.process_type, &factors)?;
+        params.annotate(&mut recorder);
+        let dataset = recorder.dataset_mut();
+        dataset.as_of = payoff.observation_dates().first().copied().flatten();
+        dataset.parameters = params.parameters;
+        dataset
+            .parameters
+            .insert("settlement_discount_factor".into(), discount_factor);
+        dataset.correlation = params.correlation;
+        dataset.run = Some(run);
+        dataset.points_per_replicate = points_per_replicate;
+        Ok(Some(recorder))
+    }
+
+    fn finish_capture(&self, recorder: Option<PathRecorder>) -> Option<PricingCapture> {
+        let capture = recorder?.finish();
+        if self.config.capture.is_some() {
+            Some(capture)
+        } else {
+            crate::capture::publish(capture);
+            None
+        }
+    }
+
+    pub(crate) fn finish_result(
+        &self,
+        estimate: MoneyEstimate,
+        recorder: Option<PathRecorder>,
+    ) -> Result<MonteCarloResult> {
+        let mut result = MonteCarloResult::new(estimate).with_run_metadata(self.run_metadata());
+        result.capture = self.finish_capture(recorder);
+        result.validate()?;
+        Ok(result)
     }
 
     /// Prepare the scheme and correlation factor shared by every path of a run.
@@ -778,20 +618,14 @@ impl McEngine {
         Ok((prepared_disc, correlation))
     }
 
-    /// Simulate one path (or antithetic pair) and return its discounted value.
-    ///
-    /// Resets the scratch payoffs, then dispatches to the captured, antithetic
-    /// or plain path primitive. Callers supply `captured` only for the
-    /// selected path IDs. The runtime validation
-    /// rejects antithetic together with capture, so a captured path is never
-    /// paired.
+    /// Simulate a valuation group using a caller-supplied stream, including Sobol points.
     pub(crate) fn simulate_discounted<R, P, D, F>(
         &self,
         rng: &mut R,
         inputs: PathInputs<'_, P, D>,
         scratch: &mut PathScratch<F>,
         path_id: usize,
-        captured: Option<&mut Vec<SimulatedPath>>,
+        mut recorder: Option<&mut PathRecorder>,
     ) -> Result<f64>
     where
         R: RandomStream,
@@ -799,9 +633,26 @@ impl McEngine {
         D: Discretization<P>,
         F: Payoff,
     {
-        Ok(self
-            .simulate_discounted_group(rng, inputs, scratch, path_id, captured)?
-            .price)
+        let points = recorder
+            .as_mut()
+            .and_then(|r| r.dataset_mut().points_per_replicate);
+        let mut sink = recorder.map(|rec| Sink::Direct(rec, 0));
+        let mut remaining = AtomicUsize::new(0);
+        let mut legs = sink.as_ref().map(|s| {
+            s.legs(
+                path_id,
+                &self.config,
+                inputs.process.dim(),
+                inputs.discount_factor,
+                &mut remaining,
+            )
+        });
+        let values =
+            self.simulate_discounted_group(rng, inputs, scratch, path_id, legs.as_mut())?;
+        if let (Some(sink), Some(legs)) = (sink.as_mut(), legs) {
+            sink.record(legs, &values, None, points);
+        }
+        Ok(values.price)
     }
 
     /// Preserve both discounted contributions until the estimator has applied
@@ -812,7 +663,7 @@ impl McEngine {
         inputs: PathInputs<'_, P, D>,
         scratch: &mut PathScratch<F>,
         path_id: usize,
-        captured: Option<&mut Vec<SimulatedPath>>,
+        captured: Option<&mut Legs<'_>>,
     ) -> Result<DiscountedGroup>
     where
         R: RandomStream,
@@ -822,8 +673,13 @@ impl McEngine {
     {
         let s = scratch;
         s.payoff.reset();
+        let (primary_trace, reflected_trace) = match captured {
+            Some([a, b]) => (a.as_mut(), b.as_mut()),
+            None => (None, None),
+        };
         if s.payoff_anti.is_some() {
-            let (primary, reflected) = self.simulate_antithetic_pair(rng, inputs, s)?;
+            let (primary, reflected) =
+                self.simulate_antithetic_pair(rng, inputs, s, primary_trace, reflected_trace)?;
             // Discount the group average for price and each leg for LRM.
             // Finite differences discount each Money leg in their own replay.
             let discount =
@@ -843,138 +699,13 @@ impl McEngine {
             hook: NoiseHook::Correlation(inputs.correlation),
             currency: inputs.currency,
         };
-        let mut retained = captured.as_ref().map(|_| SimulatedPath::new(path_id));
-        if let Some(ref mut path) = retained {
-            path.points
-                .try_reserve_exact(self.config.time_grid.num_steps() + 1)
-                .map_err(|_| {
-                    finstack_quant_core::Error::Validation(
-                        "cannot reserve captured path points".into(),
-                    )
-                })?;
-        }
-        let amount = run_path_loop(
-            rng,
-            &path,
-            payoff,
-            buffers,
-            retained.as_mut(),
-            self.config.path_capture.capture_payoffs,
-        )?;
+        let amount = run_path_loop(rng, &path, payoff, buffers, primary_trace)?;
         let price = validate_discounted_payoff(path_id, amount, inputs.discount_factor)?;
-        if let (Some(paths), Some(mut path)) = (captured, retained) {
-            path.set_final_value(price);
-            paths.push(path);
-        }
         Ok(DiscountedGroup {
             price,
             primary: price,
             reflected: None,
         })
-    }
-
-    /// Simulate one path and read both discounted payoff values from it.
-    ///
-    /// The caller validates runtime inputs before entering a path loop. The
-    /// antithetic guard prevents mixing a pair-averaged target with an unpaired
-    /// control even if this internal helper is called with incompatible scratch.
-    ///
-    /// # Arguments
-    ///
-    /// * `rng` - Path-local random stream, including an injected Sobol point
-    ///   stream when driven by the path-dependent pricer.
-    /// * `inputs` - Prepared process, discretization, state and scalar present
-    ///   value factor shared by both payoff amounts.
-    /// * `scratch` - Reused path buffers and a payoff that accumulates both
-    ///   target and control values; antithetic scratch is unsupported.
-    /// * `path_id` - Zero-based path identifier used in finite-value diagnostics.
-    /// * `control_value` - Read-only extraction of the undiscounted control
-    ///   amount in the requested result currency after the path has finished.
-    pub(crate) fn simulate_discounted_pair<R, P, D, F, C>(
-        &self,
-        rng: &mut R,
-        inputs: PathInputs<'_, P, D>,
-        scratch: &mut PathScratch<F>,
-        path_id: usize,
-        control_value: &C,
-    ) -> Result<(f64, f64)>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P>,
-        F: Payoff,
-        C: Fn(&F, Currency) -> Result<Money> + Sync,
-    {
-        if scratch.payoff_anti.is_some() {
-            return Err(finstack_quant_core::Error::Validation(
-                "paired moments do not support antithetic sampling".to_string(),
-            ));
-        }
-        let target = self.simulate_discounted(rng, inputs, scratch, path_id, None)?;
-        let control = settlement_amount(
-            control_value(&scratch.payoff, inputs.currency)?,
-            inputs.currency,
-        )?;
-        let control = validate_discounted_payoff(path_id, control, inputs.discount_factor)?;
-        Ok((target, control))
-    }
-
-    /// Accumulate one fixed chunk without retaining per-path values.
-    fn run_pair_chunk<R, P, D, F, C>(
-        &self,
-        range: Range<usize>,
-        rng: &mut RngSource<'_, R>,
-        inputs: PathInputs<'_, P, D>,
-        scratch: &mut PathScratch<F>,
-        control_value: &C,
-    ) -> Result<OnlineCovariance>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P>,
-        F: Payoff,
-        C: Fn(&F, Currency) -> Result<Money> + Sync,
-    {
-        let mut moments = OnlineCovariance::new();
-        for path_id in range {
-            let (target, control) = rng.with_path_rng(path_id, |path_rng| {
-                self.simulate_discounted_pair(path_rng, inputs, scratch, path_id, control_value)
-            })?;
-            moments.update(target, control)?;
-        }
-        Ok(moments)
-    }
-
-    /// Accumulate the discounted values of the paths in `range`.
-    fn run_chunk<R, P, D, F>(
-        &self,
-        range: Range<usize>,
-        rng: &mut RngSource<'_, R>,
-        inputs: PathInputs<'_, P, D>,
-        scratch: &mut PathScratch<F>,
-        selection: &PathSelection,
-        captured: &mut Vec<SimulatedPath>,
-    ) -> Result<OnlineStats>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P>,
-        F: Payoff,
-    {
-        let mut stats = OnlineStats::new();
-        for path_id in range {
-            let discounted_value = rng.with_path_rng(path_id, |path_rng| {
-                self.simulate_discounted(
-                    path_rng,
-                    inputs,
-                    scratch,
-                    path_id,
-                    selection.contains(path_id).then_some(&mut *captured),
-                )
-            })?;
-            stats.update(discounted_value)?;
-        }
-        Ok(stats)
     }
 
     /// Wrap merged run statistics in an [`Estimate`].
@@ -988,19 +719,37 @@ impl McEngine {
         Ok(Estimate::from_stats(combined)?.with_num_simulated_paths(num_simulated_paths))
     }
 
-    /// Serial pricing implementation with optional path capture.
-    fn price_serial<R, P, D, F>(
+    /// Keep the same ordered chunk reductions for plain and controlled payoffs.
+    fn run_loops<R, P, D, F, A>(
         &self,
         run: McPricingInputs<'_, R, P, D, F>,
-        capture: bool,
-    ) -> Result<(Estimate, Vec<SimulatedPath>)>
+        mut recorder: Option<&mut PathRecorder>,
+        observe: impl Fn(&mut A, &F, usize, f64) -> Result<Option<f64>> + Sync,
+        merge: fn(&mut A, &A) -> Result<()>,
+    ) -> Result<A>
     where
         R: RandomStream,
         P: StochasticProcess,
         D: Discretization<P> + Clone,
         F: Payoff,
+        A: Default + Send,
     {
-        let rng = run.rng;
+        let meta = self.run_metadata();
+        let capture_bytes = recorder.as_ref().map_or(Ok(0), |rec| {
+            rec.request().storage_bytes_for_run(
+                self.config.num_paths * (1 + usize::from(meta.antithetic)),
+                meta.num_steps,
+                run.process.dim(),
+                meta.use_parallel,
+                meta.antithetic,
+            )
+        })?;
+        let workspace = chunk_storage_bytes::<A>(
+            self.config.num_paths,
+            meta.chunk_size,
+            meta.use_parallel,
+            capture_bytes,
+        )? - capture_bytes;
         let (disc, correlation) = self.prepare_run(run.process, run.disc)?;
         let inputs = PathInputs {
             process: run.process,
@@ -1010,104 +759,225 @@ impl McEngine {
             currency: run.currency,
             discount_factor: run.discount_factor,
         };
-        let mut scratch = PathScratch::new(inputs, run.payoff, self.config.antithetic);
-
-        let selection = if capture {
-            self.config.path_capture.selection(self.config.num_paths)?
-        } else {
-            PathSelection::None
+        let chunks = parallel_path_chunks(self.config.num_paths, meta.chunk_size);
+        let simulate = |range: Range<usize>,
+                        source: &mut RngSource<'_, R>,
+                        scratch: &mut PathScratch<F>,
+                        mut sink: Option<Sink<'_>>|
+         -> Result<A> {
+            let mut chunk = A::default();
+            let mut remaining = AtomicUsize::new(0);
+            for id in range {
+                let mut legs = sink.as_ref().map(|s| {
+                    s.legs(
+                        id,
+                        &self.config,
+                        inputs.process.dim(),
+                        inputs.discount_factor,
+                        &mut remaining,
+                    )
+                });
+                let values = source.with_path_rng(id, |rng| {
+                    self.simulate_discounted_group(rng, inputs, scratch, id, legs.as_mut())
+                })?;
+                let control = observe(&mut chunk, &scratch.payoff, id, values.price)?;
+                if let (Some(sink), Some(legs)) = (sink.as_mut(), legs) {
+                    sink.record(legs, &values, control, None);
+                }
+            }
+            Ok(chunk)
         };
-        let mut captured_paths = selection.reserve(0..self.config.num_paths)?;
+        let mut combined = A::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if meta.use_parallel {
+            use rayon::prelude::*;
+            let Some(recorder) = recorder else {
+                // Keep the ordinary chunk table as compact as before capture.
+                // The pricing loop, split streams and merge order are shared.
+                let results: Vec<Result<A>> = chunks
+                    .into_par_iter()
+                    .map(|range| {
+                        let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
+                        simulate(range, &mut RngSource::Split(run.rng), &mut scratch, None)
+                    })
+                    .collect();
+                for chunk in results {
+                    merge(&mut combined, &chunk?)?;
+                }
+                return Ok(combined);
+            };
+            // Charge the entire worker header allocation up front. Every live
+            // leg then reserves its own variable buffers against the same pool.
+            let legs = if meta.antithetic { 2 } else { 1 };
+            let total = self.config.num_paths * legs;
+            let count = recorder.request().retained_count(total)?;
+            let remaining = AtomicUsize::new(
+                recorder
+                    .remaining_bytes()
+                    .saturating_sub(workspace)
+                    .saturating_sub(count.saturating_mul(size_of::<CapturedPath>())),
+            );
+            let results: Vec<Result<(A, Batch)>> = chunks
+                .into_par_iter()
+                .map(|range| {
+                    let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
+                    let mut batch = Batch::default();
+                    let sink = match recorder
+                        .selection()
+                        .reserve(range.start * legs..range.end * legs)
+                    {
+                        Ok(paths) => {
+                            batch.paths = paths;
+                            Some(Sink::Worker(recorder, &mut batch, &remaining))
+                        }
+                        Err(err) => {
+                            batch.error = Some(err.to_string());
+                            None
+                        }
+                    };
+                    let chunk =
+                        simulate(range, &mut RngSource::Split(run.rng), &mut scratch, sink)?;
+                    Ok((chunk, batch))
+                })
+                .collect();
+            for result in results {
+                let (chunk, batch) = result?;
+                merge(&mut combined, &chunk)?;
+                if let Some(error) = batch.error {
+                    recorder.fail(error);
+                } else {
+                    for path in batch.paths {
+                        recorder.push(path);
+                    }
+                }
+            }
+            return Ok(combined);
+        }
 
-        // A non-splittable stream is consumed sequentially and carries across
-        // chunks.
-        let mut sequential_rng = (!rng.supports_splitting()).then(|| rng.clone());
-        let mut rng_source = match sequential_rng.as_mut() {
-            Some(stream) => RngSource::Sequential(stream),
-            None => RngSource::Split(rng),
+        // A sequential unsplittable stream must live across chunk boundaries.
+        let mut sequential = (!run.rng.supports_splitting()).then(|| run.rng.clone());
+        let mut source = match sequential.as_mut() {
+            Some(rng) => RngSource::Sequential(rng),
+            None => RngSource::Split(run.rng),
         };
-
-        let chunk_ranges = parallel_path_chunks(self.config.num_paths, self.effective_chunk_size());
-        let mut combined = OnlineStats::new();
-        for range in chunk_ranges {
-            let stats = self.run_chunk(
+        let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
+        for range in chunks {
+            let chunk = simulate(
                 range,
-                &mut rng_source,
-                inputs,
+                &mut source,
                 &mut scratch,
-                &selection,
-                &mut captured_paths,
+                recorder
+                    .as_deref_mut()
+                    .map(|rec| Sink::Direct(rec, workspace)),
             )?;
-            combined.merge(&stats)?;
+            merge(&mut combined, &chunk)?;
         }
-
-        Ok((self.run_estimate(&combined)?, captured_paths))
-    }
-
-    /// Parallel pricing implementation with optional path capture.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn price_parallel<R, P, D, F>(
-        &self,
-        run: McPricingInputs<'_, R, P, D, F>,
-        capture: bool,
-    ) -> Result<(Estimate, Vec<SimulatedPath>)>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P> + Clone,
-        F: Payoff,
-    {
-        use rayon::prelude::*;
-
-        let (rng, payoff) = (run.rng, run.payoff);
-        let (disc, correlation) = self.prepare_run(run.process, run.disc)?;
-        let inputs = PathInputs {
-            process: run.process,
-            disc: &disc,
-            initial_state: run.initial_state,
-            correlation: correlation.as_ref(),
-            currency: run.currency,
-            discount_factor: run.discount_factor,
-        };
-
-        // `None` requests adaptive chunking; `Some(n)` uses exactly `n`.
-        let chunks = parallel_path_chunks(self.config.num_paths, self.effective_chunk_size());
-
-        let selection = if capture {
-            self.config.path_capture.selection(self.config.num_paths)?
-        } else {
-            PathSelection::None
-        };
-        let mut captured_paths = selection.reserve(0..self.config.num_paths)?;
-        let chunk_results: Vec<Result<(OnlineStats, Vec<SimulatedPath>)>> = chunks
-            .into_par_iter()
-            .map(|range| {
-                let mut scratch = PathScratch::new(inputs, payoff, self.config.antithetic);
-                let mut chunk_paths = selection.reserve(range.clone())?;
-                let stats = self.run_chunk(
-                    range,
-                    &mut RngSource::Split(rng),
-                    inputs,
-                    &mut scratch,
-                    &selection,
-                    &mut chunk_paths,
-                )?;
-                Ok((stats, chunk_paths))
-            })
-            .collect();
-
-        let mut combined = OnlineStats::new();
-        for chunk_result in chunk_results {
-            let (chunk_stat, chunk_paths) = chunk_result?;
-            combined.merge(&chunk_stat)?;
-            captured_paths.extend(chunk_paths);
-        }
-
-        Ok((self.run_estimate(&combined)?, captured_paths))
+        Ok(combined)
     }
 }
 
-/// Inputs of one [`McEngine::price`] or [`McEngine::price_with_capture`] run.
+#[derive(Default)]
+struct Batch {
+    #[cfg(not(target_arch = "wasm32"))]
+    paths: Vec<CapturedPath>,
+    #[cfg(not(target_arch = "wasm32"))]
+    error: Option<String>,
+}
+
+type Legs<'a> = [Option<Trace<'a>>; 2];
+
+/// Only the caller thread publishes complete groups. Workers stage selected legs.
+enum Sink<'a> {
+    Direct(&'a mut PathRecorder, usize),
+    #[cfg(not(target_arch = "wasm32"))]
+    Worker(&'a PathRecorder, &'a mut Batch, &'a AtomicUsize),
+}
+
+impl<'sink> Sink<'sink> {
+    fn legs<'a>(
+        &self,
+        group: usize,
+        config: &McEngineConfig,
+        dimension: usize,
+        discount_factor: f64,
+        direct: &'a mut AtomicUsize,
+    ) -> Legs<'a>
+    where
+        'sink: 'a,
+    {
+        let paired = config.antithetic;
+        let knots = config.time_grid.times().len();
+        let (rec, remaining): (&PathRecorder, &'a AtomicUsize) = match self {
+            Self::Direct(rec, workspace) => {
+                *direct.get_mut() = rec.remaining_bytes().saturating_sub(*workspace);
+                (rec, direct)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Worker(rec, batch, budget) if batch.error.is_none() => (rec, *budget),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Worker(..) => return [None, None],
+        };
+        std::array::from_fn(|index| {
+            let id = if paired { 2 * group + index } else { group };
+            if (index == 1 && !paired) || !rec.includes(id) {
+                return None;
+            }
+            let mut path = CapturedPath::new(id);
+            if paired {
+                path.pair(group, index == 1);
+            }
+            Some(Trace::new(
+                path,
+                *rec.request(),
+                config.settlement_date,
+                discount_factor,
+                remaining,
+                knots,
+                dimension,
+            ))
+        })
+    }
+
+    fn record(
+        &mut self,
+        legs: Legs<'_>,
+        values: &DiscountedGroup,
+        control: Option<f64>,
+        points: Option<usize>,
+    ) {
+        for (trace, pv) in legs
+            .into_iter()
+            .zip([Some(values.primary), values.reflected])
+        {
+            let (Some(mut trace), Some(pv)) = (trace, pv) else {
+                continue;
+            };
+            trace.path.pv = pv;
+            trace.path.control = control;
+            if let Some(size) = points {
+                trace.path.group = trace.path.path_id / size;
+                trace.path.replicate = Some(trace.path.group);
+                trace.path.point_index = Some(trace.path.path_id % size);
+            }
+            trace.path.filter(&trace.request);
+            match self {
+                Self::Direct(rec, _) => match trace.error {
+                    Some(error) => rec.fail(error),
+                    None => rec.push(trace.path),
+                },
+                #[cfg(not(target_arch = "wasm32"))]
+                Self::Worker(_, batch, _) => match trace.error {
+                    Some(error) => {
+                        batch.error.get_or_insert(error);
+                    }
+                    None => batch.paths.push(trace.path),
+                },
+            }
+        }
+    }
+}
+
+/// Inputs of one [`McEngine::price`] run.
 ///
 /// Every field is borrowed or `Copy`, so the struct itself is `Copy` and is
 /// passed by value.

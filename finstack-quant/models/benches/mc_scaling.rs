@@ -81,6 +81,7 @@ fn scaling_european_paths(c: &mut Criterion) {
                         df,
                     )
                     .expect("European pricing")
+                    .estimate
             };
             let first = price();
             check_estimate(&first, n, n);
@@ -116,6 +117,7 @@ fn scaling_european_steps(c: &mut Criterion) {
                         df,
                     )
                     .expect("European pricing")
+                    .estimate
             };
             let first = price();
             check_estimate(&first, 2_000, 2_000);
@@ -146,7 +148,9 @@ fn scaling_heston_paths(c: &mut Criterion) {
                 currency: Currency::USD,
                 discount_factor: (-0.03_f64).exp(),
             };
-            let first = engine.price(inputs).expect("Heston QE pricing");
+            let result = engine.price(inputs).expect("Heston QE pricing");
+            assert!(result.capture.is_none());
+            let first = result.estimate;
             check_estimate(&first, n, n);
             let reference = {
                 let dynamics = process.params();
@@ -166,7 +170,10 @@ fn scaling_heston_paths(c: &mut Criterion) {
             // A 52-step QE discretization is approximate; this smoke envelope
             // retains sampling noise plus a fixed five-cent discretization allowance.
             check_against_reference(&first, reference, 0.05);
-            check_repeat(&first, &engine.price(inputs).expect("repeat Heston price"));
+            check_repeat(
+                &first,
+                &engine.price(inputs).expect("repeat Heston price").estimate,
+            );
             b.iter(|| engine.price(inputs).expect("Heston QE pricing"));
         });
     }
@@ -605,14 +612,19 @@ fn scaling_multi_gbm_assets(c: &mut Criterion) {
                 currency: Currency::USD,
                 discount_factor: discount(),
             };
-            let first = engine.price(inputs).expect("multi-GBM pricing");
+            let result = engine.price(inputs).expect("multi-GBM pricing");
+            assert!(result.capture.is_none());
+            let first = result.estimate;
             check_estimate(&first, 2_000, 2_000);
             // European reads the first marginal, not a basket. Correlating other
             // assets must not change that marginal's Black-Scholes value.
             check_against_reference(&first, call_reference(), 1e-8);
             check_repeat(
                 &first,
-                &engine.price(inputs).expect("repeat multi-GBM price"),
+                &engine
+                    .price(inputs)
+                    .expect("repeat multi-GBM price")
+                    .estimate,
             );
             b.iter(|| engine.price(inputs).expect("multi-GBM pricing"));
         });

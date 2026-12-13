@@ -152,7 +152,6 @@ impl RatesCreditTree {
         let mut rng = PhiloxRng::with_stream_u01_offset(seed, path_index, draw_offset);
         let mut rate_node = checkpoint.rate_node;
         let mut hazard_node = checkpoint.hazard_node;
-        let rho = self.config.correlation;
         let rate_zero_vol = self.config.rate_vol == 0.0;
         let hazard_zero_vol = self.config.hazard_vol == 0.0;
 
@@ -186,22 +185,15 @@ impl RatesCreditTree {
             std::hint::black_box(self.hazard_terms.get(step + 1, h_lookup));
             let p_r = rate.up_prob;
             let p_h = hazard.up_prob;
-            let a_target = if rho == 0.0 {
-                p_r * p_h
-            } else {
-                p_r * p_h + rho * ((p_r * (1.0 - p_r)) * (p_h * (1.0 - p_h))).sqrt()
-            };
-            let a_hi = p_r.min(p_h);
-            let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-            let up_up = a_target.max(a_lo).min(a_hi);
+            let (up_up, up_down, down_up, down_down) = self.joint_probabilities(p_r, p_h);
             let u01 = rng.next_u01();
             let draw = if antithetic { 1.0 - u01 } else { u01 };
             let (rate_up, hazard_up) = Self::sampled_moves(
                 RatesCreditTransition {
                     up_up,
-                    up_down: p_r - up_up,
-                    down_up: p_h - up_up,
-                    down_down: 1.0 - p_r - p_h + up_up,
+                    up_down,
+                    down_up,
+                    down_down,
                 },
                 draw,
             );
@@ -400,7 +392,6 @@ impl RatesCreditTree {
     /// 1 the two bounds are the same number in exact arithmetic, but
     /// `1 + p − 1` can round one ulp above `p`. The upper bound wins, since it
     /// keeps `p_ud` and `p_du` non-negative.
-    #[cfg(test)]
     #[inline]
     pub(super) fn joint_probabilities(&self, p_r: f64, p_h: f64) -> (f64, f64, f64, f64) {
         let a_target = if self.config.correlation == 0.0 {

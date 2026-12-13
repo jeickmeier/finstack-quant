@@ -717,6 +717,10 @@ impl OasPricer<'_> {
                 tree.price(oas_bp, compounding, valuator)?
             }
         };
+        finstack_quant_models::capture::update_tree(|data| {
+            data.currency = Some(self.bond.notional.currency().to_string());
+            data.basis = Some("dirty_position".into());
+        });
         Ok(TreePriceOutcome::deterministic(amount))
     }
 }

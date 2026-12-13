@@ -52,7 +52,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         assert result.mean.amount > 0.0
 
     def test_put_price_positive(self, pricer: EuropeanPricer) -> None:
@@ -68,7 +68,7 @@ class TestEuropeanPricer:
                 "option_type": "put",
             },
             _ONE_STEP,
-        )
+        ).estimate
         assert result.mean.amount > 0.0
 
     def test_call_itm_more_expensive(self, pricer: EuropeanPricer) -> None:
@@ -84,7 +84,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         itm = pricer.price_gbm(
             {
                 "spot": 100.0,
@@ -96,7 +96,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         assert itm.mean.amount > atm.mean.amount
 
     def test_put_call_parity_approx(self, pricer: EuropeanPricer) -> None:
@@ -113,7 +113,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         put = pricer.price_gbm(
             {
                 "spot": spot,
@@ -125,7 +125,7 @@ class TestEuropeanPricer:
                 "option_type": "put",
             },
             _ONE_STEP,
-        )
+        ).estimate
         lhs = call.mean.amount - put.mean.amount
         forward = spot * math.exp((r - q) * expiry)
         rhs = math.exp(-r * expiry) * (forward - strike)
@@ -144,7 +144,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         assert result.stderr > 0.0
         assert result.ci_lower.amount < result.mean.amount
         assert result.ci_upper.amount > result.mean.amount
@@ -165,7 +165,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         r2 = p2.price_gbm(
             {
                 "spot": 100.0,
@@ -177,7 +177,7 @@ class TestEuropeanPricer:
                 "option_type": "call",
             },
             _ONE_STEP,
-        )
+        ).estimate
         assert r1.mean.amount == pytest.approx(r2.mean.amount, abs=1e-10)
 
 
@@ -365,13 +365,15 @@ def test_lrm_greeks_share_the_plain_asian_price_and_bracket_the_bump_delta() -> 
     greeks = pricer.price_with_lrm_greeks(call, settings=_MONTHLY)
 
     assert isinstance(greeks, LrmGreeks)
-    assert greeks.price.mean.amount == pricer.price_asian(call, settings=_MONTHLY).mean.amount
+    assert greeks.price_distribution["population"] == "estimator_groups"
+    assert greeks.price_distribution["count"] == greeks.price.num_paths
+    assert greeks.price.mean.amount == pricer.price_asian(call, settings=_MONTHLY).estimate.mean.amount
     assert str(greeks.price.mean.currency) == "USD"
     assert greeks.delta.num_paths == greeks.vega.num_paths == 20_000
 
     bump = 0.5
-    up = pricer.price_asian({**call, "spot": 100.0 + bump}, settings=_MONTHLY).mean.amount
-    down = pricer.price_asian({**call, "spot": 100.0 - bump}, settings=_MONTHLY).mean.amount
+    up = pricer.price_asian({**call, "spot": 100.0 + bump}, settings=_MONTHLY).estimate.mean.amount
+    down = pricer.price_asian({**call, "spot": 100.0 - bump}, settings=_MONTHLY).estimate.mean.amount
     assert abs(greeks.delta.mean - (up - down) / (2 * bump)) < 5 * greeks.delta.stderr
     assert greeks.vega.stderr > 0.0
 
@@ -394,7 +396,7 @@ def test_lrm_greeks_round_trip_and_tabulate() -> None:
         settings=_MONTHLY,
     )
 
-    assert set(json.loads(greeks.to_json())) == {"price", "delta", "vega"}
+    assert set(json.loads(greeks.to_json())) == {"price", "price_distribution", "delta", "vega"}
     pickled = pickle.loads(pickle.dumps(greeks))  # noqa: S301 - trusted in-process round trip
     for restored in (LrmGreeks.from_json(greeks.to_json()), pickled):
         assert restored.to_json() == greeks.to_json()
@@ -425,9 +427,9 @@ _CALL = {
 def test_gbm_preserves_integrated_variance_at_short_expiry() -> None:
     pricer = EuropeanPricer(512, 42, use_parallel=False)
     base = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 1.0}
-    ordinary = pricer.price_gbm(base, _ONE_STEP)
+    ordinary = pricer.price_gbm(base, _ONE_STEP).estimate
     scaled = {**base, "volatility": 1e155, "time_to_expiry": 1e-310}
-    short = pricer.price_gbm(scaled, {**_ONE_STEP, "expiry": 1e-310})
+    short = pricer.price_gbm(scaled, {**_ONE_STEP, "expiry": 1e-310}).estimate
     assert short.mean.amount == pytest.approx(ordinary.mean.amount, rel=1e-12)
 
 
@@ -436,9 +438,9 @@ def test_asian_flat_geometric_and_signed_historical_fixings() -> None:
     base = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 0.0}
     fixed = {**base, "spot": 1e16, "strike": 1e16}
     tied = {**_MONTHLY, "averaging": "geometric", "history": [1e16]}
-    assert pricer.price_asian(fixed, tied).mean.amount == 0.0
+    assert pricer.price_asian(fixed, tied).estimate.mean.amount == 0.0
     observed = {**_MONTHLY, "fixings": [], "history": [1e16, 1.0, -1e16]}
-    price = pricer.price_asian({**base, "strike": 0.2}, observed)
+    price = pricer.price_asian({**base, "strike": 0.2}, observed).estimate
     assert price.mean.amount == pytest.approx(1 / 3 - 0.2)
 
 
@@ -472,13 +474,13 @@ def test_asian_schedule_duplicates_and_history(averaging: str) -> None:
     }
     pricer = PathDependentPricer(500, 7, use_parallel=False, antithetic=True)
     fixed = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 0.0, "strike": 90.0}
-    assert EuropeanPricer(500).price_gbm(fixed, _ONE_STEP).mean.amount == pytest.approx(10.0)
+    assert EuropeanPricer(500).price_gbm(fixed, _ONE_STEP).estimate.mean.amount == pytest.approx(10.0)
     average = 380.0 / 3.0 if averaging == "arithmetic" else (100.0 * 200.0 * 80.0) ** (1 / 3)
-    assert pricer.price_asian(fixed, settings).mean.amount == pytest.approx(average - 90.0)
+    assert pricer.price_asian(fixed, settings).estimate.mean.amount == pytest.approx(average - 90.0)
     with pytest.raises(ValueError, match="vol"):
         pricer.price_with_lrm_greeks(fixed, settings)
     greeks = pricer.price_with_lrm_greeks(_CALL, settings)
-    assert greeks.price.mean.amount == pytest.approx(pricer.price_asian(_CALL, settings).mean.amount)
+    assert greeks.price.mean.amount == pytest.approx(pricer.price_asian(_CALL, settings).estimate.mean.amount)
     assert greeks.price.num_paths == greeks.delta.num_paths == greeks.vega.num_paths == 500
     assert greeks.price.num_simulated_paths == 1000
     assert greeks.price.sampling == {"type": "antithetic"}
@@ -499,12 +501,12 @@ def test_mc_requires_matching_grid_and_explicit_fixings() -> None:
 
 def test_mc_relative_stderr_handles_zero_and_small_means() -> None:
     pricer = EuropeanPricer(128, seed=17)
-    zero = pricer.price_gbm({**_CALL, "spot": 1.0, "volatility": 0.0}, _ONE_STEP)
+    zero = pricer.price_gbm({**_CALL, "spot": 1.0, "volatility": 0.0}, _ONE_STEP).estimate
     assert zero.sampling == {"type": "independent"}
     assert zero.relative_stderr() is None
     assert zero.stderr == zero.ci_lower.amount == zero.ci_upper.amount == 0
     assert type(zero).from_json(zero.to_json()).relative_stderr() is None
-    small = pricer.price_gbm({**_CALL, "spot": 1e-11, "strike": 1e-11}, _ONE_STEP)
+    small = pricer.price_gbm({**_CALL, "spot": 1e-11, "strike": 1e-11}, _ONE_STEP).estimate
     assert 0 < small.mean.amount < 1e-10
     assert small.relative_stderr() == pytest.approx(small.stderr / small.mean.amount)
 
@@ -517,7 +519,7 @@ def test_sobol_profile_and_replicate_spread(construction: str) -> None:
     assert pricer.sobol == profile
     assert not pricer.use_parallel
     assert not pricer.antithetic
-    result = pricer.price_asian(_CALL, _MONTHLY)
+    result = pricer.price_asian(_CALL, _MONTHLY).estimate
     assert result.num_paths == 3
     assert result.num_simulated_paths == 12
     assert result.stderr is result.ci_lower is result.ci_upper is result.std_dev is result.relative_stderr() is None
@@ -527,7 +529,7 @@ def test_sobol_profile_and_replicate_spread(construction: str) -> None:
     assert result.sampling["times"][-1] == 1.0
     assert result.sampling["replicate_std_dev"] > 0
     assert type(result).from_json(result.to_json()).to_json() == result.to_json()
-    assert result.to_json() == pricer.price_asian(_CALL, _MONTHLY).to_json()
+    assert result.to_json() == pricer.price_asian(_CALL, _MONTHLY).estimate.to_json()
     with pytest.raises(ValueError, match="Sobol"):
         pricer.price_with_lrm_greeks(_CALL, _MONTHLY)
     with pytest.raises(ValueError, match="Sobol"):
@@ -546,20 +548,20 @@ def test_sobol_profile_and_replicate_spread(construction: str) -> None:
 def test_sobol_restoration_rejects_inconsistent_inference() -> None:
     profile = {"replicates": 2, "points_per_replicate": 1, "construction": "chronological", "seed": "0"}
     pricer = PathDependentPricer(sobol=profile)
-    zero = pricer.price_asian({**_CALL, "spot": 1.0, "volatility": 0.0}, _MONTHLY)
+    zero = pricer.price_asian({**_CALL, "spot": 1.0, "volatility": 0.0}, _MONTHLY).estimate
     assert zero.sampling["replicate_std_dev"] == 0.0
     assert zero.stderr is zero.ci_lower is zero.ci_upper is None
-    result = pricer.price_asian(_CALL, _MONTHLY)
+    result = pricer.price_asian(_CALL, _MONTHLY).estimate
     wire = json.loads(result.to_json())
     for bad in ({"stderr": 0}, {"num_paths": 3}, {"num_simulated_paths": 3}):
         with pytest.raises(ValueError, match="Sobol"):
             type(result).from_json(json.dumps({**wire, **bad}))
 
 
-def test_money_estimate_rejects_unordered_retained_path_statistics() -> None:
-    result = EuropeanPricer(16).price_gbm(_CALL, _ONE_STEP)
+def test_money_estimate_rejects_obsolete_retained_path_statistics() -> None:
+    result = EuropeanPricer(16).price_gbm(_CALL, _ONE_STEP).estimate
     wire = json.loads(result.to_json())
-    with pytest.raises(ValueError, match="distribution"):
+    with pytest.raises(ValueError, match="unknown field"):
         type(result).from_json(json.dumps({**wire, "min": 4.0, "median": 3.0}))
 
 

@@ -269,6 +269,17 @@ impl ProcessMetadata for RoughBergomiProcess {
         params.add_param("H", self.params.hurst.get_value());
         params.add_param("eta", self.params.eta);
         params.add_param("rho", self.params.rho);
+        // Retain the original interval ordinates. Querying at interval ends
+        // would shift the variance forward by one bucket at every boundary.
+        let time_key = if self.params.xi.is_piecewise_constant() {
+            "xi_interval_end"
+        } else {
+            "xi_time"
+        };
+        for (index, (time, variance)) in self.params.xi.knots().enumerate() {
+            params.add_param(format!("{time_key}_{index}"), time);
+            params.add_param(format!("xi_{index}"), variance);
+        }
 
         params.with_factors(vec!["spot".to_string()])
     }
@@ -412,6 +423,20 @@ mod tests {
         assert_eq!(meta.process_type, "rBergomi");
         assert_eq!(meta.parameters.get("H"), Some(&0.1));
         assert_eq!(meta.parameters.get("eta"), Some(&1.9));
+        assert_eq!(meta.parameters["xi_time_0"], 0.0);
+        assert_eq!(meta.parameters["xi_0"], 0.04);
         assert_eq!(meta.factor_names, vec!["spot"]);
+    }
+
+    #[test]
+    fn capture_preserves_forward_variance_intervals_at_their_own_boundaries() {
+        let xi = ForwardVarianceCurve::from_intervals(&[(0.25, 0.04), (1.0, 0.09)]).unwrap();
+        let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, xi).unwrap();
+        let metadata = RoughBergomiProcess::new(params).metadata();
+        assert_eq!(metadata.parameters["xi_interval_end_0"], 0.25);
+        assert_eq!(metadata.parameters["xi_0"], 0.04);
+        assert_eq!(metadata.parameters["xi_interval_end_1"], 1.0);
+        assert_eq!(metadata.parameters["xi_1"], 0.09);
+        assert!(!metadata.parameters.contains_key("xi_time_0"));
     }
 }

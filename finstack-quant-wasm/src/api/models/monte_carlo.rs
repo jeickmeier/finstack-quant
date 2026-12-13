@@ -2,12 +2,13 @@
 //!
 //! Mirrors `finstack-quant-py/src/bindings/models/monte_carlo/`: Heston and
 //! GBM convenience pricers, path simulation for the built-in processes (Markov
-//! and path-dependent) and finite-difference Greeks. Estimates cross the boundary as the canonical
+//! and path-dependent) and finite-difference Greeks. Prices cross the boundary as `MonteCarloResult` with optional capture. Estimates use the canonical
 //! Rust `MoneyEstimate`, `Estimate` and `FiniteDiffEstimate` serde objects, and simulated paths as the
 //! `PathSummary` object. Closed-form Black-Scholes references live in
 //! `models.bsPrice`; `simulatePaths` selects a process and discretization by
 //! spec, while the process, discretization and RNG types remain Rust-only.
 
+use super::capture::result_value;
 use crate::utils::input::{
     from_js_json, js_opt_bool, js_opt_currency, js_opt_u64, js_opt_uint, js_u64, opt_from_js_json,
 };
@@ -18,17 +19,30 @@ use finstack_quant_models::monte_carlo::greeks::gbm_european::{self, GbmEuropean
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
 use finstack_quant_models::monte_carlo::pricer::lsmc::LsmcPricer;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricer;
-use finstack_quant_models::monte_carlo::results::MoneyEstimate;
+use finstack_quant_models::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
 use finstack_quant_models::monte_carlo::simulate::PathSimulationSpec;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams};
 use finstack_quant_models::volatility::heston::HestonParams;
 use wasm_bindgen::prelude::*;
 
+/// Restore a serialized pricing result and reattach diagnostics for plotting.
+/// @param input - MonteCarloResult object or JSON string with estimate, execution metadata and optional capture.
+/// @returns The checked result with live table methods on captured path data.
+/// @throws FinstackError if the estimate and run disagree or the captured data are invalid.
+#[wasm_bindgen(js_name = monteCarloResult, unchecked_return_type = "MonteCarloResult")]
+pub fn monte_carlo_result(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.MonteCarloResult | string")]
+    input: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: MonteCarloResult = from_js_json(&input, "input")?;
+    result_value(&result)
+}
+
 /// Price a European Heston option by quadratic-exponential Monte Carlo.
 /// @param contract - Spot and strike in quote currency, positive expiry in years, annual continuous rates, and call or put payoff.
 /// @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-/// @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults.
-/// @returns Discounted price, standard error, confidence interval, and path counts as MoneyEstimate.
+/// @param settings - Required `time_grid` in years ending at expiry (uniform or explicit times from zero). Optional `num_paths` from 2 to 10,000,000 independent groups, decimal string Philox seed and ISO currency use registry defaults. Set `capture` to an optional path request to retain simulated spot and variance.
+/// @returns Full-run estimate, run metadata and optional pricing paths.
 /// @throws TypeError for non-JSON inputs and FinstackError for invalid dynamics, settings, or simulated discounted payoffs.
 /// @example
 /// ```typescript
@@ -36,10 +50,10 @@ use wasm_bindgen::prelude::*;
 /// await init();
 /// const contract = models.optionContractParams({ spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, time_to_expiry: 1, option_type: "call" });
 /// const model = models.hestonParams({ v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 });
-/// const estimate = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
+/// const { estimate } = models.monteCarlo.priceHeston(contract, model, { time_grid: { type: "uniform", expiry: 1, num_steps: 52 }, num_paths: 2000, seed: "42" });
 /// console.log(estimate.mean.amount, estimate.stderr);
 /// ```
-#[wasm_bindgen(js_name = priceHeston, unchecked_return_type = "MoneyEstimate")]
+#[wasm_bindgen(js_name = priceHeston, unchecked_return_type = "MonteCarloResult")]
 pub fn price_heston(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionContractParams | string")]
     contract: JsValue,
@@ -55,7 +69,7 @@ pub fn price_heston(
         &contract, &heston, &settings,
     )
     .map_err(to_js_err)?;
-    crate::utils::to_js_value(&estimate)
+    result_value(&estimate)
 }
 
 /// Simulate paths of any built-in process on a shared time grid.
@@ -107,7 +121,7 @@ pub fn simulate_paths(
 /// Relative standard error of a Monte Carlo money estimate, `stderr / |mean|`.
 ///
 /// Twin of the Rust and Python `MoneyEstimate.relative_stderr`.
-/// @param estimate - `MoneyEstimate` object or JSON, as returned by the pricing functions of this namespace.
+/// @param estimate - `MoneyEstimate` object or JSON, available from the pricing result’s `estimate` field.
 /// @returns Standard error divided by absolute mean, or null for zero mean, unavailable inference or an unrepresentable ratio.
 ///
 /// # Errors
@@ -190,7 +204,7 @@ pub fn finite_diff_gamma(
 ///   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.0,
 ///   volatility: 0.2, time_to_expiry: 1.0, option_type: "call",
 /// }, { type: "times", times: [0, 1] });
-/// console.log(call.mean.amount, call.stderr);
+/// console.log(call.estimate.mean.amount, call.estimate.stderr);
 /// pricer.free();
 /// ```
 #[wasm_bindgen(js_name = EuropeanPricer)]
@@ -238,9 +252,10 @@ impl JsEuropeanPricer {
     /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
     /// @param timeGrid - Object or JSON text specifying a uniform grid with positive `num_steps` or strictly increasing `times` in years, starting at zero and ending at market expiry.
     /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
-    /// @returns Discounted price, sampling standard error, 95% confidence bounds and path counts.
+    /// @param capture - Optional path request. Use mode "all" for complete trajectories or "sample" with count and decimal seed for an exact subset. Omit to retain no paths.
+    /// @returns Full-run estimate with sampling standard error, 95% confidence bounds, path counts, run metadata and optional capture.
     /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
-    #[wasm_bindgen(js_name = priceGbm, unchecked_return_type = "MoneyEstimate")]
+    #[wasm_bindgen(js_name = priceGbm, unchecked_return_type = "MonteCarloResult")]
     pub fn price_gbm(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
@@ -251,15 +266,21 @@ impl JsEuropeanPricer {
         )]
         time_grid: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.PathRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let configured = opt_from_js_json(capture.as_ref(), "capture")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = configured.as_ref().unwrap_or(&self.inner);
         let market: OptionMarketParams = from_js_json(&market, "market")?;
         let time_grid = from_js_json(&time_grid, "timeGrid")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
-        let estimate = self
-            .inner
+        let estimate = pricer
             .price_gbm(&market, &time_grid, currency)
             .map_err(to_js_err)?;
-        to_js_value(&estimate)
+        result_value(&estimate)
     }
 }
 
@@ -275,7 +296,7 @@ impl JsEuropeanPricer {
 ///   { time_grid: { type: "times", times: [0, 0.25, 1] }, averaging: "arithmetic",
 ///     fixings: [{ step: 1, multiplier: 1 }, { step: 2, multiplier: 1 }], history: [] },
 /// );
-/// console.log(call.mean.amount, pricer.antithetic);
+/// console.log(call.estimate.mean.amount, pricer.antithetic);
 /// pricer.free();
 /// ```
 #[wasm_bindgen(js_name = PathDependentPricer)]
@@ -337,9 +358,10 @@ impl JsPathDependentPricer {
     /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative annualized decimal volatility, positive expiry in years and call or put direction.
     /// @param settings - Object or JSON text with `time_grid` in years from zero to expiry, `averaging` ("arithmetic" or "geometric"), ordered `fixings` (steps from zero through the final grid index) and `history` of finite observed levels in strike units (nonnegative for geometric averaging). Each fixing contributes spot at `step` times its positive `multiplier` once, including repeated steps. Use [] for no history.
     /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
-    /// @returns Discounted price, sampling design and counts. Sobol returns the descriptive standard deviation of replicate means and null standard error and confidence interval.
+    /// @param capture - Optional path request. Use mode "all" for complete trajectories or "sample" with count and decimal seed for an exact subset. Omit to retain no paths.
+    /// @returns Full-run estimate, run metadata and optional capture. Sobol returns the descriptive standard deviation of replicate means and null standard error and confidence interval.
     /// @throws TypeError for non-JSON inputs and FinstackError for invalid market, grid, payoff or currency, or exceeded simulation budgets.
-    #[wasm_bindgen(js_name = priceAsian, unchecked_return_type = "MoneyEstimate")]
+    #[wasm_bindgen(js_name = priceAsian, unchecked_return_type = "MonteCarloResult")]
     pub fn price_asian(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
@@ -347,15 +369,21 @@ impl JsPathDependentPricer {
         #[wasm_bindgen(unchecked_param_type = "generated.models.AsianMcSettings | string")]
         settings: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string")] currency: Option<JsValue>,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.PathRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let configured = opt_from_js_json(capture.as_ref(), "capture")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = configured.as_ref().unwrap_or(&self.inner);
         let market: OptionMarketParams = from_js_json(&market, "market")?;
         let settings = from_js_json(&settings, "settings")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
-        let estimate = self
-            .inner
+        let estimate = pricer
             .price_asian(&market, &settings, currency)
             .map_err(to_js_err)?;
-        to_js_value(&estimate)
+        result_value(&estimate)
     }
 
     /// Stream an Asian option price, likelihood-ratio delta and vega over the same GBM paths.
@@ -363,7 +391,7 @@ impl JsPathDependentPricer {
     /// @param market - `OptionMarketParams` object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, positive annualized decimal volatility, positive expiry in years and call or put direction.
     /// @param settings - Object or JSON text with `time_grid` in years from zero to expiry, `averaging` ("arithmetic" or "geometric"), ordered `fixings` (at least one positive-time fixing, excluding step zero) and `history` of finite observed levels in strike units (nonnegative for geometric averaging). Each fixing contributes spot at `step` times its positive `multiplier` once, including repeated steps. Use [] for no history.
     /// @param currency - Optional ISO-4217 currency for the price. Omission uses the registry default.
-    /// @returns The discounted price and sampling error, delta per unit of spot and vega per volatility point (0.01), each with a 95% confidence interval.
+    /// @returns The discounted price and sampling error, distribution over independent estimator groups, delta per unit of spot and vega per volatility point (0.01), each with a 95% confidence interval.
     /// @throws TypeError for non-JSON inputs and FinstackError for Sobol sampling, Brownian bridges, invalid market, settings or currency, or exceeded simulation budgets.
     ///
     /// @example
@@ -461,36 +489,51 @@ impl JsLsmcPricer {
 
     /// Value the policy on the streams immediately after the training groups.
     /// @param market - OptionMarketParams object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative decimal volatility, expiry in years matching the grid and call or put direction.
+    /// @param capture - Optional path request. Use mode "all" for complete trajectories or "sample" with count and decimal seed for an exact subset. Omit to retain no paths.
     /// @returns Held-out LsmcResult with training diagnostics and sampling uncertainty conditional on the policy.
     /// @throws A validation error for inconsistent inputs, an inadmissible fit or an unrepresentable result.
-    #[wasm_bindgen(js_name = priceAmerican, unchecked_return_type = "generated.models.LsmcResult")]
+    #[wasm_bindgen(js_name = priceAmerican, unchecked_return_type = "LsmcResult")]
     pub fn price_american(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.PathRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let configured = opt_from_js_json(capture.as_ref(), "capture")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = configured.as_ref().unwrap_or(&self.inner);
         let market = from_js_json(&market, "market")?;
-        to_js_value(&self.inner.price_american(&market).map_err(to_js_err)?)
+        result_value(&pricer.price_american(&market).map_err(to_js_err)?)
     }
 
     /// Evaluate the fitted policy on an explicit independent stream range. The policy may be suboptimal.
     /// @param market - OptionMarketParams object or JSON text with positive spot and strike in quote currency, annual continuous rate and dividend yield as decimals, nonnegative decimal volatility, expiry in years matching the grid and call or put direction.
     /// @param pricingStart - First pricing group under the same root seed, as a nonnegative safe integer or decimal string. The range must fit u64 and exclude all training groups.
+    /// @param capture - Optional path request. Use mode "all" for complete trajectories or "sample" with count and decimal seed for an exact subset. Omit to retain no paths.
     /// @returns Held-out LsmcResult with the same training diagnostics for each pricing range.
     /// @throws A validation error for overlapping or overflowing ranges, invalid inputs, an inadmissible fit or an unrepresentable result.
-    #[wasm_bindgen(js_name = priceAmericanUnbiased, unchecked_return_type = "generated.models.LsmcResult")]
+    #[wasm_bindgen(js_name = priceAmericanUnbiased, unchecked_return_type = "LsmcResult")]
     pub fn price_american_unbiased(
         &self,
         #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
         market: JsValue,
         #[wasm_bindgen(js_name = "pricingStart", unchecked_param_type = "number | string")]
         pricing_start: JsValue,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.PathRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let configured = opt_from_js_json(capture.as_ref(), "capture")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = configured.as_ref().unwrap_or(&self.inner);
         let market = from_js_json(&market, "market")?;
         let start = js_u64(&pricing_start, "pricingStart")?;
-        to_js_value(
-            &self
-                .inner
+        result_value(
+            &pricer
                 .price_american_unbiased(&market, start)
                 .map_err(to_js_err)?,
         )

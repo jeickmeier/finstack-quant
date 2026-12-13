@@ -15,6 +15,7 @@ physically lives here and who owns it.
 | [`REFERENCES.md`](REFERENCES.md) | Canonical citation anchors for formulas, market conventions, and standards. Rustdoc `# References` sections link into it by anchor. |
 | [`CONTRACTS.md`](CONTRACTS.md) | The persisted-contract matrix: which Rust serde types are wire contracts, their generated schemas, strict loaders, and Rust/Python/WASM API map. |
 | [`INSTRUMENT_METRICS.md`](INSTRUMENT_METRICS.md) | Instrument-by-instrument metric registrations, pricing prerequisites, fixture results and portfolio risk coverage. |
+| [`PRICING_CAPTURE.md`](PRICING_CAPTURE.md) | Monte Carlo paths, lattice windows, full exports and the cross-language equivalence checklist. |
 | [`SERDE_STABILITY.md`](SERDE_STABILITY.md) | The serde contract policy: source-of-truth rules, v1-only scope, deterministic generation requirements. |
 
 ## Documentation that lives elsewhere

@@ -98,6 +98,9 @@ impl LookbackOptionMcPricer {
             } => discrete.time_grid(as_of, inst.day_count, None, t, &config)?,
         };
         let num_steps = time_grid.num_steps();
+        let dates =
+            inst.monitoring
+                .capture_dates(&time_grid, as_of, inst.expiry, None, &monitoring);
 
         // Time-varying drift: project each MC step with the curve-implied
         // forward drift, so the running extremum is sampled from unbiased
@@ -123,7 +126,7 @@ impl LookbackOptionMcPricer {
 
         let currency = inst.currency;
 
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         // Seed the tracked extremum with the observed one if seasoned.
         let initial_extremum = if tracks_max(inst) {
             inst.observed_max.unwrap_or(f64::NEG_INFINITY)
@@ -139,7 +142,8 @@ impl LookbackOptionMcPricer {
                     maturity_step,
                     initial_extremum,
                 )
-                .with_monitoring(monitoring);
+                .with_monitoring(monitoring)
+                .with_observation_dates(dates);
                 let payoff = if matches!(
                     inst.monitoring,
                     finstack_quant_valuations_core::instruments::Monitoring::Continuous
@@ -171,7 +175,8 @@ impl LookbackOptionMcPricer {
                     maturity_step,
                     initial_extremum,
                 )
-                .with_monitoring(monitoring);
+                .with_monitoring(monitoring)
+                .with_observation_dates(dates);
                 let payoff = if matches!(
                     inst.monitoring,
                     finstack_quant_valuations_core::instruments::Monitoring::Continuous
@@ -191,7 +196,7 @@ impl LookbackOptionMcPricer {
             }
         };
 
-        Ok(result.mean)
+        Ok(result.estimate.mean)
     }
 }
 

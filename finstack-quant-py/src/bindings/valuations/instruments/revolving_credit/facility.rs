@@ -28,8 +28,6 @@ use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
     RevolvingCredit, RevolvingCreditFees,
 };
 
-use super::PyEnhancedMonteCarloResult;
-
 use crate::bindings::core::market_data::context::PyMarketContext;
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCreditBuilder;
 
@@ -46,22 +44,6 @@ py_typed_instrument!(
 
 #[pymethods]
 impl PyRevolvingCredit {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.price_with_paths")]
-    #[pyo3(text_signature = "($self, market, as_of)")]
-    fn price_with_paths(
-        &self,
-        py: Python<'_>,
-        market: PyRef<'_, PyMarketContext>,
-        as_of: &Bound<'_, PyAny>,
-    ) -> PyResult<PyEnhancedMonteCarloResult> {
-        let market = &market.inner;
-        let as_of = py_to_date(as_of)?;
-        let inner = py
-            .detach(|| self.inner.price_with_paths(market, as_of))
-            .map_err(core_to_py)?;
-        Ok(PyEnhancedMonteCarloResult { inner })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.raw_cashflow_schedule")]
     #[pyo3(text_signature = "($self, market, as_of)")]
     fn raw_cashflow_schedule(

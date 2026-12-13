@@ -222,18 +222,23 @@ impl PyBond {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.price_merton_mc")]
-    #[pyo3(text_signature = "($self, config, discount_rate, as_of)")]
+    #[pyo3(signature = (config, discount_rate, as_of, capture=None))]
     fn price_merton_mc(
         &self,
         py: Python<'_>,
         config: PyRef<'_, PyMertonMcConfig>,
         discount_rate: f64,
         as_of: &Bound<'_, PyAny>,
+        capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMertonMcResult> {
+        let capture = crate::bindings::json_bridge::opt_py_to_serde(py, capture, "PathRequest")?;
         let as_of = py_to_date(as_of)?;
         let config = &config.inner;
         let result = py
-            .detach(|| self.inner.price_merton_mc(config, discount_rate, as_of))
+            .detach(|| {
+                self.inner
+                    .price_merton_mc(config, discount_rate, as_of, capture.as_ref())
+            })
             .map_err(core_to_py)?;
         Ok(PyMertonMcResult::from_inner(result))
     }

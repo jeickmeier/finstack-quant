@@ -108,6 +108,7 @@ impl AsianOptionHestonMcPricer {
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
+                settlement_date: inst.expiry,
                 model_config: &inst.instrument_pricing_overrides.model_config,
                 default_num_paths: self.num_paths,
                 spot,
@@ -118,8 +119,13 @@ impl AsianOptionHestonMcPricer {
                 time_grid,
                 drift_schedule: None,
             },
-            |_grid| {
-                Asian::with_history(
+            |grid| {
+                let dates = finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                    grid, as_of, inst.expiry,
+                    fixing_steps.iter().map(|&step| grid.times()[step])
+                        .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+                );
+                Ok(Asian::with_history(
                     inst.option_type,
                     inst.strike,
                     inst.quantity,
@@ -127,7 +133,8 @@ impl AsianOptionHestonMcPricer {
                     fixing_steps,
                     &history,
                 )?
-                .with_fixing_multipliers(&fixing_multipliers)
+                .with_fixing_multipliers(&fixing_multipliers)?
+                .with_observation_dates(dates))
             },
         )
     }

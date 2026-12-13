@@ -425,7 +425,7 @@ where
     let nf = process.num_factors();
     let scenarios = unit.scenarios();
     let rng = PhiloxRng::new(inputs.seed);
-    if cfg.path_capture.enabled || (cfg.use_parallel && cfg!(target_arch = "wasm32")) {
+    if cfg.capture.is_some() || (cfg.use_parallel && cfg!(target_arch = "wasm32")) {
         return Err(invalid_input(
             "paired Greeks require disabled capture and native-only parallel execution",
         ));
@@ -913,6 +913,7 @@ mod tests {
                     discount_factor,
                 })
                 .expect("stencil valuation")
+                .estimate
                 .stderr
                 .expect("independent groups")
         };
@@ -1080,6 +1081,7 @@ mod tests {
                     discount_factor: inputs.discount_factor,
                 })
                 .unwrap()
+                .estimate
                 .mean
                 .amount()
         };

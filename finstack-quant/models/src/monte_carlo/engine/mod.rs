@@ -24,7 +24,7 @@
 //! - estimates require at least two independent observations; each antithetic
 //!   pair contributes one observation
 //! - parallel execution requires an RNG with deterministic stream splitting
-//! - path capture cannot be combined with antithetic pairing
+//! - capture identifies the two physical legs of each antithetic group
 //! - fixed-size capture retains the lowest ranked physical IDs in ascending ID order
 //!
 //! # Conventions
@@ -45,7 +45,6 @@
 
 mod config;
 mod fractional;
-mod path_capture;
 mod pricing;
 mod simulation;
 
@@ -53,8 +52,7 @@ mod simulation;
 mod tests;
 
 pub use config::{MAX_CAPTURED_PATHS, MAX_NUM_PATHS, McEngineConfig};
-pub use fractional::{FractionalPath, simulate_path_fractional};
-pub use path_capture::{PathCaptureConfig, PathCaptureMode};
+pub use fractional::{FractionalCapture, FractionalPath, simulate_path_fractional};
 pub use pricing::{McEngine, McPricingInputs};
 
 pub(crate) use pricing::{

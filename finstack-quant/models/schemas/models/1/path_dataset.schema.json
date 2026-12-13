@@ -16,7 +16,7 @@
               "additionalProperties": false,
               "properties": {
                 "final_notional": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+                  "$ref": "#/$defs/Money",
                   "description": "Target remaining principal at the end of the amortization schedule."
                 }
               },
@@ -45,10 +45,10 @@
                     "minItems": 2,
                     "prefixItems": [
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                        "$ref": "#/$defs/DateWire"
                       },
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                        "$ref": "#/$defs/Money"
                       }
                     ],
                     "type": "array"
@@ -75,7 +75,7 @@
               "additionalProperties": false,
               "properties": {
                 "fraction": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "$ref": "#/$defs/DecimalWire",
                   "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
@@ -98,7 +98,7 @@
               "additionalProperties": false,
               "properties": {
                 "fraction": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "$ref": "#/$defs/DecimalWire",
                   "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
@@ -121,11 +121,11 @@
               "additionalProperties": false,
               "properties": {
                 "end": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "$ref": "#/$defs/DateWire",
                   "description": "Economic end of amortization (full repayment), which must be an\nactual coupon accrual boundary on or before the effective terminal\naccrual date. Cash settlement may follow this date due to payment lag."
                 },
                 "start": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "$ref": "#/$defs/DateWire",
                   "description": "Economic amortization start, on or after issue; installments fall\non coupon accrual boundaries strictly after it."
                 }
               },
@@ -155,10 +155,10 @@
                     "minItems": 2,
                     "prefixItems": [
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                        "$ref": "#/$defs/DateWire"
                       },
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                        "$ref": "#/$defs/Money"
                       }
                     ],
                     "type": "array"
@@ -191,10 +191,10 @@
                     "minItems": 2,
                     "prefixItems": [
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                        "$ref": "#/$defs/DateWire"
                       },
                       {
-                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                        "$ref": "#/$defs/Money"
                       }
                     ],
                     "type": "array"
@@ -232,7 +232,7 @@
                 "end": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      "$ref": "#/$defs/DateWire"
                     },
                     {
                       "type": "null"
@@ -243,7 +243,7 @@
                 "final_notional": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      "$ref": "#/$defs/Money"
                     },
                     {
                       "type": "null"
@@ -259,7 +259,7 @@
                 "start": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      "$ref": "#/$defs/DateWire"
                     },
                     {
                       "type": "null"
@@ -286,7 +286,7 @@
                 "end": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      "$ref": "#/$defs/DateWire"
                     },
                     {
                       "type": "null"
@@ -297,7 +297,7 @@
                 "final_notional": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      "$ref": "#/$defs/Money"
                     },
                     {
                       "type": "null"
@@ -308,7 +308,7 @@
                 "start": {
                   "anyOf": [
                     {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      "$ref": "#/$defs/DateWire"
                     },
                     {
                       "type": "null"
@@ -335,6 +335,41 @@
             "weighted_schedule"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "BusinessDayConvention": {
+      "description": "Business day adjustment conventions per ISDA standards.\n\nDefines how dates are adjusted when they fall on non-business days\n(weekends or holidays). Used throughout fixed income and derivatives\nmarkets for determining payment dates, fixing dates, and maturity dates.\n\n# Standards References\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.12\n- **FpML**: BusinessDayConventionEnum\n- **ISO 20022**: Business Day Convention codes\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{adjust, calendar_by_id_strict, BusinessDayConvention, Date};\nuse time::Month;\n\nlet target2 = calendar_by_id_strict(\"target2\")?;\n// Saturday, January 4, 2025\nlet weekend = Date::from_calendar_date(2025, Month::January, 4).expect(\"Valid date\");\n\n// Following: moves to next Monday (Jan 6)\nlet adj = adjust(weekend, BusinessDayConvention::Following, target2)?;\nassert_eq!(adj.day(), 6);\n\n// Preceding: moves to previous Friday (Jan 3)\nlet adj = adjust(weekend, BusinessDayConvention::Preceding, target2)?;\nassert_eq!(adj.day(), 3);\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\nThere is no default convention: every roll selects one explicitly\n(CORE-CONVENTIONS-006).",
+      "oneOf": [
+        {
+          "const": "unadjusted",
+          "description": "No adjustment - date remains as specified.\n\n**ISDA**: Section 4.12(a) - \"Unadjusted\"\n**FpML**: \"NONE\"",
+          "type": "string"
+        },
+        {
+          "const": "following",
+          "description": "Adjust to next business day (may cross month boundary).\n\n**ISDA**: Section 4.12(b) - \"Following Business Day Convention\"\n**FpML**: \"FOLLOWING\"\n**ISO 20022**: \"FWNG\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_following",
+          "description": "Following, unless that crosses into next month, then preceding.\n\nEnsures month-end dates don't shift to next month, important for\nconsistent period calculations in swaps and bonds.\n\n**ISDA**: Section 4.12(c) - \"Modified Following Business Day Convention\"\n**FpML**: \"MODFOLLOWING\"\n**ISO 20022**: \"MODF\"",
+          "type": "string"
+        },
+        {
+          "const": "preceding",
+          "description": "Adjust to previous business day (may cross month boundary).\n\n**ISDA**: Section 4.12(d) - \"Preceding Business Day Convention\"\n**FpML**: \"PRECEDING\"\n**ISO 20022**: \"PREC\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_preceding",
+          "description": "Preceding, unless that crosses into previous month, then following.\n\n**ISDA**: Section 4.12(e) - \"Modified Preceding Business Day Convention\"\n**FpML**: \"MODPRECEDING\"",
+          "type": "string"
+        },
+        {
+          "const": "nearest",
+          "description": "Adjust to the closer business day. A tie (equal calendar-day distance)\nrolls Following, matching FpML `NEAREST` and QuantLib `Nearest`.\n\n**FpML**: \"NEAREST\"",
+          "type": "string"
         }
       ]
     },
@@ -483,6 +518,279 @@
         }
       ]
     },
+    "CapturedCashflow": {
+      "additionalProperties": false,
+      "description": "Monetary emission retaining separate observation and payment clocks.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Signed undiscounted cash and contractual currency."
+        },
+        "component": {
+          "description": "Source component of this cashflow.",
+          "type": "string"
+        },
+        "discount_factor": {
+          "description": "Applied factor from payment back to the valuation instant, including off-grid payments.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual payment date, when supplied."
+        },
+        "payment_time": {
+          "description": "Actual payment in model years, when supplied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "Index of the emitting knot.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "time": {
+          "description": "Time of emission in model years.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "step",
+        "time",
+        "amount",
+        "component"
+      ],
+      "type": "object"
+    },
+    "CapturedPath": {
+      "additionalProperties": false,
+      "description": "One priced trajectory. Coordinates are stored in knot-major order.",
+      "properties": {
+        "antithetic": {
+          "description": "False for the primary leg, true for the reflected leg, absent for unpaired draws.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bank_discounts": {
+          "description": "Pathwise bank discounts from valuation to dated cash and recoveries.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/DateWire"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "cashflows": {
+          "description": "Timed emissions for paths without a product schedule.",
+          "items": {
+            "$ref": "#/$defs/CapturedCashflow"
+          },
+          "type": "array"
+        },
+        "control": {
+          "description": "Discounted control value on the same innovations as the target payoff.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dates": {
+          "description": "Aligned observations. Numerical knots without a contractual date contain null.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DateWire"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "draw_option_cost": {
+          "description": "Signed lender draw-option cost, when applicable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "events": {
+          "description": "Decisions and other observations in execution order.",
+          "items": {
+            "$ref": "#/$defs/PricingEvent"
+          },
+          "type": "array"
+        },
+        "group": {
+          "description": "Independent simulation group containing this trajectory.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcomes": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Other named economic outcomes calculated by the instrument.",
+          "type": "object"
+        },
+        "partner": {
+          "description": "Physical ID of the other leg, even when it was not selected.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path_id": {
+          "description": "Original zero-based physical trajectory ID.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "payoffs": {
+          "description": "Optional intermediate payoff snapshots, one per observed step when requested.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "point_index": {
+          "description": "Point index within the Sobol replicate.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pv": {
+          "description": "Discounted value used in pricing, in dataset currency.",
+          "format": "double",
+          "type": "number"
+        },
+        "replicate": {
+          "description": "Zero-based randomized Sobol replicate.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CashFlowSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Full contractual schedule including principal, fixings and day count."
+        },
+        "settlement": {
+          "description": "Final undiscounted settlement, when applicable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "simulation_states": {
+          "description": "Supplemental grid coordinates in step-major order using the simulation factors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "simulation_times": {
+          "description": "Additional simulation knots in model years since the valuation date when\nthe pricing grid differs from the contractual observation schedule.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "Actual factor values flattened by step then coordinate.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "termination_step": {
+          "description": "Final economically active knot if the payoff stopped before the simulation horizon.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "times": {
+          "description": "Exact observed knots in model years, ending at termination.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path_id",
+        "group",
+        "times",
+        "dates",
+        "states",
+        "payoffs",
+        "pv",
+        "outcomes",
+        "events",
+        "cashflows"
+      ],
+      "type": "object"
+    },
     "CashFlow": {
       "additionalProperties": false,
       "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10), so no\nwire format can create an invalid cashflow.",
@@ -504,11 +812,11 @@
           "type": "number"
         },
         "amount": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "$ref": "#/$defs/Money",
           "description": "Monetary amount including its currency."
         },
         "date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`)."
         },
         "kind": {
@@ -518,7 +826,7 @@
         "principal_date": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
               "type": "null"
@@ -529,7 +837,7 @@
         "principal_delta": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+              "$ref": "#/$defs/Money"
             },
             {
               "type": "null"
@@ -548,7 +856,7 @@
         "reset_date": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
               "type": "null"
@@ -586,17 +894,17 @@
           "description": "Original payment-period accrual when this row represents only a component."
         },
         "day_count": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "$ref": "#/$defs/DayCount",
           "description": "Day-count convention used for the accrual factor."
         },
         "end": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Contractual accrual-period end date."
         },
         "nominal_dates": {
           "description": "Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.",
           "items": {
-            "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+            "$ref": "#/$defs/DateWire"
           },
           "minItems": 3,
           "type": "array"
@@ -610,7 +918,7 @@
           ]
         },
         "start": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Contractual accrual-period start date."
         }
       },
@@ -636,7 +944,7 @@
         "commitment": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+              "$ref": "#/$defs/Money"
             },
             {
               "type": "null"
@@ -647,7 +955,7 @@
         "issue_date": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
               "type": "null"
@@ -658,7 +966,7 @@
         "maturity": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
               "type": "null"
@@ -700,7 +1008,7 @@
       "description": "Cashflow schedule output from the composable builder.\n\nContains ordered cashflows plus notional and a representative `DayCount`.\nMethods provide convenient accessors commonly used by pricing and analysis.",
       "properties": {
         "day_count": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "$ref": "#/$defs/DayCount",
           "description": "Day count convention for interest calculations"
         },
         "flows": {
@@ -773,11 +1081,11 @@
               "additionalProperties": false,
               "properties": {
                 "cash_fraction": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "$ref": "#/$defs/DecimalWire",
                   "description": "Fraction of the coupon paid in cash, expressed as a decimal share in\n`[0, 1]`."
                 },
                 "pik_fraction": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "$ref": "#/$defs/DecimalWire",
                   "description": "Fraction of the coupon capitalized as PIK, expressed as a decimal\nshare in `[0, 1]`."
                 }
               },
@@ -792,6 +1100,896 @@
             "split"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DayCount": {
+      "description": "Supported day-count conventions with industry-standard definitions.\n\nEach variant implements a specific day count convention as defined by\nISDA, ICMA, or local market conventions. The conventions determine how\ninterest accrues between payment dates.\n\nThe variant docs are deliberately short: they are published verbatim as the\n`description` of each wire value in the `common/1/day_count` JSON Schema,\nwhich every instrument contract inlines. Each one carries the convention\nname, its defining rule and its standards citation. Formulas, market usage\nand worked examples live in the sections below.\n\n# Standards References\n\nImplementations follow:\n- **ISDA**: 2006 ISDA Definitions, Section 4.16.\n  `docs/REFERENCES.md#isda-2006-definitions`\n- **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`\n- **ISMA** (1999). \"Recommendations for Accrued Interest Calculations.\"\n- **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)\n- **ISO**: ISO 20022 Day Count Fraction Codes\n\n# Formulas\n\nThe 30/360 family shares one day-count formula and differs only in how the\nday-of-month values are adjusted:\n\n```text\nDays = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')\nyear_fraction = Days / 360\n\nThirty360 (fixed US 30U/360 EOM):\n  D₁' = 30   if D₁ is 31 or last day of February\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n  D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb\n\nThirty360Isda (ISDA bond basis, §4.16(f)):\n  D₁' = min(D₁, 30)\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n\nThirtyE360 (ISDA §4.16(g)):\n  D₁' = min(D₁, 30)\n  D₂' = min(D₂, 30)\n\nThirtyE360Isda (ISDA §4.16(h)):\n  D₁' = 30   if D₁ is the last day of its month (incl. end of February)\n  D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the\n             period does not end on the termination (maturity) date\n\nThirty360It (QuantLib `Thirty360::Italian`):\n  D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)\n  D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)\n```\n\n- **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US\n  30U/360 EOM algorithm with its paired February month-end rule (QuantLib\n  `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end\n  adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any\n  February rule (QuantLib `Thirty360::BondBasis`). They differ for periods\n  that start or end on the last day of February.\n- **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂\n  unadjusted when the period ends on the termination date and that date is\n  the last day of February. [`DayCountContext::end_is_termination_date`]\n  must be explicit for this convention: `Some(true)` when the\n  chronologically later endpoint is the contractual termination date,\n  `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.\n- **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both\n  ends are February EOM) and from 30E/360 (no February-after-27 rule).\n\nThe actual-day conventions:\n\n- **`Act365L`** (ISDA, A009): requires the enclosing calculation period\n  `coupon_period` in [`DayCountContext`]; no frequency is needed. The\n  denominator is 366 if that period's end date is in a leap year, else\n  365, for every coupon frequency. Partial accrual keeps the enclosing\n  coupon's denominator.\n  Accrual dates outside that coupon are rejected; sum separate coupon\n  slices for calculations spanning multiple coupon periods. This is **not**\n  ACT/ACT AFB, which uses a sub-period splitting algorithm; use\n  [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.\n- **`Nl365`**: counts the actual calendar days in `(start, end]` and removes\n  every February 29 that falls in the period, so a full leap year still\n  yields exactly 1.0.\n- **`ActAct`** (ISDA): split the period at calendar-year boundaries, take\n  (days in segment) / (days in that year) for each segment, and sum.\n- **`ActActIsma`** (ICMA): single-period contained ICMA fraction\n  `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.\n  Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)\n  and the enclosing unadjusted nominal `coupon_period` in\n  [`DayCountContext`]; spans crossing nominal coupon boundaries must be\n  sliced by the schedule builder before calling `year_fraction`.\n- **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years\n  **backwards from `end`** until the candidate is before `start`; each\n  accepted year-step adds `1.0`. A year-step that lands on 28 February of a\n  leap year is bumped to 29 February. The residual fraction is\n  `days(start, residual_end) / den`, where `den` is 366 if 29 February lies\n  in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.\n- **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its\n  business days in `[start, end)` through\n  [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).\n  Built-in calendars answer from a cached per-year prefix count; custom\n  calendars scan each calendar day unless they override the count. A count\n  outside `0..=elapsed days` is an error.\n- **`OneOne`**: inflation fixed legs compound across annual periods using\n  this convention. Empty intervals return zero and reversed intervals are\n  rejected, as for all day counts in this API.\n\n# Usage\n\n| Convention | Standard for |\n| --- | --- |\n| `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |\n| `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |\n| `Act365L` | GBP floating-rate notes, some European bond markets |\n| `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |\n| `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |\n| `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |\n| `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |\n| `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |\n| `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{calendar_by_id_strict, Date, DayCount, DayCountContext, Tenor};\nuse time::Month;\n\nlet date = |y, m, d| Date::from_calendar_date(y, m, d).expect(\"Valid date\");\nlet yf = |convention: DayCount, start, end, ctx| {\n    convention.year_fraction(start, end, ctx).expect(\"Year fraction calculation should succeed\")\n};\nlet none = DayCountContext::default;\n\n// Actual/360: 90 days / 360\nlet (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));\nassert_eq!(yf(DayCount::Act360, start, end, none()), 90.0 / 360.0);\n\n// Actual/365 Fixed: 365 days / 365\nlet (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));\nassert!((yf(DayCount::Act365F, start, end, none()) - 1.0).abs() < 1e-9);\n\n// Actual/365L: 29 days over a period containing Feb 29 → 366 denominator\nlet (start, end) = (date(2024, Month::February, 1), date(2024, Month::March, 1));\nlet ctx = DayCountContext {\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert_eq!(yf(DayCount::Act365L, start, end, ctx), 29.0 / 366.0);\n// Actual/Actual AFB: 29 February lies in the residual period\nassert_eq!(yf(DayCount::ActActAfb, start, end, none()), 29.0 / 366.0);\n\n// The 30/360 family differs on month ends: Jan 31 → Feb 28\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));\n// US: Jan 31 is day 30, Feb 28 stays 28\nassert_eq!(yf(DayCount::Thirty360, start, end, none()), 28.0 / 360.0);\n// Italian: Feb 28 > 27 also becomes day 30\nassert_eq!(yf(DayCount::Thirty360It, start, end, none()), 30.0 / 360.0);\n\n// 30E/360: both 31sts count as day 30\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));\nassert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 60.0 / 360.0);\n\n// 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an\n// ordinary (non-termination) end; the termination status is required\nlet (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));\nlet ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };\nassert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 180.0 / 360.0);\n\n// NL/365: full leap year, Feb 29 excluded → 365/365\nlet (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));\nassert_eq!(yf(DayCount::Nl365, start, end, none()), 1.0);\n\n// Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)\nlet (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));\nassert!((yf(DayCount::ActAct, start, end, none()) - 1.0).abs() < 0.01);\n\n// Actual/Actual (ICMA): one full semi-annual period is 0.5\nlet (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));\nlet ctx = DayCountContext {\n    frequency: Some(Tenor::semi_annual()),\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert!((yf(DayCount::ActActIsma, start, end, ctx) - 0.5).abs() < 1e-6);\n\n// Business/252: Monday to next Monday is 4 business days, because the\n// NYSE was closed on January 9, 2025.\nlet (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));\nlet nyse = calendar_by_id_strict(\"nyse\").expect(\"built-in calendar\");\nlet ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };\nassert!((yf(DayCount::Bus252, start, end, ctx) * 252.0 - 4.0).abs() < 1e-12);\n```",
+      "oneOf": [
+        {
+          "const": "one_one",
+          "description": "1/1 day count convention.\n\nOne unit per contractual accrual period, irrespective of its length.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(a) - \"1/1\"",
+          "type": "string"
+        },
+        {
+          "const": "act_360",
+          "description": "Actual/360 day count convention.\n\nYear fraction = (actual days between dates) / 360\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(e)\n- **ISO 20022**: Day Count Fraction Code \"Actual/360\" (A004)\n- **Also known as**: Act/360, A/360, French",
+          "type": "string"
+        },
+        {
+          "const": "act_365f",
+          "description": "Actual/365 Fixed day count convention.\n\nYear fraction = (actual days between dates) / 365\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(d)\n- **ISO 20022**: Day Count Fraction Code \"Actual/365 Fixed\" (A005)\n- **Also known as**: Act/365F, A/365F, English",
+          "type": "string"
+        },
+        {
+          "const": "act_365l",
+          "description": "Actual/365 Leap day count convention (Actual/365L).\n\nYear fraction = (actual days) / (365 or 366). Requires the enclosing\ncalculation period (`coupon_period`); no frequency is used. The\ndenominator is 366 if that period's end date is in a leap year, else\n365, for every coupon frequency. Not Actual/Actual AFB.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions as amended, 2021 ISDA Definitions\n  section 4.6.1(ix); ISDA's October 2022 GLEIS response (A009)\n- **ISO 15022**: Day Count Fraction Code \"Actual/365L\" (A009)\n- **Also known as**: Act/365L, Actual/365 Leap",
+          "type": "string"
+        },
+        {
+          "const": "30_360",
+          "description": "Fixed US 30U/360 EOM day count convention.\n\n30-day months over a 360-day year; a day-31 or February month-end\nstart becomes 30, and the end's February month-end becomes 30 only\nwhen the start is also February month-end. Not `30/360 PSA`.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::USA`\n- **Also known as**: 30U/360 EOM",
+          "type": "string"
+        },
+        {
+          "const": "30_360_isda",
+          "description": "30/360 ISDA bond basis day count convention.\n\n30-day months over a 360-day year; a day-31 start becomes 30, and a\nday-31 end becomes 30 when the adjusted start is 30. No February rule.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(f) - \"30/360\"\n- **QuantLib**: `Thirty360::BondBasis` (also `Thirty360::ISMA`)\n- **Also known as**: 30/360 bond basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360",
+          "description": "30E/360 (Eurobond Basis) day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30 at both ends, with\nno February adjustment.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(g) - \"30E/360\"\n- **QuantLib**: `Thirty360::European`\n- **Also known as**: 30/360 European, Eurobond Basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360_isda",
+          "description": "30E/360 (ISDA) day count convention.\n\n30-day months over a 360-day year; the last day of any month, including\nFebruary, becomes 30, except a February month-end end date that is the\ntermination date. Requires an explicit `end_is_termination_date`.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(h) - \"30E/360 (ISDA)\"\n- **QuantLib**: `Thirty360::ISDA` (with its termination date)\n- **Also known as**: 30E/360 ISDA, German",
+          "type": "string"
+        },
+        {
+          "const": "30_360_it",
+          "description": "30/360 Italian day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30, and any February\nday after the 27th becomes 30.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::Italian`\n- **Also known as**: 30/360 Italian",
+          "type": "string"
+        },
+        {
+          "const": "nl_365",
+          "description": "NL/365 (Actual/365 No Leap) day count convention.\n\nYear fraction = (actual days excluding any February 29) / 365\n\n# Standards Reference\n\n- **Also known as**: Act/365 No Leap, NL365, Actual/365NL",
+          "type": "string"
+        },
+        {
+          "const": "act_act",
+          "description": "Actual/Actual (ISDA) day count convention.\n\nActual days over the actual days in the containing calendar year,\nsplit and summed across year boundaries.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(b) - \"Actual/Actual (ISDA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ISDA\" (A006)\n- **Also known as**: Act/Act (ISDA), Actual/Actual, Act/Act",
+          "type": "string"
+        },
+        {
+          "const": "act_act_isma",
+          "description": "Actual/Actual (ICMA) day count convention.\n\nActual days over (actual days in the coupon period × coupons per year).\nRequires an ICMA coupon frequency (`1M`, `2M`, `3M`, `4M`, `6M`, `12M`,\n`1Y`) and the enclosing unadjusted nominal `coupon_period`.\n\n# Standards Reference\n\n- **ICMA**: ICMA Rule Book, Rule 251 - \"Actual/Actual (ICMA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ICMA\" (A007)\n- **Also known as**: Act/Act (ICMA), Act/Act (ISMA), ISMA-99",
+          "type": "string"
+        },
+        {
+          "const": "act_act_afb",
+          "description": "Actual/Actual AFB day count convention.\n\nWhole years counted backwards from the end date, plus a residual of\nactual days over 366 if it contains February 29, else 365.\n\n# Standards Reference\n\n- **QuantLib**: `ActualActual::AFB`\n- **AFB**: Association Française des Banques master agreement definitions\n- **Also known as**: Actual/Actual Euro, Act/Act AFB",
+          "type": "string"
+        },
+        {
+          "const": "bus_252",
+          "description": "Business/252 day count convention.\n\nYear fraction = (business days between dates) / 252. Requires a holiday\ncalendar.\n\n# Standards Reference\n\n- **ANBIMA**: standard for BRL-denominated instruments\n- **Also known as**: BUS/252, Business/252",
+          "type": "string"
         }
       ]
     },
@@ -823,10 +2021,10 @@
           "minItems": 2,
           "prefixItems": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             }
           ],
           "type": [
@@ -845,7 +2043,7 @@
         "frequency": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             },
             {
               "type": "null"
@@ -854,6 +2052,86 @@
           "description": "Optional coupon frequency, required for ACT/ACT ISMA."
         }
       },
+      "type": "object"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "DistributionSummary": {
+      "additionalProperties": false,
+      "description": "Five-number summary of one population of discounted monetary values.\n\nQuantiles use linear interpolation at zero-based rank `(count - 1) * p`\n(R7). The range of a captured subset need not contain the full price.",
+      "properties": {
+        "count": {
+          "description": "Number of observations contributing to the quantiles.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Reporting currency for all five statistics."
+        },
+        "max": {
+          "description": "Largest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "median": {
+          "description": "Median discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "description": "Smallest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_25": {
+          "description": "Lower quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_75": {
+          "description": "Upper quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "population": {
+          "description": "Which observations were summarized, such as retained paths or independent estimator groups.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "population",
+        "currency",
+        "count",
+        "min",
+        "percentile_25",
+        "median",
+        "percentile_75",
+        "max"
+      ],
+      "type": "object"
+    },
+    "FactorDescriptor": {
+      "additionalProperties": false,
+      "description": "Coordinate in the exact order reported by the process.",
+      "properties": {
+        "name": {
+          "description": "Stable name used as the coordinate's column label.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Measurement basis supplied by the engine, or model-native units.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "unit"
+      ],
       "type": "object"
     },
     "FloatingCouponSpec": {
@@ -865,11 +2143,11 @@
           "type": "boolean"
         },
         "business_day_convention": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
+          "$ref": "#/$defs/BusinessDayConvention",
           "description": "Business-day convention applied when rolling **payment dates** onto\nvalid business days.\n\nAccrual boundaries are left unadjusted (bond/ICMA convention) unless\n[`Self::adjust_accrual_dates`] is `true`, in which case the same\nconvention also rolls both accrual-period boundaries (swap/ISDA 2006\n§4.10 convention). Required: there is no default convention."
         },
         "calendar_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Holiday calendar identifier used together with `business_day_convention`.\n\nUse `\"weekends_only\"` when only Saturday/Sunday adjustment is needed."
         },
         "coupon_type": {
@@ -878,7 +2156,7 @@
           "description": "Coupon type (Cash/PIK/Split)."
         },
         "day_count": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "$ref": "#/$defs/DayCount",
           "description": "Day-count convention used to convert each generated accrual period into a\nyear fraction."
         },
         "end_of_month": {
@@ -887,7 +2165,7 @@
           "type": "boolean"
         },
         "frequency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
+          "$ref": "#/$defs/Tenor",
           "description": "Accrual and payment frequency used to generate the schedule boundaries."
         },
         "payment_lag_days": {
@@ -1019,7 +2297,7 @@
         "all_in_cap_bp": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json"
+              "$ref": "#/$defs/DecimalWire"
             },
             {
               "type": "null"
@@ -1031,7 +2309,7 @@
         "all_in_floor_bp": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json"
+              "$ref": "#/$defs/DecimalWire"
             },
             {
               "type": "null"
@@ -1054,7 +2332,7 @@
         "fixing_calendar_id": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             {
               "type": "null"
@@ -1064,11 +2342,11 @@
           "description": "Optional calendar for rate fixing (reset lag).\n\nIf not provided, defaults to the coupon schedule calendar."
         },
         "forward_curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Forward curve identifier (e.g., \"USD-SOFR-3M\", \"EUR-EURIBOR-6M\")."
         },
         "gearing": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+          "$ref": "#/$defs/DecimalWire",
           "default": "1",
           "description": "Gearing/leverage multiplier (default: 1.0), applied before the all-in\nfloor and cap; [`Self::gearing_includes_spread`] sets whether it also\nscales the spread.\n\nExample: gearing = 2.0 with the default `gearing_includes_spread`\ndoubles `index + spread`.\n\n**Restriction:** gearing must be strictly positive (`gearing > 0`);\nprojection rejects zero or negative gearing, so inverse floaters\n(negative gearing) are not currently expressible with this field."
         },
@@ -1080,7 +2358,7 @@
         "index_cap_bp": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json"
+              "$ref": "#/$defs/DecimalWire"
             },
             {
               "type": "null"
@@ -1092,7 +2370,7 @@
         "index_day_count": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json"
+              "$ref": "#/$defs/DayCount"
             },
             {
               "type": "null"
@@ -1103,7 +2381,7 @@
         "index_floor_bp": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json"
+              "$ref": "#/$defs/DecimalWire"
             },
             {
               "type": "null"
@@ -1113,13 +2391,13 @@
           "description": "Floor on index rate in basis points (applied to index component).\n\nExample: index_floor_bp = Some(0.0) ensures index rate >= 0%."
         },
         "index_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Contractual rate index used for historical observations in FIXING series."
         },
         "index_tenor": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             },
             {
               "type": "null"
@@ -1130,7 +2408,7 @@
         "overnight_basis": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json"
+              "$ref": "#/$defs/DayCount"
             },
             {
               "type": "null"
@@ -1143,7 +2421,7 @@
           "description": "Index floor/cap application policy for overnight-compounded coupons.\n\nWith changing principal, the builder retains daily compounded-rate\nincrements. Any bound applied to the final period index or all-in\nrate contributes a uniform annual-rate adjustment over the coupon's\ncontractual accrual time; interim cumulative prefixes are not bounded."
         },
         "reset_frequency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
+          "$ref": "#/$defs/Tenor",
           "description": "Contractual reset frequency. A simple coupon uses one observation per\nreset component. A payment containing multiple resets requires its\ninstrument owner to supply the component dates. Overnight coupons\nobserve every fixing business day."
         },
         "reset_lag_days": {
@@ -1153,7 +2431,7 @@
           "type": "integer"
         },
         "spread_bp": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+          "$ref": "#/$defs/DecimalWire",
           "description": "Spread/margin over index in basis points. Uses Decimal for exact representation."
         }
       },
@@ -1164,6 +2442,10 @@
         "reset_frequency"
       ],
       "type": "object"
+    },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
     },
     "LevelPaymentResetPolicy": {
       "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
@@ -1185,148 +2467,22 @@
         }
       ]
     },
-    "MoneyEstimate": {
+    "Money": {
       "additionalProperties": false,
-      "description": "Discounted Monte Carlo estimate tagged with a currency.\n\nThe engine computes these values from discounted path outcomes. `mean` and\n`ci_95` are stored as [`Money`], while the auxiliary statistics remain raw\n`f64` values in the same currency unit as `mean.amount()`.",
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
       "properties": {
-        "ci_95": {
-          "description": "95% confidence interval, absent for deterministic or Sobol pricing.",
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
-            },
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
-            }
-          ],
-          "type": [
-            "array",
-            "null"
-          ]
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
         },
-        "max": {
-          "description": "Optional maximum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "mean": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Discounted mean present value."
-        },
-        "median": {
-          "description": "Optional median of captured discounted path values.\n\nThis is populated only when captured-path diagnostics are available.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min": {
-          "description": "Optional minimum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "num_paths": {
-          "description": "Independent estimator groups, or the number of equally sized Sobol blocks.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "num_simulated_paths": {
-          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates. Sobol counts all points. Policy training is separate.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "percentile_25": {
-          "description": "Optional 25th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "percentile_75": {
-          "description": "Optional 75th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "sampling": {
-          "$ref": "#/$defs/Sampling",
-          "description": "Sampling design governing counts and uncertainty availability."
-        },
-        "std_dev": {
-          "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "stderr": {
-          "description": "Standard error of the discounted mean in price units, when inferable.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
         }
       },
       "required": [
-        "sampling",
-        "mean",
-        "stderr",
-        "ci_95",
-        "num_paths",
-        "num_simulated_paths"
-      ],
-      "type": "object"
-    },
-    "MonteCarloResult": {
-      "additionalProperties": false,
-      "description": "Monte Carlo pricing result with optional captured paths.\n\nThe estimate always reflects all simulated discounted path values used by the\npricing run. When `paths` is present, it contains the captured subset only.",
-      "properties": {
-        "estimate": {
-          "$ref": "#/$defs/MoneyEstimate",
-          "description": "Discounted pricing estimate for the full simulation."
-        },
-        "paths": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PathDataset"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional captured-path subset for diagnostics and visualization."
-        },
-        "run": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RunMetadata"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Reproducibility metadata for the run (execution policy and seed)."
-        }
-      },
-      "required": [
-        "estimate"
+        "amount",
+        "currency"
       ],
       "type": "object"
     },
@@ -1339,7 +2495,7 @@
           "description": "Amortisation rule applied after each period."
         },
         "initial": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+          "$ref": "#/$defs/Money",
           "description": "Initial principal amount outstanding at leg inception."
         }
       },
@@ -1358,11 +2514,11 @@
           "description": "Original accrual period with its complete contractual day-count context."
         },
         "currency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "Currency of the funded balance to which the overnight rate applies."
         },
         "payment_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Cash settlement date for this parent; PIK capitalizes on its accrual end."
         },
         "spec": {
@@ -1393,189 +2549,123 @@
         }
       ]
     },
-    "PathDataset": {
-      "description": "Captured-path collection plus the metadata needed to interpret it.\n\nThe dataset may contain every path or only a deterministic sample of the\nfull simulation, depending on the value of `sampling_method`.",
+    "PathMode": {
+      "description": "Physical trajectory membership policy.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Every trajectory, in simulation order.",
+          "type": "string"
+        },
+        {
+          "const": "sample",
+          "description": "Exactly the requested number of physical trajectories.",
+          "type": "string"
+        }
+      ]
+    },
+    "PathRequest": {
+      "additionalProperties": false,
+      "description": "Selection and retained contents of priced paths. Outcomes are always kept.\nDisable states, events and cashflows for a scalar-only export.",
       "properties": {
-        "num_paths_total": {
-          "description": "Total number of paths simulated by the engine.",
-          "format": "uint",
+        "cashflows": {
+          "default": true,
+          "description": "Retain typed cash emissions, schedules and dated discount factors.",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Exact sample size in physical paths. Omit for all paths.",
+          "format": "uint32",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
-        "paths": {
-          "description": "Captured paths in deterministic order.",
-          "items": {
-            "$ref": "#/$defs/SimulatedPath"
-          },
-          "type": "array"
+        "events": {
+          "default": true,
+          "description": "Retain observed decisions, triggers and other economic events.",
+          "type": "boolean"
         },
-        "process_params": {
-          "$ref": "#/$defs/ProcessParams",
-          "description": "Metadata needed to interpret captured state vectors."
+        "mode": {
+          "$ref": "#/$defs/PathMode",
+          "description": "All trajectories or a fixed seeded subset."
         },
-        "sampling_method": {
-          "$ref": "#/$defs/PathSamplingMethod",
-          "description": "Sampling method used to retain `paths`."
+        "payoffs": {
+          "default": false,
+          "description": "Include available read-only payoff snapshots at observed knots.",
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeedWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent, unsigned 64-bit selection seed encoded as a decimal string."
+        },
+        "states": {
+          "default": true,
+          "description": "Retain the model's named state coordinates at the actual knots.",
+          "type": "boolean"
         }
       },
       "required": [
-        "paths",
-        "num_paths_total",
-        "sampling_method",
-        "process_params"
+        "mode"
       ],
       "type": "object"
     },
-    "PathPoint": {
-      "description": "A single captured point along a Monte Carlo path.\n\nCaptures the process state at a specific time step and, optionally, a\npayoff snapshot.\n\n# State Vector Layout\n\nThe `state` vector contains the raw state variables in process-defined order.\nInterpret every layout using\n[`PathDataset::process_params.factor_names`](PathDataset::process_params) or\n[`PathDataset::state_var_keys`].",
+    "PricingEvent": {
+      "additionalProperties": false,
+      "description": "Economic observation including the alternatives available at that decision.",
       "properties": {
-        "payoff_value": {
-          "description": "Optional payoff snapshot at this point.\n\nThis is populated only when path capture requested payoff snapshots. It\nuses the payoff's native amount units and is not additionally discounted\ninside `PathPoint`.",
+        "continuation": {
+          "description": "Estimated continuation at the decision, where evaluated.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
-        "state": {
-          "description": "State variables at this point (spot, variance, rate, etc.)\nPositions follow `PathDataset::process_params.factor_names`.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
+        "exercise": {
+          "description": "Intrinsic or immediate exercise value, where evaluated.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "Action or observation in the owning engine's vocabulary.",
+          "type": "string"
         },
         "step": {
-          "description": "Time step index (0 = initial, N = final)",
-          "format": "uint",
+          "description": "Index of the receiving knot, zero at origin.",
+          "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "time": {
-          "description": "Time in years from valuation date",
+          "description": "Actual observation time in model years, including off-grid events.",
           "format": "double",
           "type": "number"
+        },
+        "value": {
+          "description": "Observed value in the action's units, if present.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "step",
         "time",
-        "state"
-      ],
-      "type": "object"
-    },
-    "PathResult": {
-      "description": "Result for a single path valuation.\n\nContains the present value, optional 3-factor path data, and the detailed cashflow schedule.",
-      "properties": {
-        "cashflows": {
-          "$ref": "#/$defs/CashFlowSchedule",
-          "description": "Cashflow schedule for this path"
-        },
-        "draw_option_cost": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Value to the lender of the path's draws having been made at the\ncontractual margin instead of the path's fair spread. The fair spread\nis anchored to the margin at the valuation date, so each draw is a\nforward loan to maturity worth `−ΔD · (s − s₀) · risky annuity`,\nsummed over the path's draws. Negative when the spread has widened\nsince the valuation date (the option the borrower holds has been\nexercised against the lender); zero for deterministic schedules and\nfor any constant spread process. Loan-equivalent draws at default\nbelong to the default leg and are excluded."
-        },
-        "path_data": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ThreeFactorPathData"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "3-factor path data (if from MC)"
-        },
-        "pv": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Present value for this path"
-        }
-      },
-      "required": [
-        "pv",
-        "cashflows",
-        "draw_option_cost"
-      ],
-      "type": "object"
-    },
-    "PathSamplingMethod": {
-      "description": "Records how a captured dataset was selected from the full simulation.",
-      "oneOf": [
-        {
-          "const": "all",
-          "description": "Every path in the run was captured.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Exactly the first count physical IDs ranked by seeded integer score.",
-          "properties": {
-            "random_sample": {
-              "additionalProperties": false,
-              "properties": {
-                "count": {
-                  "description": "Number of retained paths.",
-                  "format": "uint",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "seed": {
-                  "$ref": "#/$defs/SeedWire",
-                  "description": "Seed used by the deterministic sampling rule."
-                }
-              },
-              "required": [
-                "count",
-                "seed"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "random_sample"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "ProcessParams": {
-      "description": "Metadata describing the process behind a captured dataset.\n\nThis structure is typically populated by\n[`crate::monte_carlo::traits::ProcessMetadata`] implementations and stored in a\n[`PathDataset`]. It describes how to interpret captured state vectors rather\nthan how to price the instrument.",
-      "properties": {
-        "correlation": {
-          "description": "Optional row-major `n x n` correlation matrix.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "factor_names": {
-          "description": "Names describing the order of captured state-vector entries.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "parameters": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "description": "Process parameters keyed by implementation-defined names such as `r`,\n`q`, `sigma`, `kappa`, or `theta`.",
-          "type": "object"
-        },
-        "process_type": {
-          "description": "Process type identifier, such as `\"GBM\"` or `\"Heston\"`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "process_type",
-        "parameters",
-        "factor_names"
+        "kind"
       ],
       "type": "object"
     },
@@ -1584,7 +2674,7 @@
       "description": "One raw index observation needed by a projected floating coupon.",
       "properties": {
         "date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Contractual index observation date, after fixing-calendar adjustments."
         },
         "series_id": {
@@ -1666,179 +2756,10 @@
       ],
       "type": "object"
     },
-    "Sampling": {
-      "description": "Statistical unit of a monetary Monte Carlo estimate.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "Independent pseudorandom trajectories.",
-          "properties": {
-            "type": {
-              "const": "independent",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Each independent observation averages an antithetic pair.",
-          "properties": {
-            "type": {
-              "const": "antithetic",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Known value with no pricing observations or sampling uncertainty.",
-          "properties": {
-            "type": {
-              "const": "deterministic",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Deterministically permuted Sobol blocks, without inferential error bars.",
-          "properties": {
-            "profile": {
-              "$ref": "#/$defs/SobolProfile",
-              "description": "Complete replay profile with root seed and block shape."
-            },
-            "replicate_std_dev": {
-              "description": "Sample standard deviation across equal block means in price units.",
-              "format": "double",
-              "minimum": 0.0,
-              "type": "number"
-            },
-            "times": {
-              "description": "Actual grid knots in years from time zero to maturity.",
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "maxItems": 41,
-              "minItems": 2,
-              "type": "array"
-            },
-            "type": {
-              "const": "sobol",
-              "type": "string"
-            },
-            "use_parallel": {
-              "const": false,
-              "description": "Whether evaluation used worker threads. Always false for Sobol.",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "type",
-            "profile",
-            "times",
-            "use_parallel",
-            "replicate_std_dev"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "SeedWire": {
       "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
       "pattern": "^(?:0|[1-9][0-9]{0,19})$",
       "type": "string"
-    },
-    "SimulatedPath": {
-      "description": "A complete captured Monte Carlo path.\n\nContains all captured points for a single simulated path, plus the final\ndiscounted value used in summary statistics.",
-      "properties": {
-        "final_value": {
-          "description": "Final discounted payoff value for this path.\n\nThis is the path-level amount after the engine applies the run's\n`discount_factor`.",
-          "format": "double",
-          "type": "number"
-        },
-        "path_id": {
-          "description": "Path identifier (0-indexed)",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "points": {
-          "description": "Time points along the path",
-          "items": {
-            "$ref": "#/$defs/PathPoint"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "path_id",
-        "points",
-        "final_value"
-      ],
-      "type": "object"
-    },
-    "SobolConstruction": {
-      "description": "Assignment of a Sobol point to exact GBM increments.",
-      "oneOf": [
-        {
-          "const": "chronological",
-          "description": "Use one normal coordinate per positive interval in calendar order.",
-          "type": "string"
-        },
-        {
-          "const": "brownian_bridge",
-          "description": "Use the terminal increment first, then split at depth-first index midpoints.",
-          "type": "string"
-        }
-      ]
-    },
-    "SobolProfile": {
-      "additionalProperties": false,
-      "description": "Serial, unpaired Sobol integration with complete equal-size blocks.",
-      "properties": {
-        "construction": {
-          "$ref": "#/$defs/SobolConstruction",
-          "description": "Chronological increments or a terminal-first Brownian bridge."
-        },
-        "points_per_replicate": {
-          "description": "Number of points starting at zero in each block. Must be a power of two.",
-          "format": "uint",
-          "maximum": 4194304,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "replicates": {
-          "description": "Number of separately permuted blocks, between 2 and 16 inclusive.",
-          "format": "uint",
-          "maximum": 16,
-          "minimum": 2,
-          "type": "integer"
-        },
-        "seed": {
-          "$ref": "#/$defs/SeedWire",
-          "description": "Root seed, a decimal u64 string on the wire, including zero."
-        }
-      },
-      "required": [
-        "seed",
-        "replicates",
-        "points_per_replicate",
-        "construction"
-      ],
-      "type": "object"
     },
     "StubKind": {
       "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
@@ -1870,176 +2791,184 @@
         }
       ]
     },
-    "ThreeFactorPathData": {
-      "description": "Path data from 3-factor Monte Carlo simulation.\n\nContains the full trajectory of utilization, interest rates, and credit spreads\nat each observation date (contractual accrual boundaries plus term-index\nreset dates), enabling cashflow generation and survival probability\ncomputation.",
+    "Tenor": {
+      "additionalProperties": false,
+      "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
       "properties": {
-        "bank_discounts": {
-          "description": "Dated pathwise discount factors from valuation, ordered by cash or recovery date.\nPresent for fitted short-rate paths. Fixed and deterministic-forward paths use the market curve.",
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
+        "count": {
+          "description": "Number of `unit` periods in the tenor. Must be at least 1; `0` is\nrejected because a zero-length period makes schedule generation loop.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
-        "credit_spread_path": {
-          "description": "Credit spread trajectory (for survival probability)",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "payment_dates": {
-          "description": "Observation dates aligned with the trajectories: the contractual\naccrual boundaries plus every term-index reset date inside the facility\nlife, sorted ascending. The name predates the separation of accrual,\nreset and adjusted payment dates.",
-          "items": {
-            "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-          },
-          "type": "array"
-        },
-        "short_rate_path": {
-          "description": "Rate trajectory for floating coupons. Deterministic-forward paths\nstore raw curve-basis index rates; their baseline is annualized on each\ncontractual coupon before spread, gearing and bounds are applied.\nStochastic-rate paths store the ACT/365F model short rate, while explicit\nzero-volatility constant-rate paths store contractual rates.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "time_points": {
-          "description": "Time points corresponding to each value: years from the commitment date\non the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`).",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "utilization_path": {
-          "description": "Utilization trajectory at each payment date [0, 1]",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
+        "unit": {
+          "$ref": "#/$defs/TenorUnit",
+          "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years."
         }
       },
       "required": [
-        "utilization_path",
-        "short_rate_path",
-        "credit_spread_path",
-        "time_points",
-        "payment_dates"
+        "count",
+        "unit"
       ],
       "type": "object"
+    },
+    "TenorUnit": {
+      "description": "Unit of a tenor period.",
+      "oneOf": [
+        {
+          "const": "days",
+          "description": "Days (D)",
+          "type": "string"
+        },
+        {
+          "const": "weeks",
+          "description": "Weeks (W)",
+          "type": "string"
+        },
+        {
+          "const": "months",
+          "description": "Months (M)",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (Y)",
+          "type": "string"
+        }
+      ]
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/results/1/enhanced_monte_carlo_result.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Revolving-credit Monte Carlo value with per-path details.",
-  "examples": [
-    {
-      "draw_option_cost": {
-        "ci_95": [
-          {
-            "amount": "30226",
-            "currency": "USD"
-          },
-          {
-            "amount": "32774",
-            "currency": "USD"
-          }
-        ],
-        "max": null,
-        "mean": {
-          "amount": "31500",
-          "currency": "USD"
-        },
-        "median": null,
-        "min": null,
-        "num_paths": 10000,
-        "num_simulated_paths": 10000,
-        "percentile_25": null,
-        "percentile_75": null,
-        "sampling": {
-          "type": "independent"
-        },
-        "std_dev": 65000.0,
-        "stderr": 650.0
-      },
-      "mc_result": {
-        "estimate": {
-          "ci_95": [
-            {
-              "amount": "9866768",
-              "currency": "USD"
-            },
-            {
-              "amount": "9883232",
-              "currency": "USD"
-            }
-          ],
-          "max": null,
-          "mean": {
-            "amount": "9875000",
-            "currency": "USD"
-          },
-          "median": null,
-          "min": null,
-          "num_paths": 10000,
-          "num_simulated_paths": 10000,
-          "percentile_25": null,
-          "percentile_75": null,
-          "sampling": {
-            "type": "independent"
-          },
-          "std_dev": 420000.0,
-          "stderr": 4200.0
-        },
-        "paths": null,
-        "run": {
-          "antithetic": false,
-          "chunk_size": 1000,
-          "num_steps": 20,
-          "seed": "42",
-          "use_parallel": true
-        }
-      },
-      "path_results": []
-    }
-  ],
+  "additionalProperties": false,
+  "description": "Actual priced trajectories and associated economic data.",
   "properties": {
-    "draw_option_cost": {
-      "$ref": "#/$defs/MoneyEstimate",
-      "description": "Monte Carlo estimate of [`PathResult::draw_option_cost`] across paths,\nwith the same antithetic-aware standard error as the present value."
+    "as_of": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DateWire"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Valuation anchor for the simulation clock, when supplied by the instrument."
     },
-    "mc_result": {
-      "$ref": "#/$defs/MonteCarloResult",
-      "description": "Standard MC statistics (mean, std error, CI)"
+    "basis": {
+      "description": "Quote convention for the recorded outcomes when they require position scaling.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
-    "path_results": {
-      "description": "Individual path results for distribution analysis",
+    "chunk_start": {
+      "description": "First physical path ID of a streamed block, absent for in-memory results.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "correlation": {
+      "description": "Row-major correlation matrix in the engine's innovation order.",
       "items": {
-        "$ref": "#/$defs/PathResult"
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "currency": {
+      "$ref": "#/$defs/Currency",
+      "description": "Reporting currency of all discounted path values."
+    },
+    "distribution": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DistributionSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Discounted PV distribution of these retained records."
+    },
+    "factors": {
+      "description": "State layout at each knot.",
+      "items": {
+        "$ref": "#/$defs/FactorDescriptor"
+      },
+      "type": "array"
+    },
+    "model": {
+      "description": "Name of the engine responsible for the observed states.",
+      "type": "string"
+    },
+    "num_paths_total": {
+      "description": "Entire physical population before selection.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "parameters": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "description": "Effective named process parameters.",
+      "type": "object"
+    },
+    "paths": {
+      "description": "Physical trajectories in original ascending ID order.",
+      "items": {
+        "$ref": "#/$defs/CapturedPath"
+      },
+      "type": "array"
+    },
+    "points_per_replicate": {
+      "description": "Size of each randomized Sobol replicate.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "request": {
+      "$ref": "#/$defs/PathRequest",
+      "description": "Selection policy independent of the pricing random stream."
+    },
+    "run": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunMetadata"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Execution metadata when known to the pricing owner."
+    },
+    "simulation_factors": {
+      "description": "Coordinates on the additional simulation grid, absent for a single-grid price.",
+      "items": {
+        "$ref": "#/$defs/FactorDescriptor"
       },
       "type": "array"
     }
   },
   "required": [
-    "mc_result",
-    "path_results",
-    "draw_option_cost"
+    "paths",
+    "num_paths_total",
+    "currency",
+    "model",
+    "factors",
+    "request",
+    "parameters"
   ],
-  "title": "EnhancedMonteCarloResult",
+  "title": "PathDataset",
   "type": "object"
 }

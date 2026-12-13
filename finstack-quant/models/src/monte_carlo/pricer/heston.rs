@@ -31,7 +31,7 @@ use crate::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use crate::monte_carlo::payoff::vanilla::European;
 use crate::monte_carlo::process::heston::{HestonProcess, HestonProcessParams};
 use crate::monte_carlo::registry;
-use crate::monte_carlo::results::MoneyEstimate;
+use crate::monte_carlo::results::MonteCarloResult;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::simulate::TimeGridSpec;
 use crate::types::OptionContractParams;
@@ -59,6 +59,9 @@ pub struct HestonMcSettings {
     pub time_grid: TimeGridSpec,
     /// Currency stamped on the result.
     pub currency: Option<Currency>,
+    /// Optional diagnostic selection for physical spot and variance trajectories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<crate::capture::PathRequest>,
 }
 
 /// Price a European option under Heston stochastic volatility by Monte Carlo.
@@ -78,7 +81,7 @@ pub struct HestonMcSettings {
 ///
 /// # Returns
 ///
-/// A discounted Monte Carlo [`MoneyEstimate`] with its standard error.
+/// A [`MonteCarloResult`] with a discounted estimate, run metadata and requested path diagnostics.
 ///
 /// # Errors
 ///
@@ -105,16 +108,17 @@ pub struct HestonMcSettings {
 ///     seed: Some(42),
 ///     time_grid: TimeGridSpec::Uniform { expiry: 1.0, num_steps: 16 },
 ///     currency: None,
+///     capture: None,
 /// };
-/// let estimate = price_heston(&contract, &heston, &settings)?;
-/// assert!(estimate.mean.amount() > 0.0);
+/// let result = price_heston(&contract, &heston, &settings)?;
+/// assert!(result.estimate.mean.amount() > 0.0);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn price_heston(
     contract: &OptionContractParams,
     heston: &HestonParams,
     settings: &HestonMcSettings,
-) -> Result<MoneyEstimate> {
+) -> Result<MonteCarloResult> {
     contract.validate()?;
     heston.validate()?;
     let expiry = contract.time_to_expiry;
@@ -139,13 +143,16 @@ pub fn price_heston(
         0,
     )?;
     let num_steps = time_grid.num_steps();
-    let engine = McEngine::new(McEngineConfig::new(num_paths, time_grid).parallel(use_parallel));
     let rng = PhiloxRng::new(seed);
     let process = HestonProcess::new(HestonProcessParams {
         r: contract.rate,
         q: contract.dividend_yield,
         model: *heston,
     });
+    let mut config = McEngineConfig::new(num_paths, time_grid).parallel(use_parallel);
+    config.seed = Some(seed);
+    config.capture = settings.capture;
+    let engine = McEngine::new(config.with_process(&process));
     let disc = QeHeston::new();
     let initial_state = [contract.spot, heston.v0];
     let discount_factor = flat_discount_factor(contract.rate, expiry)?;
@@ -181,6 +188,41 @@ mod tests {
                 num_steps: 16,
             },
             currency: None,
+            capture: None,
+        }
+    }
+
+    #[test]
+    fn captured_heston_retains_both_coordinates_and_correlation() {
+        let process = params();
+        let contract = OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: process.r,
+            dividend_yield: process.q,
+            time_to_expiry: 1.0,
+            option_type: OptionType::Call,
+        };
+        let mut config = settings(17);
+        config.num_paths = Some(13);
+        let plain = price_heston(&contract, &process.model, &config).unwrap();
+        config.capture = Some(crate::capture::PathRequest::sample(5, 42).with_payoffs());
+        let observed = price_heston(&contract, &process.model, &config).unwrap();
+        assert_eq!(plain.estimate, observed.estimate);
+        assert_eq!(plain.run, observed.run);
+        let data = observed.capture.unwrap().paths.unwrap();
+        assert_eq!(data.paths.len(), 5);
+        assert_eq!(data.factors[0].name, "spot");
+        assert_eq!(data.factors[1].name, "variance");
+        assert_eq!(
+            data.correlation.unwrap(),
+            [1., process.model.rho, process.model.rho, 1.]
+        );
+        for path in data.paths {
+            assert_eq!(path.states[..2], [100., process.model.v0]);
+            assert_eq!(path.states.len(), 2 * 17);
+            assert_eq!(path.times.len(), 17);
+            assert_eq!(path.payoffs[16], path.settlement);
         }
     }
 
@@ -205,7 +247,7 @@ mod tests {
         assert!(price_heston(&contract, &params().model, &config).is_ok());
     }
 
-    fn atm_call(seed: u64) -> MoneyEstimate {
+    fn atm_call(seed: u64) -> MonteCarloResult {
         {
             let dynamics = &params();
             price_heston(
@@ -242,6 +284,7 @@ mod tests {
             },
             seed: Some(59),
             currency: None,
+            capture: None,
         };
         for sigma in [0.0, 1e-100, 1e-5] {
             let model = HestonParams::new(0.09, 2.0, 0.01, sigma, -0.7).expect("model");
@@ -249,12 +292,12 @@ mod tests {
             let call = price_heston(&contract, &model, &config).expect("call");
             contract.option_type = OptionType::Put;
             let put = price_heston(&contract, &model, &config).expect("put");
-            let parity = call.mean.amount() - put.mean.amount();
+            let parity = call.estimate.mean.amount() - put.estimate.mean.amount();
             assert!(
                 parity.abs()
                     < 5.0
-                        * (call.stderr.expect("standard error")
-                            + put.stderr.expect("standard error")),
+                        * (call.estimate.stderr.expect("standard error")
+                            + put.estimate.stderr.expect("standard error")),
                 "vol-of-vol={sigma} parity={parity}"
             );
             if sigma == 0.0 {
@@ -266,7 +309,8 @@ mod tests {
                             .unwrap()
                         - 1.0);
                 assert!(
-                    (call.mean.amount() - exact).abs() < 5.0 * call.stderr.expect("standard error")
+                    (call.estimate.mean.amount() - exact).abs()
+                        < 5.0 * call.estimate.stderr.expect("standard error")
                 );
             }
         }
@@ -276,15 +320,15 @@ mod tests {
     fn heston_call_is_deterministic_and_positive() {
         let first = atm_call(42);
         let second = atm_call(42);
-        assert_eq!(first.mean, second.mean);
+        assert_eq!(first.estimate.mean, second.estimate.mean);
         assert_eq!(
-            first.stderr.expect("standard error"),
-            second.stderr.expect("standard error")
+            first.estimate.stderr.expect("standard error"),
+            second.estimate.stderr.expect("standard error")
         );
-        assert!(first.mean.amount() > 0.0);
+        assert!(first.estimate.mean.amount() > 0.0);
         assert!(
-            first.stderr.expect("standard error").is_finite()
-                && first.stderr.expect("standard error") > 0.0
+            first.estimate.stderr.expect("standard error").is_finite()
+                && first.estimate.stderr.expect("standard error") > 0.0
         );
     }
 
@@ -294,8 +338,8 @@ mod tests {
             .expect("embedded defaults")
             .convenience;
         let expected = defaults.default_currency.parse().expect("valid currency");
-        let estimate = atm_call(7);
-        assert_eq!(estimate.mean.currency(), expected);
+        let result = atm_call(7);
+        assert_eq!(result.estimate.mean.currency(), expected);
     }
 
     #[test]
@@ -317,7 +361,7 @@ mod tests {
             )
         }
         .expect("Heston put pricing should succeed");
-        assert!(put.mean.amount() > 0.0);
-        assert_ne!(call.mean.amount(), put.mean.amount());
+        assert!(put.estimate.mean.amount() > 0.0);
+        assert_ne!(call.estimate.mean.amount(), put.estimate.mean.amount());
     }
 }

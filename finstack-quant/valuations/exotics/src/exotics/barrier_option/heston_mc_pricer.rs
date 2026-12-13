@@ -91,6 +91,7 @@ impl BarrierOptionHestonMcPricer {
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
+                settlement_date: inst.expiry,
                 model_config: &inst.instrument_pricing_overrides.model_config,
                 default_num_paths: self.num_paths,
                 spot,
@@ -102,12 +103,15 @@ impl BarrierOptionHestonMcPricer {
                 drift_schedule: Some(drift_schedule),
             },
             |grid| {
-                Ok(
-                    super::pricer::barrier_payoff(inst, BarrierBridge::Heston, grid, monitoring, r)
-                        .with_observed_barrier_breached(
-                            inst.observed_barrier_breached.unwrap_or(false),
-                        ),
+                Ok(super::pricer::barrier_payoff(
+                    inst,
+                    as_of,
+                    BarrierBridge::Heston,
+                    grid,
+                    monitoring,
+                    r,
                 )
+                .with_observed_barrier_breached(inst.observed_barrier_breached.unwrap_or(false)))
             },
         )
     }

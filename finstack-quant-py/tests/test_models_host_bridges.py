@@ -107,7 +107,7 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
             "option_type": "call",
         },
         grid,
-    )
+    ).estimate
     assert call.num_paths == 500
     assert (
         str(
@@ -123,7 +123,7 @@ def test_monte_carlo_pricers_resolve_defaults_in_rust() -> None:
                 },
                 grid,
                 currency="EUR",
-            ).mean.currency
+            ).estimate.mean.currency
         )
         == "EUR"
     )

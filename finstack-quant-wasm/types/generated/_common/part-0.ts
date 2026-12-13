@@ -4763,6 +4763,10 @@ export type CapFloorHullWhiteVolatility =
       piecewise: PiecewiseConstantCurve;
     };
 /**
+ * Physical trajectory membership policy.
+ */
+export type PathMode = "all" | "sample";
+/**
  * Which value source produced a statement cell (one node in one period).
  *
  * The evaluator resolves every unmasked cell by the precedence
@@ -6289,23 +6293,6 @@ export type Sampling =
  * Assignment of a Sobol point to exact GBM increments.
  */
 export type SobolConstruction = "chronological" | "brownian_bridge";
-/**
- * Records how a captured dataset was selected from the full simulation.
- */
-export type PathSamplingMethod =
-  | "all"
-  | {
-      random_sample: {
-        /**
-         * Number of retained paths.
-         */
-        count: number;
-        /**
-         * Seed used by the deterministic sampling rule.
-         */
-        seed: SeedWire;
-      };
-    };
 /**
  * Unit of a [`SensitivityStep`] market move; the sensitivity is a currency
  * amount per one such unit.

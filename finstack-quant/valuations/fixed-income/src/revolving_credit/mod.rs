@@ -94,6 +94,5 @@ pub use types::specs::{
 
 pub use pricing::{
     path_generator::build_credit_spread_params,
-    results::{EnhancedMonteCarloResult, PathResult},
     unified::{DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR, RevolvingCreditPricer},
 };

@@ -810,6 +810,75 @@
         }
       ]
     },
+    "PathMode": {
+      "description": "Physical trajectory membership policy.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Every trajectory, in simulation order.",
+          "type": "string"
+        },
+        {
+          "const": "sample",
+          "description": "Exactly the requested number of physical trajectories.",
+          "type": "string"
+        }
+      ]
+    },
+    "PathRequest": {
+      "additionalProperties": false,
+      "description": "Selection and retained contents of priced paths. Outcomes are always kept.\nDisable states, events and cashflows for a scalar-only export.",
+      "properties": {
+        "cashflows": {
+          "default": true,
+          "description": "Retain typed cash emissions, schedules and dated discount factors.",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Exact sample size in physical paths. Omit for all paths.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "events": {
+          "default": true,
+          "description": "Retain observed decisions, triggers and other economic events.",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/PathMode",
+          "description": "All trajectories or a fixed seeded subset."
+        },
+        "payoffs": {
+          "default": false,
+          "description": "Include available read-only payoff snapshots at observed knots.",
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeedWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent, unsigned 64-bit selection seed encoded as a decimal string."
+        },
+        "states": {
+          "default": true,
+          "description": "Retain the model's named state coordinates at the actual knots.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
     "SeedWire": {
       "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
       "pattern": "^(?:0|[1-9][0-9]{0,19})$",
@@ -876,6 +945,17 @@
   "additionalProperties": false,
   "description": "Monte Carlo run settings of the Heston European pricer.",
   "properties": {
+    "capture": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PathRequest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional diagnostic selection for physical spot and variance trajectories."
+    },
     "currency": {
       "anyOf": [
         {

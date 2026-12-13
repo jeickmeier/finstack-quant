@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant._wire.models import PathRequest
+
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule as _CashFlowSchedule
 import datetime
@@ -1068,6 +1070,7 @@ class Bond(_FactoryOnly):
         config: MertonMcConfig,
         discount_rate: float,
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        capture: PathRequest | None = None,
     ) -> MertonMcResult:
         """
         Price this bond with the Merton Monte Carlo structural credit engine.
@@ -1091,6 +1094,10 @@ class Bond(_FactoryOnly):
             are set on the config).
         as_of : datetime.date | datetime.datetime | pd.Timestamp | str
             Valuation date.
+        capture : PathRequest, optional
+            Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
+            an exact positive ``count`` and a decimal-string ``seed`` for selection.
+            Omit to keep capture disabled. See ``finstack_quant.models.capture``.
 
         Returns
         -------

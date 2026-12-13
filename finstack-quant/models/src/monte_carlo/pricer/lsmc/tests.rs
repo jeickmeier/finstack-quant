@@ -1,4 +1,5 @@
 use super::*;
+use crate::capture::{CaptureRequest, PathRequest, with_capture};
 use crate::monte_carlo::simulate::TimeGridSpec;
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::currency::Currency;
@@ -97,11 +98,16 @@ fn origin_exercises_only_for_a_strict_win() {
         (10.0, [6.0, 15.0], false),
     ] {
         assert_eq!(
-            engine::exercise_now(immediate, &values, false).unwrap(),
+            engine::origin_decision(immediate, &values, false)
+                .unwrap()
+                .0,
             expected
         );
     }
-    assert!(!engine::exercise_now(10.0, &[0.0, 10.0, 10.0, 20.0], true).unwrap());
+    assert_eq!(
+        engine::origin_decision(10.0, &[0.0, 10.0, 10.0, 20.0], true).unwrap(),
+        (false, Some(10.))
+    );
 }
 
 #[test]
@@ -527,5 +533,234 @@ fn replay_is_disjoint_and_does_not_refit() {
         let other = parallel.price_american(&put()).unwrap();
         assert_eq!(result.estimate.mean, other.estimate.mean);
         assert_eq!(result.exercise_boundary, other.exercise_boundary);
+    }
+}
+
+#[test]
+fn capture_contains_only_held_out_paths_through_the_actual_exercise_date() {
+    let pricer = LsmcPricer::new(settings()).unwrap();
+    let plain = pricer.price_american(&put()).unwrap();
+    let captured = pricer
+        .with_capture(crate::capture::PathRequest::sample(63, 13).with_payoffs())
+        .price_american(&put())
+        .unwrap();
+    assert_eq!(plain.estimate, captured.estimate);
+    assert_eq!(plain.pricing_start, captured.pricing_start);
+    assert_eq!(plain.training_groups, captured.training_groups);
+    assert!(plain.capture.is_none());
+    let wire = serde_json::to_value(captured).unwrap();
+    let restored: LsmcResult = serde_json::from_value(wire).unwrap();
+    let data = restored.capture.unwrap().paths.unwrap();
+    assert_eq!(data.paths.len(), 63);
+    assert_eq!(data.num_paths_total, settings().num_paths * 2);
+    assert!(data.paths.iter().any(|p| p.times.len() < 9));
+    for path in data.paths {
+        assert_eq!(path.partner, Some(path.path_id ^ 1));
+        assert_eq!(path.states.first(), Some(&put().spot));
+        let event = path.events.last().unwrap();
+        assert_eq!(event.step + 1, path.times.len());
+        assert_eq!(
+            path.termination_step,
+            (event.step < 8).then_some(event.step)
+        );
+        assert_eq!(path.payoffs[event.step], path.settlement);
+        assert_eq!(path.cashflows[0].amount.amount(), path.settlement.unwrap());
+        assert_eq!(
+            path.cashflows[0].discount_factor,
+            Some((-put().rate * event.time).exp())
+        );
+        assert!(
+            (path.pv - path.settlement.unwrap() * (-put().rate * event.time).exp()).abs() < 1e-12
+        );
+    }
+}
+
+#[test]
+fn capture_preserves_deterministic_exercise() {
+    let mut market = put();
+    market.volatility = 0.;
+    market.spot = 80.;
+    let price = LsmcPricer::new(settings())
+        .unwrap()
+        .with_capture(crate::capture::PathRequest::all())
+        .price_american(&market)
+        .unwrap();
+    assert!(price.exercised_at_start);
+    let data = price.capture.unwrap();
+    assert!(data.paths.is_none() && data.error.is_none());
+    assert_eq!(data.events.len(), 1);
+    assert_eq!(data.events[0].value, Some(20.));
+    assert!(data.events[0].continuation.is_some_and(|v| v < 20.));
+}
+
+fn scalar_request() -> PathRequest {
+    PathRequest {
+        states: false,
+        events: false,
+        cashflows: false,
+        ..PathRequest::all()
+    }
+}
+
+#[test]
+fn frozen_origin_exercise_publishes_only_the_training_comparison() {
+    let market = OptionMarketParams { spot: 10., ..put() };
+    let pricer = LsmcPricer::new(settings()).unwrap();
+    let plain = pricer.price_american(&market).unwrap();
+    assert!(plain.exercised_at_start);
+    assert_eq!(plain.estimate.mean.amount(), 90.);
+    let policy = pricer.fit_exercise_policy(&market).unwrap();
+    let request = CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
+    };
+    let (replayed, aggregate) = crate::capture::with_path_chunks(
+        |_| panic!("origin exercise has no pricing legs to export"),
+        || with_capture(Some(&request), || policy.price(2048)),
+    )
+    .unwrap();
+    assert_eq!(replayed.estimate, plain.estimate);
+    let aggregate = aggregate.unwrap();
+    assert!(aggregate.error.is_none() && aggregate.paths.is_none());
+    assert_eq!(aggregate.events.len(), 1);
+    assert_eq!(aggregate.streamed_paths, 0);
+    for request in [
+        PathRequest::all(),
+        PathRequest::sample(3, 42),
+        scalar_request(),
+    ] {
+        let price = pricer
+            .clone()
+            .with_capture(request)
+            .price_american(&market)
+            .unwrap();
+        assert_eq!(price.estimate, plain.estimate);
+        assert_eq!(price.estimate.num_simulated_paths, 0);
+        assert_eq!(price.training_simulated_paths, 4096);
+        assert_eq!(price.exercise_boundary, plain.exercise_boundary);
+        let wire = serde_json::to_value(&price).unwrap();
+        let restored: LsmcResult = serde_json::from_value(wire).unwrap();
+        let mut data = restored.capture.unwrap();
+        assert!(data.paths.is_none());
+        assert_eq!(data.streamed_paths, 0);
+        if request.events {
+            assert!(data.error.is_none());
+            assert_eq!(data.events.len(), 1);
+            let event = &data.events[0];
+            assert_eq!(
+                (event.step, event.time, event.kind.as_str()),
+                (0, 0., "exercise")
+            );
+            assert_eq!(event.exercise, Some(90.));
+            assert_eq!(event.value, event.exercise);
+            assert!(event.continuation.is_some_and(|v| v > 0. && v < 90.));
+            data.events[0].continuation = Some(90.);
+            assert!(
+                serde_json::to_value(LsmcResult {
+                    capture: Some(data),
+                    ..price
+                })
+                .is_err()
+            );
+        } else {
+            assert!(data.events.is_empty() && data.error.is_some());
+        }
+    }
+}
+
+#[test]
+fn aggregate_origin_continuation_uses_training_streams_once() {
+    let market = OptionMarketParams {
+        spot: 101.,
+        option_type: OptionType::Call,
+        ..put()
+    };
+    // With no interior exercise dates, the training comparison uses the
+    // same discounted expiry payoffs as the maturity-only stream 0 price.
+    let training = LsmcPricer::with_exercise_dates(
+        LsmcSettings {
+            exercise_at_start: false,
+            ..settings()
+        },
+        vec![8],
+    )
+    .unwrap()
+    .price_american(&market)
+    .unwrap();
+    let price = LsmcPricer::with_exercise_dates(settings(), vec![0, 8])
+        .unwrap()
+        .with_capture(PathRequest::sample(3, 42))
+        .price_american(&market)
+        .unwrap();
+    assert!(!price.exercised_at_start);
+    let data = price.capture.unwrap();
+    assert_eq!(data.events.len(), 1);
+    let event = &data.events[0];
+    assert_eq!(
+        (event.kind.as_str(), event.exercise),
+        ("continue", Some(1.))
+    );
+    assert!((event.continuation.unwrap() - training.estimate.mean.amount()).abs() < 1e-12);
+    assert!(
+        data.paths
+            .unwrap()
+            .paths
+            .iter()
+            .all(|p| p.events.iter().all(|e| e.step > 0))
+    );
+}
+
+#[test]
+fn zero_volatility_replay_can_request_capture_after_fitting() {
+    let market = OptionMarketParams {
+        volatility: 0.,
+        option_type: OptionType::Call,
+        ..put()
+    };
+    let pricer = LsmcPricer::new(settings()).unwrap();
+    let policy = pricer.fit_exercise_policy(&market).unwrap();
+    let plain = policy.price(0).unwrap();
+    assert_eq!(plain.deterministic_step, Some(8));
+    for request in [
+        PathRequest::all().with_payoffs(),
+        PathRequest::sample(1, 42),
+        scalar_request(),
+        PathRequest::sample(3, 42),
+    ] {
+        let request_envelope = CaptureRequest {
+            paths: Some(request),
+            tree: None,
+        };
+        let (price, capture) = with_capture(Some(&request_envelope), || policy.price(0)).unwrap();
+        assert_eq!(price.estimate, plain.estimate);
+        assert_eq!(price.estimate.num_simulated_paths, 0);
+        let data = capture.unwrap();
+        if request.count == Some(3) {
+            assert!(data.paths.is_none() && data.error.is_some());
+            continue;
+        }
+        assert!(data.error.is_none(), "{:?}", data.error);
+        assert_eq!(data.events.len(), usize::from(request.events));
+        let paths = data.paths.unwrap();
+        assert_eq!(paths.paths.len(), 1);
+        let path = &paths.paths[0];
+        let cash = market.spot * (market.rate * market.time_to_expiry).exp() - market.strike;
+        assert!((path.settlement.unwrap() - cash).abs() < 1e-11);
+        assert!((path.pv - price.estimate.mean.amount()).abs() < 1e-12);
+        if request.states {
+            assert_eq!(path.states.len(), 9);
+            for (&t, &spot) in path.times.iter().zip(&path.states) {
+                assert!((spot - market.spot * (market.rate * t).exp()).abs() < 1e-11);
+            }
+            assert_eq!(
+                path.cashflows[0].discount_factor,
+                Some((-market.rate).exp())
+            );
+        } else {
+            assert!(path.states.is_empty() && path.cashflows.is_empty() && path.events.is_empty());
+        }
+        if request.payoffs {
+            assert_eq!(path.payoffs[8], path.settlement);
+        }
     }
 }

@@ -6,7 +6,7 @@
 //! API and do not need custom process / discretization combinations.
 
 use super::super::engine::{McEngine, McEngineConfig, McPricingInputs};
-use super::super::results::MoneyEstimate;
+use super::super::results::MonteCarloResult;
 use super::super::traits::Payoff;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::payoff::vanilla::European;
@@ -30,6 +30,7 @@ pub struct EuropeanPricer {
     num_paths: usize,
     seed: u64,
     use_parallel: bool,
+    capture: Option<crate::capture::PathRequest>,
 }
 
 impl Default for EuropeanPricer {
@@ -39,6 +40,7 @@ impl Default for EuropeanPricer {
             num_paths: defaults.num_paths,
             seed: defaults.seed,
             use_parallel: defaults.use_parallel,
+            capture: None,
         }
     }
 }
@@ -79,6 +81,17 @@ impl EuropeanPricer {
         self
     }
 
+    /// Retain selected physical paths from each valuation.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - Selection and payload settings, independent of the pricing seed.
+    #[must_use]
+    pub fn with_capture(mut self, request: crate::capture::PathRequest) -> Self {
+        self.capture = Some(request);
+        self
+    }
+
     /// Requested number of Monte Carlo paths.
     pub fn num_paths(&self) -> usize {
         self.num_paths
@@ -112,7 +125,7 @@ impl EuropeanPricer {
     ///
     /// # Returns
     ///
-    /// A discounted Monte Carlo estimate in `currency`.
+    /// A discounted Monte Carlo estimate in `currency`, run metadata and requested path diagnostics.
     ///
     /// # Errors
     ///
@@ -142,7 +155,7 @@ impl EuropeanPricer {
     ///     .price(&process, 100.0, grid, &payoff, Currency::USD, discount_factor)
     ///     .expect("pricing should succeed");
     ///
-    /// assert!(result.mean.amount().is_finite());
+    /// assert!(result.estimate.mean.amount().is_finite());
     /// ```
     pub fn price<P>(
         &self,
@@ -152,7 +165,7 @@ impl EuropeanPricer {
         payoff: &P,
         currency: Currency,
         discount_factor: f64,
-    ) -> Result<MoneyEstimate>
+    ) -> Result<MonteCarloResult>
     where
         P: Payoff,
     {
@@ -163,8 +176,11 @@ impl EuropeanPricer {
         let use_parallel = false;
         #[cfg(not(target_arch = "wasm32"))]
         let use_parallel = self.use_parallel;
-        let engine_config = McEngineConfig::new(self.num_paths, time_grid).parallel(use_parallel);
-        let engine = McEngine::new(engine_config);
+        let mut engine_config =
+            McEngineConfig::new(self.num_paths, time_grid).parallel(use_parallel);
+        engine_config.seed = Some(self.seed);
+        engine_config.capture = self.capture;
+        let engine = McEngine::new(engine_config.with_process(process));
 
         let rng = PhiloxRng::new(self.seed);
         let disc = ExactGbm::new();
@@ -205,7 +221,7 @@ impl EuropeanPricer {
         params: &OptionMarketParams,
         time_grid: &TimeGridSpec,
         currency: Option<Currency>,
-    ) -> Result<MoneyEstimate> {
+    ) -> Result<MonteCarloResult> {
         params.validate_allow_zero_vol()?;
         let currency = crate::monte_carlo::convenience::resolve_currency(currency)?;
         let process = crate::monte_carlo::process::gbm::GbmParams::new(
@@ -261,8 +277,8 @@ mod tests {
             times: vec![0.0, 0.3, 1.0],
         };
         let price = pricer.price_gbm(&market, &grid, None).unwrap();
-        assert_eq!(price.mean.amount(), 10.0);
-        assert_eq!(price.stderr, Some(0.0));
+        assert_eq!(price.estimate.mean.amount(), 10.0);
+        assert_eq!(price.estimate.stderr, Some(0.0));
         for invalid in [
             OptionMarketParams {
                 spot: -1.0,
@@ -313,13 +329,14 @@ mod tests {
             .with_parallel(false);
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
         let call = European::new(OptionType::Call, 100.0, 1.0, 1);
-        let estimate = pricer
+        let result = pricer
             .price(&gbm, 100.0, grid(1.0, 1), &call, Currency::USD, 0.95)
             .expect("minimum-size estimate");
-        assert_eq!(estimate.num_paths, 2);
-        assert!(estimate.stderr.expect("standard error").is_finite());
+        assert_eq!(result.estimate.num_paths, 2);
+        assert!(result.estimate.stderr.expect("standard error").is_finite());
         assert!(
-            estimate
+            result
+                .estimate
                 .ci_95
                 .expect("confidence interval")
                 .0
@@ -327,13 +344,104 @@ mod tests {
                 .is_finite()
         );
         assert!(
-            estimate
+            result
+                .estimate
                 .ci_95
                 .expect("confidence interval")
                 .1
                 .amount()
                 .is_finite()
         );
+    }
+
+    #[test]
+    fn gbm_price_records_selected_discounted_values_and_grid() {
+        let process = GbmProcess::new(GbmParams::new(0.03, 0.0, 0.2).unwrap());
+        let call = European::new(OptionType::Call, 80.0, 1.0, 2);
+        let pricer = EuropeanPricer::new(14).unwrap().with_seed(12);
+        let grid = TimeGrid::from_times(vec![0., 0.13, 1.]).unwrap();
+        let plain = pricer
+            .price(&process, 100., grid.clone(), &call, Currency::USD, 0.95)
+            .unwrap();
+        let result = pricer
+            .with_capture(crate::capture::PathRequest::sample(3, 7).with_payoffs())
+            .price(&process, 100., grid.clone(), &call, Currency::USD, 0.95)
+            .unwrap();
+        assert_eq!(plain.estimate, result.estimate);
+        let data = result.capture.unwrap().paths.unwrap();
+        assert_eq!(data.paths.len(), 3);
+        assert_eq!(data.run.unwrap().seed, Some(12));
+        for path in data.paths {
+            assert_eq!(path.times, grid.times());
+            assert_eq!(path.states.first(), Some(&100.));
+            assert_eq!(path.payoffs[2], path.settlement);
+            assert_eq!(path.pv, path.settlement.unwrap() * 0.95);
+        }
+    }
+
+    #[test]
+    fn gbm_capture_reconciles_each_settlement_before_export_and_on_restore() {
+        use crate::capture::{PathDataset, PathRequest};
+        use finstack_quant_core::money::Money;
+
+        let process = GbmProcess::new(GbmParams::new(0.03, 0., 0.2).unwrap());
+        let call = European::new(OptionType::Call, 40., 1., 2);
+        let price = |request, df| {
+            EuropeanPricer::new(8)
+                .unwrap()
+                .with_seed(12)
+                .with_parallel(false)
+                .with_capture(request)
+                .price(&process, 100., grid(1., 2), &call, Currency::USD, df)
+                .unwrap()
+        };
+        let full = PathRequest::all().with_payoffs();
+        let scalar = PathRequest {
+            states: false,
+            events: false,
+            cashflows: false,
+            ..PathRequest::all()
+        };
+        for df in [0., 0.95, 1.02] {
+            let result = price(full, df);
+            assert!(result.capture.as_ref().unwrap().paths.is_some());
+            let wire = serde_json::to_string(&result).unwrap();
+            serde_json::from_str::<MonteCarloResult>(&wire).unwrap();
+        }
+        let reject = |request, mutate: fn(&mut PathDataset)| {
+            let mut result = price(request, 0.95);
+            let data = result.capture.as_mut().unwrap().paths.as_mut().unwrap();
+            mutate(data);
+            assert!(data.validate().is_err());
+            assert!(serde_json::to_value(&*data).is_err());
+            assert!(serde_json::to_value(&result).is_err());
+        };
+        for request in [scalar, full] {
+            reject(request, |data| {
+                let [a, b, ..] = &mut data.paths[..] else {
+                    unreachable!()
+                };
+                assert_ne!(a.pv, b.pv);
+                std::mem::swap(&mut a.pv, &mut b.pv);
+            });
+            let mut wire = serde_json::to_value(price(request, 0.95)).unwrap();
+            let data = &mut wire["capture"]["paths"];
+            let first = data["paths"][0]["pv"].take();
+            data["paths"][0]["pv"] = data["paths"][1]["pv"].take();
+            data["paths"][1]["pv"] = first;
+            assert!(serde_json::from_value::<PathDataset>(data.clone()).is_err());
+            assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
+        }
+        reject(full, |data| data.paths[0].settlement = None);
+        reject(full, |data| {
+            data.paths[0].cashflows[0].amount = Money::zero(Currency::USD);
+        });
+        reject(full, |data| {
+            data.paths[0].cashflows[0].discount_factor = Some(0.8)
+        });
+        reject(full, |data| {
+            data.parameters.remove("settlement_discount_factor");
+        });
     }
 
     #[test]
@@ -350,9 +458,9 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 10), &call, Currency::USD, 0.95)
             .expect("should succeed");
 
-        assert!(result.mean.amount() > 0.0);
-        assert!(result.mean.amount() < 50.0); // Sanity check
-        assert_eq!(result.num_paths, 1000);
+        assert!(result.estimate.mean.amount() > 0.0);
+        assert!(result.estimate.mean.amount() < 50.0); // Sanity check
+        assert_eq!(result.estimate.num_paths, 1000);
     }
 
     #[test]
@@ -370,7 +478,7 @@ mod tests {
             .expect("should succeed");
 
         // ATM call with σ=20%, T=1y should have positive value
-        assert!(result.mean.amount() > 5.0);
+        assert!(result.estimate.mean.amount() > 5.0);
     }
 
     #[test]
@@ -387,7 +495,7 @@ mod tests {
             .price(&gbm, 100.0, grid(1.0, 100), &call, Currency::USD, 1.0)
             .expect("should succeed");
 
-        assert!((result.mean.amount() - 50.0).abs() < 5.0);
+        assert!((result.estimate.mean.amount() - 50.0).abs() < 5.0);
     }
 
     #[test]
@@ -483,19 +591,19 @@ mod tests {
             .expect("valid Black-Scholes inputs");
 
             assert!(
-                result.stderr.expect("standard error").is_finite()
-                    && result.stderr.expect("standard error") > 0.0,
+                result.estimate.stderr.expect("standard error").is_finite()
+                    && result.estimate.stderr.expect("standard error") > 0.0,
                 "{}: expected a finite positive standard error, got {}",
                 case.name,
-                result.stderr.expect("standard error")
+                result.estimate.stderr.expect("standard error")
             );
-            let error = (result.mean.amount() - expected).abs();
-            let tolerance = 6.0 * result.stderr.expect("standard error");
+            let error = (result.estimate.mean.amount() - expected).abs();
+            let tolerance = 6.0 * result.estimate.stderr.expect("standard error");
             assert!(
                 error <= tolerance,
                 "{}: MC={} BS={} error={} exceeds 6*stderr={}",
                 case.name,
-                result.mean.amount(),
+                result.estimate.mean.amount(),
                 expected,
                 error,
                 tolerance

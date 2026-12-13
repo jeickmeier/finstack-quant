@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.models.capture import PricingCapture
+
 from typing import Any
 import numpy as np
 from numpy.typing import NDArray
@@ -361,6 +363,22 @@ class LsmcResult(_FactoryOnly):
         ...
 
     @property
+    def capture(self) -> PricingCapture | None:
+        """Inspect the fitted policy on the held-out pricing paths.
+
+        Returns
+        -------
+        PricingCapture | None
+            Observed continuation, exercise and settlement data, or None when
+            disabled. Training diagnostics remain in ``exercise_boundary``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def estimate(self) -> MoneyEstimate:
         """Read the discounted Monte Carlo price estimate.
 
@@ -502,17 +520,21 @@ class MoneyEstimate(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-    >>> r = EuropeanPricer(10_000, seed=42).price_gbm(
-    ...     {
-    ...         "spot": 100,
-    ...         "strike": 100,
-    ...         "rate": 0.05,
-    ...         "dividend_yield": 0.0,
-    ...         "volatility": 0.2,
-    ...         "time_to_expiry": 1.0,
-    ...         "option_type": "call",
-    ...     },
-    ...     {"type": "times", "times": [0.0, 1.0]},
+    >>> r = (
+    ...     EuropeanPricer(10_000, seed=42)
+    ...     .price_gbm(
+    ...         {
+    ...             "spot": 100,
+    ...             "strike": 100,
+    ...             "rate": 0.05,
+    ...             "dividend_yield": 0.0,
+    ...             "volatility": 0.2,
+    ...             "time_to_expiry": 1.0,
+    ...             "option_type": "call",
+    ...         },
+    ...         {"type": "times", "times": [0.0, 1.0]},
+    ...     )
+    ...     .estimate
     ... )
     >>> r.num_paths
     10000
@@ -541,17 +563,21 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer, MoneyEstimate
-        >>> priced = EuropeanPricer(10_000, seed=42).price_gbm(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "call",
-        ...     },
-        ...     {"type": "times", "times": [0.0, 1.0]},
+        >>> priced = (
+        ...     EuropeanPricer(10_000, seed=42)
+        ...     .price_gbm(
+        ...         {
+        ...             "spot": 100,
+        ...             "strike": 100,
+        ...             "rate": 0.05,
+        ...             "dividend_yield": 0.0,
+        ...             "volatility": 0.2,
+        ...             "time_to_expiry": 1.0,
+        ...             "option_type": "call",
+        ...         },
+        ...         {"type": "times", "times": [0.0, 1.0]},
+        ...     )
+        ...     .estimate
         ... )
         >>> MoneyEstimate.from_json(priced.to_json()).num_paths
         10000
@@ -603,7 +629,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
-        ... ).mean.amount > 0
+        ... ).estimate.mean.amount > 0
         True
         """
         ...
@@ -651,7 +677,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
-        ... ).stderr >= 0
+        ... ).estimate.stderr >= 0
         True
         """
         ...
@@ -690,17 +716,21 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "call",
-        ...     },
-        ...     {"type": "times", "times": [0.0, 1.0]},
+        >>> r = (
+        ...     EuropeanPricer(2000, seed=42)
+        ...     .price_gbm(
+        ...         {
+        ...             "spot": 100,
+        ...             "strike": 100,
+        ...             "rate": 0.05,
+        ...             "dividend_yield": 0.0,
+        ...             "volatility": 0.2,
+        ...             "time_to_expiry": 1.0,
+        ...             "option_type": "call",
+        ...         },
+        ...         {"type": "times", "times": [0.0, 1.0]},
+        ...     )
+        ...     .estimate
         ... )
         >>> r.ci_lower.amount <= r.mean.amount
         True
@@ -724,17 +754,21 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> r = EuropeanPricer(2000, seed=42).price_gbm(
-        ...     {
-        ...         "spot": 100,
-        ...         "strike": 100,
-        ...         "rate": 0.05,
-        ...         "dividend_yield": 0.0,
-        ...         "volatility": 0.2,
-        ...         "time_to_expiry": 1.0,
-        ...         "option_type": "call",
-        ...     },
-        ...     {"type": "times", "times": [0.0, 1.0]},
+        >>> r = (
+        ...     EuropeanPricer(2000, seed=42)
+        ...     .price_gbm(
+        ...         {
+        ...             "spot": 100,
+        ...             "strike": 100,
+        ...             "rate": 0.05,
+        ...             "dividend_yield": 0.0,
+        ...             "volatility": 0.2,
+        ...             "time_to_expiry": 1.0,
+        ...             "option_type": "call",
+        ...         },
+        ...         {"type": "times", "times": [0.0, 1.0]},
+        ...     )
+        ...     .estimate
         ... )
         >>> r.ci_upper.amount >= r.mean.amount
         True
@@ -770,7 +804,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
-        ... ).num_paths
+        ... ).estimate.num_paths
         1234
         """
         ...
@@ -787,91 +821,6 @@ class MoneyEstimate(_FactoryOnly):
         -------
         int
             Count of simulated sample paths.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def median(self) -> float | None:
-        """
-        Median of captured discounted path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Median discounted path value, or ``None`` when percentile capture is
-            disabled in the engine configuration.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def percentile_25(self) -> float | None:
-        """
-        25th percentile of captured discounted path values, if captured.
-
-        Returns
-        -------
-        float or None
-            25th percentile of discounted path values, or ``None`` when
-            percentile capture is disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def percentile_75(self) -> float | None:
-        """
-        75th percentile of captured discounted path values, if captured.
-
-        Returns
-        -------
-        float or None
-            75th percentile of discounted path values, or ``None`` when
-            percentile capture is disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def min(self) -> float | None:
-        """
-        Minimum of captured discounted path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Minimum sampled discounted value, or ``None`` when range capture is
-            disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def max(self) -> float | None:
-        """
-        Maximum of captured discounted path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Maximum sampled discounted value, or ``None`` when range capture is
-            disabled.
 
         Notes
         -----
@@ -908,7 +857,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
-        ... ).relative_stderr() >= 0
+        ... ).estimate.relative_stderr() >= 0
         True
         """
         ...
@@ -1109,90 +1058,6 @@ class Estimate(_FactoryOnly):
         """
         ...
 
-    @property
-    def median(self) -> float | None:
-        """
-        Median of captured path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Median path value, or ``None`` when percentile capture is disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def percentile_25(self) -> float | None:
-        """
-        25th percentile of captured path values, if captured.
-
-        Returns
-        -------
-        float or None
-            25th percentile path value, or ``None`` when percentile capture is
-            disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def percentile_75(self) -> float | None:
-        """
-        75th percentile of captured path values, if captured.
-
-        Returns
-        -------
-        float or None
-            75th percentile path value, or ``None`` when percentile capture is
-            disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def min(self) -> float | None:
-        """
-        Minimum of captured path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Minimum sampled path value, or ``None`` when range capture is
-            disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def max(self) -> float | None:
-        """
-        Maximum of captured path values, if captured.
-
-        Returns
-        -------
-        float or None
-            Maximum sampled path value, or ``None`` when range capture is
-            disabled.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """Reconstruct this value for ``pickle`` through its canonical JSON form.
 
@@ -1305,6 +1170,22 @@ class LrmGreeks(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def price_distribution(self) -> dict[str, Any]:
+        """Summarize the entire likelihood-ratio pricing population.
+
+        Returns
+        -------
+        dict[str, Any]
+            R7 quartiles, extrema, count and currency of estimator-group
+            prices. An antithetic pair contributes its average value once.
+
+        Notes
+        -----
+        This property does not raise.
         """
         ...
 
@@ -1806,5 +1687,135 @@ class PathSummary(_FactoryOnly):
         ValueError
             If serialization fails or the JSON payload cannot reconstruct the
             stored value, including non-finite floats unsupported by its schema.
+        """
+        ...
+
+class MonteCarloResult(_FactoryOnly):
+    """Full-run price, replay metadata and optional diagnostics.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.monte_carlo import EuropeanPricer
+    >>> market = dict(
+    ...     spot=100, strike=100, rate=0.03, dividend_yield=0, volatility=0.2, time_to_expiry=1.0, option_type="call"
+    ... )
+    >>> grid = {"type": "times", "times": [0.0, 1.0]}
+    >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+    >>> from finstack_quant.models.monte_carlo import MonteCarloResult
+    >>> MonteCarloResult.from_json(result.to_json()).estimate.num_paths
+    8
+    """
+
+    @staticmethod
+    def from_json(json: str) -> MonteCarloResult:
+        """Restore a validated MonteCarloResult from its canonical wire document.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON generated by to_json.
+
+        Returns
+        -------
+        MonteCarloResult
+            Reconstructed data with original identifiers and numerical units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or its fields are inconsistent.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import EuropeanPricer
+        >>> market = dict(
+        ...     spot=100,
+        ...     strike=100,
+        ...     rate=0.03,
+        ...     dividend_yield=0,
+        ...     volatility=0.2,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> grid = {"type": "times", "times": [0.0, 1.0]}
+        >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+        >>> from finstack_quant.models.monte_carlo import MonteCarloResult
+        >>> MonteCarloResult.from_json(result.to_json()).estimate.num_paths
+        8
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this MonteCarloResult as canonical JSON.
+
+        Returns
+        -------
+        str
+            Document suitable for persistence and restoration by from_json.
+
+        Raises
+        ------
+        ValueError
+            If the numerical payload cannot be represented.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Prepare the reconstruction recipe used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            Checked JSON loader and the serialized pricing data.
+
+        Raises
+        ------
+        ValueError
+            If the numerical payload cannot be represented.
+        """
+        ...
+
+    @property
+    def estimate(self) -> MoneyEstimate:
+        """Read the complete pricing estimate.
+
+        Returns
+        -------
+        MoneyEstimate
+            Full-run monetary price and sampling uncertainty, independent of capture.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def capture(self) -> PricingCapture | None:
+        """Read optional path observations.
+
+        Returns
+        -------
+        PricingCapture | None
+            Diagnostics for the pricing run, or None when capture was disabled.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def run(self) -> dict[str, Any] | None:
+        """Read the execution metadata for this price.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Seed, pairing, grid size and execution settings when available.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...

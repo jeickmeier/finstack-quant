@@ -775,8 +775,10 @@ impl CompositeInstrument {
                 if metrics.contains(&MetricId::Fx01) {
                     result.measures.insert(
                         MetricId::Fx01,
-                        self.fx01(pricing.market(), pricing.as_of())
-                            .map_err(|error| (MetricId::Fx01, error))?,
+                        finstack_quant_models::capture::without_capture(|| {
+                            self.fx01(pricing.market(), pricing.as_of())
+                        })
+                        .map_err(|error| (MetricId::Fx01, error))?,
                     );
                     risk.bases.insert(
                         MetricId::Fx01,

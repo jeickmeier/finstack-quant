@@ -293,8 +293,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-        let pv_stoch = result_stoch.mc_result.estimate.mean;
+        let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
         // Assert parity within tight tolerance
         let diff = (pv_det.amount() - pv_stoch.amount()).abs();
@@ -401,8 +400,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-        let pv_stoch = result_stoch.mc_result.estimate.mean;
+        let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
         // Assert parity
         let diff = (pv_det.amount() - pv_stoch.amount()).abs();
@@ -473,8 +471,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-        let pv_stoch = result_stoch.mc_result.estimate.mean;
+        let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
         // Assert parity
         let diff = (pv_det.amount() - pv_stoch.amount()).abs();
@@ -590,8 +587,7 @@ mod tests {
             // Price both
             let pv_det = facility_det.value(&market, start).unwrap();
 
-            let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-            let pv_stoch = result_stoch.mc_result.estimate.mean;
+            let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
             // Assert parity
             let diff = (pv_det.amount() - pv_stoch.amount()).abs();
@@ -680,8 +676,7 @@ mod tests {
         // Price both
         let pv_det = facility_det.value(&market, start).unwrap();
 
-        let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-        let pv_stoch = result_stoch.mc_result.estimate.mean;
+        let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
         // Note: These won't match exactly because draw/repay events change utilization
         // dynamically, while stochastic uses constant utilization. This test just
@@ -763,8 +758,7 @@ mod tests {
             // Price both
             let pv_det = facility_det.value(&market, start).unwrap();
 
-            let result_stoch = facility_stoch.price_with_paths(&market, start).unwrap();
-            let pv_stoch = result_stoch.mc_result.estimate.mean;
+            let pv_stoch = facility_stoch.value(&market, start).unwrap();
 
             // Assert parity
             let diff = (pv_det.amount() - pv_stoch.amount()).abs();
