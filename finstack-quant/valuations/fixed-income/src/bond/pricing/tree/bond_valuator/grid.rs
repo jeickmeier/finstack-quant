@@ -7,6 +7,12 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use time::Duration;
 
+pub(crate) struct PreparedTreeScheduleData {
+    pub(crate) flows: Vec<(Date, finstack_quant_core::money::Money)>,
+    pub(crate) event_dates: Vec<Date>,
+    pub(crate) exercise_dates: Vec<Date>,
+}
+
 impl BondValuator {
     /// Nearest grid step to a time (year fraction), clamped to the grid.
     pub(super) fn nearest_step(time_steps: &[f64], t: f64) -> usize {
@@ -63,36 +69,59 @@ impl BondValuator {
     /// # Errors
     ///
     /// Returns `Err` if entitlement or day-count computation fails.
-    pub(crate) fn mandatory_grid_times(
+    pub(crate) fn mandatory_grid_times_and_data(
         bond: &Bond,
         schedule: &CashFlowSchedule,
         as_of: Date,
         grid_day_count: DayCount,
-    ) -> Result<Vec<f64>> {
-        let flows = bond.pricing_dated_cashflows_from_schedule(schedule, as_of, as_of)?;
+    ) -> Result<(Vec<f64>, PreparedTreeScheduleData)> {
         let event_dates = Self::exercise_event_dates(schedule);
-        let mut dates: Vec<Date> = flows
-            .iter()
-            .map(|(date, _)| *date)
-            .filter(|d| *d > as_of)
-            .collect();
+        let mut exercise_dates = Vec::new();
         if let Some(ref call_put) = bond.call_put {
             for opt in call_put.calls.iter().chain(call_put.puts.iter()) {
-                dates.extend(Self::right_exercise_dates(
+                exercise_dates.extend(Self::right_exercise_dates(
                     opt,
                     as_of,
                     bond.maturity,
                     &event_dates,
                 ));
             }
+            exercise_dates.sort_unstable();
+            exercise_dates.dedup();
+        }
+        let has_as_of_exercise = exercise_dates.binary_search(&as_of).is_ok();
+        let flows = if has_as_of_exercise {
+            bond.pricing_dated_cashflows_from_schedule_inclusive(schedule, as_of, as_of)?
+        } else {
+            bond.pricing_dated_cashflows_from_schedule(schedule, as_of, as_of)?
+        };
+        let mut dates: Vec<Date> = Vec::with_capacity(flows.len() + exercise_dates.len());
+        for &(d, _) in &flows {
+            if d > as_of {
+                dates.push(d);
+            }
+        }
+        for &d in &exercise_dates {
+            if d > as_of {
+                dates.push(d);
+            }
         }
         dates.sort_unstable();
         dates.dedup();
 
-        dates
-            .into_iter()
-            .map(|d| grid_day_count.year_fraction(as_of, d, DayCountContext::default()))
-            .collect()
+        let ctx = DayCountContext::default();
+        let mut times = Vec::with_capacity(dates.len());
+        for d in dates {
+            times.push(grid_day_count.year_fraction(as_of, d, ctx)?);
+        }
+        Ok((
+            times,
+            PreparedTreeScheduleData {
+                flows,
+                event_dates,
+                exercise_dates,
+            },
+        ))
     }
 
     /// Exercise dates of a right whose window is clipped to `[first, last]`:
@@ -225,6 +254,23 @@ impl BondValuator {
             )));
         }
         let mut factors = Vec::with_capacity(time_steps.len());
+        let mut cached_bracket: Option<(f64, f64, f64, f64)> = None;
+        let fast_act365f = grid_day_count == DayCount::Act365F
+            && discount_curve.day_count() == DayCount::Act365F
+            && discount_curve.base_date() == as_of
+            && discount_curve.source_base_date() == as_of
+            && discount_curve.day_count_context().calendar.is_none();
+        let fast_df_0 = if fast_act365f {
+            let df_0 = discount_curve.df(0.0)?;
+            if !df_0.is_finite() || df_0 <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "BondValuator requires positive finite initial discount factor, got {df_0}"
+                )));
+            }
+            df_0
+        } else {
+            1.0
+        };
 
         for &step_time in time_steps {
             if step_time <= 0.0 {
@@ -236,23 +282,135 @@ impl BondValuator {
                 continue;
             }
 
-            let mut lower_days = 0_i64;
-            let mut upper_days = span_days;
-            while lower_days + 1 < upper_days {
-                let mid_days = lower_days + (upper_days - lower_days) / 2;
-                let mid_date = as_of + Duration::days(mid_days);
-                let mid_time = grid_day_count.year_fraction(as_of, mid_date, context)?;
-                if mid_time <= step_time {
-                    lower_days = mid_days;
+            if let Some((c_l_time, c_u_time, c_l_ln, c_u_ln)) = cached_bracket
+                && step_time >= c_l_time
+                && step_time <= c_u_time
+            {
+                let denominator = c_u_time - c_l_time;
+                let weight = if denominator.abs() <= f64::EPSILON {
+                    1.0
                 } else {
-                    upper_days = mid_days;
-                }
+                    ((step_time - c_l_time) / denominator).clamp(0.0, 1.0)
+                };
+                factors.push(((1.0 - weight) * c_l_ln + weight * c_u_ln).exp());
+                continue;
             }
+
+            if fast_act365f {
+                let mut lower_days = ((step_time * 365.0).floor() as i64).clamp(0, span_days - 1);
+                if lower_days + 1 < span_days && ((lower_days + 1) as f64) / 365.0 <= step_time {
+                    lower_days += 1;
+                }
+                let lower_time = (lower_days as f64) / 365.0;
+                if (step_time - lower_time).abs() <= 1.0e-15 {
+                    let df = discount_curve.df(lower_time)? / fast_df_0;
+                    if !df.is_finite() || df <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "BondValuator requires positive finite conditional discount factor, got {df}"
+                        )));
+                    }
+                    factors.push(df);
+                    continue;
+                }
+                let upper_days = lower_days + 1;
+                let upper_time = (upper_days as f64) / 365.0;
+                if (step_time - upper_time).abs() <= 1.0e-15 {
+                    let df = discount_curve.df(upper_time)? / fast_df_0;
+                    if !df.is_finite() || df <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "BondValuator requires positive finite conditional discount factor, got {df}"
+                        )));
+                    }
+                    factors.push(df);
+                    continue;
+                }
+                let lower_df = discount_curve.df(lower_time)? / fast_df_0;
+                let upper_df = discount_curve.df(upper_time)? / fast_df_0;
+                if !lower_df.is_finite()
+                    || !upper_df.is_finite()
+                    || lower_df <= 0.0
+                    || upper_df <= 0.0
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "BondValuator requires positive finite conditional discount factors, got {lower_df} and {upper_df}"
+                    )));
+                }
+                let lower_ln = lower_df.ln();
+                let upper_ln = upper_df.ln();
+                cached_bracket = Some((lower_time, upper_time, lower_ln, upper_ln));
+                let denominator = upper_time - lower_time;
+                let weight = if denominator.abs() <= f64::EPSILON {
+                    1.0
+                } else {
+                    ((step_time - lower_time) / denominator).clamp(0.0, 1.0)
+                };
+                factors.push(((1.0 - weight) * lower_ln + weight * upper_ln).exp());
+                continue;
+            }
+
+            let est = ((step_time / grid_horizon) * (span_days as f64)).floor() as i64;
+            let est = est.clamp(0, span_days - 1);
+            let est_date = as_of + Duration::days(est);
+            let est_time = grid_day_count.year_fraction(as_of, est_date, context)?;
+
+            let (lower_days, upper_days, lower_time, upper_time) = if est_time <= step_time {
+                let next_days = est + 1;
+                let next_date = as_of + Duration::days(next_days);
+                let next_time = grid_day_count.year_fraction(as_of, next_date, context)?;
+                if next_time > step_time || next_days == span_days {
+                    (est, next_days, est_time, next_time)
+                } else {
+                    let mut lower_days = next_days;
+                    let mut upper_days = span_days;
+                    let mut l_time = next_time;
+                    let mut u_time = grid_horizon;
+                    while lower_days + 1 < upper_days {
+                        let mid_days = lower_days + (upper_days - lower_days) / 2;
+                        let mid_date = as_of + Duration::days(mid_days);
+                        let mid_time = grid_day_count.year_fraction(as_of, mid_date, context)?;
+                        if mid_time <= step_time {
+                            lower_days = mid_days;
+                            l_time = mid_time;
+                        } else {
+                            upper_days = mid_days;
+                            u_time = mid_time;
+                        }
+                    }
+                    (lower_days, upper_days, l_time, u_time)
+                }
+            } else if est > 0 {
+                let prev_days = est - 1;
+                let prev_date = as_of + Duration::days(prev_days);
+                let prev_time = grid_day_count.year_fraction(as_of, prev_date, context)?;
+                if prev_time <= step_time {
+                    (prev_days, est, prev_time, est_time)
+                } else {
+                    let mut lower_days = 0_i64;
+                    let mut upper_days = prev_days;
+                    let mut l_time = 0.0;
+                    let mut u_time = prev_time;
+                    while lower_days + 1 < upper_days {
+                        let mid_days = lower_days + (upper_days - lower_days) / 2;
+                        let mid_date = as_of + Duration::days(mid_days);
+                        let mid_time = grid_day_count.year_fraction(as_of, mid_date, context)?;
+                        if mid_time <= step_time {
+                            lower_days = mid_days;
+                            l_time = mid_time;
+                        } else {
+                            upper_days = mid_days;
+                            u_time = mid_time;
+                        }
+                    }
+                    (lower_days, upper_days, l_time, u_time)
+                }
+            } else {
+                let next_date = as_of + Duration::days(1);
+                let next_time = grid_day_count.year_fraction(as_of, next_date, context)?;
+                (0_i64, 1_i64, 0.0, next_time)
+            };
 
             let lower_date = as_of + Duration::days(lower_days);
             let upper_date = as_of + Duration::days(upper_days);
-            let lower_time = grid_day_count.year_fraction(as_of, lower_date, context)?;
-            let upper_time = grid_day_count.year_fraction(as_of, upper_date, context)?;
             let lower_df = discount_curve.df_between_dates(as_of, lower_date)?;
             let upper_df = discount_curve.df_between_dates(as_of, upper_date)?;
             if !lower_df.is_finite() || !upper_df.is_finite() || lower_df <= 0.0 || upper_df <= 0.0
@@ -261,13 +419,16 @@ impl BondValuator {
                     "BondValuator requires positive finite conditional discount factors, got {lower_df} and {upper_df}"
                 )));
             }
+            let lower_ln = lower_df.ln();
+            let upper_ln = upper_df.ln();
+            cached_bracket = Some((lower_time, upper_time, lower_ln, upper_ln));
             let denominator = upper_time - lower_time;
             let weight = if denominator.abs() <= f64::EPSILON {
                 1.0
             } else {
                 ((step_time - lower_time) / denominator).clamp(0.0, 1.0)
             };
-            factors.push(((1.0 - weight) * lower_df.ln() + weight * upper_df.ln()).exp());
+            factors.push(((1.0 - weight) * lower_ln + weight * upper_ln).exp());
         }
 
         Ok(factors)

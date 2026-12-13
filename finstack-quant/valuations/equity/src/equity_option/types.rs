@@ -512,7 +512,13 @@ impl OptionGreeksProvider for EquityOption {
         context: &finstack_quant_valuations_core::metrics::MetricContext,
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks> {
-        self.native_greeks(&context.curves, context.as_of, request, context.ext())
+        self.native_greeks(
+            &context.curves,
+            context.as_of,
+            request,
+            context.ext(),
+            context.ext(),
+        )
     }
 
     fn option_greeks(
@@ -521,7 +527,7 @@ impl OptionGreeksProvider for EquityOption {
         as_of: Date,
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks> {
-        self.native_greeks(market, as_of, request, None)
+        self.native_greeks(market, as_of, request, None, None)
     }
 }
 
@@ -532,6 +538,7 @@ impl EquityOption {
         as_of: Date,
         request: &OptionGreeksRequest,
         tree: Option<&super::pricing::TreeValuation>,
+        european: Option<&super::pricing::EuropeanValuation>,
     ) -> finstack_quant_core::Result<OptionGreeks> {
         use crate::equity_option::pricing;
         let mut greeks = OptionGreeks::default();
@@ -554,7 +561,17 @@ impl EquityOption {
                         request.greek,
                     );
                 }
-                let computed = pricing::compute_greeks(self, market, as_of)?;
+                let computed = if let Some(seed) = european {
+                    pricing::compute_european_greeks_from_inputs(
+                        self,
+                        market,
+                        as_of,
+                        &seed.inputs,
+                        Some(seed.disc_curve.as_ref()),
+                    )?
+                } else {
+                    pricing::compute_greeks(self, market, as_of)?
+                };
                 greeks.delta = Some(computed.delta);
                 greeks.gamma = Some(computed.gamma);
                 greeks.vega = Some(computed.vega);
@@ -562,23 +579,43 @@ impl EquityOption {
                 greeks.rho_bp = Some(computed.rho);
             }
             OptionGreekKind::Vanna => {
-                greeks.vanna = self.fd_second_order_greek(
+                if let Some(value) = pricing::compute_european_fd_second_order(
+                    self,
                     market,
                     as_of,
-                    OptionGreekKind::Vanna,
-                    None,
                     request.bumps,
-                )?;
+                    OptionGreekKind::Vanna,
+                )? {
+                    greeks.vanna = Some(value);
+                } else {
+                    greeks.vanna = self.fd_second_order_greek(
+                        market,
+                        as_of,
+                        OptionGreekKind::Vanna,
+                        None,
+                        request.bumps,
+                    )?;
+                }
             }
             OptionGreekKind::Volga => {
                 let base_pv = request.require_base_pv()?;
-                greeks.volga = self.fd_second_order_greek(
+                if let Some(value) = pricing::compute_european_fd_second_order(
+                    self,
                     market,
                     as_of,
-                    OptionGreekKind::Volga,
-                    Some(base_pv),
                     request.bumps,
-                )?;
+                    OptionGreekKind::Volga,
+                )? {
+                    greeks.volga = Some(value);
+                } else {
+                    greeks.volga = self.fd_second_order_greek(
+                        market,
+                        as_of,
+                        OptionGreekKind::Volga,
+                        Some(base_pv),
+                        request.bumps,
+                    )?;
+                }
             }
             OptionGreekKind::ForeignRho => {}
         }

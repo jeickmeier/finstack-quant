@@ -1,29 +1,15 @@
 //! Step-table construction for [`BondValuator`]: principal path, cashflows, redemptions, and exercise barriers.
 
 use super::BondValuator;
+use super::grid::PreparedTreeScheduleData;
 use crate::bond::Bond;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 
 impl BondValuator {
-    /// Create a bond valuator on an explicit time grid and model day-count
-    /// basis. Rates-credit callers pass [`DayCount::Act365F`] so every balance,
-    /// cashflow, reset, and exercise date uses the lattice's time axis.
-    ///
-    /// Timing corrections use conditional discount factors evaluated by
-    /// calendar date. They therefore remain valid when `grid_day_count`
-    /// differs from the discount curve's own day-count convention.
-    ///
-    /// # Arguments
-    ///
-    /// * `bond` - Contract providing exercise rights, settlement and discount curve.
-    /// * `market_context` - Scenario discount curves and make-whole references.
-    /// * `as_of` - Calendar date at the root of the lattice.
-    /// * `time_steps` - Strictly increasing model times in years starting at zero.
-    /// * `grid_day_count` - Basis used to locate dated events on the lattice.
-    /// * `full_schedule` - Full scenario cashflows including principal history.
     pub(crate) fn new_with_time_steps_and_day_count(
         bond: Bond,
         market_context: &MarketContext,
@@ -31,6 +17,28 @@ impl BondValuator {
         time_steps: Vec<f64>,
         grid_day_count: DayCount,
         full_schedule: &CashFlowSchedule,
+    ) -> Result<Self> {
+        let (_, prepared) =
+            Self::mandatory_grid_times_and_data(&bond, full_schedule, as_of, grid_day_count)?;
+        Self::new_with_prepared_schedule(
+            bond,
+            market_context,
+            as_of,
+            time_steps,
+            grid_day_count,
+            full_schedule,
+            prepared,
+        )
+    }
+
+    pub(crate) fn new_with_prepared_schedule(
+        bond: Bond,
+        market_context: &MarketContext,
+        as_of: Date,
+        time_steps: Vec<f64>,
+        grid_day_count: DayCount,
+        full_schedule: &CashFlowSchedule,
+        prepared: PreparedTreeScheduleData,
     ) -> Result<Self> {
         use finstack_quant_core::cashflow::CFKind;
 
@@ -47,26 +55,11 @@ impl BondValuator {
 
         let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
 
-        // Exercise windows are inclusive of the valuation date. Contractual
-        // holder cash on that date is paid before the exercise decision, while
-        // ordinary settlement pricing continues to exclude `as_of` cashflows.
-        let event_dates = Self::exercise_event_dates(full_schedule);
-        let mut exercise_dates = std::collections::HashSet::new();
-        if let Some(ref call_put) = bond.call_put {
-            for option in call_put.calls.iter().chain(&call_put.puts) {
-                exercise_dates.extend(Self::right_exercise_dates(
-                    option,
-                    as_of,
-                    bond.maturity,
-                    &event_dates,
-                ));
-            }
-        }
-        let flows = if exercise_dates.contains(&as_of) {
-            bond.pricing_dated_cashflows_from_schedule_inclusive(full_schedule, as_of, as_of)?
-        } else {
-            bond.pricing_dated_cashflows_from_schedule(full_schedule, as_of, as_of)?
-        };
+        let PreparedTreeScheduleData {
+            flows,
+            event_dates,
+            exercise_dates,
+        } = prepared;
         // A business-day adjustment can move the final contractual payment
         // beyond the unadjusted bond maturity. Use the actual final payment
         // as the date-axis bound; a risk-free tree that still ends at
@@ -87,114 +80,111 @@ impl BondValuator {
             discount_curve.as_ref(),
         )?;
 
-        // Build the outstanding principal schedule from the canonical replay.
-        // This captures historical and future amortization, PIK capitalization,
-        // prepayments, and notional events instead of reconstructing only future
-        // positive amortization from original par.
-        let outstanding_by_date = full_schedule.outstanding_by_date()?;
-        let mut outstanding_principal_vec = vec![bond.notional.amount(); num_steps];
-        let recovery_path =
-            crate::bond::pricing::settlement::recovery_principal_path(full_schedule)?;
-        let mut balance_events = Vec::with_capacity(recovery_path.len());
-        for (date, balance) in &recovery_path {
-            // Historical events all belong to the initial node. Some day-count
-            // implementations reject reversed date ranges, so do not ask them
-            // to manufacture negative model times.
-            let event_time = if *date <= as_of {
-                0.0
-            } else {
-                grid_day_count.year_fraction(as_of, *date, DayCountContext::default())?
-            };
-            balance_events.push((event_time, balance.amount()));
-        }
-        let mut event_idx = 0;
-        let mut outstanding = bond.notional.amount();
-        for (step, step_time) in time_steps.iter().copied().enumerate() {
-            while event_idx < balance_events.len()
-                && balance_events[event_idx].0 <= step_time + f64::EPSILON
-            {
-                outstanding = balance_events[event_idx].1;
-                event_idx += 1;
+        let is_plain_bullet = matches!(bond.cashflow_spec, crate::bond::CashflowSpec::Fixed(_))
+            && bond.issue_date <= as_of
+            && full_schedule.get_flows().iter().all(|f| {
+                matches!(f.get_kind(), CFKind::Fixed | CFKind::Stub)
+                    || (f.get_kind() == CFKind::Notional
+                        && ((f.get_date() == bond.issue_date && f.get_amount().amount() < 0.0)
+                            || (f.get_date() == bond.maturity
+                                && (f.get_amount().amount() - bond.notional.amount()).abs()
+                                    <= 1.0e-6 * bond.notional.amount().abs().max(1.0))))
+            });
+        let outstanding_by_date;
+        let mut outstanding_principal_vec;
+        if is_plain_bullet {
+            outstanding_by_date = Vec::new();
+            outstanding_principal_vec = vec![bond.notional.amount().max(0.0); num_steps];
+        } else {
+            outstanding_by_date = full_schedule.outstanding_by_date()?;
+            outstanding_principal_vec = vec![bond.notional.amount(); num_steps];
+            let recovery_path =
+                crate::bond::pricing::settlement::recovery_principal_path(full_schedule)?;
+            let mut balance_events = Vec::with_capacity(recovery_path.len());
+            for (date, balance) in &recovery_path {
+                let event_time = if *date <= as_of {
+                    0.0
+                } else {
+                    grid_day_count.year_fraction(as_of, *date, DayCountContext::default())?
+                };
+                balance_events.push((event_time, balance.amount()));
             }
-            outstanding_principal_vec[step] = outstanding.max(0.0);
+            let mut event_idx = 0;
+            let mut outstanding = bond.notional.amount();
+            for (step, step_time) in time_steps.iter().copied().enumerate() {
+                while event_idx < balance_events.len()
+                    && balance_events[event_idx].0 <= step_time + f64::EPSILON
+                {
+                    outstanding = balance_events[event_idx].1;
+                    event_idx += 1;
+                }
+                outstanding_principal_vec[step] = outstanding.max(0.0);
+            }
         }
 
         // Pre-allocate vectors for O(1) access during backward induction
         let mut cashflow_vec = vec![0.0; num_steps];
         let mut cashflow_components = vec![Vec::new(); num_steps];
+        let fast_event_df = discount_curve.day_count() == grid_day_count
+            && discount_curve.base_date() == as_of
+            && discount_curve.source_base_date() == as_of
+            && discount_curve.day_count_context().calendar.is_none();
+        let fast_df_0 = if fast_event_df {
+            discount_curve.df(0.0)?
+        } else {
+            1.0
+        };
+        let eval_event_df = |date: Date, time_frac: f64| -> Result<f64> {
+            let df = if fast_event_df {
+                discount_curve.df(time_frac)? / fast_df_0
+            } else {
+                discount_curve.df_between_dates(as_of, date)?
+            };
+            if !df.is_finite() || df <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "BondValuator conditional discount factor for event date {date} must be positive and finite, got {df}"
+                )));
+            }
+            Ok(df)
+        };
+        let scale_to_step = |step: usize, event_df: f64| -> Result<f64> {
+            let step_df = step_discount_factors.get(step).copied().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "BondValuator step {step} is outside its discount-factor grid"
+                ))
+            })?;
+            if step_df <= f64::EPSILON {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "BondValuator conditional discount factor at step {step} must be positive, got {step_df}"
+                )));
+            }
+            Ok(event_df / step_df)
+        };
         for (date, amount) in &flows {
             if *date >= as_of {
                 let time_frac =
                     grid_day_count.year_fraction(as_of, *date, DayCountContext::default())?;
-                // Continuous (fractional) grid position of the cashflow,
-                // clamped to the grid.
                 let raw_clamped = Self::fractional_step(&time_steps, time_frac);
+                let event_df = eval_event_df(*date, time_frac)?;
 
-                // When a cashflow date matches an exercise date, snap to the
-                // exercise step to prevent timing mismatches between coupon
-                // receipt and exercise decision.
-                if exercise_dates.contains(date) {
+                if exercise_dates.binary_search(date).is_ok() {
                     let step = Self::nearest_step(&time_steps, time_frac);
-                    let adjusted_amount = Self::value_at_step_time(
-                        amount.amount(),
-                        *date,
-                        step,
-                        &step_discount_factors,
-                        discount_curve.as_ref(),
-                        as_of,
-                    )?;
+                    let adjusted_amount = amount.amount() * scale_to_step(step, event_df)?;
                     cashflow_vec[step] += adjusted_amount;
                     cashflow_components[step].push((adjusted_amount, time_frac - time_steps[step]));
                 } else {
-                    // Distributed mapping: spread cashflow between the two
-                    // nearest time steps to reduce discretization error and
-                    // improve convergence.
-                    //
-                    // Each distributed piece lands at a *step time* that
-                    // differs from the coupon's true `time_frac`. Apply the
-                    // same discount-factor correction the exercise-coincident
-                    // path uses (`value_at_step_time`): a piece destined for
-                    // `step_time` is scaled by `DF(time_frac) / DF(step_time)`
-                    // so that, once the tree discounts it from `step_time`, its
-                    // present value equals the coupon's PV at its true time.
-                    // Without this correction the linear split silently
-                    // mis-times discounting.
-
-                    // Lower step index
                     let step_idx = raw_clamped.floor() as usize;
-
-                    // Weight for the upper step (fractional part)
                     let weight = raw_clamped - step_idx as f64;
-
-                    // Distribute to step_idx (weight: 1.0 - weight). Step 0 is
-                    // included: backward induction reads cashflow_vec[0], and
-                    // value_at_step_time corrects the DF timing for a piece
-                    // booked at t=0, so a coupon inside the first time step
-                    // keeps its full (1 - weight) share.
                     if step_idx < num_steps {
-                        let adjusted_amount = Self::value_at_step_time(
-                            amount.amount() * (1.0 - weight),
-                            *date,
-                            step_idx,
-                            &step_discount_factors,
-                            discount_curve.as_ref(),
-                            as_of,
-                        )?;
+                        let adjusted_amount =
+                            amount.amount() * (1.0 - weight) * scale_to_step(step_idx, event_df)?;
                         cashflow_vec[step_idx] += adjusted_amount;
                         cashflow_components[step_idx]
                             .push((adjusted_amount, time_frac - time_steps[step_idx]));
                     }
-
-                    // Distribute to step_idx + 1 (weight: weight)
                     if step_idx + 1 < num_steps {
-                        let adjusted_amount = Self::value_at_step_time(
-                            amount.amount() * weight,
-                            *date,
-                            step_idx + 1,
-                            &step_discount_factors,
-                            discount_curve.as_ref(),
-                            as_of,
-                        )?;
+                        let adjusted_amount =
+                            amount.amount() * weight * scale_to_step(step_idx + 1, event_df)?;
                         cashflow_vec[step_idx + 1] += adjusted_amount;
                         cashflow_components[step_idx + 1]
                             .push((adjusted_amount, time_frac - time_steps[step_idx + 1]));
@@ -203,56 +193,37 @@ impl BondValuator {
             }
         }
 
-        // Keep positive notional settlements separate so terminal exercise can
-        // replace contractual redemption while leaving coupons and scheduled
-        // amortization payable exactly once.
         let mut redemption_vec = vec![0.0; num_steps];
         let mut redemption_components = vec![Vec::new(); num_steps];
+        let has_as_of_exercise = exercise_dates.binary_search(&as_of).is_ok();
         for flow in full_schedule.get_flows().iter().filter(|flow| {
-            (flow.get_date() > as_of
-                || (flow.get_date() == as_of && exercise_dates.contains(&as_of)))
+            (flow.get_date() > as_of || (flow.get_date() == as_of && has_as_of_exercise))
                 && flow.get_kind() == CFKind::Notional
                 && flow.get_amount().amount() > 0.0
         }) {
             let event_time =
                 grid_day_count.year_fraction(as_of, flow.get_date(), DayCountContext::default())?;
             let raw_clamped = Self::fractional_step(&time_steps, event_time);
-            if exercise_dates.contains(&flow.get_date()) {
+            let event_df = eval_event_df(flow.get_date(), event_time)?;
+            if exercise_dates.binary_search(&flow.get_date()).is_ok() {
                 let step = Self::nearest_step(&time_steps, event_time);
-                let adjusted = Self::value_at_step_time(
-                    flow.get_amount().amount(),
-                    flow.get_date(),
-                    step,
-                    &step_discount_factors,
-                    discount_curve.as_ref(),
-                    as_of,
-                )?;
+                let adjusted = flow.get_amount().amount() * scale_to_step(step, event_df)?;
                 redemption_vec[step] += adjusted;
                 redemption_components[step].push((adjusted, event_time - time_steps[step]));
             } else {
                 let lower = raw_clamped.floor() as usize;
                 let upper_weight = raw_clamped - lower as f64;
                 if lower < num_steps {
-                    let adjusted = Self::value_at_step_time(
-                        flow.get_amount().amount() * (1.0 - upper_weight),
-                        flow.get_date(),
-                        lower,
-                        &step_discount_factors,
-                        discount_curve.as_ref(),
-                        as_of,
-                    )?;
+                    let adjusted = flow.get_amount().amount()
+                        * (1.0 - upper_weight)
+                        * scale_to_step(lower, event_df)?;
                     redemption_vec[lower] += adjusted;
                     redemption_components[lower].push((adjusted, event_time - time_steps[lower]));
                 }
                 if lower + 1 < num_steps {
-                    let adjusted = Self::value_at_step_time(
-                        flow.get_amount().amount() * upper_weight,
-                        flow.get_date(),
-                        lower + 1,
-                        &step_discount_factors,
-                        discount_curve.as_ref(),
-                        as_of,
-                    )?;
+                    let adjusted = flow.get_amount().amount()
+                        * upper_weight
+                        * scale_to_step(lower + 1, event_df)?;
                     redemption_vec[lower + 1] += adjusted;
                     redemption_components[lower + 1]
                         .push((adjusted, event_time - time_steps[lower + 1]));
@@ -267,6 +238,9 @@ impl BondValuator {
         let mut call_barriers_by_date = std::collections::BTreeMap::<Date, f64>::new();
         let mut put_barriers_by_date = std::collections::BTreeMap::<Date, f64>::new();
         let exercise_outstanding = |date: Date| {
+            if is_plain_bullet {
+                return bond.notional.amount().max(0.0);
+            }
             let path_idx =
                 outstanding_by_date.partition_point(|(event_date, _)| *event_date <= date);
             let after_events = if path_idx == 0 {

@@ -329,6 +329,24 @@ pub(crate) fn price_expired_barrier(
 }
 
 use finstack_quant_models::closed_form::{BarrierParams, barrier_price, barrier_rebate};
+/// Cached continuous analytical barrier inputs and unit PV seeded for batched FD Greeks.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::exotics::barrier_option) struct BarrierContinuousSeed {
+    spot: f64,
+    q: f64,
+    sigma: f64,
+    min_vol: Option<f64>,
+    t: f64,
+    df: f64,
+    pv_base: f64,
+}
+
+impl finstack_quant_valuations_core::metrics::MetricSeed for BarrierContinuousSeed {
+    fn seed(&self, context: &mut finstack_quant_valuations_core::metrics::MetricContext) {
+        context.set_ext(*self);
+    }
+}
+
 /// Reiner-Rubinstein pricer for continuous contractual monitoring.
 /// Discrete observation dates require the Monte Carlo or PDE engine.
 pub(crate) struct BarrierOptionAnalyticalPricer;
@@ -350,6 +368,16 @@ impl Pricer for BarrierOptionAnalyticalPricer {
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[finstack_quant_valuations_core::metrics::MetricId],
     ) -> std::result::Result<ValuationResult, PricingError> {
         let barrier_opt = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
         let wrap = |error| {
@@ -398,12 +426,12 @@ impl Pricer for BarrierOptionAnalyticalPricer {
             };
         // The closed-form leaves return NaN sentinels for out-of-domain input;
         // convert that to an error before `Money::new` panics on non-finite.
-        let price = finstack_quant_models::closed_form::checked_closed_form_value(
+        let pv_raw = finstack_quant_models::closed_form::checked_closed_form_value(
             price * barrier_opt.quantity + rebate_val,
             "barrier closed-form price",
         )?;
 
-        let pv = Money::from_model_value(price, barrier_opt.currency).map_err(|error| {
+        let pv = Money::from_model_value(pv_raw, barrier_opt.currency).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(
                 error,
                 finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
@@ -411,8 +439,229 @@ impl Pricer for BarrierOptionAnalyticalPricer {
                 ),
             )
         })?;
-        Ok(ValuationResult::stamped(barrier_opt.id(), as_of, pv))
+        let mut result = ValuationResult::stamped(barrier_opt.id(), as_of, pv);
+        if !metrics.is_empty() && as_of < barrier_opt.expiry {
+            let min_vol = if let Some(sig) = barrier_opt
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+            {
+                Some(sig)
+            } else if let Ok(surface) = market.get_surface(barrier_opt.vol_surface_id.as_str()) {
+                use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
+                if (surface.is_flat() || surface.interpolation_mode() == VolInterpolationMode::Vol)
+                    && !surface.expiries().is_empty()
+                    && !surface.secondary_values().is_empty()
+                    && surface.vols().len()
+                        == surface
+                            .expiries()
+                            .len()
+                            .saturating_mul(surface.secondary_values().len())
+                {
+                    let mut mv = f64::INFINITY;
+                    let mut valid = true;
+                    for &v in surface.vols() {
+                        if !v.is_finite() || v < 0.0 {
+                            valid = false;
+                            break;
+                        }
+                        if v < mv {
+                            mv = v;
+                        }
+                    }
+                    valid.then_some(mv)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            result = result.with_metric_seed(std::sync::Arc::new(BarrierContinuousSeed {
+                spot,
+                q,
+                sigma,
+                min_vol,
+                t,
+                df,
+                pv_base: pv_raw,
+            }));
+        }
+        Ok(result)
     }
+}
+
+/// Batched finite-difference Greeks `[Delta, Gamma, Vega, Vanna, Volga]` for
+/// live continuous-monitoring analytical barrier options without cloning
+/// `MarketContext` or `VolSurface` per bump.
+pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
+    inst: &BarrierOption,
+    curves: &MarketContext,
+    as_of: Date,
+    bumps: finstack_quant_valuations_core::instruments::GreekBumps,
+    seed: Option<&BarrierContinuousSeed>,
+) -> finstack_quant_core::Result<Option<[f64; 5]>> {
+    use finstack_quant_core::dates::DayCountContext;
+    use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
+    use finstack_quant_models::closed_form::checked_closed_form_value;
+    use finstack_quant_valuations_core::instruments::Monitoring;
+    use finstack_quant_valuations_core::instruments::pricing::market_inputs::{
+        resolve_optional_dividend_yield, scalar_price_amount,
+    };
+    use finstack_quant_valuations_core::instruments::pricing::volatility::{
+        resolve_sigma_at, validate_sigma,
+    };
+    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
+
+    const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
+
+    if !matches!(inst.monitoring, Monitoring::Continuous)
+        || inst.observed_barrier_breached == Some(true)
+        || as_of >= inst.expiry
+        || inst
+            .scenario_pricing_overrides
+            .scenario_price_shock_decimal
+            .is_some()
+    {
+        return Ok(None);
+    }
+
+    inst.validate_monitoring_state(as_of)?;
+    let (t, df, spot, q) = match seed {
+        Some(s) => (s.t, s.df, s.spot, s.q),
+        None => {
+            let t = inst
+                .day_count
+                .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+            let df = curves
+                .get_discount(inst.discount_curve_id.as_str())?
+                .df_between_dates(as_of, inst.expiry)?;
+            if !df.is_finite() || df <= 0.0 {
+                return Ok(None);
+            }
+            let spot_scalar = curves.get_price(&inst.spot_id)?;
+            let spot = scalar_price_amount(spot_scalar, inst.currency)?;
+            finstack_quant_core::validation::validate_f64_positive(
+                spot,
+                "spot price for barrier fd greeks",
+            )?;
+            let q = resolve_optional_dividend_yield(curves, inst.div_yield_id.as_ref())?;
+            (t, df, spot, q)
+        }
+    };
+    if !df.is_finite() || df <= 0.0 {
+        return Ok(None);
+    }
+
+    let (sigma, min_vol) = if let Some(s) = seed
+        && let Some(mv) = s.min_vol
+    {
+        (s.sigma, mv)
+    } else if let Some(sig) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        let sig = validate_sigma(sig)?;
+        (sig, sig)
+    } else {
+        let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
+        if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
+            return Ok(None);
+        }
+        let expiries = surface.expiries();
+        let strikes = surface.secondary_values();
+        if expiries.is_empty() || strikes.is_empty() {
+            return Ok(None);
+        }
+        let vols = surface.vols();
+        if vols.len() != expiries.len().saturating_mul(strikes.len()) {
+            return Ok(None);
+        }
+        let mut mv = f64::INFINITY;
+        for &v in vols {
+            if !v.is_finite() || v < 0.0 {
+                return Ok(None);
+            }
+            if v < mv {
+                mv = v;
+            }
+        }
+        let sig = match seed {
+            Some(s) => s.sigma,
+            None => resolve_sigma_at(
+                &inst.instrument_pricing_overrides.market_quotes,
+                curves,
+                inst.vol_surface_id.as_str(),
+                t,
+                inst.strike,
+            )?,
+        };
+        (sig, mv)
+    };
+
+    if !min_vol.is_finite() || min_vol <= bumps.vol_bump_decimal {
+        return Ok(None);
+    }
+
+    let k_abs = bumps.vol_bump_decimal;
+    let sigma_up = validate_sigma(sigma + k_abs)?;
+    let sigma_dn = validate_sigma(sigma - k_abs)?;
+
+    let signed_relative = bumps.spot_bump_decimal.signum()
+        * (spot * bumps.spot_bump_decimal)
+            .abs()
+            .max(MIN_ABSOLUTE_BUMP)
+        / spot;
+    let h_abs = (spot * signed_relative).abs();
+    let spot_up = spot * (1.0 + signed_relative);
+    let spot_dn = spot * (1.0 - signed_relative);
+    if !spot_up.is_finite() || spot_up <= 0.0 || !spot_dn.is_finite() || spot_dn <= 0.0 {
+        return Ok(None);
+    }
+
+    let eval = |s: f64, sig: f64| -> finstack_quant_core::Result<f64> {
+        let params = BarrierParams::with_df(s, inst.strike, inst.barrier, t, df, q, sig)?;
+        let price = barrier_price(&params, inst.barrier_type, inst.option_type);
+        let rebate_val = if let Some((rebate, timing)) = inst.rebate.zip(inst.rebate_timing) {
+            barrier_rebate(&params, rebate.amount(), inst.barrier_type, timing)
+        } else {
+            0.0
+        };
+        checked_closed_form_value(
+            price * inst.quantity + rebate_val,
+            "barrier closed-form price",
+        )
+    };
+
+    let pv_base = match seed {
+        Some(s) => s.pv_base,
+        None => eval(spot, sigma)?,
+    };
+    let pv_s_up = eval(spot_up, sigma)?;
+    let pv_s_dn = eval(spot_dn, sigma)?;
+    let pv_v_up = eval(spot, sigma_up)?;
+    let pv_v_dn = eval(spot, sigma_dn)?;
+    let pv_pp = eval(spot_up, sigma_up)?;
+    let pv_pm = eval(spot_up, sigma_dn)?;
+    let pv_mp = eval(spot_dn, sigma_up)?;
+    let pv_mm = eval(spot_dn, sigma_dn)?;
+
+    let delta = (pv_s_up - pv_s_dn) / (2.0 * h_abs);
+    let gamma = (pv_s_up - 2.0 * pv_base + pv_s_dn) / (h_abs * h_abs);
+    let vol_width = k_abs * VOL_POINTS_PER_ABSOLUTE_VOL;
+    let vega = (pv_v_up - pv_v_dn) / (2.0 * vol_width);
+    let vanna = (pv_pp - pv_pm - pv_mp + pv_mm) / (4.0 * h_abs * vol_width);
+    let volga = (pv_v_up - 2.0 * pv_base + pv_v_dn) / (vol_width * vol_width);
+
+    if !(delta.is_finite()
+        && gamma.is_finite()
+        && vega.is_finite()
+        && vanna.is_finite()
+        && volga.is_finite())
+    {
+        return Ok(None);
+    }
+    Ok(Some([delta, gamma, vega, vanna, volga]))
 }
 
 /// Dated discount-curve carry, interpolated between calendar-day observations.

@@ -15,6 +15,7 @@ use finstack_quant_models::monte_carlo::process::gbm::DriftSchedule;
 
 /// Exact simulation grid and one event index for every future fixing.
 /// Repeated indices retain contractual observations sharing a model time.
+#[derive(Debug)]
 pub(in crate::exotics::asian_option) struct FixingGrid {
     pub(in crate::exotics::asian_option) time_grid: finstack_quant_core::math::time_grid::TimeGrid,
     pub(in crate::exotics::asian_option) fixing_steps: Vec<usize>,

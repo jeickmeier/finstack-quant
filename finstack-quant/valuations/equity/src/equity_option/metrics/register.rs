@@ -74,9 +74,12 @@ enum EquitySecondOrderGreek {
 
 impl MetricCalculator for EquitySecondOrderGreek {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        use finstack_quant_models::types::ExerciseStyle;
+        use finstack_quant_valuations_core::instruments::OptionGreekKind;
         use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
             GenericFdVanna, GenericFdVolga,
         };
+        use finstack_quant_valuations_core::pricer::ModelKey;
 
         let option: &EquityOption = context.instrument_as()?;
         if option
@@ -85,6 +88,26 @@ impl MetricCalculator for EquitySecondOrderGreek {
             .is_some_and(|exercise| exercise.date <= context.as_of)
         {
             return Ok(0.0);
+        }
+        if option.exercise_style == ExerciseStyle::European
+            && context
+                .pricing_model()
+                .is_none_or(|m| m == ModelKey::Black76)
+        {
+            let bumps = bump_config::resolve_greek_bumps(context)?;
+            let kind = match self {
+                Self::Vanna => OptionGreekKind::Vanna,
+                Self::Volga => OptionGreekKind::Volga,
+            };
+            let inst = std::sync::Arc::clone(&context.instrument);
+            if let Some(option) = inst.as_any().downcast_ref::<EquityOption>()
+                && let Some(value) =
+                    crate::equity_option::pricing::compute_european_fd_second_order_ctx(
+                        option, context, bumps, kind,
+                    )?
+            {
+                return Ok(value);
+            }
         }
         match self {
             Self::Vanna => GenericFdVanna.calculate(context),

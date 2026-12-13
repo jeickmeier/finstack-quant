@@ -330,6 +330,53 @@ impl MarketDependencies {
             self.add_series_id(id);
         }
     }
+
+    /// Merge another dependency set into this one by reference, cloning only missing entries.
+    pub fn merge_ref(&mut self, other: &MarketDependencies) {
+        for id in &other.curves.discount_curves {
+            if !self.curves.discount_curves.contains(id) {
+                self.curves.discount_curves.push(id.clone());
+            }
+        }
+        for id in &other.curves.forward_curves {
+            if !self.curves.forward_curves.contains(id) {
+                self.curves.forward_curves.push(id.clone());
+            }
+        }
+        for id in &other.curves.credit_curves {
+            if !self.curves.credit_curves.contains(id) {
+                self.curves.credit_curves.push(id.clone());
+            }
+        }
+        for id in &other.curves.inflation_curves {
+            if !self.curves.inflation_curves.contains(id) {
+                self.curves.inflation_curves.push(id.clone());
+            }
+        }
+        for id in &other.credit_index_ids {
+            if !self.credit_index_ids.contains(id) {
+                self.credit_index_ids.push(id.clone());
+            }
+        }
+        for id in &other.market_scalar_ids {
+            if !self.market_scalar_ids.contains(id) {
+                self.market_scalar_ids.push(id.clone());
+            }
+        }
+        for dependency in &other.volatility_dependencies {
+            if !self.volatility_dependencies.contains(dependency) {
+                self.volatility_dependencies.push(dependency.clone());
+            }
+        }
+        for &pair in &other.fx_pairs {
+            self.add_fx_pair(pair.base, pair.quote);
+        }
+        for id in &other.series_ids {
+            if !self.series_ids.contains(id) {
+                self.series_ids.push(id.clone());
+            }
+        }
+    }
 }
 
 // Deduplicate while preserving insertion order for deterministic risk reports.

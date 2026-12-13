@@ -217,7 +217,9 @@ impl MetricId {
     /// `bucketed_dv01`); a scalar key is returned unchanged.
     pub fn base(&self) -> MetricId {
         match self.as_str().split_once("::") {
-            Some((base, _)) => MetricId(std::borrow::Cow::Owned(base.to_string())),
+            Some((base, _)) => MetricId::lookup_standard(base)
+                .cloned()
+                .unwrap_or_else(|| MetricId(std::borrow::Cow::Owned(base.to_string()))),
             None => self.clone(),
         }
     }

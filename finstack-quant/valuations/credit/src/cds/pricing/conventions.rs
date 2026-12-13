@@ -157,16 +157,63 @@ pub(super) fn settlement_date(
 /// sub-steps, so piecewise-constant hazard is honoured.
 const PROTECTION_LEG_SUB_STEPS_PER_YEAR: f64 = 25.0;
 
+/// Resolve discount-curve knot times to calendar dates once per curve snapshot.
+pub(super) fn discount_knot_dates(disc: &dyn Discounting) -> Result<Vec<Date>> {
+    let base = disc.base_date();
+    let day_count = disc.day_count();
+    let ctx = disc.day_count_context();
+    let knot_times = disc.knot_times();
+    let mut dates = Vec::with_capacity(knot_times.len());
+    let fast_denom = match day_count {
+        DayCount::Act365F => Some(365.0),
+        DayCount::Act360 => Some(360.0),
+        _ => None,
+    };
+    for &discount_time in knot_times {
+        if !discount_time.is_finite() || discount_time < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CDS discount-curve knot times must be finite and non-negative".into(),
+            ));
+        }
+        if let Some(denom) = fast_denom {
+            let approx = (discount_time * denom).round() as i64;
+            let cand = base + Duration::days(approx.max(0));
+            let t_cand = day_count.year_fraction(base, cand, ctx)?;
+            if t_cand >= discount_time
+                && (approx <= 0
+                    || day_count.year_fraction(base, base + Duration::days(approx - 1), ctx)?
+                        < discount_time)
+            {
+                dates.push(cand);
+                continue;
+            }
+        }
+        let mut lo = 0_i64;
+        let mut hi = (discount_time * 400.0).ceil() as i64 + 366;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let date = base + Duration::days(mid);
+            let t = day_count.year_fraction(base, date, ctx)?;
+            if t < discount_time {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        dates.push(base + Duration::days(lo));
+    }
+    Ok(dates)
+}
+
 /// Sorted, de-duplicated integration grid on `[t_start, t_end]` (hazard-curve
-/// years): the interval ends, every hazard and discount knot inside it, and
-/// the [`PROTECTION_LEG_SUB_STEPS_PER_YEAR`] sub-steps.
-pub(super) fn isda_standard_model_boundaries(
+/// years) using pre-converted discount knot times on the hazard curve clock.
+pub(super) fn isda_standard_model_boundaries_from_disc_haz_times(
     t_start: f64,
     t_end: f64,
     surv: &HazardCurve,
-    disc: &dyn Discounting,
+    disc_haz_times: &[f64],
 ) -> Result<Vec<f64>> {
-    let mut boundaries = Vec::with_capacity(surv.len() + disc.knot_times().len() + 2);
+    let mut boundaries = Vec::with_capacity(surv.len() + disc_haz_times.len() + 2);
     boundaries.push(t_start);
     boundaries.push(t_end);
     boundaries.extend(
@@ -174,32 +221,7 @@ pub(super) fn isda_standard_model_boundaries(
             .map(|(t, _)| t)
             .filter(|&t| t > t_start && t < t_end),
     );
-    for &discount_time in disc.knot_times() {
-        if !discount_time.is_finite() || discount_time < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "CDS discount-curve knot times must be finite and non-negative".into(),
-            ));
-        }
-        let mut lo = 0_i64;
-        let mut hi = (discount_time * 400.0).ceil() as i64 + 366;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let date = disc.base_date() + Duration::days(mid);
-            let t =
-                disc.day_count()
-                    .year_fraction(disc.base_date(), date, disc.day_count_context())?;
-            if t < discount_time {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let knot_date = disc.base_date() + Duration::days(lo);
-        let hazard_time = surv.day_count().signed_year_fraction(
-            surv.base_date(),
-            knot_date,
-            surv.day_count_context(),
-        )?;
+    for &hazard_time in disc_haz_times {
         if hazard_time > t_start && hazard_time < t_end {
             boundaries.push(hazard_time);
         }
@@ -227,6 +249,48 @@ pub(super) fn isda_standard_model_boundaries(
     Ok(boundaries)
 }
 
+/// Sorted, de-duplicated integration grid on `[t_start, t_end]` (hazard-curve
+/// years): the interval ends, every hazard and discount knot inside it, and
+/// the [`PROTECTION_LEG_SUB_STEPS_PER_YEAR`] sub-steps.
+pub(super) fn isda_standard_model_boundaries(
+    t_start: f64,
+    t_end: f64,
+    surv: &HazardCurve,
+    disc: &dyn Discounting,
+) -> Result<Vec<f64>> {
+    let disc_dates = discount_knot_dates(disc)?;
+    let surv_base = surv.base_date();
+    let surv_dc = surv.day_count();
+    let surv_ctx = surv.day_count_context();
+    let mut disc_haz_times = Vec::with_capacity(disc_dates.len());
+    for knot_date in disc_dates {
+        disc_haz_times.push(surv_dc.signed_year_fraction(surv_base, knot_date, surv_ctx)?);
+    }
+    isda_standard_model_boundaries_from_disc_haz_times(t_start, t_end, surv, &disc_haz_times)
+}
+
+/// Compute conditional survival probability: S(date | survived to as_of).
+/// Returns S(t_date) / S(t_asof) where times are computed using hazard curve's day-count.
+///
+/// Uses `credit::SURVIVAL_PROBABILITY_FLOOR` to prevent division by near-zero
+/// values that could produce inf/NaN results.
+#[inline]
+pub(super) fn sp_cond_to_with_asof(
+    surv: &HazardCurve,
+    as_of: Date,
+    date: Date,
+    sp_asof: f64,
+) -> Result<f64> {
+    if date <= as_of {
+        return Ok(1.0);
+    }
+    if sp_asof > credit::SURVIVAL_PROBABILITY_FLOOR {
+        Ok(1.0 - surv.conditional_default_prob(as_of, date)?)
+    } else {
+        Ok(0.0) // Already defaulted (or effectively defaulted) by as_of
+    }
+}
+
 /// Compute conditional survival probability: S(date | survived to as_of).
 /// Returns S(t_date) / S(t_asof) where times are computed using hazard curve's day-count.
 ///
@@ -237,9 +301,5 @@ pub(super) fn sp_cond_to(surv: &HazardCurve, as_of: Date, date: Date) -> Result<
     if date <= as_of {
         return Ok(1.0);
     }
-    if surv.sp_on_date(as_of)? > credit::SURVIVAL_PROBABILITY_FLOOR {
-        Ok(1.0 - surv.conditional_default_prob(as_of, date)?)
-    } else {
-        Ok(0.0) // Already defaulted (or effectively defaulted) by as_of
-    }
+    sp_cond_to_with_asof(surv, as_of, date, surv.sp_on_date(as_of)?)
 }

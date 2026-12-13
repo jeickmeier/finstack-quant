@@ -2,6 +2,7 @@
 
 use super::reporting::{
     CompositeRebalanceResult, CompositeTrade, aggregate_primitive_paths, visit_primitives,
+    visit_primitives_leaves_first_while,
 };
 use super::spec::CompositeSpec;
 use super::spec_support::{
@@ -66,12 +67,14 @@ impl CompositeRisk {
         } else {
             false
         };
-        if mismatched_horizon
-            || self
-                .bases
-                .insert(id.clone(), basis)
-                .is_some_and(|previous| previous != basis)
-        {
+        let existing_mismatch = match self.bases.get(id) {
+            Some(&previous) => previous != basis,
+            None => {
+                self.bases.insert(id.clone(), basis);
+                false
+            }
+        };
+        if mismatched_horizon || existing_mismatch {
             return Err(Error::Validation(format!(
                 "incompatible aggregation bases for '{id}'"
             )));
@@ -146,16 +149,40 @@ fn withhold_leg_risk(result: &mut ValuationResult, metrics: &[MetricId]) {
 ///   caller order; the returned subset preserves that order.
 /// * `options` - Pricing options whose `metric_registry`, when present, decides
 ///   applicability; otherwise the leg's own family registry is used.
-fn metrics_supported_by_leg(
+fn metrics_supported_by_leg<'a>(
     instrument: &dyn Instrument,
-    metrics: &[MetricId],
+    metrics: &'a [MetricId],
     options: &PricingOptions,
-) -> Vec<MetricId> {
+) -> std::borrow::Cow<'a, [MetricId]> {
     let registry = match options.metric_registry.as_deref() {
         Some(registry) => registry,
         None => instrument.family().metrics(),
     };
-    instrument.applicable_metrics(metrics, registry)
+    if metrics.len() == 1 {
+        let key = instrument.key();
+        if key == crate::pricer::InstrumentType::Composite
+            && let Some(composite) = instrument.as_any().downcast_ref::<CompositeInstrument>()
+        {
+            return if composite.supports_single_metric(&metrics[0], registry) {
+                std::borrow::Cow::Borrowed(metrics)
+            } else {
+                std::borrow::Cow::Borrowed(&[])
+            };
+        }
+        if !matches!(
+            key,
+            crate::pricer::InstrumentType::Bond
+                | crate::pricer::InstrumentType::BondFuture
+                | crate::pricer::InstrumentType::Composite
+        ) {
+            return if registry.is_applicable(&metrics[0], key) {
+                std::borrow::Cow::Borrowed(metrics)
+            } else {
+                std::borrow::Cow::Borrowed(&[])
+            };
+        }
+    }
+    std::borrow::Cow::Owned(instrument.applicable_metrics(metrics, registry))
 }
 
 /// Priceable composite instrument containing an unresolved policy and resolved state.
@@ -202,6 +229,58 @@ pub struct CompositeInstrument {
 }
 
 impl CompositeInstrument {
+    fn supports_single_metric(&self, id: &MetricId, registry: &MetricRegistry) -> bool {
+        let mut supported = false;
+        let _ = visit_primitives_leaves_first_while(
+            self,
+            0,
+            &MetricPricingOverrides::default(),
+            &mut |primitive, defaults| {
+                if let InstrumentJson::Equity(eq) = primitive {
+                    if registry.is_applicable(id, crate::pricer::InstrumentType::Equity)
+                        && registry.metric_basis(id, eq).is_some_and(|basis| {
+                            basis.aggregation != MetricAggregation::PositionOnly
+                        })
+                    {
+                        supported = true;
+                        return Ok(false);
+                    }
+                    return Ok(true);
+                }
+                let leg = primitive.as_dyn_instrument();
+                let defaulted = instrument_with_metric_defaults(leg, defaults);
+                let leg = defaulted.as_deref().unwrap_or(leg);
+                let key = leg.key();
+                let ok = if !matches!(
+                    key,
+                    crate::pricer::InstrumentType::Bond
+                        | crate::pricer::InstrumentType::BondFuture
+                        | crate::pricer::InstrumentType::Composite
+                ) {
+                    registry.is_applicable(id, key)
+                        && registry.metric_basis(id, leg).is_some_and(|basis| {
+                            basis.aggregation != MetricAggregation::PositionOnly
+                        })
+                } else {
+                    leg.applicable_metrics(std::slice::from_ref(id), registry)
+                        .into_iter()
+                        .any(|candidate| {
+                            candidate == *id
+                                && registry.metric_basis(&candidate, leg).is_some_and(|basis| {
+                                    basis.aggregation != MetricAggregation::PositionOnly
+                                })
+                        })
+                };
+                if ok {
+                    supported = true;
+                    return Ok(false);
+                }
+                Ok(true)
+            },
+        );
+        supported
+    }
+
     /// Return a canonical fixed-quantity long/short equity example.
     ///
     /// Long `COMPOSITE-LONG` at 100 and short `COMPOSITE-SHORT` at 90, each
@@ -487,6 +566,17 @@ impl CompositeInstrument {
         metrics: &[MetricId],
         options: PricingOptions,
     ) -> Result<CompositeExposureReport> {
+        if metrics.is_empty()
+            && options.registry.is_none()
+            && options.config.is_none()
+            && options.model.is_none()
+            && options.recalibration_provider.is_none()
+            && options.market_history.is_none()
+            && !options.explain.enabled
+            && self.supports_direct_primitive_exposures(self.spec.reporting_currency)
+        {
+            return self.primitive_exposures_fast(market, as_of);
+        }
         let result = self.price_with_metrics(
             market,
             as_of,
@@ -502,6 +592,123 @@ impl CompositeInstrument {
                 "composite valuation lost its exposures".into(),
             )),
         }
+    }
+
+    fn supports_direct_primitive_exposures(&self, reporting: Currency) -> bool {
+        self.spec.reporting_currency == reporting
+            && self
+                .spec
+                .legs
+                .iter()
+                .all(|leg| match leg.instrument.as_ref() {
+                    InstrumentJson::Equity(eq) => eq.instrument_pricing_overrides.is_empty(),
+                    InstrumentJson::Composite(nested) => {
+                        nested.supports_direct_primitive_exposures(reporting)
+                    }
+                    _ => false,
+                })
+    }
+
+    fn primitive_exposures_fast(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<CompositeExposureReport> {
+        #[derive(Clone, Copy)]
+        struct ExposureCtx<'a> {
+            market: &'a MarketContext,
+            as_of: Date,
+            reporting: Currency,
+        }
+
+        fn collect<'a>(
+            node: &'a CompositeInstrument,
+            ctx: ExposureCtx<'_>,
+            multiplier: f64,
+            inherited_defaults: &MetricPricingOverrides,
+            path: &mut Vec<&'a str>,
+            paths: &mut Vec<PrimitiveExposure>,
+        ) -> Result<()> {
+            let mut merged_defaults;
+            let defaults = if inherited_defaults.is_empty() {
+                &node.metric_pricing_overrides
+            } else {
+                merged_defaults = node.metric_pricing_overrides.clone();
+                merged_defaults.apply_defaults(inherited_defaults);
+                &merged_defaults
+            };
+            if !defaults.is_empty() {
+                defaults.validate()?;
+            }
+            for (leg, state) in node.spec.legs.iter().zip(&node.state.resolved_legs) {
+                let quantity = multiplier * state.quantity;
+                match leg.instrument.as_ref() {
+                    InstrumentJson::Composite(nested) => {
+                        path.push(nested.id());
+                        collect(nested, ctx, quantity, defaults, path, paths)?;
+                        let _ = path.pop();
+                    }
+                    InstrumentJson::Equity(eq) => {
+                        let effective = eq.resolve_pricing_as_of(ctx.market, ctx.as_of);
+                        let (raw, currency) =
+                            eq.base_value_raw_with_currency(ctx.market, effective)?;
+                        let raw = crate::instruments::lifecycle::apply_scenario_raw_value(eq, raw);
+                        let amount =
+                            convert_amount(ctx.market, raw, currency, ctx.reporting, ctx.as_of)?
+                                * quantity;
+                        let value = Money::from_model_value(amount, ctx.reporting)?;
+                        let owner = if defaults.is_empty() {
+                            leg.instrument.clone_arc()
+                        } else {
+                            let definition = leg.instrument.as_dyn_instrument();
+                            match instrument_with_metric_defaults(definition, defaults) {
+                                Some(boxed) => Arc::from(boxed),
+                                None => leg.instrument.clone_arc(),
+                            }
+                        };
+                        let mut full_path = Vec::with_capacity(path.len() + 1);
+                        full_path.extend(path.iter().map(|id| (*id).to_owned()));
+                        full_path.push(leg.instrument_id.to_string());
+                        paths.push(PrimitiveExposure {
+                            path: full_path,
+                            instrument_id: leg.instrument_id.clone(),
+                            instrument_type: leg.instrument.type_tag().to_owned(),
+                            quantity,
+                            value,
+                            measures: IndexMap::new(),
+                            instrument: Some(owner),
+                            metric_defaults: defaults.clone(),
+                        });
+                    }
+                    _ => {
+                        return Err(Error::Internal(
+                            "unsupported leg in direct primitive exposures".into(),
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        self.validate_invariants()?;
+        let reporting = self.spec.reporting_currency;
+        let mut path = Vec::with_capacity(super::MAX_COMPOSITE_DEPTH + 1);
+        path.push(self.id());
+        let mut paths = Vec::with_capacity(self.spec.legs.len());
+        let empty_defaults = MetricPricingOverrides::default();
+        collect(
+            self,
+            ExposureCtx {
+                market,
+                as_of,
+                reporting,
+            },
+            1.0,
+            &empty_defaults,
+            &mut path,
+            &mut paths,
+        )?;
+        aggregate_primitive_paths(reporting, paths)
     }
 
     fn add_path_risk(
@@ -524,28 +731,88 @@ impl CompositeInstrument {
             Some(ValuationDetails::Composite(details)) => Some(details),
             _ => None,
         };
-        let inherited = std::mem::take(&mut path.measures);
-        let measures = if nested.is_some() {
-            &inherited
-        } else {
-            &result.measures
-        };
-        for (id, value) in measures {
+        if let Some(child) = nested {
+            let mut idx = 0usize;
+            while idx < path.measures.len() {
+                let Some((id, value)) = path.measures.get_index_mut(idx) else {
+                    break;
+                };
+                if !requested_metric(metrics, id) {
+                    path.measures.shift_remove_index(idx);
+                    continue;
+                }
+                let Some(&basis) = child.metric_bases.get(id) else {
+                    return Err((
+                        id.clone(),
+                        Error::Validation(format!(
+                            "metric '{id}' is non-additive on leg '{}'",
+                            instrument.id()
+                        )),
+                    ));
+                };
+                if basis.aggregation == MetricAggregation::FactorQuantity && !basis.is_additive(id)
+                {
+                    path.measures.shift_remove_index(idx);
+                    continue;
+                }
+                if let Err(error) = risk.admit(id, basis, horizon) {
+                    return Err((id.clone(), error));
+                }
+                let scaled = match basis.aggregation {
+                    MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney => {
+                        match convert_amount(
+                            pricing.market(),
+                            *value,
+                            result.value.currency(),
+                            self.spec.reporting_currency,
+                            pricing.as_of(),
+                        ) {
+                            Ok(converted) => converted,
+                            Err(error) => return Err((id.clone(), error)),
+                        }
+                    }
+                    MetricAggregation::FactorQuantity => *value,
+                    MetricAggregation::PositionOnly => {
+                        return Err((
+                            id.clone(),
+                            Error::Validation(format!(
+                                "metric '{id}' is non-additive on leg '{}'",
+                                instrument.id()
+                            )),
+                        ));
+                    }
+                } * leg.quantity;
+                if !scaled.is_finite() {
+                    return Err((
+                        id.clone(),
+                        Error::Validation(format!("non-finite composite contribution for '{id}'")),
+                    ));
+                }
+                *value = scaled;
+                idx += 1;
+            }
+            return Ok(());
+        }
+        if !result.measures.is_empty() {
+            if path.measures.is_empty() {
+                path.measures.reserve(result.measures.len());
+            }
+            risk.bases.reserve(result.measures.len());
+        }
+        for (id, value) in &result.measures {
             if !requested_metric(metrics, id) {
                 continue;
             }
             let failed = |error| (id.clone(), error);
-            let basis = match nested {
-                Some(child) => child.metric_bases.get(id).copied(),
-                None => registry.metric_basis_in_market(id, instrument, pricing.market()),
-            }
-            .ok_or_else(|| {
-                Error::Validation(format!(
-                    "metric '{id}' is non-additive on leg '{}'",
-                    instrument.id()
-                ))
-            })
-            .map_err(failed)?;
+            let basis = registry
+                .metric_basis_in_market(id, instrument, pricing.market())
+                .ok_or_else(|| {
+                    Error::Validation(format!(
+                        "metric '{id}' is non-additive on leg '{}'",
+                        instrument.id()
+                    ))
+                })
+                .map_err(failed)?;
             if basis.aggregation == MetricAggregation::FactorQuantity && !basis.is_additive(id) {
                 continue;
             }
@@ -582,12 +849,15 @@ impl CompositeInstrument {
     fn repeated_leg_ids(&self) -> BTreeSet<String> {
         fn collect<'a>(
             node: &'a CompositeInstrument,
-            seen: &mut BTreeSet<&'a str>,
+            seen: &mut Vec<&'a str>,
             repeated: &mut BTreeSet<String>,
         ) {
             for leg in &node.spec.legs {
-                if !seen.insert(leg.instrument_id.as_str()) {
-                    repeated.insert(leg.instrument_id.to_string());
+                let id = leg.instrument_id.as_str();
+                if seen.contains(&id) {
+                    repeated.insert(id.to_owned());
+                } else {
+                    seen.push(id);
                 }
                 if let InstrumentJson::Composite(inner) = leg.instrument.as_ref() {
                     collect(inner, seen, repeated);
@@ -602,7 +872,8 @@ impl CompositeInstrument {
             .iter()
             .any(|leg| matches!(leg.instrument.as_ref(), InstrumentJson::Composite(_)))
         {
-            collect(self, &mut BTreeSet::new(), &mut repeated);
+            let mut seen = Vec::with_capacity(self.spec.legs.len() * 2);
+            collect(self, &mut seen, &mut repeated);
         }
         repeated
     }
@@ -615,11 +886,18 @@ impl CompositeInstrument {
         pricing.cache_repeated_legs(|| self.repeated_leg_ids());
         let retain = pricing.options().retain_base_on_metric_failure;
         let reporting = self.spec.reporting_currency;
-        let leg_menu: Vec<_> = metrics
-            .iter()
-            .filter(|id| **id != MetricId::Fx01)
-            .cloned()
-            .collect();
+        let leg_menu: std::borrow::Cow<'_, [MetricId]> =
+            if metrics.is_empty() || !metrics.contains(&MetricId::Fx01) {
+                std::borrow::Cow::Borrowed(metrics)
+            } else {
+                std::borrow::Cow::Owned(
+                    metrics
+                        .iter()
+                        .filter(|id| **id != MetricId::Fx01)
+                        .cloned()
+                        .collect(),
+                )
+            };
         let mut risk = CompositeRisk::default();
         let mut dependencies = MarketDependencies::new();
         if let Some(pair) = self.spec.fx01_pair {
@@ -644,47 +922,68 @@ impl CompositeInstrument {
                     }
                     None
                 } else {
-                    Some(Arc::from(
-                        defaulted.take().unwrap_or_else(|| definition.clone_box()),
-                    ))
+                    Some(match defaulted.take() {
+                        Some(boxed) => Arc::from(boxed),
+                        None => leg.instrument.clone_arc(),
+                    })
                 };
             let child = defaulted
                 .as_deref()
                 .or(owner.as_deref())
                 .unwrap_or(definition);
-            let mut menu = metrics_supported_by_leg(child, &leg_menu, pricing.options());
-            if child.key() != crate::pricer::InstrumentType::Composite
-                && menu.contains(&MetricId::Theta)
-            {
-                menu.push(MetricId::ThetaPeriodDays);
-            }
-            let valuation = pricing.price_leg(child, owner.as_ref(), &menu)?;
-            let child_dependencies = match &valuation.provenance {
-                Some(provenance) => provenance.market_dependencies.clone(),
-                None => child.market_dependencies()?,
+            let menu: std::borrow::Cow<'_, [MetricId]> = if leg_menu.is_empty() {
+                std::borrow::Cow::Borrowed(&[])
+            } else {
+                let mut supported = metrics_supported_by_leg(child, &leg_menu, pricing.options());
+                if child.key() != crate::pricer::InstrumentType::Composite
+                    && supported.contains(&MetricId::Theta)
+                {
+                    supported.to_mut().push(MetricId::ThetaPeriodDays);
+                }
+                supported
             };
-            dependencies.merge(child_dependencies);
+            let valuation = pricing.price_leg(child, owner.as_ref(), &menu)?;
+            match &valuation.provenance {
+                Some(provenance) => dependencies.merge_ref(&provenance.market_dependencies),
+                None => dependencies.merge(child.market_dependencies()?),
+            };
             if valuation.value.currency() != reporting {
                 dependencies.add_fx_pair(valuation.value.currency(), reporting);
             }
             let quantity = state.quantity;
             let native = valuation.value;
-            let amount = convert_amount(
-                pricing.market(),
-                native.amount(),
-                native.currency(),
-                reporting,
-                pricing.as_of(),
-            )? * quantity;
+            let (amount, native_value, reporting_value) = if native.currency() == reporting {
+                let native_amt = native.amount();
+                let amount = native_amt * quantity;
+                let nv = if quantity.to_bits() == 1.0_f64.to_bits() {
+                    native
+                } else if quantity.to_bits() == (-1.0_f64).to_bits() {
+                    native.checked_neg()
+                } else {
+                    Money::from_model_value(amount, reporting)?
+                };
+                (amount, nv, nv)
+            } else {
+                let native_amt = native.amount();
+                let amount = convert_amount(
+                    pricing.market(),
+                    native_amt,
+                    native.currency(),
+                    reporting,
+                    pricing.as_of(),
+                )? * quantity;
+                (
+                    amount,
+                    Money::from_model_value(native_amt * quantity, native.currency())?,
+                    Money::from_model_value(amount, reporting)?,
+                )
+            };
             total.add(amount)?;
             let priced = CompositeLegValuation {
                 instrument_id: leg.instrument_id.clone(),
                 quantity,
-                native_value: Money::from_model_value(
-                    native.amount() * quantity,
-                    native.currency(),
-                )?,
-                reporting_value: Money::from_model_value(amount, reporting)?,
+                native_value,
+                reporting_value,
                 valuation,
             };
             if risk.failure.is_none()
@@ -701,19 +1000,38 @@ impl CompositeInstrument {
             let first = paths.len();
             if let Some(ValuationDetails::Composite(nested)) = &priced.valuation.details {
                 for nested_path in &nested.exposures.paths {
-                    let mut path = nested_path.clone();
-                    path.path.insert(0, self.id().to_owned());
-                    path.quantity *= quantity;
-                    path.value = Money::from_model_value(
-                        convert_amount(
-                            pricing.market(),
-                            path.value.amount(),
-                            path.value.currency(),
-                            reporting,
-                            pricing.as_of(),
-                        )? * quantity,
-                        reporting,
-                    )?;
+                    let mut new_path = Vec::with_capacity(nested_path.path.len() + 1);
+                    new_path.push(self.id().to_owned());
+                    new_path.extend(nested_path.path.iter().cloned());
+                    let (nested_quantity, nested_value) = if nested.reporting_currency == reporting
+                        && quantity.to_bits() == 1.0_f64.to_bits()
+                    {
+                        (nested_path.quantity, nested_path.value)
+                    } else {
+                        (
+                            nested_path.quantity * quantity,
+                            Money::from_model_value(
+                                convert_amount(
+                                    pricing.market(),
+                                    nested_path.value.amount(),
+                                    nested_path.value.currency(),
+                                    reporting,
+                                    pricing.as_of(),
+                                )? * quantity,
+                                reporting,
+                            )?,
+                        )
+                    };
+                    let path = PrimitiveExposure {
+                        path: new_path,
+                        instrument_id: nested_path.instrument_id.clone(),
+                        instrument_type: nested_path.instrument_type.clone(),
+                        quantity: nested_quantity,
+                        value: nested_value,
+                        measures: nested_path.measures.clone(),
+                        instrument: nested_path.instrument.clone(),
+                        metric_defaults: nested_path.metric_defaults.clone(),
+                    };
                     paths.push(path);
                 }
             } else {
@@ -728,12 +1046,18 @@ impl CompositeInstrument {
                     metric_defaults: self.metric_pricing_overrides.clone(),
                 });
             }
-            for path in &mut paths[first..] {
-                if risk.failure.is_none()
-                    && let Err(error) =
-                        self.add_path_risk(pricing, &mut risk, path, &priced, child, &leg_menu)
-                {
-                    risk.record_failure(metrics, error, retain)?;
+            if !leg_menu.is_empty() {
+                for path in &mut paths[first..] {
+                    if risk.failure.is_none()
+                        && let Err(error) =
+                            self.add_path_risk(pricing, &mut risk, path, &priced, child, &leg_menu)
+                    {
+                        risk.record_failure(metrics, error, retain)?;
+                    }
+                }
+            } else {
+                for path in &mut paths[first..] {
+                    path.measures.clear();
                 }
             }
             legs.push(priced);
@@ -741,9 +1065,13 @@ impl CompositeInstrument {
 
         let value = Money::from_model_value(total.get_total()?, reporting)?;
         let mut result = ValuationResult::stamped(self.id(), pricing.as_of(), value);
-        if risk.failure.is_none() {
+        if risk.failure.is_none()
+            && (!leg_menu.is_empty()
+                || metrics.contains(&MetricId::Fx01)
+                || risk.theta_days.is_some())
+        {
             let batch = (|| -> ContributionResult {
-                for id in &leg_menu {
+                for id in leg_menu.as_ref() {
                     if !risk
                         .bases
                         .keys()
@@ -758,19 +1086,34 @@ impl CompositeInstrument {
                         ));
                     }
                 }
-                let mut totals = IndexMap::<&MetricId, NeumaierAccumulator>::new();
-                for path in &paths {
-                    for (id, value) in &path.measures {
-                        totals
-                            .entry(id)
-                            .or_default()
-                            .add(*value)
-                            .map_err(|error| (id.clone(), error))?;
+                if paths.len() == 1 {
+                    result.measures = paths[0].measures.clone();
+                } else {
+                    let cap = paths.first().map_or(0, |p| p.measures.len()) + paths.len();
+                    result.measures.reserve(cap);
+                    let mut accumulators: Vec<NeumaierAccumulator> = Vec::with_capacity(cap);
+                    for path in &paths {
+                        for (id, &val) in &path.measures {
+                            match result.measures.entry(id.clone()) {
+                                indexmap::map::Entry::Occupied(entry) => {
+                                    accumulators[entry.index()]
+                                        .add(val)
+                                        .map_err(|error| (id.clone(), error))?;
+                                }
+                                indexmap::map::Entry::Vacant(entry) => {
+                                    let mut acc = NeumaierAccumulator::new();
+                                    acc.add(val).map_err(|error| (id.clone(), error))?;
+                                    accumulators.push(acc);
+                                    entry.insert(val);
+                                }
+                            }
+                        }
                     }
-                }
-                for (id, total) in totals {
-                    let total = total.get_total().map_err(|error| (id.clone(), error))?;
-                    result.measures.insert(id.clone(), total);
+                    for (idx, acc) in accumulators.into_iter().enumerate() {
+                        if let Some((id, value)) = result.measures.get_index_mut(idx) {
+                            *value = acc.get_total().map_err(|error| (id.clone(), error))?;
+                        }
+                    }
                 }
                 if metrics.contains(&MetricId::Fx01) {
                     result.measures.insert(
@@ -820,16 +1163,51 @@ impl CompositeInstrument {
     }
 
     fn base_value_raw_impl(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        self.value_legs(market, as_of, |instrument| {
-            // The outer pricing boundary has validated the entire tree.
-            // Preserve each leg's date and scenario without revalidating subtrees.
-            let effective = instrument.resolve_pricing_as_of(market, as_of);
-            let (raw, currency) = instrument.base_value_raw_with_currency(market, effective)?;
-            Ok((
-                crate::instruments::lifecycle::apply_scenario_raw_value(instrument, raw),
+        let mut total = NeumaierAccumulator::new();
+        for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
+            let (amount, currency) = match leg.instrument.as_ref() {
+                InstrumentJson::Equity(eq) => {
+                    let (raw, currency) = eq.base_value_raw_with_currency(market, as_of)?;
+                    let adjusted = match eq.scenario_pricing_overrides.scenario_price_shock_decimal
+                    {
+                        Some(shock) => raw * (1.0 + shock),
+                        None => raw,
+                    };
+                    (adjusted, currency)
+                }
+                InstrumentJson::Composite(nested) => {
+                    let raw = nested.base_value_raw_impl(market, as_of)?;
+                    (
+                        crate::instruments::lifecycle::apply_scenario_raw_value(
+                            nested.as_ref(),
+                            raw,
+                        ),
+                        nested.spec.reporting_currency,
+                    )
+                }
+                other => {
+                    // The outer pricing boundary has validated the entire tree.
+                    // Preserve each leg's date and scenario without revalidating subtrees.
+                    let instrument = other.as_dyn_instrument();
+                    let effective = instrument.resolve_pricing_as_of(market, as_of);
+                    let (raw, currency) =
+                        instrument.base_value_raw_with_currency(market, effective)?;
+                    (
+                        crate::instruments::lifecycle::apply_scenario_raw_value(instrument, raw),
+                        currency,
+                    )
+                }
+            };
+            let converted = convert_amount(
+                market,
+                amount,
                 currency,
-            ))
-        })
+                self.spec.reporting_currency,
+                as_of,
+            )?;
+            total.add(converted * resolved.quantity)?;
+        }
+        total.get_total()
     }
 
     fn value_legs(
@@ -1000,31 +1378,70 @@ impl Instrument for CompositeInstrument {
         if menu.is_empty() {
             return Vec::new();
         }
-        let mut eligible = vec![false; menu.len()];
-        let visit = visit_primitives(
+        let mut small = [false; 8];
+        let mut heap = Vec::new();
+        let eligible: &mut [bool] = if menu.len() <= small.len() {
+            &mut small[..menu.len()]
+        } else {
+            heap.resize(menu.len(), false);
+            &mut heap
+        };
+        let visit = visit_primitives_leaves_first_while(
             self,
-            1.0,
+            0,
             &MetricPricingOverrides::default(),
-            &mut vec![self.id()],
-            &mut |primitive, _, defaults, _| {
+            &mut |primitive, defaults| {
+                if menu.len() == 1
+                    && let InstrumentJson::Equity(eq) = primitive
+                {
+                    let id = &menu[0];
+                    if !eligible[0]
+                        && registry.is_applicable(id, crate::pricer::InstrumentType::Equity)
+                        && registry.metric_basis(id, eq).is_some_and(|basis| {
+                            basis.aggregation != MetricAggregation::PositionOnly
+                        })
+                    {
+                        eligible[0] = true;
+                    }
+                    return Ok(!eligible[0]);
+                }
                 let leg = primitive.as_dyn_instrument();
                 let defaulted = instrument_with_metric_defaults(leg, defaults);
                 let leg = defaulted.as_deref().unwrap_or(leg);
-                let applicable = leg.applicable_metrics(menu, registry);
-                for (id, admitted) in menu.iter().zip(&mut eligible) {
-                    *admitted |= applicable.contains(id)
+                if menu.len() == 1
+                    && !matches!(
+                        leg.key(),
+                        crate::pricer::InstrumentType::Bond
+                            | crate::pricer::InstrumentType::BondFuture
+                            | crate::pricer::InstrumentType::Composite
+                    )
+                {
+                    let id = &menu[0];
+                    if !eligible[0]
+                        && registry.is_applicable(id, leg.key())
                         && registry.metric_basis(id, leg).is_some_and(|basis| {
                             basis.aggregation != MetricAggregation::PositionOnly
-                        });
+                        })
+                    {
+                        eligible[0] = true;
+                    }
+                } else {
+                    let applicable = leg.applicable_metrics(menu, registry);
+                    for (id, admitted) in menu.iter().zip(eligible.iter_mut()) {
+                        *admitted |= applicable.contains(id)
+                            && registry.metric_basis(id, leg).is_some_and(|basis| {
+                                basis.aggregation != MetricAggregation::PositionOnly
+                            });
+                    }
                 }
-                Ok(())
+                Ok(!eligible.iter().all(|&b| b))
             },
         );
         if visit.is_err() {
             return Vec::new();
         }
         menu.iter()
-            .zip(eligible)
+            .zip(eligible.iter().copied())
             .filter_map(|(metric, admitted)| {
                 let supported = if *metric == MetricId::Fx01 {
                     self.spec.fx01_pair.is_some()

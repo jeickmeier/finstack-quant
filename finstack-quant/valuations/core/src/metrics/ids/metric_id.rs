@@ -20,6 +20,11 @@ use std::sync::OnceLock;
 pub struct MetricId(pub(super) Cow<'static, str>);
 
 impl MetricId {
+    #[inline]
+    pub(super) fn lookup_standard(name: &str) -> Option<&'static MetricId> {
+        metric_lookup().get(name)
+    }
+
     /// Creates a custom metric ID.
     ///
     /// Use this for user-defined metrics that aren't part of the standard set.
@@ -47,6 +52,7 @@ impl MetricId {
     /// Returns the canonical wire representation.
     ///
     /// Standard names are lowercase snake_case; custom coordinates retain case.
+    #[inline]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -133,15 +139,17 @@ impl Borrow<str> for MetricId {
 }
 
 // Lazy lookup table for FromStr
-static METRIC_LOOKUP: OnceLock<FxHashMap<String, MetricId>> = OnceLock::new();
+static METRIC_LOOKUP: OnceLock<FxHashMap<&'static str, MetricId>> = OnceLock::new();
 
-fn metric_lookup() -> &'static FxHashMap<String, MetricId> {
+fn metric_lookup() -> &'static FxHashMap<&'static str, MetricId> {
     METRIC_LOOKUP.get_or_init(|| {
         let mut map = FxHashMap::default();
         map.reserve(MetricId::get_standard().len());
         for m in MetricId::get_standard() {
-            // Names are already lower snake_case
-            map.insert(m.as_str().to_string(), m.clone());
+            if let Cow::Borrowed(s) = m.0 {
+                // Names are already lower snake_case
+                map.insert(s, m.clone());
+            }
         }
         map
     })

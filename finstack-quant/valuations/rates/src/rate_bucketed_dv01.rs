@@ -55,12 +55,17 @@ fn replay_curves<'a>(
 }
 
 impl RateDv01 {
-    fn direct(&self) -> UnifiedDv01Calculator {
-        UnifiedDv01Calculator::new(if self.0 {
+    fn direct(&self, is_irs: bool) -> UnifiedDv01Calculator {
+        let calc = UnifiedDv01Calculator::new(if self.0 {
             Dv01CalculatorConfig::triangular_key_rate()
         } else {
             Dv01CalculatorConfig::parallel_combined()
-        })
+        });
+        if is_irs {
+            calc.with_reprice(crate::irs::pricer::reprice_irs_rate_risk)
+        } else {
+            calc
+        }
     }
 }
 
@@ -70,7 +75,12 @@ impl MetricCalculator for RateDv01 {
         instrument: &dyn Instrument,
         market: &MarketContext,
     ) -> Option<ShockBasis> {
-        let curves = self.direct().collect_curves(instrument, market).ok()?;
+        let is_irs =
+            instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Irs;
+        let curves = self
+            .direct(is_irs)
+            .collect_curves(instrument, market)
+            .ok()?;
         Some(if replay_curves(instrument, market, &curves).is_some() {
             ShockBasis::RateQuote
         } else {
@@ -79,7 +89,9 @@ impl MetricCalculator for RateDv01 {
     }
 
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let direct = self.direct();
+        let is_irs =
+            context.instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Irs;
+        let direct = self.direct(is_irs);
         let curves = direct.collect_curves(context.instrument.as_ref(), &context.curves)?;
         let Some(ReplayCurves {
             discount_id,
@@ -87,6 +99,11 @@ impl MetricCalculator for RateDv01 {
             forward,
         }) = replay_curves(context.instrument.as_ref(), &context.curves, &curves)
         else {
+            if is_irs
+                && let Some(total) = crate::irs::pricer::try_analytical_rate_dv01(context, self.0)?
+            {
+                return Ok(total);
+            }
             return direct.calculate(context);
         };
         let metric_name = if self.0 { "bucketed_dv01" } else { "dv01" };

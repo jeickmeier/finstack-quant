@@ -286,7 +286,7 @@ pub fn apply_market_scenario(
     Ok(bumped_market)
 }
 
-fn key_rate_bp_bump(
+pub(super) fn key_rate_bp_bump(
     curve_id: &CurveId,
     tenor_years: f64,
     grid_years: &[f64],

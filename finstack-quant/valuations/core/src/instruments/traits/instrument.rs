@@ -703,7 +703,14 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
             .registry
             .take()
             .unwrap_or_else(|| self.family().shared_pricers());
-        registry.price_with_metrics(self.as_instrument(), model, market, as_of, metrics, options)
+        registry.price_with_metrics_arc(
+            self.as_instrument(),
+            model,
+            market,
+            as_of,
+            metrics,
+            options,
+        )
     }
 
     /// Unified market data dependencies for this instrument.

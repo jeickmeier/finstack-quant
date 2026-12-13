@@ -53,13 +53,24 @@ pub(crate) fn continuous_frp_weight(discount: f64, survival: f64) -> Result<f64>
 ///
 /// * `log_discount` - Natural logarithm of the risk-free-plus-OAS relative discount factor.
 /// * `integrated_hazard` - Nonnegative integrated intensity over this same interval.
+#[inline]
 pub(crate) fn frp_from_integrated_hazard(log_discount: f64, integrated_hazard: f64) -> f64 {
     if integrated_hazard == 0.0 {
         return 0.0;
     }
     let total_exponent = integrated_hazard - log_discount;
-    let exponential_average = if total_exponent.abs() < 1.0e-8 {
+    let abs_x = total_exponent.abs();
+    let exponential_average = if abs_x < 1.0e-8 {
         1.0 - 0.5 * total_exponent + total_exponent * total_exponent / 6.0
+    } else if abs_x < 5.0e-3 {
+        // Remainder |x|^6 / 5040 <= 3.1e-18 < f64::EPSILON for |x| < 5e-3.
+        1.0 + total_exponent
+            * (-0.5
+                + total_exponent
+                    * (1.0 / 6.0
+                        + total_exponent
+                            * (-1.0 / 24.0
+                                + total_exponent * (1.0 / 120.0 - total_exponent / 720.0))))
     } else {
         -(-total_exponent).exp_m1() / total_exponent
     };
