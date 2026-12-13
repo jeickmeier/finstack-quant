@@ -2,6 +2,8 @@
 //! residual scale, and the reweighting loop over them.
 
 mod irls;
+#[cfg(test)]
+mod qp;
 mod scale;
 mod system;
 

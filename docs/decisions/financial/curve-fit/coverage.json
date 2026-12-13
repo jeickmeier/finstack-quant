@@ -37,6 +37,11 @@
       "id": "CURVE-FIT-007",
       "title": "Joint fits: one problem for the fitted cohorts, shared terms, and one residual scale per cohort",
       "path": "07-joint-fits-and-shared-terms.md"
+    },
+    {
+      "id": "CURVE-FIT-008",
+      "title": "The constrained minimum of a solved problem, and the choice of its solver",
+      "path": "08-constrained-minimum-and-solver-choice.md"
     }
   ],
   "files": [
@@ -142,7 +147,16 @@
       "classification": "support",
       "records": [],
       "reason": "Module declarations and re-exports of the solver.",
-      "sha256": "b6a143160aca094b697abd9d2d98f38a71a339f2227443aaf6bd165b72b8a469"
+      "sha256": "468f047d0984c1fc13bf3b5cf9a82578d6715379cf4f7addcd838a223ac28750"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/solve/qp.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-008"
+      ],
+      "reason": "The minimum of a solved problem under linear equalities and inequalities: the unconstrained minimizer tried first, whitened rows, equalities reduced in order, the clarabel interior point solve at a tolerance tied to the feasibility tolerance, the check of its answer and the row an infeasible program names. Compiled for tests only until a spec can name a constraint.",
+      "sha256": "d7b22e543fdb2f74e96f90b822d7138d408345d32b1444af12cf2a57441e3077"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
@@ -158,10 +172,11 @@
       "classification": "algorithm",
       "records": [
         "CURVE-FIT-005",
-        "CURVE-FIT-007"
+        "CURVE-FIT-007",
+        "CURVE-FIT-008"
       ],
-      "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate and effective degrees of freedom split by the owner of each coefficient.",
-      "sha256": "778c2b4cc7dc17c3ac0de4251a2225d90a43b2ead282c9a5f4d8e7116fe4b013"
+      "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate, effective degrees of freedom split by the owner of each coefficient, and the whitening maps the constrained minimum works in.",
+      "sha256": "e77b2bb8f9b926875b5a8d2f43538241bc0223c724349c31047e24f67ab2b652"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",

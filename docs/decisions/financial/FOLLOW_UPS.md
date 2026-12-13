@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **660 review items across 32 source scopes with open items**
+This backlog consolidates **662 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,11 +24,11 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (9): a financial convention, supported domain, approximation,
+- **Decision** (10): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (39): a particular primary-reference, empirical-calibration,
+- **Evidence** (40): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 13 |
+| [Curve fit](#curve-fit) | 15 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1518,6 +1518,10 @@ product consequences remain in their product scope.
 - **Observed — The specification's bound for a robust joint fit is not a constant above one.** The specification says a joint fit with no shared term equals the independent fits under a robust loss "to the stated multiple of the tolerance" and describes the multiple as above one. The two fits take the same reweighting steps and stop at different ones, so they differ by at most `rho / (1 - rho)` times the tolerance, with `rho` the contraction rate of the slowest cohort: below one for a fast loop and unbounded as `rho` approaches one. The crate's test measures `rho` and asserts that bound (0.501 and a multiple of 1.005 on its data, with 0.69 of the bound used). The specification's wording should state the bound in that form. Record: [007](curve-fit/07-joint-fits-and-shared-terms.md).
 
 - **Evidence — A joint fit has one reference, of two cohorts and one shared effect.** The direct constrained solve in R covers the layout, the shared coding, the single entry of the shared penalty and the split of the degrees of freedom for two cohorts under squared loss. The per-cohort scale of the robust loop is compared with a second implementation of the same written procedure, as for the independent Huber fit. A shared spline has no reference beyond the crate's own pooled fit, and no fit of more than three cohorts is compared with anything. The pivot threshold was calibrated on single cohorts of up to sixty coefficients: it carries over to a joint matrix with no shared term, and is uncalibrated for one with a shared term, where one pivot decides every fitted cohort. The cost table is one unprofiled run on a loaded machine. Record: [007](curve-fit/07-joint-fits-and-shared-terms.md).
+
+- **Decision — Confirm the solver of constrained fits and the five rules around it.** Open decision D4 of the specification defers the choice to a prototype with a stated rule; the prototype ran, the `clarabel` library met the rule (it builds for wasm32, passes the dependency audit and gives the same bits on both targets) and the in-crate dual active set was deleted. Confirm the outcome with what the rule does not weigh: seventeen more entries in the lock file, a library that compiles only with its `serde` feature, about thirty microseconds against one on small programs and a third of a second against three on a program of 300 coefficients and 600 rows. Confirm also the rules the record proposes: equalities reduced in the order given and not by the pivoted QR the specification names, so that an inconsistent set reports the first row that contradicts those before it; the library run at `1e-3` times the feasibility tolerance and no closer than `1e-13`, with its answer checked and a miss reported as a computation error; an "almost" status of the library treated as a failure; an infeasible program named by the largest weight of the library's certificate, which depends on how the rows are scaled; and an inequality with no coefficients decided by its bound before the library is called. Decide also whether the dependence threshold should rise: equalities independent by between one part in `7e7` and about one part in `1e5` are handed to the library, which calls them infeasible, and that is a computation error naming no row. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
+
+- **Evidence — The constrained minimum is qualified on 31 synthetic programs and has no caller.** The checks are the conditions of optimality and an enumeration of active sets, both written in the crate's tests; no outside solver or published example was compared. The tolerance factor, the floor and the dependence threshold are each the one value tried. Times are one unprofiled run on a loaded machine. Nothing yet exercises the function from a fit: a program built from a spec's constraints, a constrained robust fit with the solve inside the reweighting loop, a joint fit with constraints between cohorts, and the error a host raises are all untested, and a wasm32 host without a JavaScript clock was not tried. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
 
 ## Arrow interchange
 

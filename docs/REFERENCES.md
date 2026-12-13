@@ -2476,6 +2476,26 @@ and implementation and validation evidence.
 - Kish, L. (1965). *Survey Sampling*. Wiley. Source of the effective sample
   size of a weighted sample, `(sum w)^2 / sum w^2`.
 
+<a id="goulart-chen-2024-clarabel"></a>
+
+### Goulart Chen 2024 Clarabel
+
+- Goulart, P. J., and Chen, Y. (2024). "Clarabel: An interior-point solver for
+  conic programs with quadratic objectives." arXiv:2405.12762. Describes the
+  interior point method, the homogeneous embedding that detects infeasible
+  programs, and the stopping rules of the `clarabel` library, which solves the
+  quadratic programs of constrained curve fits.
+
+<a id="goldfarb-idnani-1983-dual-quadratic-programming"></a>
+
+### Goldfarb Idnani 1983 Dual Quadratic Programming
+
+- Goldfarb, D., and Idnani, A. (1983). "A numerically stable dual method for
+  solving strictly convex quadratic programs." *Mathematical Programming*,
+  27(1), 1-33. The dual active-set method that starts from the unconstrained
+  minimizer and takes one violated constraint at a time; the alternative the
+  curve-fit crate measured against `clarabel`.
+
 <a id="fritsch-carlson-1980"></a>
 
 ### Fritsch Carlson 1980

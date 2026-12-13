@@ -82,6 +82,10 @@ pub(crate) struct Solution {
     gram: Vec<f64>,
     /// The coefficient eliminated at each step.
     order: Vec<usize>,
+    /// The problem's scaling, `1 / sqrt` of the diagonal the penalized
+    /// matrix has at unit robustness weights, in declared order.
+    #[cfg(test)]
+    scaling: Vec<f64>,
 }
 
 impl<'a> System<'a> {
@@ -224,6 +228,8 @@ impl<'a> System<'a> {
             factor,
             gram: ordered_gram,
             order,
+            #[cfg(test)]
+            scaling: self.scaling.clone(),
         }))
     }
 
@@ -284,6 +290,49 @@ impl Solution {
             trace[owners[*coefficient]] += solved[index];
         }
         Ok(trace)
+    }
+
+    /// The linear function `row' theta` of the coefficients as a function
+    /// `n' v` of the whitened coordinates, `n = L^-1 (D row)`.
+    ///
+    /// With `G = D^-1 L L' D^-1` the penalized matrix of this solve, in
+    /// elimination order, the whitened coordinates are `v = L' D^-1 theta`.
+    /// In them the objective `1/2 theta' G theta - b' theta` is
+    /// `1/2 |v - v0|^2` up to a constant, with `v0` this solution.
+    #[cfg(test)]
+    pub(super) fn whiten(&self, row: &[f64]) -> Vec<f64> {
+        let width = self.order.len();
+        let mut normal = vec![0.0; width];
+        for index in 0..width {
+            let from = self.order[index];
+            let mut value = self.scaling[from] * row[from];
+            for (earlier, solved) in normal.iter().enumerate().take(index) {
+                value -= self.factor[index * width + earlier] * solved;
+            }
+            normal[index] = value / self.factor[index * width + index];
+        }
+        normal
+    }
+
+    /// The change of the coefficients, in original units, that a change
+    /// `step` of the whitened coordinates of [`whiten`](Self::whiten) is:
+    /// `D L^-T step`.
+    #[cfg(test)]
+    pub(super) fn unwhiten(&self, step: &[f64]) -> Vec<f64> {
+        let width = self.order.len();
+        let mut ordered = vec![0.0; width];
+        for index in (0..width).rev() {
+            let mut value = step[index];
+            for (later, solved) in ordered.iter().enumerate().skip(index + 1) {
+                value -= self.factor[later * width + index] * solved;
+            }
+            ordered[index] = value / self.factor[index * width + index];
+        }
+        let mut change = vec![0.0; width];
+        for (value, to) in ordered.iter().zip(&self.order) {
+            change[*to] = value * self.scaling[*to];
+        }
+        change
     }
 }
 
