@@ -1,7 +1,8 @@
-use super::asian::{AsianFixing, AsianMcSettings};
+use super::asian::AsianMcSettings;
 use super::config::*;
 use super::pricer::*;
 use super::sobol_bridge::*;
+use crate::monte_carlo::payoff::asian::AsianFixing;
 
 fn sobol_config(
     num_paths: usize,
