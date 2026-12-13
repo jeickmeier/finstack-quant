@@ -87,6 +87,8 @@ export const cashflows = {
   accruedInterestAmount: wasm.accruedInterestAmount,
   aggregateByPeriod: wasm.aggregateByPeriod,
   aggregateCashflowsChecked: wasm.aggregateCashflowsChecked,
+  amortizationSpecPercentOfOriginalPerPeriod: wasm.amortizationSpecPercentOfOriginalPerPeriod,
+  amortizationSpecPercentOfRemainingPerPeriod: wasm.amortizationSpecPercentOfRemainingPerPeriod,
   annualToMonthly: wasm.annualToMonthly,
   // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.
   /**
@@ -107,11 +109,15 @@ export const cashflows = {
   calendarYearLadder: wasm.calendarYearLadder,
   couponTypeGetCashFraction: wasm.couponTypeGetCashFraction,
   couponTypeGetPikFraction: wasm.couponTypeGetPikFraction,
+  defaultModelSpecConstantCdr: wasm.defaultModelSpecConstantCdr,
   defaultModelSpecCumulativeDefaultFraction: wasm.defaultModelSpecCumulativeDefaultFraction,
+  defaultModelSpecCumulativeLoss: wasm.defaultModelSpecCumulativeLoss,
   defaultModelSpecMdr: wasm.defaultModelSpecMdr,
   defaultModelSpecMdrWithSurvival: wasm.defaultModelSpecMdrWithSurvival,
+  defaultModelSpecSda: wasm.defaultModelSpecSda,
   defaultModelSpecTiming: wasm.defaultModelSpecTiming,
   defaultModelSpecValidate: wasm.defaultModelSpecValidate,
+  defaultModelSpecVector: wasm.defaultModelSpecVector,
   exCouponRuleExDate: wasm.exCouponRuleExDate,
   exCouponRuleIsExCoupon: wasm.exCouponRuleIsExCoupon,
   feeSpecGetAccrualBasis: wasm.feeSpecGetAccrualBasis,
@@ -126,14 +132,22 @@ export const cashflows = {
   materializeFixings: wasm.materializeFixings,
   mergeCashflowSchedules: wasm.mergeCashflowSchedules,
   monthlyToAnnual: wasm.monthlyToAnnual,
+  notionalNew: wasm.notionalNew,
   notionalPar: wasm.notionalPar,
   notionalValidate: wasm.notionalValidate,
   periodAggregationGetAmount: wasm.periodAggregationGetAmount,
   periodAggregationGetPeriod: wasm.periodAggregationGetPeriod,
+  prepaymentModelSpecAbs: wasm.prepaymentModelSpecAbs,
+  prepaymentModelSpecCmbsWithLockout: wasm.prepaymentModelSpecCmbsWithLockout,
+  prepaymentModelSpecConstantCpr: wasm.prepaymentModelSpecConstantCpr,
+  prepaymentModelSpecPsa: wasm.prepaymentModelSpecPsa,
   prepaymentModelSpecSmm: wasm.prepaymentModelSpecSmm,
   prepaymentModelSpecValidate: wasm.prepaymentModelSpecValidate,
+  prepaymentModelSpecVector: wasm.prepaymentModelSpecVector,
   recoveryModelSpecRecoveryRate: wasm.recoveryModelSpecRecoveryRate,
   recoveryModelSpecValidate: wasm.recoveryModelSpecValidate,
+  recoveryModelSpecWithLag: wasm.recoveryModelSpecWithLag,
+  recoveryModelSpecWithSeverityVector: wasm.recoveryModelSpecWithSeverityVector,
   scheduleParamsAnnualActact: wasm.scheduleParamsAnnualActact,
   scheduleParamsEurEstrSwap: wasm.scheduleParamsEurEstrSwap,
   scheduleParamsEurGovBond: wasm.scheduleParamsEurGovBond,
@@ -149,10 +163,15 @@ export const cashflows = {
   /**
    * Size debt capacity and sculpt a principal repayment schedule to target DSCR coverage.
    *
-   * @param request - `SculptingRequest` wire object or JSON specifying dates, CFADS, target DSCR, rate, schedule, and constraints.
+   * Periodic fees retain their contractual payment dates and count toward
+   * coverage in the periods that earn them. When interest capitalizes, the
+   * returned `sculpted` installments use positive amounts for repayments and
+   * negative amounts for payment in kind (PIK).
+   *
+   * @param request - Loan terms and CFADS as a wire object or JSON. Use decimal annual rates and annual fees in basis points. Set `constraints.non_negative_principal` to `false` to permit PIK (default `true`).
    * @param market - Optional `MarketContext` handle supplying forward curves, fixings, and optional LLCR discount curve.
-   * @returns `SculptedDebtResult` wire object with sized principal, binding constraint, amortization spec, schedule, and per-period DSCR diagnostics.
-   * @throws If `request` fails validation (kind `invalid_type` or `validation`) or a required curve is missing (kind `not_found`).
+   * @returns Sized principal, replayable amortization, cashflows and coverage by accrual period. Each period reports `capitalized_interest` separately from cash debt service.
+   * @throws If the request is malformed (kind `invalid_type`), a required curve is missing (kind `not_found`), or the terms are infeasible (kind `validation`), including a shortfall exceeding eligible coupon interest.
    *
    * @facadeType (request: generated.cashflows.SculptingRequest | string, market?: MarketContext | null) => generated.cashflows.SculptedDebtResult
    */

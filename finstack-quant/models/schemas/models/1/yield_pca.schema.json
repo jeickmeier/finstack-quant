@@ -3,22 +3,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "PCA decomposition of yield curve changes.",
   "properties": {
-    "cumulative_variance": {
-      "description": "Cumulative fraction of variance explained.",
-      "items": {
-        "format": "double",
-        "type": "number"
-      },
-      "type": "array"
-    },
-    "eigenvalues": {
-      "description": "Eigenvalues in descending order (one per tenor, including zero-variance components).",
-      "items": {
-        "format": "double",
-        "type": "number"
-      },
-      "type": "array"
-    },
     "loadings": {
       "description": "Loadings matrix: N tenors x K components (columns are eigenvectors).",
       "maxItems": 3,
@@ -99,23 +83,12 @@
         "type": "number"
       },
       "type": "array"
-    },
-    "variance_explained": {
-      "description": "Fraction of total variance explained by each component.",
-      "items": {
-        "format": "double",
-        "type": "number"
-      },
-      "type": "array"
     }
   },
   "required": [
-    "eigenvalues",
     "loadings",
     "scores",
     "tenors",
-    "variance_explained",
-    "cumulative_variance",
     "mean_change"
   ],
   "title": "YieldPca",

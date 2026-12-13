@@ -10,7 +10,7 @@ use finstack_quant_statements::checks::CheckReport;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
 
-use crate::analysis::checks::{CreditMapping, ThreeStatementMapping, lbo_model_checks};
+use crate::analysis::checks::{CreditPolicy, ThreeStatementPolicy, lbo_model_checks};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -312,7 +312,11 @@ impl LboFundingResult {
 pub struct LboEarnings {
     /// Exact node name supplying the elected earnings amount in transaction currency.
     pub node: String,
-    /// Existing statement period containing the closing observation.
+    /// Statement period the earnings are read from. At entry, an actual
+    /// period whose last day is on or before the entry date: the deal may
+    /// close any time after the accounts it is priced on, and no limit is
+    /// set on that gap. At exit, the projected period whose last day is the
+    /// exit date.
     pub period: PeriodId,
     /// Price divided by earnings, in positive multiple turns.
     pub multiple: DecimalWire,
@@ -326,7 +330,8 @@ pub struct LboEarnings {
 pub enum LboEarningsBasis {
     /// Use one authored observation that already reflects the multiple's basis.
     AsObserved,
-    /// Sum twelve contiguous months of additive statement earnings.
+    /// Sum twelve contiguous months of additive statement earnings ending
+    /// at the close of the selected period, not at the entry date.
     TrailingAdditive,
 }
 
@@ -354,9 +359,18 @@ impl LboEarnings {
                     self.period
                 ))
             })?;
-        if period.end.previous_day() != Some(date) || period.is_actual != entry {
+        let close = period.end.previous_day();
+        if entry {
+            // A deal closes on or after the last day of the accounts it is
+            // priced on: those accounts are published after their close.
+            if !period.is_actual || !close.is_some_and(|close| close <= date) {
+                return Err(Error::invalid_input(
+                    "LBO entry earnings period must be an actual period that closed on or before the entry date",
+                ));
+            }
+        } else if period.is_actual || close != Some(date) {
             return Err(Error::invalid_input(
-                "LBO earnings period must close on the matching actual entry or projected exit date",
+                "LBO exit earnings period must be a projected period that closes on the exit date",
             ));
         }
         let earnings = match self.basis {
@@ -378,18 +392,22 @@ impl LboEarnings {
     }
 }
 
-/// Node-id mappings from which the LBO model check suite is built.
+/// Policy of the LBO model check suite.
 ///
-/// The suite runs against the same evaluated statement results used for the
-/// transaction arithmetic, so the report and the returns describe one
-/// evaluation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// The suite reads standard taxonomy items from the model by id and runs
+/// against the same evaluated statement results used for the transaction
+/// arithmetic, so the report and the returns describe one evaluation.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct LboCheckMappings {
-    /// Three-statement node mapping (balance sheet, income statement, cash flow).
-    pub three_statement: ThreeStatementMapping,
-    /// Credit node mapping used for the leverage and coverage checks.
-    pub credit: CreditMapping,
+pub struct LboCheckPolicies {
+    /// Policy of the three-statement checks: dated openings and comparison
+    /// policy.
+    #[serde(default)]
+    pub three_statement: ThreeStatementPolicy,
+    /// Policy of the leverage and coverage checks. Its `config` must equal
+    /// the three-statement policy's.
+    #[serde(default)]
+    pub credit: CreditPolicy,
 }
 
 /// The check suite a dated LBO runs on its own statement result.
@@ -403,21 +421,28 @@ pub enum LboCheckSuite {
     },
     /// The LBO model suite: the three-statement and credit-underwriting
     /// checks merged by [`lbo_model_checks`], which replaces the credit
-    /// mapping's leverage warning range with 0 to 8.
+    /// policy's leverage warning range with 0 to 8. Both read standard
+    /// taxonomy items from the model by id.
     Lbo {
-        /// Node mappings the two merged suites read.
-        mappings: Box<LboCheckMappings>,
+        /// Openings, thresholds and comparison policy of the two suites.
+        #[serde(default)]
+        policies: Box<LboCheckPolicies>,
     },
 }
 
 impl LboCheckSuite {
     /// Build the runnable suite.
-    fn resolve(&self) -> Result<finstack_quant_statements::checks::CheckSuite> {
+    fn resolve(
+        &self,
+        model: &FinancialModelSpec,
+    ) -> Result<finstack_quant_statements::checks::CheckSuite> {
         match self {
             Self::Spec { spec } => spec.resolve(),
-            Self::Lbo { mappings } => {
-                lbo_model_checks(mappings.three_statement.clone(), mappings.credit.clone())
-            }
+            Self::Lbo { policies } => lbo_model_checks(
+                model,
+                policies.three_statement.clone(),
+                policies.credit.clone(),
+            ),
         }
     }
 }
@@ -441,25 +466,33 @@ pub struct LboRequest {
     /// Exit date in the verified projected statement.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub exit_valuation_date: Date,
-    /// Earnings basis and matching purchase multiple on the entry date.
+    /// Earnings basis and matching purchase multiple at entry. The period
+    /// is the latest actual accounts the deal is priced on: it closed on or
+    /// before the entry date (`cut.as_of`) and its figures were published
+    /// by `cut.observed_through`.
     pub entry: LboEarnings,
     /// Date, actual closing uses and named admissible cash sources.
     pub funding: LboFunding,
     /// Projected earnings basis and exit multiple at the elected exit date.
+    /// The exit equity bridge reads the projected closing debt, measured as
+    /// financing face, from the standard item `total_debt` and the eligible
+    /// cash from `cash`, both at the exit period.
     pub exit: LboEarnings,
-    /// Exact projected closing debt node, measured as financing face.
-    pub exit_debt_node: String,
-    /// Exact projected cash node eligible in the exit equity bridge.
-    pub exit_cash_node: String,
     /// Exact projected non-debt claims or selling costs payable ahead of equity.
     pub exit_claims_node: Option<String>,
     /// Optional statement node holding dated interim sponsor equity distributions
     /// (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    /// Each period's amount is one flow dated at the period's last day; a
+    /// period that closes after `cut.as_of` and on or before the exit date
+    /// counts in full, so the node must hold only what the sponsor receives
+    /// after entry.
     /// Mutually exclusive with `include_waterfall_equity_distributions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interim_distributions_node: Option<String>,
     /// When `true`, read dated interim sponsor equity distributions from the
     /// evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    /// The entry date must then be the last day of a period, because a
+    /// waterfall distribution is a whole period's cash.
     /// Mutually exclusive with `interim_distributions_node`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_waterfall_equity_distributions: bool,
@@ -654,13 +687,21 @@ impl LboResult {
 /// Evaluate dated LBO acquisition and exit economics on one verified statement cut.
 ///
 /// # Arguments
-/// * `model` - Identified statement model holding matched actual and projected periods.
+/// * `model` - Identified statement model holding matched actual and projected
+///   periods. It must hold the standard items `total_debt` and `cash` at the
+///   exit period, both nonnegative.
 /// * `request` - Authoritative closing dates, same-currency funding and exit assumptions.
 /// * `market` - Market inputs required by any linked capital-structure observations.
 ///
 /// # Errors
 /// Rejects incompatible dates, incomplete statement evidence, wrong units or
 /// currency, invalid funding, or a failed or incomplete required check suite.
+/// Among them: an entry period that is not an actual period closed on or
+/// before the entry date, an exit period that does not close on the exit
+/// date, a missing or negative `total_debt` or `cash` at the exit period,
+/// waterfall distributions with an entry date that is not a period's last
+/// day, and an LBO check suite whose two policies state different `config`
+/// values.
 pub fn evaluate_lbo(
     model: &FinancialModelSpec,
     request: &LboRequest,
@@ -680,6 +721,18 @@ pub fn evaluate_lbo(
         ));
     }
     let results = request.cut.evaluate(model, market)?;
+    // A waterfall distribution is a whole period's cash; inside the period
+    // that contains the entry date, part of it went to the seller.
+    if request.include_waterfall_equity_distributions
+        && !results
+            .get_periods()
+            .iter()
+            .any(|period| period.end.previous_day() == Some(entry_date))
+    {
+        return Err(Error::invalid_input(
+            "LBO include_waterfall_equity_distributions requires an entry date on a period's last day",
+        ));
+    }
     let run = request.cut.check_result(model, &results)?.clone();
     let currency = request.cut.currency;
     let entry_earnings = request
@@ -699,8 +752,8 @@ pub fn evaluate_lbo(
     let amount = |node| {
         super::corporate::monetary_node_money(&results, node, &request.exit.period, currency)
     };
-    let debt = amount(&request.exit_debt_node)?;
-    let cash = amount(&request.exit_cash_node)?;
+    let debt = amount("total_debt")?;
+    let cash = amount("cash")?;
     if debt.amount_decimal() < rust_decimal::Decimal::ZERO
         || cash.amount_decimal() < rust_decimal::Decimal::ZERO
     {
@@ -733,7 +786,7 @@ pub fn evaluate_lbo(
         .checks
         .as_ref()
         .map(|check| {
-            let suite = check.suite.resolve()?;
+            let suite = check.suite.resolve(model)?;
             let report = suite.run(model, &results)?;
             if check.required
                 && report.outcome != finstack_quant_statements::checks::CheckOutcome::Pass
@@ -836,8 +889,8 @@ mod funding_tests {
         builder
             .availability_dates("ebitda", &[(entry, close)])
             .unwrap();
-        builder.value_money("funded_debt", &[(exit, usd(440))]);
-        builder.value_money("eligible_cash", &[(exit, usd(40))]);
+        builder.value_money("total_debt", &[(exit, usd(440))]);
+        builder.value_money("cash", &[(exit, usd(40))]);
         let model = builder.build().unwrap();
         let earnings = |period, multiple| LboEarnings {
             node: "ebitda".into(),
@@ -866,8 +919,6 @@ mod funding_tests {
                 sponsor_commitment: Some(usd(300)),
             },
             exit: earnings(exit, 9),
-            exit_debt_node: "funded_debt".into(),
-            exit_cash_node: "eligible_cash".into(),
             exit_claims_node: None,
             interim_distributions_node: None,
             include_waterfall_equity_distributions: false,
@@ -917,16 +968,11 @@ mod funding_tests {
             years.iter().copied().zip(values.map(usd)).collect()
         };
         builder.value_money("ebitda", &series([100, 105, 112, 120]));
-        builder.value_money("funded_debt", &series([520, 500, 470, 440]));
-        builder.value_money("eligible_cash", &series([10, 20, 30, 40]));
+        builder.value_money("total_debt", &series([520, 500, 470, 440]));
+        builder.value_money("cash", &series([10, 20, 30, 40]));
         let headroom: Vec<_> = years.iter().map(|year| (*year, 1.5.into())).collect();
         builder.value("covenant_headroom", &headroom);
-        for node in [
-            "ebitda",
-            "funded_debt",
-            "eligible_cash",
-            "covenant_headroom",
-        ] {
+        for node in ["ebitda", "total_debt", "cash", "covenant_headroom"] {
             builder.availability_dates(node, &[(entry, close)]).unwrap();
         }
         let model = builder.build().unwrap();
@@ -957,8 +1003,6 @@ mod funding_tests {
                 sponsor_commitment: Some(usd(320)),
             },
             exit: earnings(exit, 9),
-            exit_debt_node: "funded_debt".into(),
-            exit_cash_node: "eligible_cash".into(),
             exit_claims_node: None,
             interim_distributions_node: None,
             include_waterfall_equity_distributions: false,
@@ -989,23 +1033,9 @@ mod funding_tests {
         .unwrap()
     }
 
-    fn lbo_mappings() -> LboCheckMappings {
-        serde_json::from_value(serde_json::json!({
-            "three_statement": {
-                "assets_nodes": ["ebitda"],
-                "liabilities_nodes": ["funded_debt"],
-                "equity_nodes": ["eligible_cash"],
-                "cash_node": "eligible_cash",
-                "retained_earnings_node": "eligible_cash",
-                "net_income_node": "ebitda"
-            },
-            "credit": {
-                "debt_node": "funded_debt",
-                "ebitda_node": "ebitda",
-                "interest_expense_node": "ebitda"
-            }
-        }))
-        .unwrap()
+    fn lbo_policies() -> LboCheckPolicies {
+        serde_json::from_value(serde_json::json!({ "credit": { "coverage_min_warn": 2.0 } }))
+            .unwrap()
     }
 
     #[test]
@@ -1044,10 +1074,10 @@ mod funding_tests {
     #[test]
     fn the_lbo_suite_is_lbo_model_checks_run_on_the_dated_result() {
         let (model, mut request) = checked_example();
-        let mappings = lbo_mappings();
+        let policies = lbo_policies();
         request.checks = Some(LboQualification {
             suite: LboCheckSuite::Lbo {
-                mappings: Box::new(mappings.clone()),
+                policies: Box::new(policies.clone()),
             },
             required: false,
         });
@@ -1058,7 +1088,7 @@ mod funding_tests {
             .unwrap();
 
         let results = request.cut.evaluate(&model, None).unwrap();
-        let direct = lbo_model_checks(mappings.three_statement, mappings.credit)
+        let direct = lbo_model_checks(&model, policies.three_statement, policies.credit)
             .unwrap()
             .run(&model, &results)
             .unwrap();
@@ -1066,7 +1096,38 @@ mod funding_tests {
             serde_json::to_value(&report).unwrap(),
             serde_json::to_value(&direct).unwrap()
         );
-        assert!(!report.results.is_empty());
+        // The model has debt, EBITDA and cash: leverage runs. It has no
+        // balance sheet, so that core check and the suite are incomplete.
+        let by_id = |id: &str| {
+            report
+                .results
+                .iter()
+                .find(|result| result.check_id == id)
+                .unwrap_or_else(|| panic!("no check '{id}'"))
+        };
+        use finstack_quant_statements::checks::CheckOutcome;
+        assert_eq!(by_id("leverage_range").outcome, CheckOutcome::Pass);
+        let skipped = by_id("balance_sheet_articulation");
+        assert_eq!(skipped.outcome, CheckOutcome::Incomplete);
+        assert_eq!(report.outcome, CheckOutcome::Incomplete);
+
+        // A required suite that is incomplete blocks the result.
+        request.checks = Some(LboQualification {
+            suite: LboCheckSuite::Lbo {
+                policies: Box::new(lbo_policies()),
+            },
+            required: true,
+        });
+        assert!(evaluate_lbo(&model, &request, None).is_err());
+        let missing: Vec<&str> = skipped.findings[0]
+            .nodes
+            .iter()
+            .map(|node| node.as_str())
+            .collect();
+        assert_eq!(
+            missing,
+            ["total_assets", "total_liabilities", "total_equity"]
+        );
     }
 
     #[test]
@@ -1076,18 +1137,21 @@ mod funding_tests {
         assert!(spec["spec"]["formula_checks"].is_array());
 
         let lbo = serde_json::to_value(LboCheckSuite::Lbo {
-            mappings: Box::new(lbo_mappings()),
+            policies: Box::new(lbo_policies()),
         })
         .unwrap();
         assert_eq!(lbo["kind"], "lbo");
-        assert_eq!(lbo["mappings"]["credit"]["debt_node"], "funded_debt");
+        assert_eq!(lbo["policies"]["credit"]["coverage_min_warn"], 2.0);
+        let bare: LboCheckSuite =
+            serde_json::from_value(serde_json::json!({ "kind": "lbo" })).unwrap();
+        assert!(matches!(bare, LboCheckSuite::Lbo { .. }));
 
         let untagged =
             serde_json::json!({ "name": "lbo", "builtin_checks": [], "formula_checks": [] });
         assert!(serde_json::from_value::<LboCheckSuite>(untagged).is_err());
         let unknown = serde_json::json!({ "kind": "zzz" });
         assert!(serde_json::from_value::<LboCheckSuite>(unknown).is_err());
-        let extra = serde_json::json!({ "kind": "lbo", "mappings": lbo["mappings"], "zzz": 1 });
+        let extra = serde_json::json!({ "kind": "lbo", "policies": lbo["policies"], "zzz": 1 });
         assert!(serde_json::from_value::<LboCheckSuite>(extra).is_err());
     }
 
@@ -1110,8 +1174,8 @@ mod funding_tests {
         builder
             .availability_dates("ebitda", &[(y2025, close)])
             .unwrap();
-        builder.value_money("funded_debt", &[(y2028, usd(440))]);
-        builder.value_money("eligible_cash", &[(y2028, usd(40))]);
+        builder.value_money("total_debt", &[(y2028, usd(440))]);
+        builder.value_money("cash", &[(y2028, usd(40))]);
         builder.value_money("sponsor_div", &[(y2026, usd(40)), (y2027, usd(60))]);
         let model = builder.build().unwrap();
         let earnings = |period, multiple: i64| LboEarnings {
@@ -1141,8 +1205,6 @@ mod funding_tests {
                 sponsor_commitment: Some(usd(320)),
             },
             exit: earnings(y2028, 9),
-            exit_debt_node: "funded_debt".into(),
-            exit_cash_node: "eligible_cash".into(),
             exit_claims_node: None,
             interim_distributions_node: Some("sponsor_div".into()),
             include_waterfall_equity_distributions: false,
@@ -1168,6 +1230,118 @@ mod funding_tests {
 
         // Mutually exclusive distribution sources must be rejected.
         request.include_waterfall_equity_distributions = true;
+        assert!(evaluate_lbo(&model, &request, None).is_err());
+        request.include_waterfall_equity_distributions = false;
+
+        // Entry inside 2026: that period's distribution is one flow at its
+        // close, counted once and in full.
+        let entry = date!(2026 - 04 - 15);
+        request.cut.as_of = entry;
+        request.funding.date = entry;
+        let later = evaluate_lbo(&model, &request, None).unwrap();
+        assert!((later.exit.funded_moic.unwrap() - 780.0 / 320.0).abs() < 1e-12);
+        let expected_irr = finstack_quant_core::cashflow::xirr(&[
+            (entry, -320.0),
+            (date!(2026 - 12 - 31), 40.0),
+            (date!(2027 - 12 - 31), 60.0),
+            (date!(2028 - 12 - 31), 680.0),
+        ])
+        .unwrap();
+        assert!((later.exit.funded_irr.unwrap() - expected_irr).abs() < 1e-10);
+
+        // A waterfall distribution is a whole period's cash, so that source
+        // needs an entry on a period's last day.
+        request.interim_distributions_node = None;
+        request.include_waterfall_equity_distributions = true;
+        let error = evaluate_lbo(&model, &request, None).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("requires an entry date on a period's last day"),
+            "{error}"
+        );
+    }
+
+    fn enter_on(request: &mut LboRequest, entry: Date) {
+        request.cut.as_of = entry;
+        request.funding.date = entry;
+    }
+
+    #[test]
+    fn a_deal_may_close_after_the_accounts_it_is_priced_on() {
+        use time::macros::date;
+
+        let (model, mut request) = checked_example();
+        let at_close = evaluate_lbo(&model, &request, None).unwrap();
+
+        // The accounts stay published on 31 December 2025; the deal closes
+        // in April 2026 on the same earnings and the same exit.
+        enter_on(&mut request, date!(2026 - 04 - 15));
+        let later = evaluate_lbo(&model, &request, None).unwrap();
+        assert_eq!(later.entry_date, date!(2026 - 04 - 15));
+        assert_eq!(later.entry_earnings, at_close.entry_earnings);
+        assert_eq!(
+            later.entry_enterprise_value,
+            at_close.entry_enterprise_value
+        );
+        assert_eq!(later.exit.sponsor_proceeds, at_close.exit.sponsor_proceeds);
+        assert_eq!(later.exit.funded_moic, at_close.exit.funded_moic);
+        // The same money over a shorter holding period is a higher rate.
+        assert!(later.exit.funded_irr.unwrap() > at_close.exit.funded_irr.unwrap());
+    }
+
+    #[test]
+    fn the_entry_period_is_an_actual_period_closed_and_published_by_entry() {
+        use time::macros::date;
+
+        let entry_rule = "LBO entry earnings period must be an actual period that closed on or before the entry date";
+        let message = |model: &FinancialModelSpec, request: &LboRequest| {
+            evaluate_lbo(model, request, None).unwrap_err().to_string()
+        };
+
+        // Entry before the period closes, on figures dated earlier still.
+        let (mut model, mut request) = checked_example();
+        let mid_year = date!(2025 - 06 - 30);
+        for node in model.nodes.values_mut() {
+            for published in node.availability_dates.values_mut() {
+                *published = mid_year;
+            }
+        }
+        enter_on(&mut request, mid_year);
+        request.cut.observed_through = mid_year;
+        assert!(message(&model, &request).contains(entry_rule));
+
+        // A forecast period cannot price the entry.
+        let (model, mut request) = checked_example();
+        request.entry.period = PeriodId::annual(2026).unwrap();
+        enter_on(&mut request, date!(2026 - 12 - 31));
+        assert!(message(&model, &request).contains(entry_rule));
+
+        // Accounts published after the observation cutoff are not read: the
+        // entry does not fall back to anything else.
+        let (model, mut request) = checked_example();
+        enter_on(&mut request, date!(2026 - 04 - 15));
+        request.cut.observed_through = date!(2025 - 12 - 30);
+        assert!(evaluate_lbo(&model, &request, None).is_err());
+    }
+
+    #[test]
+    fn the_exit_period_is_the_projected_period_closing_on_the_exit_date() {
+        use time::macros::date;
+
+        let exit_rule =
+            "LBO exit earnings period must be a projected period that closes on the exit date";
+        let (model, mut request) = checked_example();
+        request.exit_valuation_date = date!(2028 - 06 - 30);
+        let error = evaluate_lbo(&model, &request, None).unwrap_err();
+        assert!(error.to_string().contains(exit_rule));
+
+        // An actual period cannot be the exit, even when it closes on the date.
+        let (model, mut request) = checked_example();
+        enter_on(&mut request, date!(2025 - 06 - 30));
+        request.exit.period = PeriodId::annual(2025).unwrap();
+        request.exit_valuation_date = date!(2025 - 12 - 31);
+        request.cut.observed_through = date!(2025 - 06 - 30);
         assert!(evaluate_lbo(&model, &request, None).is_err());
     }
 }

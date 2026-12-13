@@ -4,10 +4,12 @@
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::dates::Date;
+use finstack_quant_models::capture::{CaptureRequest, PathDataset, PathRequest};
 use finstack_quant_models::credit::pool::StochasticDefaultSpec;
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
 };
+use finstack_quant_valuations_core::{instruments::Instrument, results::ValuationDetails};
 use finstack_quant_valuations_fixed_income::bond::Bond;
 use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
 use finstack_quant_valuations_structured_credit::structured_credit::{
@@ -51,6 +53,35 @@ fn monte_carlo(num_paths: usize) -> StructuredCreditPricingMode {
     }
 }
 
+fn capture(paths: PathRequest) -> CaptureRequest {
+    CaptureRequest {
+        paths: Some(paths),
+        tree: None,
+    }
+}
+
+fn recorded(result: &StochasticPricingResult) -> &PathDataset {
+    let capture = result.capture.as_ref().expect("capture requested");
+    assert!(capture.error.is_none(), "{:?}", capture.error);
+    capture.paths.as_ref().expect("path records")
+}
+
+fn draw_costs(result: &StochasticPricingResult) -> Vec<f64> {
+    let dataset = recorded(result);
+    assert!(dataset.is_complete());
+    dataset
+        .paths
+        .iter()
+        .enumerate()
+        .map(|(id, path)| {
+            assert_eq!(path.path_id, id);
+            assert_eq!(path.group, id / 2);
+            assert_eq!(path.partner, Some(id ^ 1));
+            path.draw_option_cost.expect("stochastic revolver")
+        })
+        .collect()
+}
+
 fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
     result
         .tranche_results
@@ -67,10 +98,10 @@ fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
 fn price_stochastic_matches_the_explicit_mode() {
     let deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
     let explicit = deal
-        .price_stochastic_with_mode(&market(), CLOSING, monte_carlo(4))
+        .price_stochastic_with_mode(&market(), CLOSING, monte_carlo(4), None)
         .expect("explicit mode");
     let paths = deal
-        .price_stochastic(&market(), CLOSING, Some(4), Some(true))
+        .price_stochastic(&market(), CLOSING, Some(4), Some(true), None)
         .expect("monte carlo");
     assert_eq!(paths.npv, explicit.npv);
     assert_eq!(paths.num_paths, explicit.num_paths);
@@ -85,7 +116,7 @@ fn price_stochastic_omitted_overrides_use_the_deal_model_config() {
     deal.instrument_pricing_overrides.model_config.mc_paths = Some(3);
     deal.instrument_pricing_overrides.model_config.mc_antithetic = Some(false);
     let configured = deal
-        .price_stochastic(&market(), CLOSING, None, None)
+        .price_stochastic(&market(), CLOSING, None, None, None)
         .expect("configured");
     assert_eq!(
         configured.pricing_mode,
@@ -95,7 +126,7 @@ fn price_stochastic_omitted_overrides_use_the_deal_model_config() {
         }
     );
     let overridden = deal
-        .price_stochastic(&market(), CLOSING, Some(4), Some(true))
+        .price_stochastic(&market(), CLOSING, Some(4), Some(true), None)
         .expect("overridden");
     assert_eq!(overridden.pricing_mode, monte_carlo(4));
 }
@@ -107,15 +138,19 @@ fn price_stochastic_omitted_overrides_use_the_deal_model_config() {
 fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
     let deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
     let result = deal
-        .price_stochastic_with_mode(&market(), CLOSING, monte_carlo(4))
+        .price_stochastic_with_mode(
+            &market(),
+            CLOSING,
+            monte_carlo(4),
+            Some(&capture(PathRequest::all())),
+        )
         .expect("pricing");
     assert!(
         result.expected_collateral_draws.amount() > 0.0,
         "the paths must carry draws"
     );
     assert_eq!(result.draw_option_cost.amount(), 0.0);
-    assert_eq!(result.draw_option_cost_paths.len(), 8);
-    assert!(result.draw_option_cost_paths.iter().all(|c| *c == 0.0));
+    assert_eq!(draw_costs(&result), vec![0.0; 8]);
     assert_eq!(tranche_cost(&result, "A"), 0.0);
     assert_eq!(tranche_cost(&result, "EQ"), 0.0);
 }
@@ -132,12 +167,14 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     let spread = CreditSpreadProcessSpec::Constant(0.0);
     let facility = revolver("RCF-POOL", 1e-6, spread.clone(), 2);
     let market = market();
-    let standalone = facility
-        .price_with_paths(&market, CLOSING)
+    let Some(ValuationDetails::RevolvingCredit(details)) = facility
+        .price_with_metrics(&market, CLOSING, &[], Default::default())
         .expect("standalone pricing")
-        .draw_option_cost
-        .mean
-        .amount();
+        .details
+    else {
+        panic!("missing revolver details")
+    };
+    let standalone = details.draw_option_cost.mean.amount();
     assert_eq!(
         standalone, 0.0,
         "a constant spread is anchored to the margin: {standalone}"
@@ -153,7 +190,7 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
         }
     }
     let pooled = deal
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("pool pricing");
     let deal_cost = pooled.draw_option_cost.amount();
     assert!(
@@ -181,19 +218,41 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         },
         0.25,
     );
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
     let market = market()
         .insert(widening_hazard_curve())
         .expect("insert market curve");
+    let aggregate = deal
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(100), None)
+        .expect("aggregate pricing");
+    assert!(aggregate.capture.is_none());
     let result = deal
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(100))
+        .price_stochastic_with_mode(
+            &market,
+            CLOSING,
+            monte_carlo(100),
+            Some(&capture(PathRequest::all())),
+        )
         .expect("pricing");
+
+    // The same ordered reduction computes every full-run statistic.
+    let mut only_economics = result.clone();
+    only_economics.capture = None;
+    assert_eq!(
+        serde_json::to_value(&aggregate).unwrap(),
+        serde_json::to_value(&only_economics).unwrap()
+    );
 
     let deal_cost = result.draw_option_cost.amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
-    assert_eq!(result.draw_option_cost_paths.len(), 200);
-    let path_mean = result.draw_option_cost_paths.iter().sum::<f64>() / 200.0;
+    let costs = draw_costs(&result);
+    assert_eq!(costs.len(), 200);
+    let path_mean = costs.iter().sum::<f64>() / 200.0;
     assert!((path_mean - deal_cost).abs() <= 1e-6 * deal_cost.abs());
 
     let senior = tranche_cost(&result, "A");
@@ -225,10 +284,14 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     let market = market()
         .insert(widening_hazard_curve())
         .expect("insert market curve");
-    let standalone = facility
-        .price_with_paths(&market, CLOSING)
+    let Some(ValuationDetails::RevolvingCredit(details)) = facility
+        .price_with_metrics(&market, CLOSING, &[], Default::default())
         .expect("standalone pricing")
-        .draw_option_cost;
+        .details
+    else {
+        panic!("missing revolver details")
+    };
+    let standalone = details.draw_option_cost;
 
     let mut deal = pool_of(Vec::new(), spread, 0.25);
     for tranche in deal.tranches.tranches.iter_mut() {
@@ -236,16 +299,33 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
             tranche.coupon = RateSpec::Fixed { rate: 0.01 };
         }
     }
+    let mut outcomes = PathRequest::all();
+    outcomes.states = false;
+    outcomes.events = false;
+    outcomes.cashflows = false;
     let pooled = deal
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(PATHS / 2))
+        .price_stochastic_with_mode(
+            &market,
+            CLOSING,
+            monte_carlo(PATHS / 2),
+            Some(&capture(outcomes)),
+        )
         .expect("pool pricing");
-    let paths = &pooled.draw_option_cost_paths;
-    let n = paths.len() as f64;
-    let pool_mean = paths.iter().sum::<f64>() / n;
-    let pool_se =
-        (paths.iter().map(|x| (x - pool_mean).powi(2)).sum::<f64>() / (n - 1.0) / n).sqrt();
+    let paths = draw_costs(&pooled);
+    assert!(
+        recorded(&pooled)
+            .paths
+            .iter()
+            .all(|p| p.states.is_empty() && p.events.is_empty() && p.cashflows.is_empty())
+    );
+    let stats =
+        finstack_quant_models::monte_carlo::estimate::independent_estimator_stats(&paths, true)
+            .expect("paired costs");
+    let pool_mean = stats.get_mean().unwrap().unwrap();
+    let pool_se = stats.get_stderr().unwrap().unwrap();
     let standalone_mean = standalone.mean.amount();
-    let tolerance = 3.0 * (pool_se.powi(2) + standalone.stderr.powi(2)).sqrt();
+    let tolerance =
+        3.0 * (pool_se.powi(2) + standalone.stderr.expect("standard error").powi(2)).sqrt();
     assert!(
         standalone_mean < 0.0 && pool_mean < 0.0,
         "both costs are negative under widening: pool {pool_mean}, standalone {standalone_mean}"
@@ -254,7 +334,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
         (pool_mean - standalone_mean).abs() <= tolerance,
         "pool {pool_mean} (se {pool_se}) vs standalone {standalone_mean} (se {}) differ by more \
          than {tolerance}",
-        standalone.stderr
+        standalone.stderr.expect("standard error")
     );
 }
 
@@ -285,6 +365,10 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
                 tranche.coupon = RateSpec::Fixed { rate: 0.01 };
             }
         }
+        deal.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
         deal
@@ -352,7 +436,7 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     }
 
     let result = breached
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(50))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(50), None)
         .expect("pricing");
     let deal_cost = result.draw_option_cost.amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
@@ -367,5 +451,80 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     assert!(
         equity_share.abs() > senior_share.abs(),
         "equity {equity_share} still bears more of the cost than senior {senior_share}"
+    );
+}
+
+#[test]
+fn selected_waterfalls_match_complete_physical_paths_and_registry_results() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let mut deal = pool_of(Vec::new(), CreditSpreadProcessSpec::Constant(0.025), 0.25);
+    deal.instrument_pricing_overrides.model_config.mc_paths = Some(8);
+    deal.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    let market = market();
+    let all = deal
+        .price_stochastic(
+            &market,
+            CLOSING,
+            None,
+            Some(true),
+            Some(&capture(PathRequest::all())),
+        )
+        .expect("all");
+    let selection = PathRequest::sample(3, 42);
+    let request = capture(selection);
+    let sampled = deal
+        .price_stochastic(&market, CLOSING, None, Some(true), Some(&request))
+        .expect("sample");
+    let expected = recorded(&all);
+    let ids = selection.selection(all.num_paths).expect("physical IDs");
+    let selected = recorded(&sampled);
+    assert_eq!(sampled.npv, all.npv);
+    assert_eq!(sampled.pv_std_error, all.pv_std_error);
+    assert_eq!(sampled.pv_confidence_interval, all.pv_confidence_interval);
+    assert_eq!(selected.paths.len(), 3);
+    for path in &selected.paths {
+        assert!(ids.contains(path.path_id));
+        assert_eq!(
+            serde_json::to_value(path).unwrap(),
+            serde_json::to_value(expected.path(path.path_id).unwrap()).unwrap()
+        );
+        assert_eq!(path.dates.first(), Some(&Some(CLOSING)));
+        assert_eq!(path.states.len(), selected.factors.len() * path.times.len());
+        assert!(!path.cashflows.is_empty());
+        assert!(path.events.iter().any(|event| event.kind == "systematic_z"));
+        assert_eq!(
+            path.outcomes["draw_option_cost::A"] + path.outcomes["draw_option_cost::EQ"],
+            path.draw_option_cost.unwrap()
+        );
+        assert_eq!(
+            path.outcomes["draws_from_reserve"] + path.outcomes["draws_from_principal"],
+            path.outcomes["collateral_draws"]
+        );
+    }
+    let restored: StochasticPricingResult =
+        serde_json::from_value(serde_json::to_value(&sampled).unwrap())
+            .expect("round trip selected waterfalls");
+    assert_eq!(recorded(&restored).paths.len(), selected.paths.len());
+    let registry = deal
+        .price_with_metrics(
+            &market,
+            CLOSING,
+            &[],
+            PricingOptions {
+                model: Some(ModelKey::StructuredCreditStochastic),
+                capture: Some(request),
+                ..Default::default()
+            },
+        )
+        .expect("registered stochastic price");
+    let Some(ValuationDetails::StructuredCreditStochastic(details)) = registry.details else {
+        panic!("structured credit statistics")
+    };
+    assert!(details.capture.is_none());
+    assert_eq!(
+        serde_json::to_value(registry.capture).unwrap(),
+        serde_json::to_value(&sampled.capture).unwrap()
     );
 }

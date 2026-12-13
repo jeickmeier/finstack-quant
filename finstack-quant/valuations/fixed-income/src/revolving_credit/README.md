@@ -18,7 +18,7 @@ Import path:
 
 | Item | Purpose |
 |------|---------|
-| `RevolvingCredit` | The instrument. Build with `RevolvingCredit::builder()` or start from `RevolvingCredit::example()`. Call `price_with_paths(market, as_of)` for full Monte Carlo path capture and `CashflowScheduleSource::raw_cashflow_schedule` for the contractual or path-averaged schedule. |
+| `RevolvingCredit` | The instrument. Build with `RevolvingCredit::builder()` or start from `RevolvingCredit::example()`. Use `Instrument::price_with_metrics` with capture options for Monte Carlo paths and `CashflowScheduleSource::raw_cashflow_schedule` for the contractual or path-averaged schedule. |
 | `RateSpec` | The cashflows `finstack_quant_cashflows::builder::RateSpec`: `Fixed { rate }` (decimal) or `Floating(FloatingRateSpec)` (floors, caps, gearing, reset lag). |
 | `RevolvingCreditFees` | `upfront_fee`, `commitment_fee_tiers`, `usage_fee_tiers`, `facility_fee_bp`. Helper: `flat(..)`. |
 | `DrawRepaySpec`, `DrawRepayEvent` | `Deterministic(Vec<DrawRepayEvent>)` or `Stochastic(Box<StochasticUtilizationSpec>)`. |
@@ -28,7 +28,7 @@ Import path:
 | `StochasticUtilizationSpec`, `UtilizationProcess` | Utilization process and optional `McConfig`. |
 | `RevolvingCreditMcRun` | Estimator count, derived seed and antithetic flag resolved from `instrument_pricing_overrides.model_config`. |
 | `McConfig`, `CreditSpreadProcessSpec`, `InterestRateProcessSpec` | Optional multi-factor dynamics: correlation matrix, credit-spread and short-rate processes. |
-| `EnhancedMonteCarloResult`, `PathResult` | MC statistics plus per-path PV, cashflows and factor trajectories. |
+| `ValuationDetails::RevolvingCredit` | Full-run PV and draw option cost estimates, available even when capture is disabled. |
 | `cashflow_engine::{PathAwareCashflowSchedule, ThreeFactorPathData}` | Cashflow schedule carrying the simulated factor path. |
 | `INTERPOLATION_TOLERANCE`, `MIN_CIR_SPREAD`, `MAX_RECOVERY_RATE`, `MC_CLOCK_DAY_COUNT` | Module numerical constants; the last is the ACT/365F Monte Carlo clock. |
 
@@ -355,17 +355,50 @@ stochastic facility has one canonical value regardless of which public entry
 point invokes it. Setting `attributes.meta["pricing_model"]` to a `ModelKey`
 string routes through the registry instead.
 
-For per-path detail use the pricer directly:
+For per-path detail, request capture on the base valuation.
 
 ```rust
-use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCreditPricer;
+use finstack_quant_models::capture::{CaptureRequest, PathRequest};
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::results::ValuationDetails;
 
-// Requires DrawRepaySpec::Stochastic; a deterministic spec is a validation error.
-let enhanced = facility.price_with_paths(&market, as_of)?;
-let mean_pv = enhanced.mc_result.estimate.mean;
-let per_path = &enhanced.path_results;
-let option_cost = enhanced.draw_option_cost.mean; // negative when spreads widened
+let options = PricingOptions::default().with_capture(CaptureRequest {
+    paths: Some(PathRequest::all()),
+    tree: None,
+});
+let result = facility.price_with_metrics(&market, as_of, &[], options)?;
+if let Some(ValuationDetails::RevolvingCredit(details)) = result.details {
+    let mean_pv = details.pv.mean;
+    let option_cost = details.draw_option_cost.mean;
+}
+if let Some(paths) = result.capture.and_then(|data| data.paths) {
+    let outcomes = paths.outcomes_table()?;
+    let observations = paths.points_table()?;
+    let simulation = paths.simulation_table()?;
+    let cashflows = paths.cashflows_table()?;
+}
 ```
+
+Each retained path contains the full typed schedule and dated discount
+factors when fitted rates apply. The three coordinates follow contractual
+observation dates, including term resets, with ACT/365F times measured
+from commitment. When state capture is enabled, `simulation_times` starts
+at zero on the valuation date (`paths.as_of`). Each row of
+`simulation_states` follows `paths.simulation_factors` and records the
+actual utilization, rate and spread at each refined model knot. For
+seasoned facilities the contractual series still includes past reset
+dates. These rows do not represent simulated history.
+
+The `rate_type` parameter identifies a fixed rate (0), Hull–White (1)
+or a deterministic forward curve (2). Fitted Hull–White reports the
+curve-implied `rate_initial`, `rate_kappa` in inverse years and
+`rate_sigma` in annualized decimal rate units.
+
+For a smaller reproducible chart, use
+`PathRequest::sample(20, 42)` on a run with at least 20 physical paths.
+`RevolvingCreditPricer::price_single_path` accepts a borrowed
+`PathAwareCashflowSchedule` and returns the PV and draw cost in commitment
+currency. The caller retains all original schedule and factor data.
 
 **Draw option cost.** Each simulated draw `ΔD` at observation `t_d` is a
 forward loan to maturity at the contractual margin against the path's fair
@@ -375,8 +408,8 @@ carries illiquidity and funding premia over a CDS-style spread does not bias
 the cost; only spread changes since the valuation date count. The draw is
 worth `−ΔD · (s(t_d) − s(t₀)) · A(t_d, T)` to the lender, with `A` the risky
 annuity of the remaining accrual periods on the path (`Σ DF · SP · dt`).
-`PathResult::draw_option_cost` sums the path's draws,
-`EnhancedMonteCarloResult::draw_option_cost` is the antithetic-aware Monte
+`CapturedPath::draw_option_cost` sums the path's draws,
+`RevolvingCreditValuationDetails::draw_option_cost` is the antithetic-aware Monte
 Carlo estimate, and `MetricId::custom("draw_option_cost")` reports its mean.
 The cost is negative when the spread has widened since the valuation date,
 the opportunity cost the lender bears on fixed-margin commitments; any
@@ -424,9 +457,8 @@ Registered for `InstrumentType::RevolvingCredit` in `metrics/mod.rs`:
 - **Python**: the typed `finstack_quant.valuations.instruments.RevolvingCredit`
   class (`builder()`, `example()`, `from_json` / `to_json` / `to_dict`,
   one getter per Rust field, `raw_cashflow_schedule(market, as_of)` returning a
-  `CashFlowSchedule`, and `price_with_paths(market, as_of)` returning an
-  `EnhancedMonteCarloResult` with the per-path PVs, draw option costs and
-  factor trajectories plus `to_dataframe()`). Instances are accepted by
+  `CashFlowSchedule`). Pass `extras={"capture":{"paths":{"mode":"all"}}}`
+  when pricing to access `result.capture.paths`. Instances are accepted by
   `price_instrument`, `instrument_cashflows` and
   `AssetPool.with_instruments`.
 - **WASM**: the JSON-first `valuations.instruments.RevolvingCredit` class

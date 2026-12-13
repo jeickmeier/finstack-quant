@@ -15,6 +15,14 @@
 
 For example, with a warning ceiling of 6× and an error ceiling of 10×, leverage of 7× produces a warning in both underwriting and LBO suites. The live LBO factory overrides the warning ceiling to 8×, so it currently suppresses that warning. [LBO suite construction](../../../../finstack-quant/statements-analytics/src/analysis/checks/suites.rs).
 
+**Amendment (2026-12-12, approved by owner).** The suites no longer take a map of node names. `ThreeStatementMapping` and `CreditMapping` are replaced by `ThreeStatementPolicy` (the two dated openings and the comparison policy) and `CreditPolicy` (the leverage and coverage warning thresholds and the comparison policy); the suite factories take the model and read standard `corporate` taxonomy items from it by id. The accepted decision above is unchanged; three points of how it is met change:
+
+- **Selection.** Every check of a suite is always registered. A core check (balance-sheet articulation, the cash and retained-earnings roll-forwards, leverage and coverage) whose items the model lacks, or whose dated opening the policy does not state, reports `incomplete` with a warning coverage finding that names the missing ids, and makes the suite incomplete, so a required gate refuses (point 4: missing required inputs make the check incomplete). Any other check that cannot run reports `unevaluated` with one informational finding that says why, and does not change the suite verdict. This is how a scoped review lists the checks it omits (point 1): the caller no longer elects a supplemental check by mapping its nodes.
+- **Inputs.** Balance-sheet articulation compares `total_assets` with `total_liabilities` plus `total_equity`, not caller-listed components. The growth and non-finite sweeps cover each standard item the model defines once, so a shared node cannot repeat (point 3). Interest expense reconciles against the interest the model's capital structure earned in the period (paid in cash or in kind, plus the change in interest earned and unpaid); a model with no capital structure leaves the check unevaluated.
+- **Unchanged.** The thresholds, the check order and identifiers, the trend targets and the LBO factory's `[0, 8]` leverage warning override described below are as audited.
+
+The sections below record the audit at the source revision above and name the removed types; read them with this amendment.
+
 ## Audited choice and rationale
 
 Typed node mappings assemble three-statement, credit-underwriting and LBO check suites. This records the implemented selection and thresholds. Comments describe a broad mechanical plausibility screen; the precise ranges are library policy choices, not demonstrated credit or accounting acceptance criteria.
@@ -49,7 +57,7 @@ An explicit coverage/completeness result would distinguish evaluated passes from
 
 ## Evidence
 
-[suites.rs](../../../../finstack-quant/statements-analytics/src/analysis/checks/suites.rs), [mappings.rs](../../../../finstack-quant/statements-analytics/src/analysis/checks/mappings.rs) own selection. [suite_tests.rs](../../../../finstack-quant/statements-analytics/tests/checks/suite_tests.rs) locates registration, optional-input and LBO merge tests; [renderer_tests.rs](../../../../finstack-quant/statements-analytics/tests/checks/renderer_tests.rs) covers presentation. These are integration/contract evidence, not empirical validation of thresholds. Shared runner ownership: [statements checks](../../../../finstack-quant/statements/src/checks).
+[suites.rs](../../../../finstack-quant/statements-analytics/src/analysis/checks/suites.rs) and [policy.rs](../../../../finstack-quant/statements-analytics/src/analysis/checks/policy.rs) (`mappings.rs` at the audited revision) own selection. [suite_tests.rs](../../../../finstack-quant/statements-analytics/tests/checks/suite_tests.rs) locates registration, skipped-check and LBO merge tests, and [mapped_borrower.rs](../../../../finstack-quant/statements-analytics/tests/mapped_borrower.rs) runs both suites on statements imported through a source mapping; [renderer_tests.rs](../../../../finstack-quant/statements-analytics/tests/checks/renderer_tests.rs) covers presentation. These are integration/contract evidence, not empirical validation of thresholds. Shared runner ownership: [statements checks](../../../../finstack-quant/statements/src/checks).
 
 ## Follow-up tracking
 

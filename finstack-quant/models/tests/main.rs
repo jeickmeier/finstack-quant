@@ -3,6 +3,8 @@
 //! Former top-level `tests/*.rs` binaries are modules of this one target
 //! so the crate links once instead of once per file.
 
+#[path = "asian_pricing.rs"]
+mod asian_pricing;
 #[path = "credit.rs"]
 mod credit;
 #[path = "credit_tables.rs"]
@@ -27,6 +29,8 @@ mod merton_reference_tests;
 mod model_audit_regressions;
 #[path = "model_schema_contract.rs"]
 mod model_schema_contract;
+#[path = "option_contract.rs"]
+mod option_contract;
 #[path = "performance/brownian_bridge.rs"]
 mod performance_brownian_bridge;
 #[path = "performance/lmm.rs"]

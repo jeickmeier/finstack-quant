@@ -13,7 +13,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
+from finstack_quant.statements_analytics._checks import CreditPolicy, ThreeStatementPolicy
 from finstack_quant.statements_analytics._valuation.corporate import wacc
 from finstack_quant.statements_analytics._valuation.inputs import (
     CorporateDcfRequest,

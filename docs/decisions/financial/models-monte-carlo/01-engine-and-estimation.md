@@ -1,6 +1,7 @@
 # MODELS-MONTE-CARLO-01: Engine execution, discounting and independent estimators
 
 - Decision status: **Accepted — complete engine and estimation package, 2026-11-11**.
+- Capture amendment, 2026-12-12. [Record 28](28-capture-and-simulation-contracts.md) governs physical path selection, including reflected legs and streamed export.
 - Implementation status: Existing runtime observed. The accepted contract still requires implementation and caller reconciliation.
 - Validation status: Source, selected tests, primary references and independent arithmetic examples reviewed. Runtime, host parity and production pricing qualification are pending.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
@@ -93,8 +94,9 @@
    chunk in order and merge chunks in ascending order across serial
    and native Rayon execution. For path failures, return the lowest
    failing estimator index, with first leg before reflected leg and
-   failure context at the actual operation/node. Failed runs publish
-   no partial estimate or captured-path result. [Reproducibility and deterministic Monte Carlo execution](../../standards/0043-deterministic-ordering-and-monte-carlo-execution.md).
+   failure context at the actual operation/node. A failed price publishes
+   no estimate or completed capture. A streaming consumer must discard
+   any chunks it received before failure. [Reproducibility and deterministic Monte Carlo execution](../../standards/0043-deterministic-ordering-and-monte-carlo-execution.md).
 
 7. **Retain an explicitly defined fixed-sample 95% interval.** For
    independent estimator observations `X[i]`, use the checked core
@@ -148,10 +150,13 @@
    payoff callbacks stay Rust-only. [Reproducibility guarantees](../../standards/0021-reproducibility-guarantees.md).
 
 10. **Keep diagnostics and specialized inference with their owners.**
-    Require capture to be explicitly requested through a capture-capable
-    route and reject capture together with antithetics. Diagnostic
-    recording must leave pricing draws, event order, terminal payoff
-    evaluation and estimator membership identical. Emitted diagnostic
+    Capture is opt-in. In a paired run group `g` generates physical
+    IDs `2g` and `2g+1`. Record each selected leg's original group,
+    partner and reflection flag, even when only one leg is retained.
+    The whole pair still contributes one observation to pricing.
+    Selecting, recording or streaming a leg must leave pricing draws,
+    event order, terminal payoff evaluation, discounting, chunk
+    boundaries and estimator membership identical. Emitted diagnostic
     cashflows must have the same lifetime regardless of capture and
     cannot feed back into payoff evaluation through the capture sink.
     Snapshot APIs, diagnostic limits, subset statistics and public raw-path
@@ -180,7 +185,13 @@ The [registry asset](../../../../finstack-quant/models/data/defaults/pricer_defa
 
 ## Observed failure behavior and alternatives
 
-The generic engine checks final payoff finiteness. `simulate_paths` also checks raw state at each step. Process `drift`/`diffusion` methods and public parameter structs vary in admission strength. Default state mapping labels coordinate zero as spot and coordinate one as variance. The event loop reconstructs the receiving time as `t+dt`. Payoff amounts can be extracted before validating leg currency. Capture and antithetics are rejected together, as are parallel execution and auto-stop. Captured payoff snapshots call `value()` before maturity, and capture drains diagnostic cashflows as it runs. Current WASM uses the serial loop while captured-run metadata can report the requested parallel flag.
+The original audit found that the generic engine checked final payoff
+finiteness and `simulate_paths` also checked raw state at each step. It
+identified inconsistent state admission, inferred coordinate labels,
+reconstructed times, early settlement reads and requested versus effective
+execution flags. The capture amendment requires read-only observations of
+the same paired or unpaired execution. The [equivalence checks](../../../PRICING_CAPTURE.md#equivalence-checklist)
+cover snapshots, paired observations and execution provenance.
 
 ## Independent examples and qualification
 

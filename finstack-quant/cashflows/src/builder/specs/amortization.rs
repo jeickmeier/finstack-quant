@@ -7,6 +7,44 @@ use std::hash::{Hash, Hasher};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use rust_decimal::Decimal;
+
+fn validate_fraction(fraction: Decimal) -> finstack_quant_core::Result<()> {
+    if !(Decimal::ZERO..=Decimal::ONE).contains(&fraction) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "amortization fraction must be in [0, 1], got {fraction}"
+        )));
+    }
+    Ok(())
+}
+
+fn serialize_fraction<S: serde::Serializer>(
+    fraction: &Decimal,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    validate_fraction(*fraction).map_err(serde::ser::Error::custom)?;
+    finstack_quant_core::wire::decimal::serialize(fraction, serializer)
+}
+
+fn deserialize_fraction<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Decimal, D::Error> {
+    let fraction = finstack_quant_core::wire::decimal::deserialize(deserializer)?;
+    validate_fraction(fraction).map_err(serde::de::Error::custom)?;
+    Ok(fraction)
+}
+
+fn serialize_weights<S: serde::Serializer>(
+    weights: &[f64],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if weights.iter().any(|w| !w.is_finite()) {
+        return Err(serde::ser::Error::custom(
+            "amortization weights must be finite",
+        ));
+    }
+    serde::Serialize::serialize(weights, serializer)
+}
 
 /// Policy controlling how [`AmortizationSpec::LevelPayment`] responds to
 /// coupon rate changes (floating-rate resets or step-up coupon steps).
@@ -110,22 +148,29 @@ pub enum AmortizationSpec {
         #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         schedule: Vec<(Date, Money)>,
     },
-    /// Fixed percentage of **original** notional paid each period (capped by remaining outstanding).
-    ///
-    /// This is a sinking-fund style amortization where the payment amount is constant
-    /// across periods: `initial_notional * pct`. It does **not** compound (i.e., it is
-    /// NOT percentage-of-remaining / declining-balance / mortgage-style).
+    /// Pay a fixed share of original principal at each coupon accrual boundary,
+    /// capped by remaining outstanding principal.
     PercentOfOriginalPerPeriod {
-        /// Fraction of original notional paid per period (e.g., 0.05 = 5%).
-        pct: f64,
+        /// Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+        /// 5% of original principal per boundary, with no annualization.
+        #[serde(
+            serialize_with = "serialize_fraction",
+            deserialize_with = "deserialize_fraction"
+        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
+        fraction: Decimal,
     },
-    /// Fixed percentage of the **remaining** outstanding paid each period
-    /// (declining balance): the payment is `outstanding * pct`, so it falls
-    /// geometrically from period to period.
+    /// Pay a fixed share of outstanding principal at each coupon accrual boundary.
+    /// Payments decline geometrically when there are no other principal movements.
     PercentOfRemainingPerPeriod {
-        /// Fraction of the outstanding principal paid per period (e.g.,
-        /// 0.025 = 2.5%), in `[0, 1]`.
-        pct: f64,
+        /// Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+        /// 5% of the remaining balance per boundary, with no annualization.
+        #[serde(
+            serialize_with = "serialize_fraction",
+            deserialize_with = "deserialize_fraction"
+        )]
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
+        fraction: Decimal,
     },
     /// Pay the current outstanding principal in equal installments over the
     /// remaining coupon accrual boundaries in `(start, end]`. Each boundary
@@ -150,6 +195,14 @@ pub enum AmortizationSpec {
     /// and PIK. Lifetime repayments may therefore exceed initial principal.
     CustomPrincipal {
         /// List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
+        #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
+        items: Vec<(Date, Money)>,
+    },
+    /// Signed debt-service installments at coupon accrual boundaries.
+    /// A positive installment repays principal in cash. A negative installment
+    /// converts that much of the current cash coupon into capitalized interest.
+    Sculpted {
+        /// Strictly increasing economic dates and signed amounts in the loan currency.
         #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]
         items: Vec<(Date, Money)>,
     },
@@ -212,6 +265,7 @@ pub enum AmortizationSpec {
         /// Non-negative period weights aligned 1-to-1 with active coupon
         /// boundaries in `(start, end]`. Must be non-empty with strictly
         /// positive sum.
+        #[serde(serialize_with = "serialize_weights")]
         weights: Vec<f64>,
         /// Optional target remaining principal after the weighted schedule
         /// completes. Defaults to zero.
@@ -220,7 +274,7 @@ pub enum AmortizationSpec {
     },
 }
 
-/// [`Hash`] is manual because the percentage and weight variants carry `f64`,
+/// [`Hash`] is manual because the schedule weights use `f64`,
 /// which cannot participate in a derived [`Eq`]/[`Hash`] impl.
 impl Hash for AmortizationSpec {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -229,16 +283,13 @@ impl Hash for AmortizationSpec {
             Self::None => {}
             Self::LinearTo { final_notional } => final_notional.hash(state),
             Self::StepRemaining { schedule } => schedule.hash(state),
-            Self::PercentOfOriginalPerPeriod { pct }
-            | Self::PercentOfRemainingPerPeriod { pct } => {
-                // `f64` PartialEq treats `-0.0 == 0.0`; canonicalize before hashing.
-                (pct + 0.0).to_bits().hash(state);
-            }
+            Self::PercentOfOriginalPerPeriod { fraction }
+            | Self::PercentOfRemainingPerPeriod { fraction } => fraction.hash(state),
             Self::LinearBetween { start, end } => {
                 start.hash(state);
                 end.hash(state);
             }
-            Self::CustomPrincipal { items } => items.hash(state),
+            Self::CustomPrincipal { items } | Self::Sculpted { items } => items.hash(state),
             Self::LevelPayment {
                 start,
                 end,
@@ -274,7 +325,7 @@ impl Hash for AmortizationSpec {
 ///
 /// Combines initial principal with amortization behavior for complete
 /// notional lifecycle management.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Notional {
     /// Initial principal amount outstanding at leg inception.
@@ -283,8 +334,43 @@ pub struct Notional {
     pub amort: AmortizationSpec,
 }
 
+impl<'de> serde::Deserialize<'de> for Notional {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            initial: Money,
+            amort: AmortizationSpec,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        Self::new(fields.initial, fields.amort).map_err(serde::de::Error::custom)
+    }
+}
+
 impl Notional {
+    /// Construct a notional, checking its terms independently of any funding events.
+    ///
+    /// # Arguments
+    ///
+    /// * `initial` - Nonnegative opening principal in the leg currency, before additional draws.
+    /// * `amort` - Amortization rule in that currency. The schedule checks that draws
+    ///   and capitalized interest cover the targets on their economic dates.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a negative opening balance or malformed terms.
+    pub fn new(initial: Money, amort: AmortizationSpec) -> finstack_quant_core::Result<Self> {
+        let notional = Self { initial, amort };
+        notional.validate_structure()?;
+        Ok(notional)
+    }
+
     /// Plain (non-amortising) notional helper.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Nonnegative principal expressed in major units of the leg currency.
+    /// * `currency` - Denomination of the opening balance and terminal redemption.
     ///
     /// # Example
     /// ```rust
@@ -296,10 +382,7 @@ impl Notional {
     /// assert!(matches!(notional.amort, AmortizationSpec::None));
     /// ```
     pub fn par(amount: f64, currency: Currency) -> finstack_quant_core::Result<Self> {
-        Ok(Self {
-            initial: Money::new(amount, currency)?,
-            amort: AmortizationSpec::None,
-        })
+        Self::new(Money::new(amount, currency)?, AmortizationSpec::None)
     }
 
     /// Convenience accessor for currency.
@@ -307,7 +390,7 @@ impl Notional {
         self.initial.currency()
     }
 
-    /// Validates the notional and the structure of its amortization specification.
+    /// Validate a standalone notional assuming no additional funding for its balloon.
     ///
     /// Available principal for dated repayments and remaining-balance targets is
     /// checked during schedule building, after draws and PIK have been applied.
@@ -318,11 +401,13 @@ impl Notional {
     ///   non-negative and (when no external funding events exist) not exceed initial.
     /// - `StepRemaining`: Dates must be strictly increasing (sorted, no duplicates);
     ///   currencies must match; remaining amounts must be finite and non-negative.
-    /// - `PercentOfOriginalPerPeriod` / `PercentOfRemainingPerPeriod`: Percentage must
-    ///   be finite and in range `[0.0, 1.0]`.
+    /// - `PercentOfOriginalPerPeriod` / `PercentOfRemainingPerPeriod`: The exact
+    ///   fraction per boundary must be in `[0, 1]`.
     /// - `LinearBetween`: `start` must precede `end`.
     /// - `CustomPrincipal`: Amounts must be finite and non-negative; all
     ///   currencies must match initial. Repayment coverage depends on the live balance.
+    /// - `Sculpted`: Dates must be strictly increasing and signed installments
+    ///   must be in the notional currency. Available coupon interest is checked at emission.
     /// - `LevelPayment`: `final_notional` and `amortization_periods` are mutually
     ///   exclusive; `amortization_periods` must be positive; `start < end` when both set;
     ///   `final_notional` must be finite, non-negative, and currency-matched.
@@ -334,25 +419,46 @@ impl Notional {
     ///
     /// Returns an error if any validation rule is violated.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        self.validate_with_funding(false)
+        self.validate_structure()?;
+        if let Some(target) = self.amort.final_target()
+            && target.amount_decimal() > self.initial.amount_decimal()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "final_notional ({}) cannot exceed initial notional ({}) without additional funding",
+                target.amount_decimal(),
+                self.initial.amount_decimal()
+            )));
+        }
+        Ok(())
     }
 
-    /// Validates the notional and amortization spec, optionally permitting
-    /// `final_notional > initial` when principal is funded via explicit
-    /// `CFKind::Notional` events (such as `TermLoan` and DDTL schedules).
-    pub(crate) fn validate_with_funding(
+    fn validate_final_notional(
         &self,
-        has_funding_events: bool,
+        rule: &str,
+        target: Money,
     ) -> finstack_quant_core::Result<()> {
-        if !self.initial.amount().is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "initial notional must be finite".into(),
-            ));
+        if target.currency() != self.initial.currency() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule} final_notional currency ({}) must match initial currency ({})",
+                target.currency(),
+                self.initial.currency()
+            )));
         }
-        if self.initial.amount() < 0.0 {
+        let amount = target.amount_decimal();
+        if amount < Decimal::ZERO {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{rule} final_notional ({amount}) must be finite and non-negative"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Check intrinsic terms only. Funding is a property of the balance path.
+    pub(crate) fn validate_structure(&self) -> finstack_quant_core::Result<()> {
+        if self.initial.amount_decimal() < Decimal::ZERO {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "initial notional must be non-negative; got {}",
-                self.initial.amount()
+                self.initial.amount_decimal()
             )));
         }
         let currency = self.initial.currency();
@@ -360,27 +466,7 @@ impl Notional {
         match &self.amort {
             AmortizationSpec::None => Ok(()),
             AmortizationSpec::LinearTo { final_notional } => {
-                if final_notional.currency() != currency {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional currency ({}) must match initial currency ({})",
-                        final_notional.currency(),
-                        currency
-                    )));
-                }
-                if !final_notional.amount().is_finite() || final_notional.amount() < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional ({}) must be finite and non-negative",
-                        final_notional.amount()
-                    )));
-                }
-                if !has_funding_events && final_notional.amount() > self.initial.amount() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "LinearTo final_notional ({}) cannot exceed initial notional ({})",
-                        final_notional.amount(),
-                        self.initial.amount()
-                    )));
-                }
-                Ok(())
+                self.validate_final_notional("LinearTo", *final_notional)
             }
             AmortizationSpec::StepRemaining { schedule } => {
                 let mut prev_date: Option<Date> = None;
@@ -403,10 +489,10 @@ impl Notional {
                         )));
                     }
 
-                    if !remaining.amount().is_finite() || remaining.amount() < 0.0 {
+                    if remaining.amount_decimal() < Decimal::ZERO {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "StepRemaining target {} must be finite and non-negative",
-                            remaining.amount()
+                            remaining.amount_decimal()
                         )));
                     }
 
@@ -414,21 +500,9 @@ impl Notional {
                 }
                 Ok(())
             }
-            AmortizationSpec::PercentOfOriginalPerPeriod { pct }
-            | AmortizationSpec::PercentOfRemainingPerPeriod { pct } => {
-                if !pct.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "amortization pct must be finite; got {}",
-                        pct
-                    )));
-                }
-                if *pct < 0.0 || *pct > 1.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "amortization pct must be in [0.0, 1.0]; got {}",
-                        pct
-                    )));
-                }
-                Ok(())
+            AmortizationSpec::PercentOfOriginalPerPeriod { fraction }
+            | AmortizationSpec::PercentOfRemainingPerPeriod { fraction } => {
+                validate_fraction(*fraction)
             }
             AmortizationSpec::LinearBetween { start, end } => {
                 if start >= end {
@@ -447,12 +521,28 @@ impl Notional {
                             currency
                         )));
                     }
-                    if !amount.amount().is_finite() || amount.amount() < 0.0 {
+                    if amount.amount_decimal() < Decimal::ZERO {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "CustomPrincipal amounts must be finite and non-negative; got {}",
-                            amount.amount()
+                            amount.amount_decimal()
                         )));
                     }
+                }
+                Ok(())
+            }
+            AmortizationSpec::Sculpted { items } => {
+                if items.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Sculpted dates must be strictly increasing".into(),
+                    ));
+                }
+                if items
+                    .iter()
+                    .any(|(_, amount)| amount.currency() != currency)
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Sculpted installment currency must match initial currency".into(),
+                    ));
                 }
                 Ok(())
             }
@@ -476,34 +566,13 @@ impl Notional {
                             .into(),
                     ));
                 }
-                if let Some(periods) = amortization_periods
-                    && *periods == 0
-                {
+                if *amortization_periods == Some(0) {
                     return Err(finstack_quant_core::Error::Validation(
                         "LevelPayment amortization_periods must be strictly positive".into(),
                     ));
                 }
                 if let Some(target) = final_notional {
-                    if target.currency() != currency {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional currency ({}) must match initial currency ({})",
-                            target.currency(),
-                            currency
-                        )));
-                    }
-                    if !target.amount().is_finite() || target.amount() < 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional ({}) must be finite and non-negative",
-                            target.amount()
-                        )));
-                    }
-                    if !has_funding_events && target.amount() > self.initial.amount() {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "LevelPayment final_notional ({}) cannot exceed initial notional ({})",
-                            target.amount(),
-                            self.initial.amount()
-                        )));
-                    }
+                    self.validate_final_notional("LevelPayment", *target)?;
                 }
                 Ok(())
             }
@@ -540,26 +609,7 @@ impl Notional {
                     ));
                 }
                 if let Some(target) = final_notional {
-                    if target.currency() != currency {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional currency ({}) must match initial currency ({})",
-                            target.currency(),
-                            currency
-                        )));
-                    }
-                    if !target.amount().is_finite() || target.amount() < 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional ({}) must be finite and non-negative",
-                            target.amount()
-                        )));
-                    }
-                    if !has_funding_events && target.amount() > self.initial.amount() {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "WeightedSchedule final_notional ({}) cannot exceed initial notional ({})",
-                            target.amount(),
-                            self.initial.amount()
-                        )));
-                    }
+                    self.validate_final_notional("WeightedSchedule", *target)?;
                 }
                 Ok(())
             }
@@ -568,11 +618,51 @@ impl Notional {
 }
 
 impl AmortizationSpec {
-    /// Dated amounts of the `StepRemaining` and `CustomPrincipal` rules; empty for other rules.
+    /// Construct a fixed share of original principal payable at each coupon boundary.
+    ///
+    /// # Arguments
+    ///
+    /// * `fraction` - Exact per-boundary share in `[0, 1]`. A value of `0.05`
+    ///   repays 5% of original principal, capped by the outstanding balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the fraction lies outside the closed unit interval.
+    pub fn percent_of_original_per_period(fraction: Decimal) -> finstack_quant_core::Result<Self> {
+        validate_fraction(fraction)?;
+        Ok(Self::PercentOfOriginalPerPeriod { fraction })
+    }
+
+    /// Construct a declining-balance rule payable at each coupon boundary.
+    ///
+    /// # Arguments
+    ///
+    /// * `fraction` - Exact per-boundary share in `[0, 1]`. A value of `0.05`
+    ///   repays 5% of the remaining outstanding principal.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the fraction lies outside the closed unit interval.
+    pub fn percent_of_remaining_per_period(fraction: Decimal) -> finstack_quant_core::Result<Self> {
+        validate_fraction(fraction)?;
+        Ok(Self::PercentOfRemainingPerPeriod { fraction })
+    }
+
+    /// Explicit balance goal at the end of the active amortization window.
+    pub(crate) fn final_target(&self) -> Option<Money> {
+        match self {
+            Self::LinearTo { final_notional } => Some(*final_notional),
+            Self::LevelPayment { final_notional, .. }
+            | Self::WeightedSchedule { final_notional, .. } => *final_notional,
+            _ => None,
+        }
+    }
+
+    /// Dated amounts of repayment and remaining balance rules.
     pub(crate) fn dated_amounts(&self) -> &[(Date, Money)] {
         match self {
             Self::StepRemaining { schedule } => schedule,
-            Self::CustomPrincipal { items } => items,
+            Self::CustomPrincipal { items } | Self::Sculpted { items } => items,
             _ => &[],
         }
     }

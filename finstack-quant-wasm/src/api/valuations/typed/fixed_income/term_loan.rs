@@ -91,7 +91,7 @@ getters!(JsTermLoan, "TermLoan", |i| {
         /// @returns Curve id, or `null`.
         credit_curve_id as creditCurveId: "string | null" => opt_text(i.credit_curve_id),
         /// Amortization specification in serde form.
-        /// @returns `"none"`, `{"percent_of_remaining_per_period": {"pct": 0.025}}`, `{"linear_between": {...}}`, `{"level_payment": {...}}`, ...
+        /// @returns `"none"`, `{"percent_of_remaining_per_period": {"fraction": "0.025"}}`, `{"linear_between": {...}}`, `{"level_payment": {...}}`, ...
         amortization as amortization: "generated.valuations.TermLoan['amortization']" => json(i.amortization),
         /// Policy controlling how unscheduled prepayments reduce future scheduled amortization installments.
         /// @returns `"inverse_order"` (default), `"pro_rata"`, or `"forward_order"`.
@@ -248,7 +248,7 @@ setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         covenants as covenants: "NonNullable<generated.valuations.TermLoan['covenants']>" => from_js_json,
         /// Set the OID / effective-interest-rate specification.
-        /// @param value - Rust `OidEirSpec` in serde form (plain object or JSON string), e.g. `{"issue_price_pct": 99.0, ...}`.
+        /// @param value - Rust `OidEirSpec` in serde form (plain object or JSON string), e.g. `{"include_fees": true}`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         oid_eir as oidEir: "NonNullable<generated.valuations.TermLoan['oid_eir']>" => from_js_json,

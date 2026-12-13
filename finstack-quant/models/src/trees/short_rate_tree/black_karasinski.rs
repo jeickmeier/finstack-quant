@@ -1,11 +1,9 @@
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 
 use crate::trees::hull_white_tree::HullWhiteTree;
 
 use super::{ShortRateTree, TreeCalibrationResult};
-use crate::trees::tree_framework::{tree_df, tree_rate_from_df};
 
 /// Calibrated Black-Karasinski trinomial lattice data.
 ///
@@ -135,7 +133,6 @@ impl ShortRateTree {
             x_by_j.push(j_signed as f64 * dx);
         }
 
-        let is_cont = matches!(comp, Compounding::Continuous);
         let solver = BrentSolver::new(1e-12, 100)?;
         let mut curr_q = vec![0.0_f64; max_width];
         let mut next_q = vec![0.0_f64; max_width];
@@ -182,27 +179,16 @@ impl ShortRateTree {
             let q_active = &q[q_lo..q_hi];
             let x_active = &x_by_j[prob_offset + q_lo..prob_offset + q_hi];
 
-            let objective = |a: f64| -> f64 {
+            let objective = |a: f64| -> Result<f64> {
                 let mut model_df = 0.0;
-                if is_cont && dt > 0.0 && a.is_finite() {
-                    for (&qj, &x_j) in q_active.iter().zip(x_active) {
-                        let r = (a + x_j).exp();
-                        model_df += qj * (-r * dt).exp();
-                    }
-                } else {
-                    for (&qj, &x_j) in q_active.iter().zip(x_active) {
-                        model_df += qj * tree_df(comp, (a + x_j).exp(), dt);
-                    }
+                for (&qj, &x_j) in q_active.iter().zip(x_active) {
+                    model_df += qj * comp.df_from_rate((a + x_j).exp(), dt)?;
                 }
-                model_df - target_df
+                Ok(model_df - target_df)
             };
 
             let prev_df = target_dfs[step];
-            let fwd = if prev_df > 0.0 && target_df > 0.0 {
-                tree_rate_from_df(comp, target_df / prev_df, dt)
-            } else {
-                0.03
-            };
+            let fwd = comp.rate_from_df(target_df / prev_df, dt)?;
             let guess = fwd.max(1e-8).ln();
             let guess_clamped = if guess.is_finite() {
                 guess.clamp(-30.0, 10.0)
@@ -212,7 +198,7 @@ impl ShortRateTree {
                 )));
             };
             let a = solver
-                .solve(|a| Ok(objective(a)), guess_clamped, -30.0, 10.0, 0.5, 20)
+                .solve(objective, guess_clamped, -30.0, 10.0, 0.5, 20)
                 .map_err(|e| {
                     Error::Validation(format!(
                         "Black-Karasinski calibration: drift solve failed at step {step}: {e}"
@@ -233,11 +219,7 @@ impl ShortRateTree {
                 let j_signed = j as i32 - curr_j_max as i32;
                 let r_j = (a + x_j).exp();
                 step_rates.push(r_j);
-                let df_j = if is_cont && dt > 0.0 {
-                    (-r_j * dt).exp()
-                } else {
-                    tree_df(comp, r_j, dt)
-                };
+                let df_j = comp.df_from_rate(r_j, dt)?;
                 let contribution = qj * df_j;
                 let node_probs = probs_by_j[prob_offset + j];
                 for (offset, probability) in

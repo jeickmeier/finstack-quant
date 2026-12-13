@@ -14,7 +14,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
+from finstack_quant.statements_analytics._checks import CreditPolicy, ThreeStatementPolicy
 from finstack_quant.statements_analytics._credit_context import CreditContextReport
 from finstack_quant.statements_analytics._analysis.results import TornadoEntry
 from finstack_quant.statements_analytics._valuation.inputs import (
@@ -32,59 +32,65 @@ from finstack_quant._wire.statements_analytics import (
     TerminalValueSpec as TerminalValueSpecWire,
 )
 
-class LboCheckMappings:
+class LboCheckPolicies:
     """
-    Node mappings that switch on the LBO model check suite.
+    Policies of the LBO model check suite.
 
-    The constructor stores the supplied values and does not raise.
+    The suite merges the three-statement and credit-underwriting checks, both
+    of which read standard taxonomy items from the model by id.
 
     Parameters
     ----------
-    three_statement : ThreeStatementMapping | dict
-        Balance-sheet / income / cash-flow node mapping.
-    credit : CreditMapping | dict
-        Leverage and coverage node mapping.
+    three_statement : ThreeStatementPolicy | dict | None
+        Dated openings and comparison policy of the three-statement checks.
+        ``None`` uses the default policy.
+    credit : CreditPolicy | dict | None
+        Thresholds and comparison policy of the credit checks; its leverage
+        warning band is replaced with ``(0, 8)``. ``None`` uses the default
+        policy. Its ``config`` must equal the three-statement policy's.
+
+    Raises
+    ------
+    ValueError
+        If a policy dict is malformed.
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import CreditMapping, LboCheckMappings, ThreeStatementMapping
-    >>> three = ThreeStatementMapping(
-    ...     cash_node="cash",
-    ...     retained_earnings_node="re",
-    ...     net_income_node="ni",
-    ...     assets_nodes=["assets"],
-    ...     liabilities_nodes=["liabilities"],
-    ...     equity_nodes=["equity"],
-    ... )
-    >>> credit = CreditMapping(debt_node="debt", ebitda_node="ebitda", interest_expense_node="interest")
-    >>> m = LboCheckMappings(three, credit)
-    >>> m.credit.debt_node
-    'debt'
+    >>> from finstack_quant.statements_analytics import CreditPolicy, LboCheckPolicies
+    >>> m = LboCheckPolicies(credit=CreditPolicy(coverage_min_warn=2.0))
+    >>> m.credit.coverage_min_warn
+    2.0
+    >>> LboCheckPolicies().three_statement.opening_cash is None
+    True
     """
-    def __init__(self, three_statement: Any, credit: Any) -> None: ...
+    def __init__(
+        self,
+        three_statement: ThreeStatementPolicy | dict[str, Any] | None = None,
+        credit: CreditPolicy | dict[str, Any] | None = None,
+    ) -> None: ...
     @property
-    def three_statement(self) -> ThreeStatementMapping:
+    def three_statement(self) -> ThreeStatementPolicy:
         """
-        Three-statement node mapping.
+        Policy of the three-statement checks.
 
         This property does not raise.
 
         Returns
         -------
-        ThreeStatementMapping
-            Three-statement node mapping.
+        ThreeStatementPolicy
+            Dated openings and comparison policy.
         """
     @property
-    def credit(self) -> CreditMapping:
+    def credit(self) -> CreditPolicy:
         """
-        Credit node mapping.
+        Policy of the credit-underwriting checks.
 
         This property does not raise.
 
         Returns
         -------
-        CreditMapping
-            Credit node mapping.
+        CreditPolicy
+            Warning thresholds and comparison policy.
         """
     def to_json(self) -> str:
         """
@@ -102,7 +108,7 @@ class LboCheckMappings:
             If the value cannot be serialized to JSON.
         """
     @staticmethod
-    def from_json(json: str) -> LboCheckMappings:
+    def from_json(json: str) -> LboCheckPolicies:
         """
         Deserialize from canonical JSON (unknown fields are rejected).
 
@@ -114,18 +120,18 @@ class LboCheckMappings:
 
         Returns
         -------
-        LboCheckMappings
+        LboCheckPolicies
             Deserialize from canonical JSON (unknown fields are rejected).
 
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``LboCheckMappings`` document.
+            If ``json`` is not a valid ``LboCheckPolicies`` document.
 
         Examples
         --------
-        >>> from finstack_quant.statements_analytics import LboCheckMappings
-        >>> LboCheckMappings.from_json("{")
+        >>> from finstack_quant.statements_analytics import LboCheckPolicies
+        >>> LboCheckPolicies.from_json("{")
         Traceback (most recent call last):
         ValueError: ...
         """

@@ -1,18 +1,18 @@
 //! Time-basis helpers for bond pricing (model maturity vs discount-curve dates).
 //!
-//! Bond Monte Carlo and structural models use the cashflow spec day count for
-//! simulation time, except ACT/365L uses the standard ACT/365F model clock.
-//! Coupon ACT/365L remains a contractual accrual convention. Discount factors
+//! Structural simulation uses ACT/365F independently of coupon accrual. Discount factors
 //! use the discount curve's own base date and day count at actual payment dates.
 
 use crate::bond::Bond;
-use finstack_quant_cashflows::builder::{icma_reference_period, icma_year_fraction};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_models::rates::clock::{ModelDiscountCurve, model_time};
 
 /// Payment dates and actual coupon boundaries for ACT/365L bond timing.
 ///
@@ -146,11 +146,7 @@ pub(crate) fn act365l_year_fraction(
 
 /// Remaining contractual coupon grid of a bond on the bond model clock.
 ///
-/// Model time is the bond coupon day-count year fraction from `as_of`. For
-/// ACT/ACT (ICMA) the day-count context carries the coupon frequency and the
-/// quasi-coupon period surrounding `as_of`, as the yield engines do.
-/// ACT/365L uses the standard ACT/365F model clock at actual payment dates,
-/// independent of contractual coupon fractions and operational payment lag.
+/// ACT/365F event times are independent of contractual day-count accruals.
 #[derive(Debug, Clone)]
 pub(crate) struct BondModelSchedule {
     /// Final redemption date: the later of maturity and the last coupon date.
@@ -201,29 +197,14 @@ pub(crate) fn bond_model_schedule(bond: &Bond, as_of: Date) -> Result<BondModelS
         ));
     }
 
-    let day_count = bond.cashflow_spec.day_count();
-    let frequency = bond.cashflow_spec.frequency();
-    let ref_period = icma_reference_period(
-        day_count,
-        frequency,
-        coupon_flows.iter().map(|&(d, _, _)| d),
-        as_of,
-    );
-    let year_fraction = |date| {
-        if day_count == DayCount::Act365L {
-            Ok(finstack_quant_models::rates::clock::model_time(as_of, date))
-        } else {
-            icma_year_fraction(day_count, Some(frequency), ref_period, as_of, date)
-        }
-    };
     let horizon = coupon_flows
         .last()
         .map_or(bond.maturity, |&(d, _, _)| d.max(bond.maturity));
-    let maturity_years = year_fraction(horizon)?;
+    let maturity_years = model_time(as_of, horizon);
     let mut coupons = Vec::with_capacity(coupon_flows.len());
     let mut coupon_rates = Vec::with_capacity(coupon_flows.len());
     for (date, accrual, rate) in coupon_flows {
-        coupons.push((year_fraction(date)?, accrual, date));
+        coupons.push((model_time(as_of, date), accrual, date));
         coupon_rates.push(rate);
     }
     let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
@@ -262,53 +243,56 @@ pub(crate) fn implied_flat_discount_rate_from_curve(
     }
 }
 
-/// Map model time `t` (years on the bond clock, `0..=mat_years`) to a calendar date.
-fn date_at_model_time(as_of: Date, maturity: Date, mat_years: f64, t: f64) -> Date {
-    if mat_years <= 0.0 || t <= 0.0 {
-        return as_of;
+/// Prepare the same event times for discounting and structural simulation.
+/// Bound the union before allocating. In the discounting pass each event
+/// can retain a knot, its width and a pair of time and factor.
+pub(super) fn merton_grid(
+    horizon: f64,
+    steps_per_year: usize,
+    coupons: impl ExactSizeIterator<Item = f64>,
+) -> Result<TimeGrid> {
+    let steps = (horizon * steps_per_year as f64).ceil() as usize;
+    let capacity = steps
+        .checked_add(1)
+        .and_then(|n| n.checked_add(coupons.len()));
+    if steps == 0 || capacity.is_none_or(|n| n > MAX_WORKSPACE_BYTES / (4 * size_of::<f64>())) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton requires a positive step count with an event grid within {MAX_WORKSPACE_BYTES} bytes"
+        )));
     }
-    if t >= mat_years {
-        return maturity;
+    let events: Vec<_> = coupons.collect();
+    if events.first().is_some_and(|&t| t <= 0.0) || events.windows(2).any(|w| w[0] > w[1]) {
+        return Err(finstack_quant_core::Error::Validation(
+            "Merton coupons require positive, ordered times".into(),
+        ));
     }
-    let span_days = (maturity - as_of).whole_days();
-    if span_days <= 0 {
-        return as_of;
-    }
-    let offset = ((t / mat_years) * span_days as f64).round() as i32;
-    as_of + time::Duration::days(i64::from(offset))
+    TimeGrid::uniform_with_required_times(horizon, steps, &events)
 }
 
-/// Build `(model_time, df)` knots for Merton MC cashflow discounting.
-///
-/// `model_time` runs on the bond clock. Knots sit on the simulation grid
-/// (`DF(as_of → date_at_model_time)`, used for default-time recoveries) plus
-/// one exact knot per coupon and at the horizon, so contractual cashflows
-/// are discounted to their actual payment dates.
+/// Sample the native discount clock on the simulation grid. Exact dated
+/// knots retain their contractual dates, fractional days interpolate the
+/// source clock between adjacent dates without rounding the payment time.
 pub(crate) fn bond_cashflow_dfs_on_model_grid(
     disc: &DiscountCurve,
     as_of: Date,
     schedule: &BondModelSchedule,
     steps_per_year: usize,
 ) -> Result<Vec<(f64, f64)>> {
-    let mat_years = schedule.maturity_years;
-    if mat_years <= 0.0 || steps_per_year == 0 {
-        return Ok(Vec::new());
+    let grid = merton_grid(
+        schedule.maturity_years,
+        steps_per_year,
+        schedule.coupons.iter().map(|row| row.0),
+    )?;
+    let curve = ModelDiscountCurve::new(disc, as_of)?;
+    let mut dfs = Vec::new();
+    dfs.try_reserve_exact(grid.num_steps()).map_err(|err| {
+        finstack_quant_core::Error::Validation(format!(
+            "cannot allocate Merton discount knots: {err}"
+        ))
+    })?;
+    for &t in &grid.times()[1..] {
+        dfs.push((t, curve.get_df(t)?));
     }
-    let n = (mat_years * steps_per_year as f64).round().max(1.0) as usize;
-    let mut dfs = Vec::with_capacity(n + schedule.coupons.len() + 1);
-    for i in 1..=n {
-        let t = i as f64 / steps_per_year as f64;
-        let pay_date = date_at_model_time(as_of, schedule.horizon, mat_years, t);
-        dfs.push((t, disc.df_between_dates(as_of, pay_date)?));
-    }
-    for &(t, _, date) in &schedule.coupons {
-        dfs.push((t, disc.df_between_dates(as_of, date)?));
-    }
-    dfs.push((mat_years, disc.df_between_dates(as_of, schedule.horizon)?));
-    // Exact cashflow knots win over grid knots at the same model time.
-    dfs.reverse();
-    dfs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    dfs.dedup_by(|later, earlier| (later.0 - earlier.0).abs() < 1e-12);
     Ok(dfs)
 }
 
@@ -340,6 +324,48 @@ mod tests {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::money::Money;
     use time::macros::date;
+
+    #[test]
+    fn merton_discount_grid_preserves_exact_coupon_and_stub_horizon() {
+        let as_of = date!(2024 - 01 - 01);
+        let coupon = 20.0 / 365.0;
+        let schedule = BondModelSchedule {
+            maturity_years: 37.0 / 365.0,
+            horizon: date!(2024 - 02 - 07),
+            coupons: vec![(coupon, 20.0 / 360.0, date!(2024 - 01 - 21))],
+            coupon_rates: vec![0.04],
+            accrued: 0.0,
+        };
+        let curve = DiscountCurve::builder("GRID")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (2.0, 0.9)])
+            .day_count(DayCount::Act360)
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+            .build()
+            .unwrap();
+        let dfs = bond_cashflow_dfs_on_model_grid(&curve, as_of, &schedule, 12).unwrap();
+        let expected = [18.5 / 365.0, coupon, 37.0 / 365.0];
+        assert_eq!(dfs.iter().map(|knot| knot.0).collect::<Vec<_>>(), expected);
+        assert!((dfs[0].1 - curve.df(18.5 / 360.0).unwrap()).abs() < 1e-14);
+        assert_eq!(
+            dfs[1].1,
+            curve
+                .df_between_dates(as_of, date!(2024 - 01 - 21))
+                .unwrap()
+        );
+        for steps in [0, 400_000_000, usize::MAX] {
+            assert!(bond_cashflow_dfs_on_model_grid(&curve, as_of, &schedule, steps).is_err());
+        }
+    }
+
+    #[test]
+    fn merton_event_union_preserves_adjacent_coupon_times() {
+        let adjacent = 0.5_f64.next_up();
+        let grid = merton_grid(1.0, 2, [0.5, adjacent, 1.0].into_iter()).unwrap();
+        assert_eq!(grid.times(), &[0.0, 0.5, adjacent, 1.0]);
+        assert!(merton_grid(1.0, 2, [adjacent, 0.5].into_iter()).is_err());
+    }
 
     #[test]
     fn act365l_bond_model_and_coupon_clocks_keep_independent_bases() {
@@ -491,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn bond_model_maturity_respects_day_count() {
+    fn merton_uses_one_model_clock_and_retains_coupon_day_counts() {
         let as_of = date!(2025 - 01 - 01);
         let maturity = date!(2030 - 01 - 01);
         let bond_365 = crate::bond::Bond::builder()
@@ -512,9 +538,7 @@ mod tests {
             .attributes(finstack_quant_core::types::Attributes::new())
             .build()
             .expect("bond");
-        let y_365 = bond_model_schedule(&bond_365, as_of)
-            .expect("yf")
-            .maturity_years;
+        let model_365 = bond_model_schedule(&bond_365, as_of).expect("yf");
 
         let bond_360 = crate::bond::Bond::builder()
             .id("B360".into())
@@ -534,15 +558,13 @@ mod tests {
             .attributes(finstack_quant_core::types::Attributes::new())
             .build()
             .expect("bond");
-        let y_360 = bond_model_schedule(&bond_360, as_of)
-            .expect("yf")
-            .maturity_years;
-
-        assert!(y_365 > 0.0);
-        assert!(y_360 > 0.0);
-        assert!(
-            (y_365 - y_360).abs() > 1e-6,
-            "Act365F vs Thirty360 should differ: {y_365} vs {y_360}"
+        let model_360 = bond_model_schedule(&bond_360, as_of).expect("yf");
+        assert_eq!(
+            model_365.maturity_years,
+            (model_365.horizon - as_of).whole_days() as f64 / 365.0
         );
+        assert_eq!(model_365.maturity_years, model_360.maturity_years);
+        assert_eq!(model_365.coupons[0].0, model_360.coupons[0].0);
+        assert_ne!(model_365.coupons[0].1, model_360.coupons[0].1);
     }
 }

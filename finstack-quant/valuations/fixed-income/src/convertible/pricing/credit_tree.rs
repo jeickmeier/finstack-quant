@@ -10,6 +10,7 @@
 use super::exercise_level::{NodeExercise, apply_corrected_totals};
 use finstack_quant_core::{Error, Result};
 
+use finstack_quant_models::capture::{TreeNode, TreeRecorder};
 use finstack_quant_models::trees::tree_framework::EvolutionParams;
 
 use super::engine::ConvertibleModel;
@@ -163,6 +164,18 @@ impl<'a> CreditTreeEngine<'a> {
 
         // 1. Terminal Step
         let num_nodes = self.steps + 1;
+        let mut trace = TreeRecorder::new(
+            match self.model {
+                ConvertibleModel::DefaultableEquity => "defaultable_equity",
+                ConvertibleModel::TsiveriotisFernandes => "tsiveriotis_fernandes",
+            },
+            self.steps,
+            |step| step + 1,
+        );
+        // Keep the actual exercise decision while the kink correction updates
+        // the level's total values. Never infer exercise from a smoothed mark.
+        let mut decisions = Vec::<TreeNode>::new();
+        let keep_terminal = trace.as_ref().is_some_and(|r| r.includes(self.steps));
 
         let mandatory = self.valuator.conversion_is_mandatory();
         let terminal_accretion = ratio_accretion_at(self.steps);
@@ -206,6 +219,30 @@ impl<'a> CreditTreeEngine<'a> {
                 mandatory,
                 terminal_log_spacing,
             ));
+            if keep_terminal {
+                let (total, cash) = values[i];
+                let decision = if can_convert && (mandatory || conversion_val > cash_level) {
+                    "convert"
+                } else if cash_level > principal {
+                    "put"
+                } else {
+                    "maturity"
+                };
+                decisions.push(TreeNode {
+                    step: self.steps,
+                    index: i,
+                    time: self.time_to_maturity,
+                    spot: Some(node_spot),
+                    decision: Some(decision.into()),
+                    conversion_value: can_convert.then_some(conversion_val),
+                    put_value: terminal_put,
+                    exercise_value: Some(total - terminal_coupon),
+                    cashflow: Some(terminal_coupon),
+                    raw_value: Some(total),
+                    cash_value: Some(cash),
+                    ..TreeNode::default()
+                });
+            }
             level.push((can_convert && !mandatory).then_some(NodeExercise {
                 hold: cash_level,
                 conversion: Some(conversion_val),
@@ -214,6 +251,12 @@ impl<'a> CreditTreeEngine<'a> {
             }));
         }
         apply_corrected_totals(&level, terminal_coupon, &mut values, |node| &mut node.0);
+        if let Some(rec) = trace.as_mut().filter(|_| keep_terminal) {
+            for mut node in decisions.drain(..) {
+                node.value = Some(values[node.index].0);
+                rec.node(node);
+            }
+        }
 
         // 2. Backward Induction. Double-buffer the value layers so each per-step
         // layer reuses one allocation (cleared) instead of allocating a fresh Vec.
@@ -246,6 +289,7 @@ impl<'a> CreditTreeEngine<'a> {
 
             next_values.clear();
             level.clear();
+            let keep_level = trace.as_ref().is_some_and(|r| r.includes(step));
 
             for i in 0..current_num_nodes {
                 let (v_up, c_up) = values[i + 1];
@@ -281,6 +325,7 @@ impl<'a> CreditTreeEngine<'a> {
 
                 let mut final_total = continuation_total;
                 let mut final_cash = continuation_cash;
+                let mut action = "hold";
 
                 if can_convert && mandatory {
                     // A forced delivery extinguishes the bond. Ordinary
@@ -294,10 +339,21 @@ impl<'a> CreditTreeEngine<'a> {
                         0.0,
                     ));
                     level.push(None);
+                    if keep_level {
+                        decisions.push(TreeNode {
+                            decision: Some("convert".into()),
+                            conversion_value: Some(conversion_val),
+                            exercise_value: Some(conversion_val),
+                            continuation: Some(continuation_total),
+                            spot: Some(node_spot),
+                            ..TreeNode::default()
+                        });
+                    }
                     continue;
                 } else if can_convert && conversion_val > final_total {
                     final_total = conversion_val;
                     final_cash = 0.0;
+                    action = "convert";
                 }
 
                 // 2. Call (Issuer minimizes value).
@@ -349,11 +405,13 @@ impl<'a> CreditTreeEngine<'a> {
                         if holder_converts {
                             final_total = conversion_val;
                             final_cash = 0.0;
+                            action = "call_convert";
                         } else {
                             // Cash redemption at the call price: the whole
                             // payoff is a cash (credit-risky) component.
                             final_total = call_price;
                             final_cash = call_price;
+                            action = "call";
                         }
                     }
                 }
@@ -364,8 +422,21 @@ impl<'a> CreditTreeEngine<'a> {
                 {
                     final_total = put_price;
                     final_cash = final_total;
+                    action = "put";
                 }
 
+                if keep_level {
+                    decisions.push(TreeNode {
+                        decision: Some(action.into()),
+                        conversion_value: can_convert.then_some(conversion_val),
+                        call_value: call_price_here.filter(|_| call_allowed),
+                        put_value: put_price_here,
+                        exercise_value: (action != "hold").then_some(final_total),
+                        continuation: Some(continuation_total),
+                        spot: Some(node_spot),
+                        ..TreeNode::default()
+                    });
+                }
                 final_total += coupon;
                 final_cash += coupon;
 
@@ -373,10 +444,36 @@ impl<'a> CreditTreeEngine<'a> {
             }
             // The node-wise decisions above set the cash component; the total
             // takes the kink-corrected value of the same decisions.
+            for (node, &(total, cash)) in decisions.iter_mut().zip(&next_values) {
+                node.raw_value = Some(total);
+                node.cash_value = Some(cash);
+            }
             apply_corrected_totals(&level, coupon, &mut next_values, |node| &mut node.0);
+            if let Some(rec) = trace.as_mut().filter(|_| keep_level) {
+                for (index, node) in decisions.drain(..).enumerate() {
+                    rec.node(TreeNode {
+                        index,
+                        step,
+                        time: step as f64 * dt,
+                        discount_factor: Some(rf_df),
+                        cash_discount_factor: Some(rf_df * tf_credit_df.unwrap_or(survival)),
+                        recovery: tf_credit_df.is_none().then_some(recovery),
+                        survival_probability: Some(survival),
+                        cashflow: Some(coupon),
+                        value: Some(next_values[index].0),
+                        ..node
+                    });
+                    rec.edge(step, index, index, sp.prob_down);
+                    rec.edge(step, index, index + 1, sp.prob_up);
+                }
+            }
             std::mem::swap(&mut values, &mut next_values);
         }
 
+        if let Some(mut rec) = trace {
+            rec.set_root(values[0].0);
+            rec.publish();
+        }
         Ok(values[0])
     }
 

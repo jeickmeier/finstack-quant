@@ -1,14 +1,8 @@
 //! Registry-defaulted construction of the convenience Monte Carlo pricers.
 //!
-//! The host bindings expose `EuropeanPricer`, `PathDependentPricer` and an
-//! American LSMC pricer whose every setting is optional. The defaults live in
-//! Default values come from the internal embedded Monte Carlo registry
-//! (`monte_carlo::registry`); the functions here
-//! resolve omitted construction settings to their registry values, and the
-//! pricing entry points (`EuropeanPricer::price_gbm`,
-//! `PathDependentPricer::price_asian` / `price_with_lrm_greeks`) take their
-//! step count and currency as `Option`s resolved the same way, so Python and
-//! WebAssembly build identical pricers.
+//! Python and WebAssembly use the same Rust defaults for path count, seed,
+//! execution mode and currency. Terminal and Asian pricing require an explicit
+//! simulation grid. An Asian contract supplies its own fixing schedule.
 //!
 //! # Examples
 //!
@@ -27,9 +21,10 @@
 //!     volatility: 0.2,
 //!     time_to_expiry: 1.0,
 //! };
-//! // `None` step count and currency resolve to the registry defaults.
-//! let estimate = pricer.price_gbm(&params, None, None).expect("valid inputs");
-//! assert!(estimate.mean.amount() > 0.0);
+//! use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
+//! let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 1 };
+//! let result = pricer.price_gbm(&params, &grid, None).expect("valid inputs");
+//! assert!(result.estimate.mean.amount() > 0.0);
 //! ```
 
 use std::str::FromStr;
@@ -37,12 +32,111 @@ use std::str::FromStr;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::{Error, Result};
 
+use super::engine::MAX_NUM_PATHS;
 use super::pricer::european::EuropeanPricer;
 use super::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
 use super::registry::{self, ConvenienceDefaults};
+use super::simulate::TimeGridSpec;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::time_grid::TimeGrid;
 
 fn defaults() -> Result<&'static ConvenienceDefaults> {
     registry::embedded_defaults().map(|defaults| &defaults.convenience)
+}
+
+pub(super) fn validate_estimator_count(groups: usize) -> Result<()> {
+    if !(2..=MAX_NUM_PATHS).contains(&groups) {
+        return Err(Error::Validation(format!(
+            "num_paths must provide at least two independent estimators and at most the maximum {MAX_NUM_PATHS}"
+        )));
+    }
+    Ok(())
+}
+
+/// Count complete simulated legs and the actual Philox draw layout. Both
+/// members of a pair consume one stream, including one uniform per event
+/// when requested. Box–Muller consumes two uniform slots per pair of normals.
+/// The shared storage ceiling covers live buffers, never a path-by-time
+/// matrix for a streamed run.
+pub(in crate::monte_carlo) fn check_pricing_work(
+    groups: usize,
+    steps: usize,
+    paired: bool,
+    factors: usize,
+    uses_uniform: bool,
+    extra_bytes: usize,
+) -> Result<usize> {
+    validate_estimator_count(groups)?;
+    if steps == 0 {
+        return Err(Error::Validation(
+            "pricing requires at least one simulation step".into(),
+        ));
+    }
+    let overflow = || Error::Validation("Monte Carlo work or draw count overflow".into());
+    let nodes = steps.checked_add(1).ok_or_else(overflow)?;
+    let legs = groups * if paired { 2 } else { 1 };
+    nodes.checked_mul(legs).ok_or_else(overflow)?;
+    let normals = steps.checked_mul(factors).ok_or_else(overflow)?;
+    normals
+        .div_ceil(2)
+        .checked_mul(2)
+        .and_then(|slots| slots.checked_add(if uses_uniform { nodes } else { 0 }))
+        .and_then(|slots| slots.checked_mul(groups))
+        .ok_or_else(overflow)?;
+
+    // These entry points prepare only exact GBM (one normal) or QE Heston
+    // (two normals). The time knots and intervals are shared across paths.
+    let prepared = if factors == 1 {
+        crate::monte_carlo::discretization::exact::ExactGbm::STEP_BYTES
+    } else {
+        crate::monte_carlo::discretization::qe_heston::QeHeston::STEP_BYTES
+    };
+    let bytes = steps
+        .checked_mul(2 * size_of::<f64>() + prepared)
+        .and_then(|n| n.checked_add(size_of::<f64>()))
+        .and_then(|n| n.checked_add(extra_bytes));
+    if bytes.is_none_or(|n| n > MAX_WORKSPACE_BYTES) {
+        return Err(Error::Validation(
+            "Monte Carlo live storage exceeds the pricing budget".into(),
+        ));
+    }
+    Ok(legs)
+}
+
+/// Validate the requested horizon and resources before creating a time grid.
+pub(in crate::monte_carlo) fn pricing_grid(
+    spec: &TimeGridSpec,
+    expiry: f64,
+    groups: usize,
+    paired: bool,
+    factors: usize,
+    extra_bytes: usize,
+) -> Result<TimeGrid> {
+    let horizon = match spec {
+        TimeGridSpec::Uniform { expiry, .. } => Some(*expiry),
+        TimeGridSpec::Times { times } => times.last().copied(),
+    };
+    if !expiry.is_finite() || expiry <= 0.0 || horizon != Some(expiry) {
+        return Err(Error::Validation(
+            "pricing time_grid must end at a finite, strictly positive time_to_expiry".into(),
+        ));
+    }
+    // An explicit grid owns its caller-provided knots alongside the engine copy.
+    let extra_bytes = match spec {
+        TimeGridSpec::Uniform { .. } => extra_bytes,
+        TimeGridSpec::Times { times } => extra_bytes
+            .checked_add(size_of_val(times.as_slice()))
+            .ok_or_else(|| Error::Validation("Monte Carlo grid storage overflow".into()))?,
+    };
+    check_pricing_work(
+        groups,
+        spec.num_steps(),
+        paired,
+        factors,
+        false,
+        extra_bytes,
+    )?;
+    spec.build()
 }
 
 /// Resolve the currency stamped on a convenience estimate.
@@ -81,7 +175,7 @@ pub(crate) fn resolve_currency(currency: Option<Currency>) -> Result<Currency> {
 ///
 /// # Errors
 ///
-/// Returns an error if the path count is zero.
+/// Returns an error for an independent estimator count outside `2..=10_000_000`.
 pub fn european_pricer(
     num_paths: Option<usize>,
     seed: Option<u64>,
@@ -95,22 +189,19 @@ pub fn european_pricer(
     )
 }
 
-/// Build a path-dependent (Asian) pricer, taking omitted settings from the
-/// registry and from [`PathDependentPricerConfig`].
+/// Build a path-dependent (Asian) pricer with Philox or serial Sobol sampling.
 ///
 /// # Arguments
 ///
-/// * `num_paths` - Number of Monte Carlo paths; `None` uses the registry
-///   default.
-/// * `seed` - Seed of the random streams; `None` uses the registry default.
-/// * `use_parallel` - Whether paths run on the thread pool (ignored on
-///   `wasm32`); `None` uses the registry default.
-/// * `antithetic` - Whether antithetic variates are used; `None` keeps the
-///   configuration default.
-/// * `use_sobol` - Whether Sobol quasi-random numbers replace the
-///   pseudo-random stream; `None` keeps the configuration default.
-/// * `use_brownian_bridge` - Whether paths are built by Brownian bridge;
-///   `None` keeps the configuration default.
+/// * `num_paths` - Independent Philox estimators (pairs count once) or total
+///   Sobol points in `2..=10_000_000`. Defaults to the registry or profile count.
+/// * `seed` - Effective stream seed. Defaults to the registry or profile seed.
+/// * `use_parallel` - Request native thread-pool execution. Defaults to the
+///   Philox registry value or false for Sobol, which rejects true.
+/// * `antithetic` - Request antithetic pairs. Defaults to the Philox
+///   configuration value or false for Sobol, which rejects true.
+/// * `sobol` - Complete serial equal-block design, including the seed. None uses Philox.
+///   A supplied path count or seed must agree with the Sobol design.
 ///
 /// # Errors
 ///
@@ -121,49 +212,43 @@ pub fn path_dependent_pricer(
     seed: Option<u64>,
     use_parallel: Option<bool>,
     antithetic: Option<bool>,
-    use_sobol: Option<bool>,
-    use_brownian_bridge: Option<bool>,
+    sobol: Option<super::pricer::path_dependent::SobolProfile>,
 ) -> Result<PathDependentPricer> {
-    let defaults = &defaults()?.path_dependent_pricer;
-    let mut config = PathDependentPricerConfig::new(num_paths.unwrap_or(defaults.num_paths))
-        .with_seed(seed.unwrap_or(defaults.seed))
-        .with_parallel(use_parallel.unwrap_or(defaults.use_parallel));
-    if let Some(antithetic) = antithetic {
-        config = config.with_antithetic(antithetic);
-    }
-    if let Some(use_sobol) = use_sobol {
-        config = config.with_sobol(use_sobol);
-    }
-    if let Some(use_brownian_bridge) = use_brownian_bridge {
-        config = config.with_brownian_bridge(use_brownian_bridge);
-    }
+    let mut config = if let Some(profile) = sobol {
+        PathDependentPricerConfig::sobol(profile)?
+    } else {
+        let defaults = &defaults()?.path_dependent_pricer;
+        PathDependentPricerConfig::new(defaults.num_paths)
+            .with_seed(defaults.seed)
+            .with_parallel(defaults.use_parallel)
+    };
+    config.num_paths = num_paths.unwrap_or(config.num_paths);
+    config.seed = seed.unwrap_or(config.seed);
+    config.use_parallel = use_parallel.unwrap_or(config.use_parallel);
+    config.antithetic = antithetic.unwrap_or(config.antithetic);
     config.validate()?;
     Ok(PathDependentPricer::new(config))
-}
-
-/// Reject a non-finite or non-positive volatility before a convenience pricer runs.
-///
-/// The generic GBM process accepts `sigma == 0` (a deterministic forward), but
-/// the host-facing convenience entry points require a strictly positive
-/// volatility so a sign slip or a zero placeholder surfaces as a validation
-/// error instead of a silent degenerate price.
-///
-/// # Arguments
-///
-/// * `vol` - Annualized lognormal volatility as a decimal; must be finite and
-///   strictly positive.
-pub(crate) fn require_positive_vol(vol: f64) -> finstack_quant_core::Result<()> {
-    if !vol.is_finite() || vol <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Monte Carlo convenience pricers require a finite, strictly positive volatility, got {vol}"
-        )));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pricing_work_counts_streams_and_live_storage_separately() {
+        assert_eq!(
+            check_pricing_work(10_000_000, 1, true, 1, true, 0).unwrap(),
+            20_000_000
+        );
+        assert_eq!(
+            check_pricing_work(100_001, 64, false, 1, false, 0).unwrap(),
+            100_001
+        );
+        assert!(check_pricing_work(10_000_001, 1, false, 1, false, 0).is_err());
+        assert!(check_pricing_work(2, usize::MAX, false, 1, false, 0).is_err());
+        assert!(check_pricing_work(2, usize::MAX / 3, false, 2, true, 0).is_err());
+        assert!(check_pricing_work(2, 1, false, 1, false, usize::MAX).is_err());
+    }
 
     #[test]
     fn omitted_settings_resolve_to_the_registry_defaults() {
@@ -172,15 +257,8 @@ mod tests {
         assert_eq!(european.num_paths(), defaults.european_pricer.num_paths);
         assert_eq!(european.seed(), defaults.european_pricer.seed);
 
-        // A default pricer with the default LRM step count stays under the
-        // likelihood-ratio path-capture cap.
-        assert!(
-            defaults.path_dependent_pricer.num_paths * (defaults.greeks.lrm_num_steps + 1)
-                <= super::super::pricer::path_dependent::MAX_LRM_CAPTURED_POINTS
-        );
-
         let asian =
-            path_dependent_pricer(None, None, None, None, None, None).expect("defaults are valid");
+            path_dependent_pricer(None, None, None, None, None).expect("defaults are valid");
         assert_eq!(
             asian.config().num_paths,
             defaults.path_dependent_pricer.num_paths
@@ -202,5 +280,7 @@ mod tests {
         assert_eq!(european.seed(), 9);
         assert!(!european.use_parallel());
         assert!(european_pricer(Some(0), None, None).is_err());
+        assert!(european_pricer(Some(MAX_NUM_PATHS + 1), None, None).is_err());
+        assert!(path_dependent_pricer(Some(MAX_NUM_PATHS + 1), None, None, None, None).is_err());
     }
 }

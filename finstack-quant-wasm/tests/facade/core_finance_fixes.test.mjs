@@ -277,3 +277,157 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
     vnd.free();
   }
 });
+
+test('covariance survives cancellation and price midpoints use stable ratios', () => {
+  const x = [2 ** 54, 0, 1],
+    y = [0, 1, -1];
+  for (const order of [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ]) {
+    assert.equal(
+      core.covariance(
+        order.map((i) => x[i]),
+        order.map((i) => y[i])
+      ),
+      -0.5
+    );
+  }
+  const a = 1.5 * 2 ** 537,
+    b = 2 ** -537;
+  for (const [left, right] of [
+    [a, b],
+    [b, a],
+  ]) {
+    const curve = new core.PriceCurve({
+      id: 'P',
+      baseDate: '2025-01-02',
+      knots: [0, left, 1, right],
+      kind: 'price',
+      dayCount: 'act_365f',
+      interp: 'log_linear',
+      extrapolation: 'flat',
+    });
+    assert.ok(Math.abs(curve.price(0.5) - Math.sqrt(1.5)) < 1e-13);
+    curve.free();
+  }
+});
+
+test('calendar-aware price dates, explicit tenor roll and typed compounding', () => {
+  const baseDate = '2025-01-02';
+  const opts = {
+    id: 'WTI',
+    baseDate,
+    points: [
+      [baseDate, -1],
+      ['2025-02-03', 2],
+    ],
+    kind: 'price',
+    dayCount: 'bus_252',
+    interp: 'linear',
+    extrapolation: 'flat',
+  };
+  assert.throws(() => core.PriceCurve.fromDates(opts));
+  const dated = { ...opts, calendarId: 'nyse' };
+  assert.throws(() => core.PriceCurve.fromDates(JSON.stringify(dated)), TypeError);
+  assert.throws(() => core.PriceCurve.fromDates(Object.values(dated)), TypeError);
+  assert.throws(() => core.PriceCurve.fromDates({ ...dated, extra: 1 }));
+  assert.throws(() => core.PriceCurve.fromDates({ ...dated, interp: 'monotone_convex' }));
+  assert.throws(() =>
+    core.PriceCurve.fromDates({
+      ...dated,
+      points: [
+        ['2025-01-04', 1],
+        ['2025-01-05', 2],
+      ],
+    })
+  );
+  const price = core.PriceCurve.fromDates(dated);
+  assert.deepEqual([...price.knots], [0, 20 / 252]);
+  price.free();
+  const tenor = core.Tenor.parse('1M');
+  const dc = core.DayCount.act360();
+  assert.throws(
+    () => tenor.addToDate(0, null),
+    (e) => e.kind === 'validation'
+  );
+  assert.throws(
+    () => tenor.toYearsWithContext(0, dc, null),
+    (e) => e.kind === 'validation'
+  );
+  assert.throws(() => tenor.addToDate(0, undefined, 'unadjusted'), TypeError);
+  assert.throws(() => tenor.toYearsWithContext(0, dc, undefined, 'unadjusted'), TypeError);
+  tenor.free();
+  dc.free();
+  const period = core.compoundingPeriodic(2);
+  const args = ['D', baseDate, [1, 0.04, 2, 0.05], period, 'act_365f', 'log_linear', 'extend'];
+  const d = core.DiscountCurve.fromZeroRates(...args);
+  const f = core.ForwardCurve.fromZeroRates(...args);
+  assert.ok(Math.abs(d.zeroRate(1, period) - 0.04) < 1e-14);
+  assert.equal(d.zeroRate(1, period), d.zeroRate(1, 'periodic(2)'));
+  assert.ok(Math.abs(d.df(1) - f.df(1)) < 1e-14);
+  assert.throws(() => d.zeroRate(1, { periodic: 0 }));
+  d.free();
+  f.free();
+});
+
+test('FX pair spelling follows the Rust parser', () => {
+  const surface = (pair) =>
+    new core.FxDeltaVolSurface('FX', pair, [1], [0.12], [0.01], [0.002], {});
+  for (const pair of ['EURUSD', 'eur/Usd', ['EUR', 'USD'], { base: 'EUR', quote: 'USD' }])
+    surface(pair).free();
+  for (const pair of [' EUR/USD ', 'USD/USD', ['EUR', 'EUR'], { base: 'USD', quote: 'USD' }])
+    assert.throws(() => surface(pair));
+});
+
+test('hazard and tolerance inputs distinguish booleans from numbers', () => {
+  const base = '2025-01-02';
+  const dates = [
+    ['2026-01-02', 0.02],
+    ['2027-01-02', 0.03],
+  ];
+  const hazard = core.HazardCurve.flat('H', base, 0.02, 0.4, 'act_365f');
+  try {
+    for (const makeCurve of [
+      (r) => core.HazardCurve.flat('H', base, 0.02, r, 'act_365f'),
+      (r) => core.HazardCurve.fromDates('H', base, dates, 'act_365f', r),
+      (r) => core.HazardCurve.fromSurvivalProbs('H', base, [1, 0.98, 2, 0.96], r, 'act_365f'),
+      (r) => hazard.withRecoveryRate(r),
+    ]) {
+      for (const flag of [false, true]) assert.throws(() => makeCurve(flag), TypeError);
+      for (const recovery of [0, 0.25, 1]) {
+        const curve = makeCurve(recovery);
+        assert.equal(curve.recoveryRate, recovery);
+        curve.free();
+      }
+    }
+  } finally {
+    hazard.free();
+  }
+  for (const flag of [false, true]) {
+    assert.throws(() => core.HazardCurve.flat('H', base, flag, 0.4, 'act_365f'), TypeError);
+    assert.throws(() => core.toleranceConfigNew(flag), TypeError);
+  }
+  for (const epsilon of [1, 1e-8])
+    assert.equal(core.toleranceConfigNew(epsilon).generic_epsilon, epsilon);
+});
+
+test('zero-rate knots reject booleans', () => {
+  assert.throws(
+    () =>
+      core.ForwardCurve.fromZeroRates(
+        'F',
+        '2025-01-02',
+        [1, true, 2, 0.04],
+        'continuous',
+        'act_365f',
+        'linear',
+        'flat'
+      ),
+    TypeError
+  );
+});

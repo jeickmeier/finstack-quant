@@ -171,7 +171,7 @@ serde_repr!(PyLboRequest, "LboRequest");
 #[pymethods]
 impl PyLboRequest {
     #[new]
-    #[pyo3(signature = (**fields), text_signature = "(*, cut, exit_valuation_date, entry, funding, exit, exit_debt_node, exit_cash_node, exit_claims_node=None, interim_distributions_node=None, include_waterfall_equity_distributions=False, checks=None)")]
+    #[pyo3(signature = (**fields), text_signature = "(*, cut, exit_valuation_date, entry, funding, exit, exit_claims_node=None, interim_distributions_node=None, include_waterfall_equity_distributions=False, checks=None)")]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -185,8 +185,6 @@ py_getters!(PyLboRequest("LboRequest", module = "finstack_quant.statements_analy
     entry -> PyLboEarnings = PyLboEarnings { inner: s.inner.entry.clone() };
     funding -> PyLboFunding = PyLboFunding { inner: s.inner.funding.clone() };
     exit -> PyLboEarnings = PyLboEarnings { inner: s.inner.exit.clone() };
-    exit_debt_node -> String = s.inner.exit_debt_node.clone();
-    exit_cash_node -> String = s.inner.exit_cash_node.clone();
     exit_claims_node -> Option<String> = s.inner.exit_claims_node.clone();
     interim_distributions_node -> Option<String> = s.inner.interim_distributions_node.clone();
     include_waterfall_equity_distributions -> bool = s.inner.include_waterfall_equity_distributions;

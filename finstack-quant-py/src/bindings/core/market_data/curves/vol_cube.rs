@@ -1,5 +1,6 @@
 //! SABR parameter node and 3D volatility cube Python wrappers.
 
+use crate::bindings::dataframe_utils::{integer, optional_real, real};
 use finstack_quant_core::market_data::surfaces::{
     SabrParameterData, VolCube, VolInterpolationMode,
 };
@@ -41,7 +42,13 @@ impl PySabrParameterData {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.__init__")]
     #[new]
     #[pyo3(signature = (alpha, beta, nu, rho, shift=None))]
-    fn new(alpha: f64, beta: f64, nu: f64, rho: f64, shift: Option<f64>) -> PyResult<Self> {
+    fn new(
+        #[pyo3(from_py_with = real)] alpha: f64,
+        #[pyo3(from_py_with = real)] beta: f64,
+        #[pyo3(from_py_with = real)] nu: f64,
+        #[pyo3(from_py_with = real)] rho: f64,
+        #[pyo3(from_py_with = optional_real)] shift: Option<f64>,
+    ) -> PyResult<Self> {
         SabrParameterData::new(alpha, beta, nu, rho, shift)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -154,7 +161,11 @@ impl PyVolCube {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.params_at")]
     #[pyo3(text_signature = "($self, exp_idx, tenor_idx)")]
-    fn params_at(&self, exp_idx: usize, tenor_idx: usize) -> PyResult<PySabrParameterData> {
+    fn params_at(
+        &self,
+        #[pyo3(from_py_with = integer)] exp_idx: usize,
+        #[pyo3(from_py_with = integer)] tenor_idx: usize,
+    ) -> PyResult<PySabrParameterData> {
         self.inner
             .params_at(exp_idx, tenor_idx)
             .map(|params| PySabrParameterData::from_inner(*params))
@@ -163,7 +174,11 @@ impl PyVolCube {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.forward_at")]
     #[pyo3(text_signature = "($self, exp_idx, tenor_idx)")]
-    fn forward_at(&self, exp_idx: usize, tenor_idx: usize) -> PyResult<f64> {
+    fn forward_at(
+        &self,
+        #[pyo3(from_py_with = integer)] exp_idx: usize,
+        #[pyo3(from_py_with = integer)] tenor_idx: usize,
+    ) -> PyResult<f64> {
         self.inner
             .forward_at(exp_idx, tenor_idx)
             .map_err(core_to_py)

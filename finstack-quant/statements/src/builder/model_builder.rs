@@ -48,6 +48,17 @@ pub struct ModelBuilder {
     /// First duplicate definition or observation seen by an infallible
     /// setter; [`ModelBuilder::build`] returns it.
     pub(super) rejected: Option<Error>,
+    /// Standard line items whose derivations [`ModelBuilder::build`] stages.
+    pub(super) taxonomy: Option<crate::taxonomy::Taxonomy>,
+    /// Metric nodes offered by `add_available_metrics`; `build` stages the
+    /// ones whose references resolve.
+    pub(super) available_metrics: IndexMap<NodeId, NodeSpec>,
+    /// Metric nodes imported by name; `build` reports all their missing
+    /// inputs together.
+    pub(super) requested_metrics: IndexSet<NodeId>,
+    /// Standard items mapped from source rows by `import_mapped`: item id to
+    /// its signed `src.*` terms. `build` turns each into the item's formula.
+    pub(super) mapped_items: IndexMap<String, Vec<(i8, NodeId)>>,
 }
 
 impl ModelBuilder {
@@ -240,9 +251,7 @@ impl ModelBuilder {
                 }
                 values.insert(*period_id, *value);
             }
-            let mut node = NodeSpec::new(node_id.clone(), NodeType::Value).with_values(values);
-            node.value_type = crate::types::validated_explicit_value_type(&node)?;
-            imported.insert(node_id.clone(), node);
+            imported.insert(node_id.clone(), observation_node(node_id.clone(), values)?);
         }
         self.nodes.extend(imported);
         Ok(self)
@@ -262,6 +271,16 @@ impl ModelBuilder {
     }
 }
 
+/// A value node holding imported observations, with its unit checked.
+pub(super) fn observation_node(
+    node_id: NodeId,
+    values: IndexMap<PeriodId, AmountOrScalar>,
+) -> Result<NodeSpec> {
+    let mut node = NodeSpec::new(node_id, NodeType::Value).with_values(values);
+    node.value_type = crate::types::validated_explicit_value_type(&node)?;
+    Ok(node)
+}
+
 impl ModelBuilder {
     /// Create a new model builder.
     ///
@@ -279,6 +298,10 @@ impl ModelBuilder {
             capital_structure: None,
             source_snapshot: None,
             rejected: None,
+            taxonomy: None,
+            available_metrics: IndexMap::new(),
+            requested_metrics: IndexSet::new(),
+            mapped_items: IndexMap::new(),
         }
     }
 
@@ -380,6 +403,10 @@ impl ModelBuilder {
             capital_structure: spec.capital_structure,
             source_snapshot: spec.source_snapshot,
             rejected: None,
+            taxonomy: None,
+            available_metrics: IndexMap::new(),
+            requested_metrics: IndexSet::new(),
+            mapped_items: IndexMap::new(),
         })
     }
 
@@ -436,6 +463,39 @@ impl ModelBuilder {
         self.with_meta("currency", serde_json::Value::String(currency.to_string()))
     }
 
+    /// Set the standard line-item taxonomy of the model.
+    ///
+    /// [`build`](Self::build) then completes the model from it, whatever the
+    /// order of the other builder calls:
+    ///
+    /// - an item the model does not define, whose derivation inputs all
+    ///   exist, is added as a calculated node (`ebitda` from `ebit` and
+    ///   `depreciation_amortization`), repeatedly, so one derived item can
+    ///   feed the next;
+    /// - a node with an item's id that has only a forecast takes the
+    ///   derivation as its formula, so the derived actuals seed the forecast;
+    /// - a node with an item's id and no rollup method takes the item's:
+    ///   sum for a flow, period end for a balance.
+    ///
+    /// A node the caller defined with values or a formula is never replaced:
+    /// a model's own `ebitda` is the model's EBITDA.
+    ///
+    /// # Arguments
+    ///
+    /// * `taxonomy` - Standard items for this model, typically
+    ///   [`Taxonomy::load("corporate")`](crate::taxonomy::Taxonomy::load). A
+    ///   later call replaces an earlier taxonomy.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Taxonomy::validate`](crate::taxonomy::Taxonomy::validate)
+    /// error for an inconsistent taxonomy. The builder is unchanged.
+    pub fn taxonomy(&mut self, taxonomy: crate::taxonomy::Taxonomy) -> Result<&mut Self> {
+        taxonomy.validate()?;
+        self.taxonomy = Some(taxonomy);
+        Ok(self)
+    }
+
     /// Build and validate the final financial-model specification.
     ///
     /// The returned [`FinancialModelSpec`] is the immutable input to the
@@ -443,9 +503,17 @@ impl ModelBuilder {
     /// supplied by the caller; an unknown identifier is an error, never
     /// rewritten.
     ///
+    /// Requests that depend on the final set of nodes are resolved here:
+    /// the derivations of a [`taxonomy`](Self::taxonomy) first, then the
+    /// metrics offered by
+    /// [`add_available_metrics`](Self::add_available_metrics).
+    ///
     /// # Errors
     ///
-    /// Returns the [`FinancialModelSpec::validate_semantics`] error: a
+    /// Returns a build error naming every missing input when a metric added
+    /// with [`add_metric_from_registry`](Self::add_metric_from_registry)
+    /// reads a node the model does not define. Otherwise returns the
+    /// [`FinancialModelSpec::validate_semantics`] error: a
     /// non-canonical period plan, a model with no node and no capital-structure
     /// instrument, an invalid node definition or observation, a reference to an
     /// unknown node, or a same-period dependency cycle. Builder calls may
@@ -463,11 +531,19 @@ impl ModelBuilder {
         if let Some(rejected) = self.rejected {
             return Err(rejected);
         }
+        let mut nodes = self.nodes;
+        super::resolve::stage_taxonomy(&mut nodes, &self.mapped_items, self.taxonomy.as_ref())?;
+        super::resolve::stage_available_metrics(&mut nodes, self.available_metrics)?;
+        super::resolve::check_requested_metrics(
+            &nodes,
+            &self.requested_metrics,
+            self.taxonomy.as_ref(),
+        )?;
         let plan = self
             .periods
             .ok_or_else(|| Error::period("Periods must be set before building the model"))?;
         let mut spec = FinancialModelSpec::new(self.id, plan);
-        spec.nodes = self.nodes;
+        spec.nodes = nodes;
         spec.meta = self.meta;
         spec.capital_structure = self.capital_structure;
         spec.source_snapshot = self.source_snapshot;

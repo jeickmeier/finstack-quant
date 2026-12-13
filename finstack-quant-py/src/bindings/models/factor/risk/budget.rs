@@ -1,5 +1,6 @@
 use super::contributions::PyPositionRiskDecomposition;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -109,24 +110,20 @@ tabular_methods!(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget")]
 #[pyfunction]
-#[pyo3(signature = (position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold = finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD))]
-#[pyo3(
-    text_signature = "(position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold=1.2)"
-)]
 pub(super) fn evaluate_risk_budget(
     py: Python<'_>,
     position_ids: Vec<String>,
     actual_var: Vec<f64>,
-    target_var_pct: Vec<f64>,
+    target_var_share: Vec<f64>,
     portfolio_var: f64,
-    utilization_threshold: f64,
+    #[pyo3(from_py_with = real)] utilization_threshold: f64,
 ) -> PyResult<PyRiskBudgetResult> {
     let result = py
         .detach(move || {
             model_risk::evaluate_risk_budget(
                 position_ids,
                 &actual_var,
-                &target_var_pct,
+                &target_var_share,
                 portfolio_var,
                 utilization_threshold,
             )
@@ -138,21 +135,17 @@ pub(super) fn evaluate_risk_budget(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget_from_decomposition")]
 #[pyfunction]
-#[pyo3(signature = (decomp, target_var_pct, utilization_threshold = None))]
+#[pyo3(signature = (decomp, target_var_share, utilization_threshold))]
 pub(super) fn evaluate_risk_budget_from_decomposition(
     decomp: &PyPositionRiskDecomposition,
-    target_var_pct: Vec<f64>,
-    utilization_threshold: Option<f64>,
+    target_var_share: Vec<f64>,
+    #[pyo3(from_py_with = real)] utilization_threshold: f64,
 ) -> PyResult<PyRiskBudgetResult> {
     model_risk::evaluate_risk_budget_from_decomposition(
         &decomp.inner,
-        &target_var_pct,
+        &target_var_share,
         utilization_threshold,
     )
     .map(PyRiskBudgetResult::from_inner)
     .map_err(core_to_py)
 }
-
-// The literal default below must stay equal to the Rust canonical constant so
-// the generated text signature shows the real number.
-const _: () = assert!(model_risk::DEFAULT_UTILIZATION_THRESHOLD == 1.2);

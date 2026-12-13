@@ -1650,7 +1650,10 @@ mod tests {
         assert_eq!(details.estimator_paths, 8);
         assert_eq!(details.simulated_paths, 16);
         assert!(details.time_grid.len() >= 366);
-        assert!(details.antithetic);
+        assert_eq!(
+            details.sampling,
+            finstack_quant_models::monte_carlo::results::Sampling::Antithetic
+        );
     }
 
     #[test]
@@ -1716,7 +1719,7 @@ mod tests {
         assert_eq!(details.make_whole_training_simulated_paths, 0);
         assert_eq!(details.estimator_paths, 32);
         assert_eq!(details.simulated_paths, 64);
-        assert!(details.standard_error.is_finite());
+        assert!(details.standard_error.is_some_and(f64::is_finite));
 
         let mut clean_price = bond;
         clean_price

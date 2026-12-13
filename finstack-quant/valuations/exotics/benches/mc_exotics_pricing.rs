@@ -27,7 +27,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{
     Attributes, BarrierType, CurveId, InstrumentId, PayoutTiming, PriceId,
 };
-use finstack_quant_models::monte_carlo::engine::PathCaptureMode;
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::types::OptionType;
@@ -68,37 +67,25 @@ fn path_config(
     instrument_id: &InstrumentId,
     antithetic_default: bool,
 ) -> PathDependentPricerConfig {
-    let mut config = merged_path_config(
+    merged_path_config(
         &PathDependentPricerConfig::default().with_antithetic(antithetic_default),
         overrides,
+        instrument_id,
     )
-    .expect("valid MC benchmark configuration");
-    config.seed = overrides.model_config.mc_seed(instrument_id);
-    config
+    .expect("valid MC benchmark configuration")
 }
 
 fn path_config_fields(config: &PathDependentPricerConfig) -> serde_json::Value {
-    let capture_mode = match &config.path_capture.capture_mode {
-        PathCaptureMode::All => serde_json::json!({"mode": "all"}),
-        PathCaptureMode::Sample { count, seed } => {
-            serde_json::json!({"mode": "sample", "count": count, "seed": seed})
-        }
-    };
     serde_json::json!({
         "num_paths": config.num_paths,
         "seed": config.seed,
         "use_parallel": config.use_parallel,
         "chunk_size": config.chunk_size,
-        "path_capture": {
-            "enabled": config.path_capture.enabled,
-            "capture_mode": capture_mode,
-            "capture_payoffs": config.path_capture.capture_payoffs,
-        },
+        "capture": config.capture,
         "steps_per_year": config.steps_per_year,
         "min_steps": config.min_steps,
-        "use_sobol": config.use_sobol,
+        "sobol": config.sobol,
         "antithetic": config.antithetic,
-        "use_brownian_bridge": config.use_brownian_bridge,
     })
 }
 
@@ -335,7 +322,7 @@ fn bench_asian_option_mc(c: &mut Criterion) {
                                 "implementation_workload": {
                                     "payoff_passes": 1,
                                     "physical_path_traversals": config.num_paths,
-                                    "effective_path_capture": {"enabled": false, "capture_mode": "all", "capture_payoffs": false},
+                                    "capture": config.capture,
                                 },
                                 "paired_moments": null,
                                 "standard_error": null,
@@ -470,11 +457,8 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                                             "num_paths": engine.num_paths,
                                             "use_parallel": engine.use_parallel,
                                             "chunk_size": engine.chunk_size,
-                                            "target_ci_half_width": engine.target_ci_half_width,
                                             "antithetic": engine.antithetic,
-                                            "path_capture_enabled": engine.path_capture.enabled,
-                                            "path_capture_mode": "all",
-                                            "capture_payoffs": engine.path_capture.capture_payoffs,
+                                            "capture": engine.capture,
                                             "discretization": "qe_heston",
                                         },
                                         "seed": option.instrument_pricing_overrides.model_config.mc_seed(&option.id),

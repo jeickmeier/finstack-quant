@@ -346,32 +346,10 @@
       ],
       "type": "object"
     },
-    "CreditMapping": {
+    "CreditPolicy": {
       "additionalProperties": false,
-      "description": "Maps node IDs for credit underwriting analysis.\n\nUsed by [`super::suites::credit_underwriting_checks`] to build leverage,\ncoverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so\na misspelled optional key fails instead of silently disabling its check.",
+      "description": "Policy of\n[`credit_underwriting_checks`](super::suites::credit_underwriting_checks).\n\nThe suite reads its line items from the model by taxonomy id; nothing\nhere names a node. Unknown JSON keys are rejected.",
       "properties": {
-        "cash_burn_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Monthly cash burn node (for liquidity runway)."
-        },
-        "cash_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Cash / liquidity node."
-        },
         "config": {
           "$ref": "#/$defs/CheckConfig",
           "default": {
@@ -389,29 +367,6 @@
             "number",
             "null"
           ]
-        },
-        "debt_node": {
-          "$ref": "#/$defs/Id",
-          "description": "Total debt node."
-        },
-        "ebitda_node": {
-          "$ref": "#/$defs/Id",
-          "description": "EBITDA node."
-        },
-        "fcf_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Free cash flow node."
-        },
-        "interest_expense_node": {
-          "$ref": "#/$defs/Id",
-          "description": "Interest expense node."
         },
         "leverage_warn": {
           "description": "`(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.",
@@ -433,11 +388,6 @@
           ]
         }
       },
-      "required": [
-        "debt_node",
-        "ebitda_node",
-        "interest_expense_node"
-      ],
       "type": "object"
     },
     "Currency": {
@@ -1410,23 +1360,35 @@
         }
       ]
     },
-    "LboCheckMappings": {
+    "LboCheckPolicies": {
       "additionalProperties": false,
-      "description": "Node-id mappings from which the LBO model check suite is built.\n\nThe suite runs against the same evaluated statement results used for the\ntransaction arithmetic, so the report and the returns describe one\nevaluation.",
+      "description": "Policy of the LBO model check suite.\n\nThe suite reads standard taxonomy items from the model by id and runs\nagainst the same evaluated statement results used for the transaction\narithmetic, so the report and the returns describe one evaluation.",
       "properties": {
         "credit": {
-          "$ref": "#/$defs/CreditMapping",
-          "description": "Credit node mapping used for the leverage and coverage checks."
+          "$ref": "#/$defs/CreditPolicy",
+          "default": {
+            "config": {
+              "default_relative_tolerance": 0.0,
+              "default_tolerance": 0.0,
+              "materiality_threshold": 0.0,
+              "min_severity": "info"
+            }
+          },
+          "description": "Policy of the leverage and coverage checks. Its `config` must equal\nthe three-statement policy's."
         },
         "three_statement": {
-          "$ref": "#/$defs/ThreeStatementMapping",
-          "description": "Three-statement node mapping (balance sheet, income statement, cash flow)."
+          "$ref": "#/$defs/ThreeStatementPolicy",
+          "default": {
+            "config": {
+              "default_relative_tolerance": 0.0,
+              "default_tolerance": 0.0,
+              "materiality_threshold": 0.0,
+              "min_severity": "info"
+            }
+          },
+          "description": "Policy of the three-statement checks: dated openings and comparison\npolicy."
         }
       },
-      "required": [
-        "three_statement",
-        "credit"
-      ],
       "type": "object"
     },
     "LboCheckSuite": {
@@ -1453,20 +1415,37 @@
         },
         {
           "additionalProperties": false,
-          "description": "The LBO model suite: the three-statement and credit-underwriting\nchecks merged by [`lbo_model_checks`], which replaces the credit\nmapping's leverage warning range with 0 to 8.",
+          "description": "The LBO model suite: the three-statement and credit-underwriting\nchecks merged by [`lbo_model_checks`], which replaces the credit\npolicy's leverage warning range with 0 to 8. Both read standard\ntaxonomy items from the model by id.",
           "properties": {
             "kind": {
               "const": "lbo",
               "type": "string"
             },
-            "mappings": {
-              "$ref": "#/$defs/LboCheckMappings",
-              "description": "Node mappings the two merged suites read."
+            "policies": {
+              "$ref": "#/$defs/LboCheckPolicies",
+              "default": {
+                "credit": {
+                  "config": {
+                    "default_relative_tolerance": 0.0,
+                    "default_tolerance": 0.0,
+                    "materiality_threshold": 0.0,
+                    "min_severity": "info"
+                  }
+                },
+                "three_statement": {
+                  "config": {
+                    "default_relative_tolerance": 0.0,
+                    "default_tolerance": 0.0,
+                    "materiality_threshold": 0.0,
+                    "min_severity": "info"
+                  }
+                }
+              },
+              "description": "Openings, thresholds and comparison policy of the two suites."
             }
           },
           "required": [
-            "kind",
-            "mappings"
+            "kind"
           ],
           "type": "object"
         }
@@ -1514,7 +1493,7 @@
         },
         "period": {
           "$ref": "#/$defs/PeriodId",
-          "description": "Existing statement period containing the closing observation."
+          "description": "Statement period the earnings are read from. At entry, an actual\nperiod whose last day is on or before the entry date: the deal may\nclose any time after the accounts it is priced on, and no limit is\nset on that gap. At exit, the projected period whose last day is the\nexit date."
         }
       },
       "required": [
@@ -1535,7 +1514,7 @@
         },
         {
           "const": "trailing_additive",
-          "description": "Sum twelve contiguous months of additive statement earnings.",
+          "description": "Sum twelve contiguous months of additive statement earnings ending\nat the close of the selected period, not at the entry date.",
           "type": "string"
         }
       ]
@@ -1816,65 +1795,10 @@
       ],
       "type": "object"
     },
-    "ThreeStatementMapping": {
+    "ThreeStatementPolicy": {
       "additionalProperties": false,
-      "description": "Maps node IDs for a three-statement financial model (income statement,\nbalance sheet, cash flow statement).\n\nRequired nodes must always be populated. Optional nodes (`Option<NodeId>`)\nenable additional checks when present; the suite factory will skip the\ncorresponding check when the node is `None`. Unknown JSON keys are\nrejected, so a misspelled optional key fails instead of silently\ndisabling its check.",
+      "description": "Policy of [`three_statement_checks`](super::suites::three_statement_checks).\n\nThe suite reads its line items from the model by taxonomy id; nothing\nhere names a node. Unknown JSON keys are rejected.",
       "properties": {
-        "assets_nodes": {
-          "description": "Total-assets nodes (balance sheet).",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "capex_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Capital expenditures node (cash flow statement)."
-        },
-        "cash_node": {
-          "$ref": "#/$defs/Id",
-          "description": "Cash / cash-equivalents node (balance sheet)."
-        },
-        "cff_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Cash from financing node (cash flow statement)."
-        },
-        "cfi_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Cash from investing node (cash flow statement)."
-        },
-        "cfo_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Cash from operations node (cash flow statement)."
-        },
         "config": {
           "$ref": "#/$defs/CheckConfig",
           "default": {
@@ -1885,134 +1809,6 @@
           },
           "description": "Comparison and reporting policy of the suite. Identities are compared\nexactly unless a tolerance is stated here."
         },
-        "cs_interest_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Capital-structure interest node; when present the interest\nreconciliation compares against it directly instead of testing an\nimplied rate."
-        },
-        "current_assets_nodes": {
-          "default": [],
-          "description": "Current-asset nodes summed into net working capital.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "current_liabilities_nodes": {
-          "default": [],
-          "description": "Current-liability nodes summed into net working capital.",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "debt_balance_nodes": {
-          "default": [],
-          "description": "Debt-balance / optional-rate pairs used to test the implied interest\nrate against `interest_expense_node`.",
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/Id"
-              },
-              {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Id"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "depreciation_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Depreciation / amortization expense node (income statement)."
-        },
-        "dividends_equity_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Dividends charged against equity (balance sheet / equity roll-forward);\nenables the dividend reconciliation together with `dividends_node`."
-        },
-        "dividends_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Dividends paid node (cash flow statement / financing)."
-        },
-        "equity_nodes": {
-          "description": "Total-equity nodes (balance sheet).",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "intangible_additions_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Intangible-asset additions node; enables the capex reconciliation\ntogether with `capex_node`."
-        },
-        "interest_expense_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Interest expense node (income statement)."
-        },
-        "liabilities_nodes": {
-          "description": "Total-liabilities nodes (balance sheet).",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "type": "array"
-        },
-        "net_income_node": {
-          "$ref": "#/$defs/Id",
-          "description": "Net income node (income statement)."
-        },
         "opening_cash": {
           "anyOf": [
             {
@@ -2022,7 +1818,7 @@
               "type": "null"
             }
           ],
-          "description": "Opening cash at the start of the model's first period. The cash\nroll-forward runs only when it and `total_cf_node` are both given."
+          "description": "Opening cash at the start of the model's first period. The cash\nroll-forward is unevaluated without it."
         },
         "opening_retained_earnings": {
           "anyOf": [
@@ -2033,89 +1829,9 @@
               "type": "null"
             }
           ],
-          "description": "Opening retained earnings at the start of the model's first period.\nThe retained-earnings reconciliation runs only when it is given."
-        },
-        "ppe_additions_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "PP&E additions node; enables the capex reconciliation together with\n`capex_node`."
-        },
-        "ppe_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "PP&E balance node (balance sheet)."
-        },
-        "pretax_income_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Pre-tax income node (income statement)."
-        },
-        "retained_earnings_node": {
-          "$ref": "#/$defs/Id",
-          "description": "Retained earnings node (balance sheet)."
-        },
-        "tax_expense_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Income tax expense node (income statement)."
-        },
-        "total_cf_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Total cash flow node (cash flow statement)."
-        },
-        "wc_change_cf_node": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Change-in-working-capital node (cash flow statement, operating)."
+          "description": "Opening retained earnings at the start of the model's first period.\nThe retained-earnings reconciliation is unevaluated without it."
         }
       },
-      "required": [
-        "assets_nodes",
-        "liabilities_nodes",
-        "equity_nodes",
-        "cash_node",
-        "retained_earnings_node",
-        "net_income_node"
-      ],
       "type": "object"
     }
   },
@@ -2143,9 +1859,7 @@
         "node": "ebitda",
         "period": "2028"
       },
-      "exit_cash_node": "eligible_cash",
       "exit_claims_node": null,
-      "exit_debt_node": "funded_debt",
       "exit_valuation_date": "2028-12-31",
       "funding": {
         "acquisition": {
@@ -2198,15 +1912,11 @@
     },
     "entry": {
       "$ref": "#/$defs/LboEarnings",
-      "description": "Earnings basis and matching purchase multiple on the entry date."
+      "description": "Earnings basis and matching purchase multiple at entry. The period\nis the latest actual accounts the deal is priced on: it closed on or\nbefore the entry date (`cut.as_of`) and its figures were published\nby `cut.observed_through`."
     },
     "exit": {
       "$ref": "#/$defs/LboEarnings",
-      "description": "Projected earnings basis and exit multiple at the elected exit date."
-    },
-    "exit_cash_node": {
-      "description": "Exact projected cash node eligible in the exit equity bridge.",
-      "type": "string"
+      "description": "Projected earnings basis and exit multiple at the elected exit date.\nThe exit equity bridge reads the projected closing debt, measured as\nfinancing face, from the standard item `total_debt` and the eligible\ncash from `cash`, both at the exit period."
     },
     "exit_claims_node": {
       "description": "Exact projected non-debt claims or selling costs payable ahead of equity.",
@@ -2214,10 +1924,6 @@
         "string",
         "null"
       ]
-    },
-    "exit_debt_node": {
-      "description": "Exact projected closing debt node, measured as financing face.",
-      "type": "string"
     },
     "exit_valuation_date": {
       "$ref": "#/$defs/DateWire",
@@ -2228,11 +1934,11 @@
       "description": "Date, actual closing uses and named admissible cash sources."
     },
     "include_waterfall_equity_distributions": {
-      "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nMutually exclusive with `interim_distributions_node`.",
+      "description": "When `true`, read dated interim sponsor equity distributions from the\nevaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).\nThe entry date must then be the last day of a period, because a\nwaterfall distribution is a whole period's cash.\nMutually exclusive with `interim_distributions_node`.",
       "type": "boolean"
     },
     "interim_distributions_node": {
-      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nMutually exclusive with `include_waterfall_equity_distributions`.",
+      "description": "Optional statement node holding dated interim sponsor equity distributions\n(nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).\nEach period's amount is one flow dated at the period's last day; a\nperiod that closes after `cut.as_of` and on or before the exit date\ncounts in full, so the node must hold only what the sponsor receives\nafter entry.\nMutually exclusive with `include_waterfall_equity_distributions`.",
       "type": [
         "string",
         "null"
@@ -2244,9 +1950,7 @@
     "exit_valuation_date",
     "entry",
     "funding",
-    "exit",
-    "exit_debt_node",
-    "exit_cash_node"
+    "exit"
   ],
   "title": "LboRequest",
   "type": "object"

@@ -194,11 +194,11 @@ pub fn validate_waterfall_spec_json(
 ///
 /// # Errors
 ///
-/// Rejects malformed or schema-incompatible `json`, a `sweep_percentage`
+/// Rejects malformed or schema-incompatible `json`, a `sweep_fraction`
 /// outside `[0.0, 1.0]`, an empty cash measure or input expression, an empty
 /// or repeated named facility, or failure to serialize the validated
 /// ECF-sweep specification.
-/// @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_percentage` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
+/// @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
 /// @returns Canonical ECF-sweep JSON after schema validation.
 #[wasm_bindgen(js_name = validateEcfSweepSpecJson)]
 pub fn validate_ecf_sweep_spec_json(

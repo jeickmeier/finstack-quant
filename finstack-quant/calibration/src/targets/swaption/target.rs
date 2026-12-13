@@ -14,7 +14,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::market_data::surfaces::VolCube;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrShift};
+use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_rates::swaption::contractual_swap_tenor_years;
 use std::collections::BTreeMap;
@@ -222,45 +222,27 @@ pub(crate) fn solve(
             .with_tolerance(vol_fit_tolerance / min_quote)
             .with_max_iterations(config.solver.max_iterations());
 
-        let res = match params.vol_convention {
-            SwaptionVolConvention::Normal => sabr_calibrator.with_atm_pinning(true).calibrate(
+        let (calibrator, quote_type) = match params.vol_convention {
+            SwaptionVolConvention::Normal => (
+                Ok(sabr_calibrator.with_atm_pinning(true)),
+                VolQuoteType::Normal,
+            ),
+            SwaptionVolConvention::Lognormal => (Ok(sabr_calibrator), VolQuoteType::BlackLognormal),
+            SwaptionVolConvention::ShiftedLognormal { shift } => (
+                sabr_calibrator.with_shift(Some(shift)),
+                VolQuoteType::ShiftedBlackLognormal,
+            ),
+        };
+        let res = calibrator.and_then(|calibrator| {
+            calibrator.calibrate(
                 fwd_rate,
                 &strikes,
                 &vols,
                 t_exp,
                 params.sabr_beta,
-                VolQuoteType::Normal,
-            ),
-            SwaptionVolConvention::Lognormal => {
-                sabr_calibrator.with_shift(SabrShift::None).calibrate(
-                    fwd_rate,
-                    &strikes,
-                    &vols,
-                    t_exp,
-                    params.sabr_beta,
-                    VolQuoteType::BlackLognormal,
-                )
-            }
-            SwaptionVolConvention::ShiftedLognormal { shift } => {
-                if !shift.is_finite() {
-                    Err(finstack_quant_core::Error::Validation(format!(
-                        "Shifted lognormal convention requires a finite shift; got {}",
-                        shift
-                    )))
-                } else {
-                    sabr_calibrator
-                        .with_shift(SabrShift::Fixed(shift))
-                        .calibrate(
-                            fwd_rate,
-                            &strikes,
-                            &vols,
-                            t_exp,
-                            params.sabr_beta,
-                            VolQuoteType::ShiftedBlackLognormal,
-                        )
-                }
-            }
-        };
+                quote_type,
+            )
+        });
 
         match res {
             Ok(outcome) => {

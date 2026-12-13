@@ -84,7 +84,7 @@ fn validate_time_ordering(time: f64, last_time: f64, original_idx: usize) -> Res
             category: "bootstrapping".to_string(),
         });
     }
-    if (time - last_time).abs() <= crate::constants::TOLERANCE_DUP_KNOTS {
+    if time.to_bits() == last_time.to_bits() {
         return Err(finstack_quant_core::Error::Calibration {
             message: format!(
                 "Bootstrap rejects duplicate quote times: t={time:.12} appears more than once (quote index {original_idx})"
@@ -1599,6 +1599,13 @@ mod solver_tests {
             msg.contains("exceeds tolerance"),
             "unexpected error message: {msg}"
         );
+    }
+
+    #[test]
+    fn knot_order_is_strict_without_a_minimum_spacing() {
+        validate_time_ordering(1e-14, 0.0, 0).expect("positive first coordinate");
+        validate_time_ordering(7.0_f64.next_up(), 7.0, 1).expect("distinct coordinates");
+        assert!(validate_time_ordering(7.0, 7.0, 1).is_err());
     }
 
     #[test]

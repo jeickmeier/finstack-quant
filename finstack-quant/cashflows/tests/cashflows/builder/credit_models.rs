@@ -509,8 +509,10 @@ fn defaulted_notional_is_not_counted_as_positive_npv_cashflow() {
                 0.0,
                 None,
             )
-            .with_principal_delta(Money::new(-500.0, Currency::USD).expect("valid money fixture"))
-            .with_principal_date(default_date)
+            .with_principal(
+                Money::new(-500.0, Currency::USD).expect("valid money fixture"),
+                default_date,
+            )
             .build()
             .expect("valid cashflow"),
             CashFlowParams::new(

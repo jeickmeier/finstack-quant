@@ -1,7 +1,6 @@
 //! Stochastic Monte Carlo revolving-credit pricing.
 
-use super::path_generator::generate_three_factor_paths;
-use super::results::EnhancedMonteCarloResult;
+use super::path_generator::{ThreeFactorRun, visit_three_factor_paths};
 use super::unified::{
     DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR, RevolvingCreditPricer,
 };
@@ -13,10 +12,15 @@ use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, Result};
-use finstack_quant_models::monte_carlo::estimate::{Estimate, independent_estimator_stats};
-use finstack_quant_models::monte_carlo::results::{MoneyEstimate, MonteCarloResult};
+use finstack_quant_models::capture::{
+    CapturedPath, PathRecorder, PricingEvent, path_request, publish,
+};
+use finstack_quant_models::monte_carlo::estimate::Estimate;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
+use finstack_quant_valuations_core::results::RevolvingCreditValuationDetails;
 use std::collections::BTreeMap;
 
 /// Accumulator for one expected flow across Monte Carlo paths.
@@ -35,7 +39,8 @@ struct ExpectedFlow {
 /// exactly. The final same-day principal row carries the rounding residual.
 fn reconcile_expected_principal(
     flows: &mut [CashFlowParams],
-    schedules: &[CashFlowSchedule],
+    totals: &BTreeMap<Date, Money>,
+    num_paths: f64,
     opening: Money,
 ) -> Result<()> {
     let mut by_date: BTreeMap<Date, Vec<usize>> = BTreeMap::new();
@@ -44,19 +49,13 @@ fn reconcile_expected_principal(
             by_date.entry(date).or_default().push(index);
         }
     }
-    let dates: Vec<_> = by_date.keys().copied().collect();
-    let mut totals = vec![Money::zero(opening.currency()); dates.len()];
-    for schedule in schedules {
-        for (total, stock) in totals
-            .iter_mut()
-            .zip(schedule.outstanding_at_dates(&dates)?)
-        {
-            *total = total.checked_add(stock)?;
-        }
-    }
-    let num_paths = schedules.len() as f64;
     let mut previous = opening;
-    for (indices, total) in by_date.into_values().zip(totals) {
+    for (date, indices) in by_date {
+        let total = totals.get(&date).ok_or_else(|| {
+            finstack_quant_core::Error::Internal(
+                "missing revolving-credit closing principal".into(),
+            )
+        })?;
         let Some((&last, others)) = indices.split_last() else {
             continue;
         };
@@ -80,49 +79,158 @@ fn reconcile_expected_principal(
     Ok(())
 }
 
-/// Monte Carlo estimate of per-path values with Bessel-corrected variance.
-///
-/// Antithetic paths are NOT i.i.d. — each `(z, −z)` pair is negatively
-/// correlated by construction. Treating the `2N` pathwise values as
-/// independent overstates the effective sample size and misstates the
-/// standard error, so each adjacent antithetic pair is averaged into ONE
-/// i.i.d. sample first. At least two complete estimators are required; the
-/// 95% mean interval uses Student-t critical values with `n - 1` degrees of
-/// freedom and assumes approximately Gaussian estimator means.
-fn path_estimate(values: &[f64], antithetic: bool) -> Result<Estimate> {
-    let stats = independent_estimator_stats(values, antithetic)?;
-    Ok(Estimate::from_stats(&stats)?.with_num_simulated_paths(values.len()))
+/// Reduce legs in physical order. Only the first leg of the current pair
+/// must survive across visits, including across a batch boundary.
+struct PathEstimates {
+    antithetic: bool,
+    pending: Option<(f64, f64)>,
+    physical: usize,
+    pv: OnlineStats,
+    cost: OnlineStats,
 }
 
-impl RevolvingCredit {
-    /// Price a stochastic facility and retain each Monte Carlo path.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Discount and projection curves, any floating-rate fixings,
-    ///   and a credit curve when the spread process is market-anchored.
-    /// * `as_of` - Valuation date that anchors the simulation and present values.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error unless the facility has a stochastic spec
-    /// with at least two independent pseudorandom estimators.
-    pub fn price_with_paths(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<EnhancedMonteCarloResult> {
-        self.validate()?;
-        RevolvingCreditPricer::require_default_model_for_contingent_exposure(self)?;
-        match &self.draw_repay_spec {
-            DrawRepaySpec::Stochastic(_) => {
-                RevolvingCreditPricer::price_monte_carlo(self, market, as_of)
-            }
-            DrawRepaySpec::Deterministic(_) => Err(finstack_quant_core::Error::Validation(
-                "Path capture requires stochastic spec".into(),
-            )),
+impl PathEstimates {
+    fn new(antithetic: bool) -> Self {
+        Self {
+            antithetic,
+            pending: None,
+            physical: 0,
+            pv: OnlineStats::new(),
+            cost: OnlineStats::new(),
         }
     }
+
+    fn update(&mut self, pv: f64, cost: f64) -> Result<()> {
+        self.physical += 1;
+        let (pv, cost) = if self.antithetic {
+            let Some((first_pv, first_cost)) = self.pending.take() else {
+                self.pending = Some((pv, cost));
+                return Ok(());
+            };
+            // Preserve independent_estimator_stats' exact rounding order.
+            (0.5 * first_pv + 0.5 * pv, 0.5 * first_cost + 0.5 * cost)
+        } else {
+            (pv, cost)
+        };
+        self.pv.update(pv)?;
+        self.cost.update(cost)
+    }
+
+    fn finish(self) -> Result<(Estimate, Estimate)> {
+        if self.pending.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics require complete antithetic pairs".into(),
+            ));
+        }
+        Ok((
+            Estimate::from_stats(&self.pv)?.with_num_simulated_paths(self.physical),
+            Estimate::from_stats(&self.cost)?.with_num_simulated_paths(self.physical),
+        ))
+    }
+}
+
+/// Accumulate closing balances without holding the individual schedules.
+/// Dates first seen on a later path inherit the preceding total of the
+/// earlier paths, whose balances were unchanged on that date.
+fn add_closing_balances(
+    totals: &mut BTreeMap<Date, Money>,
+    opening_sum: &mut Money,
+    schedule: &CashFlowSchedule,
+) -> Result<()> {
+    for date in schedule
+        .get_flows()
+        .iter()
+        .filter_map(|flow| flow.get_balance_date())
+    {
+        if !totals.contains_key(&date) {
+            let prior = totals
+                .range(..date)
+                .next_back()
+                .map_or(*opening_sum, |(_, &sum)| sum);
+            totals.insert(date, prior);
+        }
+    }
+    *opening_sum = opening_sum.checked_add(schedule.get_notional().initial)?;
+    let dates: Vec<_> = totals.keys().copied().collect();
+    for (total, stock) in totals
+        .values_mut()
+        .zip(schedule.outstanding_at_dates(&dates)?)
+    {
+        *total = total.checked_add(stock)?;
+    }
+    Ok(())
+}
+
+/// Move a selected path into the shared dataset, retaining the schedule
+/// only once. Its dated flows are the authoritative cashflow projection.
+fn record_path(
+    recorder: &mut PathRecorder,
+    mut captured: CapturedPath,
+    paired: bool,
+    path: PathAwareCashflowSchedule,
+    pv: Money,
+    cost: Money,
+) {
+    if paired {
+        captured.pair(captured.path_id / 2, captured.path_id % 2 == 1);
+    }
+    captured.pv = pv.amount();
+    captured.draw_option_cost = Some(cost.amount());
+    let request = recorder.request();
+    if let Some(data) = path.path_data {
+        if request.states {
+            captured.states = Vec::with_capacity(3 * data.time_points.len());
+            for i in 0..data.time_points.len() {
+                captured.states.extend_from_slice(&[
+                    data.utilization_path[i],
+                    data.short_rate_path[i],
+                    data.credit_spread_path[i],
+                ]);
+            }
+        }
+        if request.events
+            && let Some(&origin) = data.payment_dates.first()
+        {
+            // Draws can post at a midpoint. Keep that exact economic date
+            // separate from the receiving observation and cash settlement.
+            for flow in path.schedule.get_flows() {
+                let (Some(date), Some(delta)) =
+                    (flow.get_balance_date(), flow.get_principal_delta())
+                else {
+                    continue;
+                };
+                let amount = delta.amount();
+                let kind = if amount > 0.0 {
+                    "draw"
+                } else if amount < 0.0 {
+                    "principal_reduction"
+                } else {
+                    continue;
+                };
+                captured.events.push(PricingEvent {
+                    step: data
+                        .payment_dates
+                        .partition_point(|&d| d < date)
+                        .min(data.payment_dates.len() - 1),
+                    time: finstack_quant_models::rates::clock::model_time(origin, date),
+                    kind: kind.into(),
+                    value: Some(amount),
+                    ..Default::default()
+                });
+            }
+        }
+        if request.states || request.payoffs {
+            captured.times = data.time_points;
+            captured.dates = data.payment_dates.into_iter().map(Some).collect();
+        }
+        if request.states || request.cashflows {
+            captured.bank_discounts = data.bank_discounts;
+        }
+    }
+    if request.cashflows {
+        captured.schedule = Some(Box::new(path.schedule));
+    }
+    recorder.push(captured);
 }
 
 impl RevolvingCreditPricer {
@@ -159,11 +267,11 @@ impl RevolvingCreditPricer {
             &facility.id,
             &facility.instrument_pricing_overrides.model_config,
         )?;
-        let schedules =
-            Self::map_monte_carlo_paths(facility, market, as_of, &run, |path| Ok(path.schedule))?;
-        let num_paths = schedules.len() as f64;
         let ccy = facility.commitment.currency();
-
+        let mut opening = None;
+        let mut opening_sum = Money::zero(ccy);
+        let mut totals = BTreeMap::new();
+        let mut count = 0usize;
         // Insertion order of the first appearance keeps the schedule stable
         // (paths share dates and emission order).
         // A principal row's balance date is part of its identity, so rows
@@ -179,48 +287,60 @@ impl RevolvingCreditPricer {
         );
         let mut order: Vec<Key> = Vec::new();
         let mut buckets: FxHashMap<Key, ExpectedFlow> = FxHashMap::default();
-        for schedule in &schedules {
-            for cf in schedule.get_flows() {
-                let key = (
-                    cf.get_date(),
-                    cf.get_reset_date(),
-                    cf.get_kind(),
-                    cf.get_balance_date(),
-                    cf.get_accrual()
-                        .as_ref()
-                        .map(|a| (a.get_start(), a.get_end())),
-                    cf.get_amount().amount_decimal().is_zero()
-                        && cf
-                            .get_principal_delta()
-                            .is_some_and(|delta| !delta.amount_decimal().is_zero()),
-                );
-                let entry = buckets.entry(key).or_insert_with(|| {
-                    order.push(key);
-                    ExpectedFlow {
-                        amount: Money::from((0_i64, ccy)),
-                        principal_delta: None,
-                        rate_sum: 0.0,
-                        rate_count: 0,
-                        accrual_factor: cf.get_accrual_factor(),
-                        accrual: cf.get_accrual().clone(),
-                    }
-                });
-                entry.amount = entry.amount.checked_add(cf.get_amount())?;
-                // The expected principal effect is the mean of the explicit
-                // path deltas (record CORE-CONVENTIONS-015 #4).
-                if let Some(delta) = cf.get_principal_delta() {
-                    entry.principal_delta = Some(match entry.principal_delta {
-                        Some(sum) => sum.checked_add(delta)?,
-                        None => delta,
+        Self::visit_monte_carlo_paths(
+            facility,
+            market,
+            as_of,
+            &run,
+            None,
+            |path| Ok(path.schedule),
+            |schedule, _, _| {
+                count += 1;
+                opening.get_or_insert(schedule.get_notional().initial);
+                add_closing_balances(&mut totals, &mut opening_sum, &schedule)?;
+                for cf in schedule.get_flows() {
+                    let key = (
+                        cf.get_date(),
+                        cf.get_reset_date(),
+                        cf.get_kind(),
+                        cf.get_balance_date(),
+                        cf.get_accrual()
+                            .as_ref()
+                            .map(|a| (a.get_start(), a.get_end())),
+                        cf.get_amount().amount_decimal().is_zero()
+                            && cf
+                                .get_principal_delta()
+                                .is_some_and(|delta| !delta.amount_decimal().is_zero()),
+                    );
+                    let entry = buckets.entry(key).or_insert_with(|| {
+                        order.push(key);
+                        ExpectedFlow {
+                            amount: Money::from((0_i64, ccy)),
+                            principal_delta: None,
+                            rate_sum: 0.0,
+                            rate_count: 0,
+                            accrual_factor: cf.get_accrual_factor(),
+                            accrual: cf.get_accrual().clone(),
+                        }
                     });
+                    entry.amount = entry.amount.checked_add(cf.get_amount())?;
+                    // The expected principal effect is the mean of the explicit
+                    // path deltas (record CORE-CONVENTIONS-015 #4).
+                    if let Some(delta) = cf.get_principal_delta() {
+                        entry.principal_delta = Some(match entry.principal_delta {
+                            Some(sum) => sum.checked_add(delta)?,
+                            None => delta,
+                        });
+                    }
+                    if let Some(rate) = cf.get_rate() {
+                        entry.rate_sum += rate;
+                        entry.rate_count += 1;
+                    }
                 }
-                if let Some(rate) = cf.get_rate() {
-                    entry.rate_sum += rate;
-                    entry.rate_count += 1;
-                }
-            }
-        }
-
+                Ok(())
+            },
+        )?;
+        let num_paths = count as f64;
         let mut flows = order
             .into_iter()
             .map(|key| {
@@ -244,12 +364,8 @@ impl RevolvingCreditPricer {
                 })
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        let opening = schedules
-            .first()
-            .ok_or(finstack_quant_core::InputError::TooFewPoints)?
-            .get_notional()
-            .initial;
-        reconcile_expected_principal(&mut flows, &schedules, opening)?;
+        let opening = opening.ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+        reconcile_expected_principal(&mut flows, &totals, num_paths, opening)?;
         let flows = flows
             .into_iter()
             .map(CashFlowParams::build)
@@ -285,7 +401,7 @@ impl RevolvingCreditPricer {
         facility: &RevolvingCredit,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<EnhancedMonteCarloResult> {
+    ) -> Result<RevolvingCreditValuationDetails> {
         let run = RevolvingCreditMcRun::resolve(
             &facility.id,
             &facility.instrument_pricing_overrides.model_config,
@@ -302,15 +418,19 @@ impl RevolvingCreditPricer {
     /// * `as_of` - Valuation date for the simulation.
     /// * `run` - At least two independent estimators, a deterministic seed and
     ///   the antithetic flag; each complete pair counts as one estimator.
+    /// * `recorder` - Optional capture sink, visited on the caller thread.
+    /// * `visit` - Ordered reduction of each mapped result.
     /// * `map_schedule` - Converts each generated schedule into its retained
     ///   output, without changing the simulation's draw or collection order.
-    fn map_monte_carlo_paths<T: Send>(
+    fn visit_monte_carlo_paths<T: Send>(
         facility: &RevolvingCredit,
         market: &MarketContext,
         as_of: Date,
         run: &RevolvingCreditMcRun,
+        recorder: Option<&mut PathRecorder>,
         map_schedule: impl Fn(PathAwareCashflowSchedule) -> Result<T> + Send + Sync,
-    ) -> Result<Vec<T>> {
+        mut visit: impl FnMut(T, Option<Box<CapturedPath>>, Option<&mut PathRecorder>) -> Result<()>,
+    ) -> Result<()> {
         let stoch_spec = match &facility.draw_repay_spec {
             DrawRepaySpec::Stochastic(spec) => spec.as_ref(),
             DrawRepaySpec::Deterministic(_) => {
@@ -389,22 +509,28 @@ impl RevolvingCreditPricer {
         let observation_dates =
             crate::revolving_credit::schedule_projection::build_observation_dates(facility)?;
 
-        // Generate 3-factor paths (simulation starts at as_of for seasoned facilities)
-        let paths = generate_three_factor_paths(
-            stoch_spec,
-            run,
-            mc_config,
-            facility,
-            market,
-            &observation_dates,
-            as_of,
-        )?;
-
-        // Keep path order stable for antithetic pairing and exact accumulation.
-        finstack_quant_core::parallel::try_map_ordered(paths, |path_data| {
-            let schedule = engine.generate_stochastic_path(path_data)?;
-            map_schedule(schedule)
-        })
+        visit_three_factor_paths(
+            ThreeFactorRun {
+                stoch_spec,
+                run,
+                mc_config,
+                facility,
+                market,
+                payment_dates: &observation_dates,
+                as_of,
+            },
+            recorder,
+            |batch, mut sink| {
+                let outputs = finstack_quant_core::parallel::try_map_ordered(batch, |data| {
+                    let schedule = engine.generate_stochastic_path(data.contractual)?;
+                    map_schedule(schedule).map(|value| (value, data.selected))
+                })?;
+                for (output, selected) in outputs {
+                    visit(output, selected, sink.as_deref_mut())?;
+                }
+                Ok(())
+            },
+        )
     }
 
     /// Monte Carlo pricing with explicit sampling settings.
@@ -421,46 +547,104 @@ impl RevolvingCreditPricer {
         market: &MarketContext,
         as_of: Date,
         run: &RevolvingCreditMcRun,
-    ) -> Result<EnhancedMonteCarloResult> {
-        let path_results = Self::map_monte_carlo_paths(facility, market, as_of, run, |schedule| {
-            Self::price_single_path(facility, market, as_of, schedule)
-        })?;
-        // Compute MC statistics using Bessel-corrected variance (N-1 denominator)
-        // for unbiased standard error estimation.
-        //
-        // Antithetic paths are NOT i.i.d. — each (z, −z) pair is negatively
-        // correlated by construction. Treating the 2N pathwise PVs as
-        // independent overstates the effective sample size and misstates the
-        // standard error. The correct estimator averages each antithetic
-        // pair into ONE i.i.d. sample first (pairs are adjacent in path
-        // order), then applies the usual sample statistics.
-        let pvs: Vec<f64> = path_results.iter().map(|r| r.pv.amount()).collect();
-        let costs: Vec<f64> = path_results
-            .iter()
-            .map(|r| r.draw_option_cost.amount())
-            .collect();
-        let use_antithetic = run.antithetic;
+    ) -> Result<RevolvingCreditValuationDetails> {
         let currency = facility.commitment.currency();
-        let estimate =
-            MoneyEstimate::from_estimate(path_estimate(&pvs, use_antithetic)?, currency)?;
-        let draw_option_cost =
-            MoneyEstimate::from_estimate(path_estimate(&costs, use_antithetic)?, currency)?;
-
-        Ok(EnhancedMonteCarloResult {
-            mc_result: MonteCarloResult {
-                estimate,
-                paths: None,
-                run: None,
+        let physical = run
+            .num_paths
+            .checked_mul(if run.antithetic { 2 } else { 1 })
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "revolver physical path count overflow".into(),
+                )
+            })?;
+        let mut recorder = path_request()
+            .map(|request| {
+                PathRecorder::new(
+                    request,
+                    physical,
+                    currency,
+                    "RevolvingCredit",
+                    &["utilization", "short_rate", "credit_spread"],
+                )
+            })
+            .transpose()?;
+        // Preserve the original estimator reduction, including adjacent
+        // antithetic pair means, irrespective of diagnostic selection.
+        let mut stats = PathEstimates::new(run.antithetic);
+        Self::visit_monte_carlo_paths(
+            facility,
+            market,
+            as_of,
+            run,
+            recorder.as_mut(),
+            |schedule| {
+                let (pv, cost) = Self::price_single_path(facility, market, as_of, &schedule)?;
+                Ok((pv, cost, schedule))
             },
-            path_results,
-            draw_option_cost,
-        })
+            |(pv, cost, schedule), selected, sink| {
+                let id = stats.physical;
+                stats.update(pv.amount(), cost.amount())?;
+                if let Some(sink) = sink.filter(|s| s.includes(id)) {
+                    let captured = selected.map_or_else(|| CapturedPath::new(id), |state| *state);
+                    record_path(sink, captured, run.antithetic, schedule, pv, cost);
+                }
+                Ok(())
+            },
+        )?;
+        let (pv, cost) = stats.finish()?;
+        let details = RevolvingCreditValuationDetails {
+            pv: MoneyEstimate::from_estimate(pv, currency)?,
+            draw_option_cost: MoneyEstimate::from_estimate(cost, currency)?,
+        };
+        if let Some(recorder) = recorder {
+            publish(recorder.finish());
+        }
+        Ok(details)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn path_estimate(values: &[f64], antithetic: bool) -> Result<Estimate> {
+        let mut stats = PathEstimates::new(antithetic);
+        for &value in values {
+            stats.update(value, value)?;
+        }
+        Ok(stats.finish()?.0)
+    }
+
+    #[test]
+    fn streamed_pv_and_draw_cost_match_original_order_bit_for_bit() {
+        use finstack_quant_models::monte_carlo::estimate::independent_estimator_stats;
+        let pvs: Vec<_> = (0..1026).map(|i| 1e9 + f64::from(i % 17) / 3.0).collect();
+        let costs: Vec<_> = (0..1026)
+            .map(|i| (f64::from(i % 11) - 7.0) * 1e-5)
+            .collect();
+        for antithetic in [true, false] {
+            let mut stats = PathEstimates::new(antithetic);
+            for (&pv, &cost) in pvs.iter().zip(&costs) {
+                stats.update(pv, cost).unwrap();
+            }
+            let (pv, cost) = stats.finish().unwrap();
+            for (estimate, values) in [(pv, &pvs), (cost, &costs)] {
+                let reference =
+                    Estimate::from_stats(&independent_estimator_stats(values, antithetic).unwrap())
+                        .unwrap();
+                assert_eq!(estimate.mean.to_bits(), reference.mean.to_bits());
+                assert_eq!(estimate.stderr.to_bits(), reference.stderr.to_bits());
+                assert_eq!(
+                    estimate.std_dev.map(f64::to_bits),
+                    reference.std_dev.map(f64::to_bits)
+                );
+                assert_eq!(estimate.ci_95.0.to_bits(), reference.ci_95.0.to_bits());
+                assert_eq!(estimate.ci_95.1.to_bits(), reference.ci_95.1.to_bits());
+                assert_eq!(estimate.num_paths, reference.num_paths);
+                assert_eq!(estimate.num_simulated_paths, values.len());
+            }
+        }
+    }
 
     #[test]
     fn path_estimate_requires_two_complete_independent_estimators() {

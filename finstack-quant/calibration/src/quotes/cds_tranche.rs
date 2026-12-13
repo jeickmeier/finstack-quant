@@ -1,11 +1,14 @@
 //! CDS tranche market quote schema.
 
 use super::ids::QuoteId;
+use finstack_quant_core::decimal::f64_to_decimal;
+use finstack_quant_core::types::TrancheInterval;
 use finstack_quant_core::validation::{
     require_with, validate_f64_finite, validate_f64_positive, validate_f64_unit_interval,
 };
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_valuations_core::market::conventions::ids::CdsConventionKey;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Market quote for a CDS index tranche.
@@ -15,7 +18,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// # Upfront Convention
 ///
-/// `upfront_pct` is expressed as a **decimal fraction** of tranche notional (consistent with
+/// `upfront_fraction` is expressed as a **decimal fraction** of tranche notional (consistent with
 /// `CdsQuote`). For example, `-0.025` means a -2.5% upfront payment. Values with `abs() > 1.0`
 /// are rejected by [`CdsTrancheQuote::validate`].
 ///
@@ -41,7 +44,7 @@ use serde::{Deserialize, Serialize};
 ///     attachment: 0.03,
 ///     detachment: 0.07,
 ///     maturity: Date::from_calendar_date(2029, time::Month::June, 20).unwrap(),
-///     upfront_pct: -0.025,
+///     upfront_fraction: -0.025,
 ///     coupon_bp: 500.0,
 ///     convention: CdsConventionKey {
 ///         currency: Currency::USD,
@@ -62,15 +65,19 @@ pub struct CdsTrancheQuote {
     pub series: u16,
     /// Published version of this index series, starting at one.
     pub index_version: u16,
-    /// Attachment point (decimal, e.g. 0.03).
+    /// Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub attachment: f64,
-    /// Detachment point (decimal, e.g. 0.07).
+    /// Original-pool detachment as a decimal fraction above attachment and at most 1,
+    /// e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
+    #[schemars(range(min = 0.0, max = 1.0))]
     pub detachment: f64,
     /// Maturity date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: finstack_quant_core::dates::Date,
     /// Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
-    pub upfront_pct: f64,
+    #[schemars(range(min = -1.0, max = 1.0))]
+    pub upfront_fraction: f64,
     /// Maximum accepted absolute repricing error as a fraction of original tranche notional.
     pub fit_tolerance: f64,
     /// Whether the signed upfront is clean or actual buyer settlement cash.
@@ -115,7 +122,7 @@ impl CdsTrancheQuote {
     ///     attachment: 0.03,
     ///     detachment: 0.07,
     ///     maturity: Date::from_calendar_date(2029, time::Month::June, 20).unwrap(),
-    ///     upfront_pct: -0.025,
+    ///     upfront_fraction: -0.025,
     ///     coupon_bp: 500.0,
     ///     convention: CdsConventionKey {
     ///         currency: Currency::USD,
@@ -133,6 +140,11 @@ impl CdsTrancheQuote {
 
     /// Validate attachment/detachment, running spread, and decimal upfront bounds.
     pub fn validate(&self) -> Result<()> {
+        self.validated_interval().map(|_| ())
+    }
+
+    /// Validate the quote and return its pricing interval and exact notional fraction.
+    pub(crate) fn validated_interval(&self) -> Result<(TrancheInterval, Decimal)> {
         if self.index_version == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "Index version must be positive".into(),
@@ -147,13 +159,20 @@ impl CdsTrancheQuote {
                 self.attachment, self.detachment
             )));
         }
-        validate_f64_finite(self.upfront_pct, "upfront_pct")?;
-        require_with(self.upfront_pct.abs() <= 1.0, || {
+        validate_f64_finite(self.upfront_fraction, "upfront_fraction")?;
+        require_with(self.upfront_fraction.abs() <= 1.0, || {
             format!(
-                "Invalid upfront_pct: |value| exceeds 1 (got {})",
-                self.upfront_pct
+                "Invalid upfront_fraction: |value| exceeds 1 (got {})",
+                self.upfront_fraction
             )
         })?;
-        validate_f64_positive(self.coupon_bp, "coupon_bp")
+        validate_f64_positive(self.coupon_bp, "coupon_bp")?;
+        let attachment = f64_to_decimal(self.attachment)?;
+        let detachment = f64_to_decimal(self.detachment)?;
+        let interval = TrancheInterval::from_decimal_fractions(attachment, detachment)?;
+        let width = detachment
+            .checked_sub(attachment)
+            .ok_or(InputError::ConversionOverflow)?;
+        Ok((interval, width))
     }
 }

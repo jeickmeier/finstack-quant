@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
+from typing import TYPE_CHECKING
 
 from finstack_quant.calibration import CdsQuote, calibrate_bermudan_lmm_base_vol
 from finstack_quant.cashflows.builder import (
@@ -24,12 +26,13 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, DayCountContext, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.models import asian_option_price
 from finstack_quant.portfolio import Portfolio, Position, attribute_portfolio_pnl
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
     CorporateDcfRequest,
-    CreditMapping,
+    CreditPolicy,
     DcfInputs,
     DcfProjection,
     PeerSet,
@@ -38,7 +41,7 @@ from finstack_quant.statements_analytics import (
     StatementValuationCut,
     TerminalFcffBasis,
     TerminalValueSpec,
-    ThreeStatementMapping,
+    ThreeStatementPolicy,
     compute_multiple,
     evaluate_dcf,
     evaluate_scenario_set,
@@ -68,6 +71,24 @@ from finstack_quant.valuations.instruments import (
     StructuredCredit,
     validate_instrument_json,
 )
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.models import AsianPriceParams
+
+
+def call_asian_with_explicit_fixing_rows() -> None:
+    params: AsianPriceParams = {
+        "strike": 100.0,
+        "option_type": "call",
+        "averaging": "arithmetic",
+        "volatility": 0.0,
+        "payment_time": 1.5,
+        "payment_df": 0.875,
+        "observed_fixings": [90.0],
+        "projected_fixings": [{"time": 1.0, "forward": 126.0}],
+    }
+    assert asian_option_price(params) == 7.0
+    assert asian_option_price(json.dumps(params)) == 7.0
 
 
 def call_a_native_instrument_outside_the_old_union() -> None:
@@ -206,38 +227,23 @@ def call_render_check_report_with_a_report_and_its_dict() -> None:
     assert as_html.startswith("<div")
 
 
-def call_credit_checks_with_a_mapping_and_its_dict() -> None:
-    mapping = CreditMapping(debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense")
-    typed = run_credit_underwriting_checks(_statement_model(), mapping)
-    from_dict = run_credit_underwriting_checks(
-        _statement_model(),
-        {"debt_node": "total_debt", "ebitda_node": "ebitda", "interest_expense_node": "interest_expense"},
-    )
+def call_credit_checks_with_a_policy_and_its_dict() -> None:
+    policy = CreditPolicy(leverage_warn=(4.0, 6.0))
+    typed = run_credit_underwriting_checks(_statement_model(), policy)
+    from_dict = run_credit_underwriting_checks(_statement_model(), {"leverage_warn": [4.0, 6.0]})
     assert typed.to_json() == from_dict.to_json()
+    assert run_credit_underwriting_checks(_statement_model()).to_json()
 
 
-def call_three_statement_checks_with_a_mapping_and_its_dict() -> None:
-    mapping = ThreeStatementMapping(
-        cash_node="cash",
-        retained_earnings_node="retained_earnings",
-        net_income_node="net_income",
-        assets_nodes=["assets"],
-        liabilities_nodes=["liabilities"],
-        equity_nodes=["equity"],
-    )
-    typed = run_three_statement_checks(_statement_model(), mapping)
+def call_three_statement_checks_with_a_policy_and_its_dict() -> None:
+    policy = ThreeStatementPolicy(opening_cash={"date": "2025-01-01", "value": 80.0})
+    typed = run_three_statement_checks(_statement_model(), policy)
     from_dict = run_three_statement_checks(
         _statement_model(),
-        {
-            "cash_node": "cash",
-            "retained_earnings_node": "retained_earnings",
-            "net_income_node": "net_income",
-            "assets_nodes": ["assets"],
-            "liabilities_nodes": ["liabilities"],
-            "equity_nodes": ["equity"],
-        },
+        {"opening_cash": {"date": "2025-01-01", "value": 80.0}},
     )
     assert typed.to_json() == from_dict.to_json()
+    assert run_three_statement_checks(_statement_model()).to_json()
 
 
 def call_compute_multiple_with_typed_metrics() -> None:
@@ -518,7 +524,7 @@ def call_cds_upfront_with_a_typed_quote_parameters_object() -> None:
         "convention": {"currency": Currency("USD"), "doc_clause": "isda_na"},
         "pillar": {"tenor": {"count": 5, "unit": "years"}},
         "coupon_bp": 100.0,
-        "upfront_pct": -0.01,
+        "upfront_fraction": -0.01,
         "upfront_basis": "actual_cash",
         "recovery_rate": 0.4,
     })

@@ -9,7 +9,7 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
-use finstack_quant_models::closed_form::quanto_price;
+use finstack_quant_models::closed_form::quanto_option_price;
 use finstack_quant_models::types::OptionMarketParams;
 
 /// Helper to collect inputs for quanto option pricing.
@@ -150,7 +150,7 @@ pub(crate) fn compute_pv(
         return quanto_intrinsic(quanto, spot);
     }
 
-    let price = quanto_price(
+    let price = quanto_option_price(
         &OptionMarketParams {
             spot,
             strike: quanto.strike,
@@ -163,7 +163,7 @@ pub(crate) fn compute_pv(
         r_for,
         sigma_fx,
         quanto.correlation,
-    );
+    )?;
 
     let scale = payoff_scale(quanto)?;
     Money::from_model_value(price * scale, quanto.quote_currency)

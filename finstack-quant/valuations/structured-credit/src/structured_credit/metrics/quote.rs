@@ -1,13 +1,13 @@
 //! Settlement and target amounts shared by structured-credit price and spread metrics.
 
-use super::pricing::{accrued_at, prices::quote_notional};
+use super::pricing::accrued_at;
 use crate::structured_credit::{StructuredCredit, TrancheCashflows};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::metrics::MetricContext;
+use finstack_quant_valuations_core::metrics::{MetricContext, price_per_100};
 
 pub(crate) fn settlement_date(deal: &StructuredCredit, as_of: Date) -> Result<Date> {
     let settlement = deal.quote_settlement_date.unwrap_or(as_of);
@@ -50,7 +50,12 @@ impl SettlementQuote {
             crate::structured_credit::metrics::metric_deal(context)?,
             context.as_of,
         )?;
-        let notional = quote_notional(context)?;
+        let notional = context
+            .notional
+            .ok_or_else(|| {
+                Error::Validation("structured-credit quote requires the current face".into())
+            })?
+            .amount();
         let accrued = accrued_at(context, settlement)?;
         Self::new(settlement, notional, accrued)
     }
@@ -67,6 +72,11 @@ impl SettlementQuote {
     }
 
     pub(crate) fn clean_target(&self, clean_price_pct: f64) -> Result<f64> {
+        if self.notional <= 0.0 {
+            return Err(Error::Validation(
+                "structured-credit clean quote requires positive current face".into(),
+            ));
+        }
         if !clean_price_pct.is_finite() || clean_price_pct <= 0.0 {
             return Err(Error::Validation(
                 "structured-credit clean quote must be finite and positive".into(),
@@ -104,29 +114,52 @@ impl SettlementQuote {
         flows: &[(Date, Money)],
         curve: &DiscountCurve,
     ) -> Result<f64> {
-        flows
-            .iter()
-            .filter(|(date, _)| *date > self.settlement)
-            .try_fold(0.0, |pv, (date, amount)| {
-                Ok(pv + amount.amount() * curve.df_between_dates(self.settlement, *date)?)
-            })
+        model_dirty(self.settlement, flows, curve)
     }
 
-    /// Clean price (% of current face); `0.0` for a note with no current
-    /// face.
-    pub(crate) fn clean_price(&self, dirty_currency: f64) -> f64 {
-        if self.notional <= 0.0 {
-            return 0.0;
-        }
-        (dirty_currency - self.accrued) / self.notional * 100.0
+    /// Clean settlement quote per 100 of current face.
+    pub(crate) fn clean_price(&self, dirty_currency: f64) -> Result<f64> {
+        price_per_100(dirty_currency - self.accrued, self.notional)
     }
 
-    /// Dirty price (% of current face); `0.0` for a note with no current
-    /// face.
-    pub(crate) fn dirty_price(&self, dirty_currency: f64) -> f64 {
-        if self.notional <= 0.0 {
-            return 0.0;
-        }
-        dirty_currency / self.notional * 100.0
+    /// Dirty settlement quote per 100 of current face.
+    pub(crate) fn dirty_price(&self, dirty_currency: f64) -> Result<f64> {
+        price_per_100(dirty_currency, self.notional)
+    }
+}
+
+pub(crate) fn model_dirty(
+    settlement: Date,
+    flows: &[(Date, Money)],
+    curve: &DiscountCurve,
+) -> Result<f64> {
+    flows
+        .iter()
+        .filter(|(date, _)| *date > settlement)
+        .try_fold(0.0, |pv, (date, amount)| {
+            Ok(pv + amount.amount() * curve.df_between_dates(settlement, *date)?)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn clean_quote_and_dirty_cash_cross_the_signed_accrual_once() {
+        let settlement = date!(2026 - 07 - 01);
+        let quote = SettlementQuote::new(settlement, 80.0, 1.5).unwrap();
+        let dirty = quote.clean_target(97.5).unwrap();
+        assert_eq!(dirty, 79.5);
+        assert_eq!(dirty - quote.accrued, 78.0);
+        assert_eq!(quote.dirty_price(dirty).unwrap(), 99.375);
+        let ex = SettlementQuote::new(settlement, 80.0, -1.5).unwrap();
+        assert_eq!(ex.clean_target(97.5).unwrap(), 76.5);
+        let paid_down = SettlementQuote::new(settlement, 0.0, 1.5).unwrap();
+        assert!(paid_down.clean_target(97.5).is_err());
+        assert!(paid_down.dirty_price(1.5).is_err());
+        assert!(paid_down.clean_price(1.5).is_err());
+        assert_eq!(paid_down.dirty_target(1.5).unwrap(), 1.5);
     }
 }

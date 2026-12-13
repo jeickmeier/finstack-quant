@@ -18,7 +18,7 @@
 //!
 //! ## Path-Dependent Options
 //!
-//! - **Asian options**: Geometric (Kemna & Vorst 1990), Arithmetic approximation (Turnbull & Wakeman 1991)
+//! - **Asian options**: Discrete geometric averaging and a two-moment lognormal approximation for arithmetic averaging
 //! - **Barrier options**: Continuous monitoring (Reiner & Rubinstein 1991)
 //! - **Lookback options**: Fixed and floating strike (Conze & Viswanathan 1991)
 //!
@@ -82,7 +82,8 @@
 //!
 //! # Implementation Notes
 //!
-//! - All formulas use **continuous compounding** and **continuous dividends**
+//! - Rate and dividend-yield inputs use continuous compounding. Asian pricing takes
+//!   projected forwards and a separate payment discount factor.
 //! - Greeks are computed analytically from first principles
 //! - Numerical stability is prioritized (avoiding division by zero, handling edge cases)
 //! - Edge cases (zero time, zero volatility) are handled explicitly
@@ -107,9 +108,9 @@
 //!
 //! let greeks = bs_greeks(&market, 365.0)?.expect("regular domain");
 //!
-//! assert!((greeks.delta - 0.5).abs() < 0.1);
-//! assert!(greeks.gamma > 0.0);
-//! assert!(greeks.vega > 0.0);
+//! assert!((greeks.get_delta() - 0.5).abs() < 0.1);
+//! assert!(greeks.get_gamma() > 0.0);
+//! assert!(greeks.get_vega() > 0.0);
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 //!
@@ -136,15 +137,14 @@
 //! # See Also
 //!
 //! - [`bs_price`] / [`bs_greeks`] for Black-Scholes pricing and Greeks (delta, gamma, vega, theta, rho)
-//! - [`geometric_asian_price`] / [`arithmetic_asian_tw_price`] for Asian option pricing
+//! - [`asian_option_price`] for discrete averages with observed and projected fixings
 //! - [`barrier_price`] for barrier option pricing
 //! - [`fixed_strike_lookback_call`] / [`floating_strike_lookback_call`] for lookback option pricing
-//! - [`quanto_price`] for quanto option pricing
+//! - [`quanto_option_price`] for quanto option pricing
 //! - [`heston_price`] for stochastic volatility pricing
 //! - [`black76_price`] / [`bachelier_price`] for checked Black-76 / Bachelier / shifted-Black
 //!   prices and [`ForwardGreeks`]
-//! - [`black_call`] / [`bachelier_call`] for the unchecked unit-annuity Black-76 / Bachelier kernels
-//! - [`asian_option_price`] / [`barrier_option_price`] for the string-selected exotic closed forms
+//! - [`barrier_option_price`] / [`lookback_option_price`] for the string-selected exotic closed forms
 
 mod asian;
 mod bachelier;
@@ -157,45 +157,43 @@ mod heston;
 mod implied_vol;
 mod lookback;
 mod quanto;
+#[cfg(test)]
+mod tests;
 mod vanilla;
 
-pub use asian::{arithmetic_asian_tw_price, geometric_asian_price};
-pub use bachelier::{
-    bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma,
-    bachelier_price_with_annuity, bachelier_put, bachelier_vega,
+pub use asian::{AsianPriceParams, AsianProjection, asian_option_price};
+pub(crate) use bachelier::{
+    bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma, bachelier_put,
+    bachelier_vega,
 };
 pub use barrier::pricing::{
     BarrierParams, barrier_price, barrier_rebate, barrier_touch_probability,
     expired_barrier_payoff, validate_rebate_timing,
 };
-pub use black::{
-    black_call, black_delta_call, black_delta_put, black_gamma, black_put, black_vega, d1_d2,
-    d1_d2_black76,
+pub(crate) use black::{
+    black_call, black_delta_call, black_delta_put, black_gamma, black_put, black_vega,
 };
+pub(crate) use black::{black_log_time_value, deterministic_log_moneyness};
+pub use black::{d1_d2, d1_d2_black76};
+pub(crate) use calculation::price_at;
 pub use calculation::{
     OptionCalculation, OptionCalculationResult, OptionGreeks, OptionModel, OptionSolve,
     option_calculation,
 };
-pub use dispatch::{
-    DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, asian_option_price,
-    barrier_option_price, lookback_option_price, quanto_option_price,
-};
+pub use dispatch::{DEFAULT_LOOKBACK_STRIKE_TYPE, barrier_option_price, lookback_option_price};
 pub use forward::{
-    ForwardGreeks, bachelier_greeks, bachelier_price, black_shifted_price, black_shifted_vega,
+    ForwardGreeks, bachelier_greeks, bachelier_price, black_shifted_greeks, black_shifted_price,
     black76_greeks, black76_price,
 };
 pub use heston::fourier_prices::heston_price;
-pub use heston::params::HestonFourierSettings;
-#[cfg(test)]
-pub(crate) use heston::{heston_call_prices_fourier, heston_put_price_fourier};
-pub use implied_vol::bs_implied_vol;
+pub use implied_vol::{IvControls, implied_vol};
 pub use lookback::{
     fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
     floating_strike_lookback_put,
 };
-pub use quanto::quanto_price;
+pub use quanto::quanto_option_price;
+pub(crate) use vanilla::bs_price_unchecked;
 pub use vanilla::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ONE_PERCENT, bs_greeks, bs_greeks_many, bs_price,
-    bs_price_many, bs_price_unchecked, checked_closed_form_value, vanilla_expiry_payoff,
-    vanilla_expiry_payoff_curve,
+    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, bs_greeks, bs_greeks_many, bs_price, bs_price_many,
+    checked_closed_form_value, vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };

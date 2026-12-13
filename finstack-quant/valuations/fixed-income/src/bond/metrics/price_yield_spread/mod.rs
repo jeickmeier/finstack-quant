@@ -31,7 +31,7 @@ pub(crate) use g_spread::GSpreadCalculator;
 pub(crate) use i_spread::ISpreadCalculator;
 pub(crate) use oas::OasCalculator;
 pub(crate) use prices::{CleanPriceCalculator, DirtyPriceCalculator};
-pub(crate) use vega::BondVegaCalculator;
+pub(crate) use vega::EmbeddedOptionVegaCalculator;
 pub(crate) use ytm::YtmCalculator;
 pub(crate) use ytw::YtwCalculator;
 pub(crate) use z_spread::ZSpreadCalculator;

@@ -12,6 +12,8 @@ from finstack_quant.statements import CapitalStructureCashflows as _host_Capital
 from finstack_quant.statements import EcfSweepSpec as _host_EcfSweepSpec
 from finstack_quant.statements import FinancialModelSpec as _host_FinancialModelSpec
 from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
+from finstack_quant.statements import MappingDiff as _host_MappingDiff
+from finstack_quant.statements import MappingReport as _host_MappingReport
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
 from finstack_quant.statements import MonteCarloBreachResult as _host_MonteCarloBreachResult
 from finstack_quant.statements import MonteCarloConfig as _host_MonteCarloConfig
@@ -22,7 +24,10 @@ from finstack_quant.statements import NormalizationResult as _host_Normalization
 from finstack_quant.statements import PaymentClassSpec as _host_PaymentClassSpec
 from finstack_quant.statements import PikToggleSpec as _host_PikToggleSpec
 from finstack_quant.statements import RollupSpec as _host_RollupSpec
+from finstack_quant.statements import SourceMapping as _host_SourceMapping
+from finstack_quant.statements import SourceTable as _host_SourceTable
 from finstack_quant.statements import StatementResult as _host_StatementResult
+from finstack_quant.statements import Taxonomy as _host_Taxonomy
 from finstack_quant.statements import WaterfallSpec as _host_WaterfallSpec
 from typing import TypeAlias
 
@@ -118,6 +123,7 @@ from finstack_quant._wire._common import (
     DynamicRecoverySpec as DynamicRecoverySpec,
     EligibleCollateralSchedule as EligibleCollateralSchedule,
     EndogenousHazardSpec as EndogenousHazardSpec,
+    EquityComparison as EquityComparison,
     FadeToTargetParams as FadeToTargetParams,
     FeeStep as FeeStep,
     FeeTier as FeeTier,
@@ -177,7 +183,6 @@ from finstack_quant._wire._common import (
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
-    OptimalToggle as OptimalToggle,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -288,23 +293,23 @@ class AdjustmentValueFixed(TypedDict):
     """
     type: Literal["fixed"]
 
-class AdjustmentValuePercentageOfNode(TypedDict):
+class AdjustmentValueFractionOfNode(TypedDict):
     """
-    Signed decimal percentage of a reference node's reported value in the
+    Signed decimal fraction of a reference node's reported value in the
     same period. The reference must share the target's units.
     """
 
+    fraction: float
+    """
+    Signed decimal fraction to apply (0.05 for 5%)
+    """
     node_id: str
     """
     Node ID to reference (e.g., "revenue")
     """
-    percentage: float
-    """
-    Signed decimal percentage to apply (0.05 for 5%)
-    """
-    type: Literal["percentage_of_node"]
+    type: Literal["fraction_of_node"]
 
-AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValuePercentageOfNode
+AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValueFractionOfNode
 """
 Defines how an adjustment value is derived.
 """
@@ -778,6 +783,16 @@ CellStatus: TypeAlias = Literal["value", "missing", "masked", "unavailable"]
 Whether a cell has a value, and if not, which kind of absence it is.
 """
 
+ColumnBasis: TypeAlias = Literal["period", "ytd", "ltm"]
+"""
+What the figures of a period column cover.
+"""
+
+DashMeaning: TypeAlias = Literal["zero", "missing"]
+"""
+What a text cell holding only a dash means.
+"""
+
 class DistressCashflow(TypedDict):
     """
     One distress cash amount of a capital-structure instrument.
@@ -815,7 +830,7 @@ class EcfSweepTier(TypedDict):
     Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
     leverage). Tiers must be strictly ascending.
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of positive ECF to sweep when this tier matches: a decimal
     in `[0, 1]` (`0.25` for 25%).
@@ -1094,6 +1109,11 @@ converted to the canonical valuations registry only when a model is
 evaluated.
 """
 
+FindingCode: TypeAlias = Literal["negative_item", "repeated_row", "double_counted"]
+"""
+Kind of a [`MappingFinding`].
+"""
+
 FlowSign: TypeAlias = Literal["inflow_positive", "outflow_magnitude"]
 """
 What a positive amount of a statement node means at the pricing boundary.
@@ -1120,6 +1140,89 @@ ForecastMethod: TypeAlias = (
 """
 The method tag of a forecast specification.
 """
+
+ItemKind: TypeAlias = Literal["flow", "stock"]
+"""
+Whether a line item accumulates over a period or is a level at its end.
+"""
+
+ItemStatus: TypeAlias = Literal["reported", "derived", "defined", "no_data", "missing"]
+"""
+Where a taxonomy item's figures come from.
+"""
+
+class MappedColumn(TypedDict):
+    """
+    What one column of the table is: a period, or ignored with a reason.
+
+    The column is named by `header`, or by `section` and `column` for a
+    header that is blank or repeats. A position entry may also state the
+    `header` it expects, so that a later document with another column at that
+    position is not read under this entry. Exactly one of `period` and
+    `ignore` is set.
+    """
+
+    available_on: NotRequired[DateWire | None]
+    """
+    Date this column's figures were published, in place of the mapping's
+    `available_on`: for a table assembled from several reports. Only with
+    `period`.
+    """
+    basis: NotRequired[ColumnBasis]
+    """
+    What the column's figures cover. Only with `period`.
+    """
+    column: NotRequired[int | None]
+    """
+    Position of the column among the section's value columns, counted
+    from 1. Needs `section`. Without `header` the position alone names
+    the column, whatever its header.
+    """
+    header: NotRequired[str | None]
+    """
+    The column's header as reported, compared after [`fold_label`]
+    (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
+    that header in every section. With `column`, the header the column at
+    that position must carry: a column with another header does not
+    match the entry.
+    """
+    ignore: NotRequired[str | None]
+    """
+    Why the column is not imported (`"% change"`, a budget column). Its
+    cells are not read.
+    """
+    period: NotRequired[str | None]
+    """
+    Period identifier the column reports (`"2024"`, `"2025Q2"`). For a
+    cumulative column, the period it ends on.
+    """
+    section: NotRequired[str | None]
+    """
+    Section the entry applies to. An entry with a section takes
+    precedence over one without, and a position over a header.
+    """
+
+MetricStatus: TypeAlias = Literal["available", "no_data", "blocked"]
+"""
+Whether a metric can be computed.
+"""
+
+class MissingInput(TypedDict):
+    """
+    One undefined input of a blocked metric.
+    """
+
+    id: str
+    """
+    The identifier the formula reads.
+    """
+    needs: NotRequired[list[str]]
+    """
+    When `id` is a taxonomy item with a derivation, or another blocked
+    metric: the undefined identifiers that chain bottoms out in. Empty
+    when `id` has no definition to fall back on and must be defined
+    itself.
+    """
 
 class ModelEditRemoveNode(TypedDict):
     """
@@ -1369,6 +1472,50 @@ class MonteCarloIncomplete(TypedDict):
     unavailable cell gives (for example `missing_peer_shock`).
     """
 
+class NewColumn(TypedDict):
+    """
+    A table column the mapping has no entry for.
+    """
+
+    column: int
+    """
+    Position of the column among the section's value columns, counted
+    from 1.
+    """
+    header: str
+    """
+    The column's header as reported. May be blank.
+    """
+    section: str
+    """
+    Section the column is in, under the name the mapping gives it.
+    """
+
+class NewRow(TypedDict):
+    """
+    A table row the mapping has no entry for.
+
+    `source`, `section` and `occurrence` are the fields a
+    [`MappedRow`] names the row by.
+    """
+
+    occurrence: int
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Section the row is in, under the name the mapping gives it.
+    """
+    source: str
+    """
+    The row's label as reported.
+    """
+
 class NodeValueTypeMonetary(TypedDict):
     """
     Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)
@@ -1393,6 +1540,17 @@ Node value type classification.
 
 Determines whether a node represents monetary values (with a specific currency)
 or scalar values (ratios, percentages, counts, etc.).
+"""
+
+NormalSign: TypeAlias = Literal["positive", "either"]
+"""
+Sign a line item normally carries.
+"""
+
+NumberFormat: TypeAlias = Literal["comma_dot", "dot_comma", "space_comma"]
+"""
+How a text cell writes a number: the thousands separator and the decimal
+mark.
 """
 
 class PaymentClassSpecDict(TypedDict):
@@ -1581,7 +1739,7 @@ class PrepaymentOutcome(TypedDict):
     requested: Money
     """
     Amount the priority requested: the mandatory or voluntary amount, or
-    the sweep percentage of positive excess cash flow.
+    the sweep fraction of positive excess cash flow.
     """
     unpaid: Money
     """
@@ -1752,6 +1910,92 @@ class RollupSpecDict(TypedDict):
     [`NodeSpec::rollup`]: crate::types::NodeSpec::rollup
     """
 
+RowUnit: TypeAlias = Literal["scalar"]
+"""
+Unit of one row, where it differs from the mapping's.
+"""
+
+SourceCell: TypeAlias = float | str
+"""
+One reported cell.
+"""
+
+class SourceRow(TypedDict):
+    """
+    One reported row.
+    """
+
+    cells: list[SourceCell | None]
+    """
+    One cell per header, in header order, in the document's own units and
+    signs. `null` is an empty cell: a missing observation.
+    """
+    label: str
+    """
+    The borrower's label, as reported. A parsed document may leave it
+    blank.
+    """
+
+class SourceRowRef(TypedDict):
+    """
+    An imported source row and its position in the document.
+    """
+
+    label: str
+    """
+    The row's label as reported.
+    """
+    node: str
+    """
+    Node holding the row's figures (`src.<section>.<label>`).
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Section the row is in, under the name the mapping gives it.
+    """
+
+class SourceSection(TypedDict):
+    """
+    One reported table: column headers and labelled rows.
+    """
+
+    headers: list[str]
+    """
+    Header of each value column, as reported (for example `"FY2024"`). A
+    parsed document may leave a header blank or repeat one; a mapping
+    addresses such a column by its position.
+    """
+    id: str
+    """
+    Identifier of the table within the document (for example `"income"`,
+    or the heading above a markdown table). Part of a row's identity. A
+    mapping may give it a shorter name.
+    """
+    rows: list[SourceRow]
+    """
+    Rows in reported order.
+    """
+
+class SourceTableDict(TypedDict):
+    """
+    A borrower's statements as reported: sections of column headers and labelled rows of numbers.
+    """
+
+    sections: list[SourceSection]
+    """
+    The tables of the document, in document order. Section ids are unique
+    after [`fold_label`].
+    """
+
+Statement: TypeAlias = Literal["income", "balance", "cash_flow", "debt_service"]
+"""
+Statement a line item is reported on.
+"""
+
 class StatementEvalStats(TypedDict):
     """
     Execution statistics for a statement-model evaluation.
@@ -1789,7 +2033,7 @@ class StatementProceedsSweepSpec(TypedDict):
     Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
     of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
     (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
-    (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+    (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
     When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
     dated obligations due `close + window_days`, paid in the period containing
     their due date with unpaid arrears carried forward.
@@ -1811,8 +2055,94 @@ class StatementProceedsSweepSpec(TypedDict):
     """
     rule: ProceedsSweepRule
     """
-    Contractual proceeds sweep rule (source, sweep percentage, optional
+    Contractual proceeds sweep rule (source, sweep fraction, optional
     de-minimis threshold, optional reinvestment window, optional order).
+    """
+
+class SuggestedItem(TypedDict):
+    """
+    One item a label could be.
+    """
+
+    alias: str
+    """
+    The alias, name or id of the item that scored, as the taxonomy
+    writes it.
+    """
+    item: str
+    """
+    Taxonomy item id.
+    """
+    score: float
+    """
+    Share of the distinct words of the label and of the item's closest
+    alias that both have, from [`CANDIDATE_THRESHOLD`] to `1`. `1` means
+    the two are the same words.
+    """
+
+SuggestionStatus: TypeAlias = Literal["exact", "repeated", "ranked", "none"]
+"""
+How sure a [`RowSuggestion`] is.
+"""
+
+class TaxonomyItem(TypedDict):
+    """
+    One standard line item.
+    """
+
+    aliases: NotRequired[list[str]]
+    """
+    Labels a borrower commonly reports the item under. Compared after
+    [`fold_label`], so case and punctuation do not matter.
+    """
+    derivation: NotRequired[str | None]
+    """
+    Statements DSL formula over other items of the same taxonomy that
+    equals this item by accounting identity. Absent when the item has no
+    exact identity; an approximation is never a derivation.
+    """
+    description: NotRequired[str | None]
+    """
+    What the item measures, including its sign convention.
+    """
+    id: str
+    """
+    Node identifier the item has in a model. Unqualified: it has no
+    namespace prefix.
+    """
+    kind: ItemKind
+    """
+    Whether the item is a flow over the period or a balance at its end.
+    """
+    name: str
+    """
+    Human-readable name.
+    """
+    normal_sign: NormalSign
+    """
+    Sign the item normally carries.
+    """
+    statement: Statement
+    """
+    Statement the item is reported on.
+    """
+
+class TotalChildRow(TypedDict):
+    """
+    A child of a total row named with an occurrence or a sign.
+    """
+
+    occurrence: NotRequired[int]
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    sign: NotRequired[int]
+    """
+    `1` adds the child to the sum and `-1` subtracts it.
+    """
+    source: str
+    """
+    The child's label, compared after [`fold_label`].
     """
 
 UnavailableReason: TypeAlias = Literal[
@@ -2031,7 +2361,7 @@ class CashTrapSpec(TypedDict):
     Cash-trap trigger attached to a waterfall reserve account.
     """
 
-    trap_percentage: NotRequired[float]
+    trap_fraction: NotRequired[float]
     """
     Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
     Defaults to `1.0`.
@@ -2087,8 +2417,8 @@ class EcfStepDownSpec(TypedDict):
     or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
     period and compared against `tiers` in ascending `max_threshold` order. The
     first tier satisfying `metric <= tier.max_threshold` supplies the effective
-    sweep percentage; values strictly above the highest tier use
-    [`EcfSweepSpec::sweep_percentage`].
+    sweep fraction; values strictly above the highest tier use
+    [`EcfSweepSpec::sweep_fraction`].
     """
 
     metric: NotRequired[str]
@@ -2117,7 +2447,7 @@ class EcfSweepSpecDict(TypedDict):
 
     ```text
     ECF     = cash_measure - Σ deductions + Σ credits
-    request = sweep_percentage × ECF   when ECF is positive, otherwise zero
+    request = sweep_fraction × ECF   when ECF is positive, otherwise zero
     ```
 
     The request is paid at par from the cash the earlier priorities left, up
@@ -2161,12 +2491,114 @@ class EcfSweepSpecDict(TypedDict):
     """
     Optional metric-driven step-down schedule (for example 50% sweep
     stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-    matching tier's percentage overrides `sweep_percentage`; values above
-    every tier keep `sweep_percentage`.
+    matching tier's fraction overrides `sweep_fraction`; values above
+    every tier keep `sweep_fraction`.
     """
-    sweep_percentage: float
+    sweep_fraction: float
     """
     Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
+    """
+
+class ItemCoverage(TypedDict):
+    """
+    Where the figures of one taxonomy item come from.
+    """
+
+    blocks: NotRequired[list[str]]
+    """
+    For a `missing` item: the metrics that are blocked for want of it.
+    """
+    cumulative: NotRequired[list[str]]
+    """
+    Nodes holding the mapped rows' cumulative figures (`.ytd`, `.ltm`),
+    which the item does not read.
+    """
+    derivation: NotRequired[str | None]
+    """
+    The derivation formula the item falls back to, when all its inputs
+    are defined.
+    """
+    derived_periods: NotRequired[list[str]]
+    """
+    Periods in which the item takes its derivation: no reported figure
+    and no forecast of its own applies. Whether the derivation has a
+    value there depends on its inputs in that period.
+    """
+    id: str
+    """
+    Item identifier, which is also the node id.
+    """
+    name: str
+    """
+    Item display name.
+    """
+    needs: NotRequired[list[str]]
+    """
+    For a `missing` item with a derivation: the undefined items the
+    derivation chain bottoms out in. Defining them, or the item itself,
+    makes the item resolve.
+    """
+    reported_periods: NotRequired[list[str]]
+    """
+    Periods in which every mapped row holds a reported figure.
+    """
+    rows: NotRequired[list[SourceRowRef]]
+    """
+    Source rows mapped to the item, in mapping order.
+    """
+    status: ItemStatus
+    """
+    Where the item's figures come from.
+    """
+
+class MappingFinding(TypedDict):
+    """
+    A warning about imported rows.
+    """
+
+    code: FindingCode
+    """
+    What was found.
+    """
+    item: NotRequired[str | None]
+    """
+    Taxonomy item concerned, if any.
+    """
+    message: str
+    """
+    The finding in words.
+    """
+    rows: list[SourceRowRef]
+    """
+    Source rows concerned.
+    """
+
+class MetricCoverage(TypedDict):
+    """
+    Whether a registry metric can be computed on the model.
+    """
+
+    id: str
+    """
+    Qualified metric identifier, such as `fin.gross_margin`.
+    """
+    missing: NotRequired[list[MissingInput]]
+    """
+    For a `blocked` metric: every input its formula reads that the model
+    does not define.
+    """
+    name: str
+    """
+    Metric display name.
+    """
+    no_data: NotRequired[list[str]]
+    """
+    For a `no_data` metric: the items or nodes it reads, directly or
+    through other formulas, that hold no figure in any period.
+    """
+    status: MetricStatus
+    """
+    Whether the metric resolves and has figures to read.
     """
 
 class MetricDefinitionDict(TypedDict):
@@ -2373,7 +2805,7 @@ class NormalizationResultDict(TypedDict):
     Per-period normalization outcome: base value, applied adjustments and final value.
     """
 
-    addbacks_pct_of_adjusted: NotRequired[float | None]
+    addbacks_share_of_adjusted: NotRequired[float | None]
     """
     Share of the adjusted metric attributable to applied adjustments
     (`total_applied_adjustments / final_value`) as a decimal fraction when
@@ -2419,7 +2851,7 @@ class NormalizationResultDict(TypedDict):
     """
     unavailable: NotRequired[UnavailableReason | None]
     """
-    Why the period has no adjusted value: the target, a percentage
+    Why the period has no adjusted value: the target, a fraction
     reference or a cap base is missing, masked or unavailable. Absent
     when the period has a value.
     """
@@ -2493,6 +2925,67 @@ class ResultCell(TypedDict):
     The value of a `value` cell: a finite number for a scalar node, or
     exact tagged money for a monetary node. Absent otherwise.
     """
+
+class RowSuggestion(TypedDict):
+    """
+    The standard item proposed for one reported row, or the ranked candidates when none is certain.
+    """
+
+    candidates: NotRequired[list[SuggestedItem]]
+    """
+    Items the label could be, best first, at most
+    [`MAX_CANDIDATES`] with a score of [`CANDIDATE_THRESHOLD`] or more.
+    An item with the label as an alias as written comes first; equal
+    scores are in taxonomy order.
+    """
+    occurrence: int
+    """
+    Which row of that label within the section, counted from 1.
+    """
+    row: int
+    """
+    Position of the row in its section, counted from 1.
+    """
+    section: str
+    """
+    Id of the section the row is in, as the table has it.
+    """
+    source: str
+    """
+    The row's label as reported.
+    """
+    status: SuggestionStatus
+    """
+    How sure the proposal is.
+    """
+    to: NotRequired[str | None]
+    """
+    The proposed item. Present only when `status` is `exact`.
+    """
+
+class TaxonomyDict(TypedDict):
+    """
+    Standard line items of one statement layout: statement, flow or balance, aliases and derivations.
+    """
+
+    id: str
+    """
+    Variant identifier (for example `"corporate"`).
+    """
+    items: list[TaxonomyItem]
+    """
+    Standard line items, in statement order.
+    """
+    schema_version: SchemaVersion
+    """
+    Required schema version. Only numeric `1` is accepted.
+    """
+
+TotalChild: TypeAlias = str | TotalChildRow
+"""
+One row a total row is the total of: its label, or the label with an
+occurrence or a sign.
+"""
 
 class WaterfallSpecDict(TypedDict):
     """
@@ -2747,6 +3240,136 @@ class FinancialModelSpecDict(TypedDict):
     a dated evaluation can replay the information set of its day.
     """
 
+class MappedRow(TypedDict):
+    """
+    What becomes of one source row: mapped to a standard item, kept as an
+    unmapped line, or ignored with a reason.
+
+    Exactly one of `to`, `kind` and `ignore` is set.
+    """
+
+    ignore: NotRequired[str | None]
+    """
+    Why the row is not imported. An ignored row leaves no node and its
+    cells are not read.
+    """
+    kind: NotRequired[ItemKind | None]
+    """
+    Whether a row kept without a target is a flow or a balance. Required
+    for such a row, because it sets how the line rolls up; a mapped row
+    takes the kind of its item.
+    """
+    no_tie_out: NotRequired[str | None]
+    """
+    Why the item this row is mapped to is not compared with its
+    derivation, for an adjusted figure or one that includes a line with
+    no standard item. Only with `to`. The exemption and its reason are
+    listed with the tie-outs.
+    """
+    occurrence: NotRequired[int]
+    """
+    Which row of that label within the section, counted from 1 over
+    every row, for a label the section repeats (`"Other"`).
+    """
+    scale: NotRequired[float | None]
+    """
+    Scale of this row, replacing the mapping's (`1` for a per-share row
+    in a document in thousands).
+    """
+    section: str
+    """
+    Section the row is in: the section's id, or the name `sections`
+    gives it.
+    """
+    sign: NotRequired[int]
+    """
+    `1` adds the reported figure to the item and `-1` subtracts it, for a
+    document that reports the row with the opposite sign to the item's.
+    Only with `to`.
+    """
+    source: str
+    """
+    The borrower's label. Compared after [`fold_label`], so case and
+    footnote marks do not matter and punctuation is read as a space.
+    """
+    to: NotRequired[str | None]
+    """
+    Taxonomy item the row is part of. Several rows with one target sum
+    into it.
+    """
+    total_of: NotRequired[list[TotalChild]]
+    """
+    The rows of the same section this row is the reported total of. A
+    tie-out compares the row with their signed sum in every period.
+    """
+    unit: NotRequired[RowUnit | None]
+    """
+    `scalar` imports this row as plain numbers although the mapping has a
+    currency, for a row that is not money (headcount, a share count, a
+    percentage). Absent, the row follows the mapping. A percentage cell
+    is accepted only on a `scalar` row. A scalar row is still multiplied
+    by the mapping's scale unless it states its own.
+    """
+
+class MappingDiffDict(TypedDict):
+    """
+    How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
+    """
+
+    gone_columns: NotRequired[list[MappedColumn]]
+    """
+    Mapping entries whose column the table does not have, in mapping
+    order.
+    """
+    gone_rows: NotRequired[list[MappedRow]]
+    """
+    Mapping entries whose row the table does not have, in mapping order.
+    Each carries what the row was: its item, its kind or its ignore
+    reason.
+    """
+    gone_sections: NotRequired[list[str]]
+    """
+    Section ids the mapping gives a short name that the table does not
+    have, as the mapping writes them.
+    """
+    new_columns: NotRequired[list[NewColumn]]
+    """
+    Columns of the table that hold a cell and have no entry in the
+    mapping, in table order.
+    """
+    new_rows: NotRequired[list[NewRow]]
+    """
+    Rows of the table that hold a cell and have no entry in the mapping,
+    in table order.
+    """
+
+class MappingReportDict(TypedDict):
+    """
+    What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.
+    """
+
+    findings: list[MappingFinding]
+    """
+    Warnings about the imported rows. None changes a number.
+    """
+    items: list[ItemCoverage]
+    """
+    Every item of the taxonomy, in taxonomy order.
+    """
+    metrics: list[MetricCoverage]
+    """
+    Every metric of the registry, in registry order.
+    """
+    taxonomy: NotRequired[str | None]
+    """
+    Identifier of the builder's taxonomy; absent when it has none, in
+    which case `items` is empty.
+    """
+    unmapped: list[SourceRowRef]
+    """
+    Imported source rows kept with no standard item, in import order.
+    """
+
 class ModelEditAddNode(TypedDict):
     """
     Add a new node. The node's id must not already be defined.
@@ -2812,6 +3435,73 @@ class NormalizationConfigDict(TypedDict):
     """
     The reported node the bridge starts from (e.g., "ebitda"). It is never
     modified.
+    """
+
+class SourceMappingDict(TypedDict):
+    """
+    How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
+    """
+
+    available_on: NotRequired[DateWire | None]
+    """
+    Date the document was published. Every imported figure takes it as
+    its availability date, so an evaluation with an observation cutoff
+    reads the figure only from this date on; a column's own
+    `available_on` replaces it for that column. A prior-period
+    comparative is dated here too: it is this document's figure. Absent,
+    the figures of a column without its own date are not dated, and an
+    evaluation with an observation cutoff rejects them in actual periods.
+    """
+    columns: list[MappedColumn]
+    """
+    One entry per column: its period, or a reason to ignore it. Every
+    column that holds a cell must be covered.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Currency of the reported figures. When given, every imported
+    observation is money in this currency unless its row states
+    `"unit": "scalar"`, and the import sets it as the model's currency
+    (a model already in another currency rejects the import); when
+    absent, a plain number.
+    """
+    dash: NotRequired[DashMeaning | None]
+    """
+    What a text cell holding only a dash means. There is no default: a
+    dash in an imported cell rejects the import until this is stated.
+    """
+    number_format: NotRequired[NumberFormat]
+    """
+    How a text cell writes a number. Numeric cells are not affected.
+    """
+    rows: list[MappedRow]
+    """
+    One entry per source row. Every row that holds a cell must be listed.
+    """
+    scale: NotRequired[float]
+    """
+    Factor that turns a reported figure into units: `1000` for a document
+    in thousands. Applies to every row without its own `scale`. A
+    percentage cell is never scaled.
+    """
+    sections: NotRequired[dict[str, str]]
+    """
+    Short names for sections: section id as the table has it (compared
+    after [`fold_label`]) to the name the rest of the mapping and the
+    `src.*` node ids use (`"Consolidated Statements of Operations"` to
+    `"income"`). A section not listed keeps its id.
+    """
+    taxonomy: str
+    """
+    Identifier of the taxonomy the `to` targets belong to (for example
+    `"corporate"`).
+    """
+    tie_out_tolerance: NotRequired[float | None]
+    """
+    How far a tie-out may be off, in units of the document as reported
+    (`1` in a document in thousands allows one thousand; a row's own
+    `scale` applies to its rows). Absent means `1`, which covers lines
+    rounded to the reported unit.
     """
 
 class StatementResultDict(TypedDict):
@@ -2884,6 +3574,10 @@ EcfSweepSpec: TypeAlias = _host_EcfSweepSpec | EcfSweepSpecDict
 
 FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
 
+MappingDiff: TypeAlias = _host_MappingDiff | MappingDiffDict
+
+MappingReport: TypeAlias = _host_MappingReport | MappingReportDict
+
 MetricDefinition: TypeAlias = _host_MetricDefinition | MetricDefinitionDict
 
 MonteCarloBreachResult: TypeAlias = _host_MonteCarloBreachResult | MonteCarloBreachResultDict
@@ -2904,7 +3598,13 @@ PikToggleSpec: TypeAlias = _host_PikToggleSpec | PikToggleSpecDict
 
 RollupSpec: TypeAlias = _host_RollupSpec | RollupSpecDict
 
+SourceMapping: TypeAlias = _host_SourceMapping | SourceMappingDict
+
+SourceTable: TypeAlias = _host_SourceTable | SourceTableDict
+
 StatementResult: TypeAlias = _host_StatementResult | StatementResultDict
+
+Taxonomy: TypeAlias = _host_Taxonomy | TaxonomyDict
 
 WaterfallSpec: TypeAlias = _host_WaterfallSpec | WaterfallSpecDict
 
@@ -2978,6 +3678,7 @@ __all__ = [
     "ClearingStatus",
     "CollateralAssetClass",
     "CollateralEligibility",
+    "ColumnBasis",
     "CommitmentFeeBase",
     "CommitmentStep",
     "Compounding",
@@ -3002,6 +3703,7 @@ __all__ = [
     "CsaSpec",
     "Currency",
     "CurvePctParams",
+    "DashMeaning",
     "DateWire",
     "DatedCell",
     "DatedOpening",
@@ -3026,6 +3728,7 @@ __all__ = [
     "EcfTerm",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
+    "EquityComparison",
     "EvalWarning",
     "FacilitySelection",
     "FadeToTargetParams",
@@ -3033,6 +3736,7 @@ __all__ = [
     "FeeTier",
     "FinancialModelSpec",
     "FinancialStatementInstrument",
+    "FindingCode",
     "FiscalConfig",
     "FixedCouponSpec",
     "FixedLegSpec",
@@ -3058,6 +3762,9 @@ __all__ = [
     "InterestRateProcessSpec",
     "InterestRateSwap",
     "IssuePrice",
+    "ItemCoverage",
+    "ItemKind",
+    "ItemStatus",
     "LcEvent",
     "LetterOfCreditSpec",
     "LevelPaymentResetPolicy",
@@ -3066,6 +3773,11 @@ __all__ = [
     "LoanCallSchedule",
     "LoanCallType",
     "MakeWholeSpec",
+    "MappedColumn",
+    "MappedRow",
+    "MappingDiff",
+    "MappingFinding",
+    "MappingReport",
     "MarginStep",
     "MarginTenor",
     "MarketQuoteOverrides",
@@ -3077,9 +3789,12 @@ __all__ = [
     "MertonMcCalibrationSpec",
     "MertonMcConfig",
     "MertonModel",
+    "MetricCoverage",
     "MetricDefinition",
     "MetricPricingOverrides",
     "MetricRegistry",
+    "MetricStatus",
+    "MissingInput",
     "MissingValueCheck",
     "ModelConfig",
     "ModelEdit",
@@ -3089,6 +3804,8 @@ __all__ = [
     "MonteCarloConfig",
     "MonteCarloIncomplete",
     "MonteCarloResults",
+    "NewColumn",
+    "NewRow",
     "NodeSelection",
     "NodeSpec",
     "NodeType",
@@ -3096,14 +3813,15 @@ __all__ = [
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
+    "NormalSign",
     "NormalizationConfig",
     "NormalizationResult",
     "Notional",
+    "NumberFormat",
     "ObservationCutoff",
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
-    "OptimalToggle",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -3158,6 +3876,8 @@ __all__ = [
     "RollupProvenance",
     "RollupSpec",
     "RoughHestonControls",
+    "RowSuggestion",
+    "RowUnit",
     "RunProvenance",
     "SabrParameters",
     "ScenarioPricingOverrides",
@@ -3172,7 +3892,14 @@ __all__ = [
     "SignConventionPolicy",
     "SimmCreditClassification",
     "SimmCreditSector",
+    "SourceCell",
+    "SourceMapping",
+    "SourceRow",
+    "SourceRowRef",
+    "SourceSection",
+    "SourceTable",
     "SpringingCondition",
+    "Statement",
     "StatementEvalStats",
     "StatementProceedsSweepSpec",
     "StatementResult",
@@ -3180,11 +3907,15 @@ __all__ = [
     "StochasticToggle",
     "StochasticUtilizationSpec",
     "StubKind",
+    "SuggestedItem",
+    "SuggestionStatus",
     "Swaption",
     "TableColumn",
     "TableColumnData",
     "TableColumnRole",
     "TableEnvelope",
+    "Taxonomy",
+    "TaxonomyItem",
     "Tenor",
     "TenorUnit",
     "TermLoan",
@@ -3196,6 +3927,8 @@ __all__ = [
     "ThresholdToggle",
     "TimeSeriesParams",
     "ToggleExerciseModel",
+    "TotalChild",
+    "TotalChildRow",
     "UnavailableReason",
     "UnitType",
     "UpfrontFee",

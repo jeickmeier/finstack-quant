@@ -279,4 +279,4 @@ def test_published_calibration_quote_examples(family: str) -> None:
     for example in examples:
         assert json.loads(calibration_schema.validate(selector, json.dumps(example))) == []
         if family == "cds_tranche":
-            assert example["upfront_pct"] == 0.0425
+            assert example["upfront_fraction"] == 0.0425

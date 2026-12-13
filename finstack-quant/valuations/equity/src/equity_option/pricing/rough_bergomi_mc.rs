@@ -14,6 +14,10 @@ use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::capture::{PathRecorder, path_request, publish};
+use finstack_quant_models::monte_carlo::engine::FractionalCapture;
+use finstack_quant_models::monte_carlo::results::RunMetadata;
+use finstack_quant_models::monte_carlo::traits::ProcessMetadata;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
@@ -159,7 +163,7 @@ fn build_xi0_from_surface(
     for &u in &strip {
         let atm_forward = spot * ((r - q) * u).exp();
         let sigma_u =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, u, atm_forward);
+            finstack_quant_models::volatility::get_surface_vol_clamped(&surface, u, atm_forward)?;
         // Weight first when u rescales the square toward the representable range.
         let w = if (u > 1.0) == (sigma_u < 1.0) {
             (sigma_u * u) * sigma_u
@@ -198,6 +202,8 @@ struct RBergomiModel<'a> {
     ccy: finstack_quant_core::currency::Currency,
     fbm_gen: &'a finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra,
     num_steps: usize,
+    discount_factor: f64,
+    settlement_date: Date,
 }
 
 /// Run the fractional MC simulation loop for a concrete payoff type.
@@ -206,6 +212,7 @@ fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
     num_paths: usize,
     rng: &mut finstack_quant_models::monte_carlo::rng::philox::PhiloxRng,
     payoff_template: &F,
+    mut recorder: Option<&mut PathRecorder>,
     err_ctx: finstack_quant_valuations_core::pricer::PricingErrorContext,
 ) -> std::result::Result<(f64, f64), PricingError> {
     use finstack_quant_core::math::stats::OnlineStats;
@@ -229,6 +236,8 @@ fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
         ccy,
         fbm_gen,
         num_steps,
+        discount_factor,
+        settlement_date,
     } = model;
     let num_factors = process.num_factors();
     let work_size = disc.work_size(process);
@@ -248,7 +257,7 @@ fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
 
     let mut stats = OnlineStats::new();
 
-    for _ in 0..num_paths {
+    for path_id in 0..num_paths {
         // Generate Riemann-Liouville Volterra increments for this path, plus
         // the driving Brownian normals that the spot leg correlates against.
         rng.fill_std_normals(&mut fbm_normals)
@@ -275,6 +284,12 @@ fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
             &mut state,
             &mut z,
             &mut work,
+            recorder.as_deref_mut().map(|recorder| FractionalCapture {
+                recorder,
+                path_id,
+                discount_factor,
+                settlement_date: Some(settlement_date),
+            }),
         )
         .map_err(|e| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
@@ -462,7 +477,44 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             equity_option.strike,
             equity_option.quantity,
             self.num_steps,
+        )
+        .with_observation_dates(
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                equity_option.expiry,
+                [],
+            ),
         );
+        let df = (-r * t).exp();
+        let mut recorder = if let Some(request) = path_request() {
+            request
+                .storage_bytes(num_paths, self.num_steps, 1, false)
+                .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?;
+            let metadata = process.metadata();
+            let mut recorder =
+                PathRecorder::new(request, num_paths, ccy, metadata.process_type, &["spot"])
+                    .map_err(|error| PricingError::from_core(error, err_ctx.clone()))?;
+            let data = recorder.dataset_mut();
+            data.as_of = Some(as_of);
+            data.factors[0].unit = "spot_quote".into();
+            data.basis = Some("position".into());
+            data.parameters = metadata.parameters;
+            data.parameters
+                .insert("quantity".into(), equity_option.quantity);
+            data.parameters
+                .insert("settlement_discount_factor".into(), df);
+            data.run = Some(RunMetadata {
+                seed: Some(seed_val),
+                use_parallel: false,
+                antithetic: false,
+                chunk_size: num_paths,
+                num_steps: self.num_steps,
+            });
+            Some(recorder)
+        } else {
+            None
+        };
         let model = RBergomiModel {
             time_grid: &time_grid,
             process: &process,
@@ -471,14 +523,21 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             ccy,
             fbm_gen: &fbm_gen,
             num_steps: self.num_steps,
+            discount_factor: df,
+            settlement_date: equity_option.expiry,
         };
-        let (mean_pv, stderr_undisc) =
-            simulate_rbergomi(&model, num_paths, &mut rng, &payoff, err_ctx)?;
+        let (mean_pv, stderr_undisc) = simulate_rbergomi(
+            &model,
+            num_paths,
+            &mut rng,
+            &payoff,
+            recorder.as_mut(),
+            err_ctx,
+        )?;
 
         // Vanilla payoffs from `simulate_path_fractional` are undiscounted
         // terminal payoffs; discount the path mean (and stderr) to present
         // value, matching the Heston and rough-Heston MC pricers.
-        let df = (-r * t).exp();
         let pv = Money::from_model_value(mean_pv * df, ccy).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(
                 error,
@@ -498,6 +557,9 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
             );
+        }
+        if let Some(recorder) = recorder {
+            publish(recorder.finish());
         }
         Ok(result)
     }
@@ -637,7 +699,8 @@ mod variance_strip_tests {
                     .expect("variance strip");
             let vol = finstack_quant_models::volatility::get_surface_vol_clamped(
                 &surface, maturity, 100.0,
-            );
+            )
+            .expect("ATM volatility");
             let total = total_variance(&curve, &[0.25, 1.0, 1.5], maturity);
             assert!((total - vol * vol * maturity).abs() < 1e-14);
         }
@@ -765,13 +828,11 @@ mod variance_strip_tests {
         }
     }
 
-    #[test]
-    fn zero_paths_returns_model_failure_and_single_path_returns_finite_price() {
+    fn rough_market_and_option() -> (MarketContext, EquityOption) {
         use finstack_quant_core::currency::Currency;
         use finstack_quant_core::dates::DayCount;
         use finstack_quant_core::market_data::scalars::MarketScalar;
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
-        use finstack_quant_valuations_core::pricer::Pricer;
         use time::macros::date;
 
         let as_of = date!(2025 - 01 - 01);
@@ -819,6 +880,102 @@ mod variance_strip_tests {
                 "ROUGH_BERGOMI_RHO",
                 MarketScalar::unitless(-0.7).expect("valid scalar"),
             );
+        (market, option)
+    }
+
+    #[test]
+    fn rough_bergomi_capture_observes_actual_discounted_paths() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        use finstack_quant_valuations_core::pricer::Pricer;
+
+        let (market, option) = rough_market_and_option();
+        let pricer = EquityOptionRoughBergomiMcPricer::new(32, 16);
+        let price = || pricer.price_dyn(&option, &market, STRIP_DATE);
+        let reference = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all().with_payoffs()),
+            tree: None,
+        };
+        let (observed, capture) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(reference.value, observed.value);
+        assert_eq!(reference.measures, observed.measures);
+        let data = capture.unwrap().paths.unwrap();
+        assert_eq!(data.paths.len(), 32);
+        assert_eq!(data.model, "rBergomi");
+        assert_eq!(data.parameters["rho"], -0.7);
+        assert_eq!(data.as_of, Some(STRIP_DATE));
+        assert_eq!(data.parameters["xi_interval_end_0"], 0.25);
+        assert_eq!(data.parameters["xi_interval_end_1"], 1.0);
+        assert!((data.parameters["xi_0"] - 0.04).abs() < 1e-14);
+        assert!((data.parameters["xi_1"] - 0.12).abs() < 1e-14);
+        assert_eq!(data.factors[0].name, "spot");
+        assert_eq!(data.factors[0].unit, "spot_quote");
+        let mut sum = 0.;
+        for (id, path) in data.paths.iter().enumerate() {
+            assert_eq!(path.path_id, id);
+            assert_eq!(path.times.len(), 17);
+            assert_eq!(path.dates[0], Some(STRIP_DATE));
+            assert_eq!(path.dates[16], Some(option.expiry));
+            assert!(path.dates[1..16].iter().all(Option::is_none));
+            assert_eq!(path.states[0], 100.);
+            let settlement = (path.states[16] - option.strike).max(0.0);
+            assert!((path.settlement.unwrap() - settlement).abs() < 1e-12);
+            assert_eq!(path.payoffs[16], path.settlement);
+            assert_eq!(
+                path.events[0].kind,
+                if settlement > 0. {
+                    "exercise"
+                } else {
+                    "expire"
+                }
+            );
+            assert_eq!(path.cashflows[0].payment_date, Some(option.expiry));
+            assert_eq!(
+                path.cashflows[0].discount_factor,
+                Some(data.parameters["settlement_discount_factor"])
+            );
+            assert_eq!(
+                path.pv,
+                path.settlement.unwrap() * data.parameters["settlement_discount_factor"]
+            );
+            sum += path.pv;
+        }
+        assert!((sum / 32. - reference.value.amount()).abs() < 1e-12);
+
+        // Change only the surface. The seed, pricing grid and benchmark
+        // scalars are unchanged, while the effective variance strip differs.
+        let alternative = VolSurface::builder(option.vol_surface_id.as_str())
+            .expiry_clock(
+                finstack_quant_valuations_test_support::volatility::act365f_clock(STRIP_DATE),
+            )
+            .expiries(&[0.25, 1.0])
+            .secondary_values(&[80.0, 100.0, 120.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.3; 3])
+            .row(&[0.3; 3])
+            .build()
+            .unwrap();
+        let new_market = market.insert_surface(alternative);
+        let (_, capture) = with_capture(Some(&request), || {
+            pricer.price_dyn(&option, &new_market, STRIP_DATE)
+        })
+        .unwrap();
+        let other = capture.unwrap().paths.unwrap();
+        assert_eq!(data.run, other.run);
+        assert_eq!(data.paths[0].times, other.paths[0].times);
+        assert!((other.parameters["xi_0"] - 0.09).abs() < 1e-14);
+        assert!((other.parameters["xi_1"] - 0.09).abs() < 1e-14);
+        assert_ne!(data.paths[0].states[16], other.paths[0].states[16]);
+    }
+
+    #[test]
+    fn zero_paths_returns_model_failure_and_single_path_returns_finite_price() {
+        use finstack_quant_valuations_core::pricer::Pricer;
+
+        let (market, option) = rough_market_and_option();
+        let as_of = STRIP_DATE;
 
         let err = EquityOptionRoughBergomiMcPricer::new(0, 16)
             .price_dyn(&option, &market, as_of)

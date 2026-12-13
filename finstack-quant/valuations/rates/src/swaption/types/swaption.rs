@@ -424,27 +424,24 @@ impl Swaption {
 
     /// Price on the same settlement annuity and dated quote used for risk.
     pub(crate) fn price_quote_at_raw(&self, inputs: GreekInputs) -> Result<f64> {
-        use finstack_quant_models::closed_form::bachelier_price_with_annuity;
-        use finstack_quant_models::closed_form::{black_call, black_put};
-
-        let sigma = validate_sigma(inputs.sigma)?;
-        let time_to_expiry = inputs.time_to_expiry;
-        let quote = inputs.quote();
-        let (forward, strike) = quote.model_rates(inputs.forward, self.strike_f64()?)?;
-        let unit = match quote.convention {
-            VolatilityConvention::Normal => bachelier_price_with_annuity(
-                self.option_type,
-                forward,
-                strike,
-                sigma,
-                time_to_expiry,
-                1.0,
-            ),
-            _ => match self.option_type {
-                OptionType::Call => black_call(forward, strike, sigma, time_to_expiry),
-                OptionType::Put => black_put(forward, strike, sigma, time_to_expiry),
-            },
+        use finstack_quant_models::closed_form::{
+            bachelier_price, black_shifted_price, black76_price,
         };
+        let sigma = validate_sigma(inputs.sigma)?;
+        let expiry = inputs.time_to_expiry;
+        let forward = inputs.forward;
+        let strike = self.strike_f64()?;
+        let unit = match inputs.quote().convention {
+            VolatilityConvention::Normal => {
+                bachelier_price(forward, strike, sigma, expiry, self.option_type)
+            }
+            VolatilityConvention::Lognormal => {
+                black76_price(forward, strike, sigma, expiry, self.option_type)
+            }
+            VolatilityConvention::ShiftedLognormal { shift } => {
+                black_shifted_price(forward, strike, sigma, expiry, shift, self.option_type)
+            }
+        }?;
         Ok(unit * inputs.annuity * self.notional.amount())
     }
 

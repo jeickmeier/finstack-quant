@@ -77,7 +77,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
             time_to_expiry: t,
             option_type: equity_option.option_type,
         };
-        let price = heston_price(&contract, &params, None).map_err(|error| {
+        let price = heston_price(&contract, &params).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(error, err_ctx)
         })?;
 

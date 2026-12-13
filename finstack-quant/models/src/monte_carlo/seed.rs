@@ -56,9 +56,21 @@ fn fnv1a_extend(mut hash: u64, bytes: &[u8]) -> u64 {
 /// # Returns
 /// A deterministic u64 seed
 pub fn derive_seed(instrument_id: &InstrumentId, scenario: &str) -> u64 {
-    let hash = fnv1a_extend(FNV1A_64_OFFSET_BASIS, instrument_id.as_ref().as_bytes());
+    derive_stream_id(instrument_id.as_ref(), scenario)
+}
+
+/// Hash a literal UTF-8 identity and role with the same delimiter as instrument seeds.
+///
+/// # Arguments
+///
+/// * `identity` - Literal UTF-8 stream owner, such as an exposure ID or a
+///   zero-based factor index in decimal. An empty string denotes a shared draw.
+/// * `role` - Stable, versioned UTF-8 role label. Check for collisions across
+///   all selected addresses before simulating.
+pub fn derive_stream_id(identity: &str, role: &str) -> u64 {
+    let hash = fnv1a_extend(FNV1A_64_OFFSET_BASIS, identity.as_bytes());
     let hash = fnv1a_extend(hash, &[0xff]);
-    fnv1a_extend(hash, scenario.as_bytes())
+    fnv1a_extend(hash, role.as_bytes())
 }
 
 #[cfg(test)]

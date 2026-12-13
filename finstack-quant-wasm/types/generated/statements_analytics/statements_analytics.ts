@@ -593,9 +593,9 @@ export type LboCheckSuite =
   | {
       kind: "lbo";
       /**
-       * Node mappings the two merged suites read.
+       * Openings, thresholds and comparison policy of the two suites.
        */
-      mappings: LboCheckMappings;
+      policies?: LboCheckPolicies;
     };
 /**
  * How a matched earnings observation is read.
@@ -1440,7 +1440,7 @@ export interface CompanyMetrics {
    */
   ufcf?: number | null;
   /**
-   * Yield to worst / yield to maturity.
+   * Yield to worst or yield to maturity in percent (`5.0` means 5%).
    */
   yield_pct?: number | null;
 }
@@ -2055,7 +2055,7 @@ export interface CovenantCushionRow {
    * cure). Computed as `1 - actual / threshold` for max-leverage tests and
    * `1 - threshold / actual` for min-coverage/DSCR tests.
    */
-  ebitda_cushion_pct?: number | null;
+  ebitda_cushion_fraction?: number | null;
   /**
    * Non-negative monetary EBITDA equity cure required to satisfy the test
    * (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
@@ -2136,8 +2136,8 @@ export interface CreditAssessmentPoint {
    */
   cash_interest_coverage?: number | null;
   /**
-   * `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
-   * configured or `interest_expense_node` otherwise.
+   * `(TTM EBITDA - TTM CapEx) / TTM interest`: over `cash_interest` when
+   * the model has that item, and over `interest_expense` otherwise.
    */
   ebitda_less_capex_coverage?: number | null;
   /**
@@ -2169,44 +2169,6 @@ export interface CreditAssessmentPoint {
    */
   total_liquidity?: number | null;
   [k: string]: unknown;
-}
-/**
- * Explicit statement node bindings for credit assessment ratios and liquidity.
- */
-export interface CreditAssessmentConfig {
-  /**
-   * Optional statement node holding single-period capital expenditures (positive).
-   */
-  capex_node?: string | null;
-  /**
-   * Optional statement node holding single-period cash interest (excluding PIK)
-   * for cash interest coverage.
-   */
-  cash_interest_node?: string | null;
-  /**
-   * Optional statement node holding period-end cash for net leverage.
-   */
-  cash_node?: string | null;
-  /**
-   * Statement node holding period-end gross debt (e.g., `"total_debt"`).
-   */
-  debt_node: string;
-  /**
-   * Statement node holding single-period EBITDA (summed over TTM).
-   */
-  ebitda_node: string;
-  /**
-   * Optional statement node holding single-period free cash flow.
-   */
-  fcf_node?: string | null;
-  /**
-   * Statement node holding single-period statement interest expense (summed over TTM).
-   */
-  interest_expense_node: string;
-  /**
-   * Optional statement node holding period-end total liquidity (cash + undrawn revolver).
-   */
-  liquidity_node?: string | null;
 }
 /**
  * Explicit same-run borrowing, ratio selections and reference valuations.
@@ -2254,21 +2216,13 @@ export interface CreditContextSpec {
   run_id: string;
 }
 /**
- * Maps node IDs for credit underwriting analysis.
+ * Policy of
+ * [`credit_underwriting_checks`](super::suites::credit_underwriting_checks).
  *
- * Used by [`super::suites::credit_underwriting_checks`] to build leverage,
- * coverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so
- * a misspelled optional key fails instead of silently disabling its check.
+ * The suite reads its line items from the model by taxonomy id; nothing
+ * here names a node. Unknown JSON keys are rejected.
  */
-export interface CreditMapping {
-  /**
-   * Monthly cash burn node (for liquidity runway).
-   */
-  cash_burn_node?: _common.Id | null;
-  /**
-   * Cash / liquidity node.
-   */
-  cash_node?: _common.Id | null;
+export interface CreditPolicy {
   /**
    * Comparison and reporting policy of the suite. Identities are compared
    * exactly unless a tolerance is stated here.
@@ -2278,22 +2232,6 @@ export interface CreditMapping {
    * Minimum coverage ratio that triggers a warning; defaults to `1.5`.
    */
   coverage_min_warn?: number | null;
-  /**
-   * Total debt node.
-   */
-  debt_node: _common.Id;
-  /**
-   * EBITDA node.
-   */
-  ebitda_node: _common.Id;
-  /**
-   * Free cash flow node.
-   */
-  fcf_node?: _common.Id | null;
-  /**
-   * Interest expense node.
-   */
-  interest_expense_node: _common.Id;
   /**
    * `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
    *
@@ -3117,154 +3055,46 @@ export interface ImpairedEclScenario {
   weight: _common.DecimalWire;
 }
 /**
- * Node-id mappings from which the LBO model check suite is built.
+ * Policy of the LBO model check suite.
  *
- * The suite runs against the same evaluated statement results used for the
- * transaction arithmetic, so the report and the returns describe one
- * evaluation.
+ * The suite reads standard taxonomy items from the model by id and runs
+ * against the same evaluated statement results used for the transaction
+ * arithmetic, so the report and the returns describe one evaluation.
  */
-export interface LboCheckMappings {
+export interface LboCheckPolicies {
   /**
-   * Credit node mapping used for the leverage and coverage checks.
+   * Policy of the leverage and coverage checks. Its `config` must equal
+   * the three-statement policy's.
    */
-  credit: CreditMapping;
+  credit?: CreditPolicy;
   /**
-   * Three-statement node mapping (balance sheet, income statement, cash flow).
+   * Policy of the three-statement checks: dated openings and comparison
+   * policy.
    */
-  three_statement: ThreeStatementMapping;
+  three_statement?: ThreeStatementPolicy;
 }
 /**
- * Maps node IDs for a three-statement financial model (income statement,
- * balance sheet, cash flow statement).
+ * Policy of [`three_statement_checks`](super::suites::three_statement_checks).
  *
- * Required nodes must always be populated. Optional nodes (`Option<NodeId>`)
- * enable additional checks when present; the suite factory will skip the
- * corresponding check when the node is `None`. Unknown JSON keys are
- * rejected, so a misspelled optional key fails instead of silently
- * disabling its check.
+ * The suite reads its line items from the model by taxonomy id; nothing
+ * here names a node. Unknown JSON keys are rejected.
  */
-export interface ThreeStatementMapping {
-  /**
-   * Total-assets nodes (balance sheet).
-   */
-  assets_nodes: _common.Id[];
-  /**
-   * Capital expenditures node (cash flow statement).
-   */
-  capex_node?: _common.Id | null;
-  /**
-   * Cash / cash-equivalents node (balance sheet).
-   */
-  cash_node: _common.Id;
-  /**
-   * Cash from financing node (cash flow statement).
-   */
-  cff_node?: _common.Id | null;
-  /**
-   * Cash from investing node (cash flow statement).
-   */
-  cfi_node?: _common.Id | null;
-  /**
-   * Cash from operations node (cash flow statement).
-   */
-  cfo_node?: _common.Id | null;
+export interface ThreeStatementPolicy {
   /**
    * Comparison and reporting policy of the suite. Identities are compared
    * exactly unless a tolerance is stated here.
    */
   config?: _common.CheckConfig;
   /**
-   * Capital-structure interest node; when present the interest
-   * reconciliation compares against it directly instead of testing an
-   * implied rate.
-   */
-  cs_interest_node?: _common.Id | null;
-  /**
-   * Current-asset nodes summed into net working capital.
-   */
-  current_assets_nodes?: _common.Id[];
-  /**
-   * Current-liability nodes summed into net working capital.
-   */
-  current_liabilities_nodes?: _common.Id[];
-  /**
-   * Debt-balance / optional-rate pairs used to test the implied interest
-   * rate against `interest_expense_node`.
-   */
-  debt_balance_nodes?: [_common.Id, _common.Id | null][];
-  /**
-   * Depreciation / amortization expense node (income statement).
-   */
-  depreciation_node?: _common.Id | null;
-  /**
-   * Dividends charged against equity (balance sheet / equity roll-forward);
-   * enables the dividend reconciliation together with `dividends_node`.
-   */
-  dividends_equity_node?: _common.Id | null;
-  /**
-   * Dividends paid node (cash flow statement / financing).
-   */
-  dividends_node?: _common.Id | null;
-  /**
-   * Total-equity nodes (balance sheet).
-   */
-  equity_nodes: _common.Id[];
-  /**
-   * Intangible-asset additions node; enables the capex reconciliation
-   * together with `capex_node`.
-   */
-  intangible_additions_node?: _common.Id | null;
-  /**
-   * Interest expense node (income statement).
-   */
-  interest_expense_node?: _common.Id | null;
-  /**
-   * Total-liabilities nodes (balance sheet).
-   */
-  liabilities_nodes: _common.Id[];
-  /**
-   * Net income node (income statement).
-   */
-  net_income_node: _common.Id;
-  /**
    * Opening cash at the start of the model's first period. The cash
-   * roll-forward runs only when it and `total_cf_node` are both given.
+   * roll-forward is unevaluated without it.
    */
   opening_cash?: _common.DatedOpening | null;
   /**
    * Opening retained earnings at the start of the model's first period.
-   * The retained-earnings reconciliation runs only when it is given.
+   * The retained-earnings reconciliation is unevaluated without it.
    */
   opening_retained_earnings?: _common.DatedOpening | null;
-  /**
-   * PP&E additions node; enables the capex reconciliation together with
-   * `capex_node`.
-   */
-  ppe_additions_node?: _common.Id | null;
-  /**
-   * PP&E balance node (balance sheet).
-   */
-  ppe_node?: _common.Id | null;
-  /**
-   * Pre-tax income node (income statement).
-   */
-  pretax_income_node?: _common.Id | null;
-  /**
-   * Retained earnings node (balance sheet).
-   */
-  retained_earnings_node: _common.Id;
-  /**
-   * Income tax expense node (income statement).
-   */
-  tax_expense_node?: _common.Id | null;
-  /**
-   * Total cash flow node (cash flow statement).
-   */
-  total_cf_node?: _common.Id | null;
-  /**
-   * Change-in-working-capital node (cash flow statement, operating).
-   */
-  wc_change_cf_node?: _common.Id | null;
 }
 /**
  * Actual closing proceeds and contractual opening face.
@@ -3300,7 +3130,11 @@ export interface LboEarnings {
    */
   node: string;
   /**
-   * Existing statement period containing the closing observation.
+   * Statement period the earnings are read from. At entry, an actual
+   * period whose last day is on or before the entry date: the deal may
+   * close any time after the accounts it is priced on, and no limit is
+   * set on that gap. At exit, the projected period whose last day is the
+   * exit date.
    */
   period: _common.PeriodId;
 }
@@ -3436,25 +3270,23 @@ export interface LboRequest {
    */
   cut: StatementValuationCut;
   /**
-   * Earnings basis and matching purchase multiple on the entry date.
+   * Earnings basis and matching purchase multiple at entry. The period
+   * is the latest actual accounts the deal is priced on: it closed on or
+   * before the entry date (`cut.as_of`) and its figures were published
+   * by `cut.observed_through`.
    */
   entry: LboEarnings;
   /**
    * Projected earnings basis and exit multiple at the elected exit date.
+   * The exit equity bridge reads the projected closing debt, measured as
+   * financing face, from the standard item `total_debt` and the eligible
+   * cash from `cash`, both at the exit period.
    */
   exit: LboEarnings;
-  /**
-   * Exact projected cash node eligible in the exit equity bridge.
-   */
-  exit_cash_node: string;
   /**
    * Exact projected non-debt claims or selling costs payable ahead of equity.
    */
   exit_claims_node?: string | null;
-  /**
-   * Exact projected closing debt node, measured as financing face.
-   */
-  exit_debt_node: string;
   /**
    * Exit date in the verified projected statement.
    */
@@ -3466,12 +3298,18 @@ export interface LboRequest {
   /**
    * When `true`, read dated interim sponsor equity distributions from the
    * evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+   * The entry date must then be the last day of a period, because a
+   * waterfall distribution is a whole period's cash.
    * Mutually exclusive with `interim_distributions_node`.
    */
   include_waterfall_equity_distributions?: boolean;
   /**
    * Optional statement node holding dated interim sponsor equity distributions
    * (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+   * Each period's amount is one flow dated at the period's last day; a
+   * period that closes after `cut.as_of` and on or before the exit date
+   * counts in full, so the node must hold only what the sponsor receives
+   * after entry.
    * Mutually exclusive with `include_waterfall_equity_distributions`.
    */
   interim_distributions_node?: string | null;
@@ -3649,7 +3487,7 @@ export interface LeveragedTaxNodes {
    */
   ebt_before_nol: string;
   /**
-   * Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+   * Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_fraction`).
    */
   interest_deduction_cap: string;
   /**
@@ -3666,7 +3504,7 @@ export interface LeveragedTaxNodes {
   nol_generated: string;
   /**
    * NOL carryforward utilized against positive `ebt_before_nol`, capped by
-   * `nol_utilization_cap_pct`.
+   * `nol_utilization_cap_fraction`.
    */
   nol_utilized: string;
   /**
@@ -3695,13 +3533,13 @@ export interface LeveragedTaxSpec {
    * Maximum deductible interest as a decimal share of positive ATI
    * (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
    */
-  interest_limit_pct?: number;
+  interest_limit_fraction?: number;
   /**
    * Maximum decimal share of positive pre-NOL taxable income offsettable by
    * NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
    * must lie in `[0.0, 1.0]`).
    */
-  nol_utilization_cap_pct?: number;
+  nol_utilization_cap_fraction?: number;
   /**
    * Optional opening disallowed-interest carryforward entering the first
    * model period, in the same currency or scalar unit as `interest_expense_node`.
@@ -3759,23 +3597,24 @@ export interface MarketRateShock {
  * Parameter to vary in sensitivity analysis.
  *
  * The wire form carries `target` plus exactly one of `perturbations` (direct
- * shock values in the target's units) or `pct_range` (percentage moves of
- * `base_value`, converted on deserialization as by [`Self::with_percentages`]);
- * it always serializes `perturbations`.
+ * shock values in the target's units) or `pct_range` (relative percent moves
+ * of a single cell's nonzero `base_value`). Serialization preserves the choice
+ * so every run can check the base against the evaluated model.
  */
 export interface ParameterSpec {
   /**
-   * Base value in target units (`0.0` default for relative shifts and curve bumps).
+   * Cell level in node units. Required, finite, nonzero and checked against
+   * the evaluated cell for `pct_range`. Defaults to zero for direct shocks.
    */
   base_value?: number;
   /**
-   * Percentage moves of `base_value` (`10.0` is a 10% increase), each
-   * converted as `base_value * (1 + pct / 100)`; give exactly one of
-   * `perturbations` and `pct_range`.
+   * Single-cell relative moves (`10.0` is a 10% increase), each converted
+   * as `base_value * (1 + pct / 100)`. Mutually exclusive with `perturbations`.
    */
   pct_range?: number[] | null;
   /**
-   * Direct shock values applied to `target`; give exactly one of
+   * Absolute cell levels, forecast shifts in the selected mode's units,
+   * or parallel curve shifts in basis points. Give exactly one of
    * `perturbations` and `pct_range`.
    */
   perturbations?: number[] | null;
@@ -3952,7 +3791,7 @@ export interface RentRollOutputNodes {
  */
 export interface RecoveryCaseResult {
   /**
-   * Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+   * Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
    */
   admin_costs: _common.Money;
   /**
@@ -3992,7 +3831,7 @@ export interface RecoveryCaseResult {
    * Aggregate debt recovery fraction (`total_recovered / total_claims`);
    * `None` when `total_claims == 0`.
    */
-  total_recovery_pct?: number | null;
+  total_recovery_fraction?: number | null;
   /**
    * Per-tranche recoveries in seniority and declaration order.
    */
@@ -4049,7 +3888,7 @@ export interface TrancheRecovery {
   /**
    * `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
    */
-  recovery_pct?: number | null;
+  recovery_fraction?: number | null;
   /**
    * Unrecovered deficiency (`claim - recovered`).
    */
@@ -4173,7 +4012,7 @@ export interface RecoveryWaterfallSpec {
    * Restructuring and professional fees as a decimal fraction of enterprise
    * value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
    */
-  admin_cost_pct?: number;
+  admin_cost_fraction?: number;
   /**
    * Non-empty list of reorganization enterprise valuation cases to evaluate.
    */
@@ -4644,21 +4483,15 @@ export interface VarianceRow {
    */
   metric: string;
   /**
-   * Percentage variance (fraction): `abs_var / baseline`.
-   *
-   * When the baseline is effectively zero this is `None` (Options
-   * serialize as JSON `null`) rather than a spurious `0.0`, which
-   * previously hid meaningful absolute deltas whenever the
-   * denominator was small. Reporting layers should interpret a
-   * `None` as "undefined / not meaningful" and fall back to the
-   * absolute variance.
-   */
-  pct_var?: number | null;
-  /**
    * Period identifier (e.g. `"2025Q1"`).
    */
   period: _common.PeriodId;
-  [k: string]: unknown;
+  /**
+   * Relative variance as a decimal fraction (`abs_var / baseline`).
+   * When the baseline is effectively zero the wire field is omitted
+   * and the corresponding table cell is null.
+   */
+  variance_fraction?: number | null;
 }
 /**
  * Evaluated results for all scenarios in a `ScenarioSet`.
@@ -5003,51 +4836,6 @@ export interface StatementCovenantSpec {
    * Analysis scope applied to all selected contracts.
    */
   scope: _common.CovenantScope;
-}
-/**
- * Monetary statement stock and LTM flow sources for a canonical credit score.
- */
-export interface StatementScoringMapping {
-  /**
-   * Closing book equity for the book-value Altman models.
-   */
-  book_equity?: string | null;
-  /**
-   * Closing current assets for Zmijewski.
-   */
-  current_assets?: string | null;
-  /**
-   * Closing current liabilities for Zmijewski.
-   */
-  current_liabilities?: string | null;
-  /**
-   * Full-year EBIT used by the Altman models.
-   */
-  ebit?: string | null;
-  /**
-   * Full-year net income for Zmijewski.
-   */
-  net_income?: string | null;
-  /**
-   * Closing retained earnings used by the Altman models.
-   */
-  retained_earnings?: string | null;
-  /**
-   * Full-year sales used by the manufacturing Altman models.
-   */
-  sales?: string | null;
-  /**
-   * Closing total assets, a positive same-currency monetary observation.
-   */
-  total_assets: string;
-  /**
-   * Closing total liabilities in statement currency.
-   */
-  total_liabilities: string;
-  /**
-   * Closing net working capital used by the Altman models.
-   */
-  working_capital?: string | null;
 }
 /**
  * Downside and upside metric impacts for one sensitivity parameter.

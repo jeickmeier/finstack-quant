@@ -6,7 +6,7 @@
 //!
 //! Higher-level conveniences:
 //!
-//! - [`CreditMapping`] and [`ThreeStatementMapping`] — typed node-id mappings for common model patterns
+//! - [`CreditPolicy`] and [`ThreeStatementPolicy`] — thresholds, openings and comparison policy of the suites
 //! - [`three_statement_checks`], [`credit_underwriting_checks`], and [`lbo_model_checks`] — pre-built check suites
 //! - [`render_check_report_text`] and [`render_check_report_html`] — render [`finstack_quant_statements::checks::CheckReport`] as
 //!   text or HTML
@@ -18,13 +18,13 @@
 
 pub(crate) mod consistency;
 pub(crate) mod credit;
-pub(crate) mod mappings;
+pub(crate) mod policy;
 pub(crate) mod reconciliation;
 pub(crate) mod renderer;
 mod resolve;
 pub(crate) mod suites;
 
 pub(crate) use credit::TrendDirection;
-pub(crate) use mappings::{CreditMapping, ThreeStatementMapping};
+pub(crate) use policy::{CreditPolicy, ThreeStatementPolicy};
 pub(crate) use resolve::{currency_of, required};
 pub(crate) use suites::lbo_model_checks;

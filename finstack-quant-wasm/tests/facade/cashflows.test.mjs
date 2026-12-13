@@ -114,16 +114,22 @@ const EXPORTED_KEYS = [
   'accruedInterestAmount',
   'aggregateByPeriod',
   'aggregateCashflowsChecked',
+  'amortizationSpecPercentOfOriginalPerPeriod',
+  'amortizationSpecPercentOfRemainingPerPeriod',
   'annualToMonthly',
   'buildCashflowSchedule',
   'calendarYearLadder',
   'couponTypeGetCashFraction',
   'couponTypeGetPikFraction',
+  'defaultModelSpecConstantCdr',
   'defaultModelSpecCumulativeDefaultFraction',
+  'defaultModelSpecCumulativeLoss',
   'defaultModelSpecMdr',
   'defaultModelSpecMdrWithSurvival',
+  'defaultModelSpecSda',
   'defaultModelSpecTiming',
   'defaultModelSpecValidate',
+  'defaultModelSpecVector',
   'exCouponRuleExDate',
   'exCouponRuleIsExCoupon',
   'feeSpecGetAccrualBasis',
@@ -138,14 +144,22 @@ const EXPORTED_KEYS = [
   'materializeFixings',
   'mergeCashflowSchedules',
   'monthlyToAnnual',
+  'notionalNew',
   'notionalPar',
   'notionalValidate',
   'periodAggregationGetAmount',
   'periodAggregationGetPeriod',
+  'prepaymentModelSpecAbs',
+  'prepaymentModelSpecCmbsWithLockout',
+  'prepaymentModelSpecConstantCpr',
+  'prepaymentModelSpecPsa',
   'prepaymentModelSpecSmm',
   'prepaymentModelSpecValidate',
+  'prepaymentModelSpecVector',
   'recoveryModelSpecRecoveryRate',
   'recoveryModelSpecValidate',
+  'recoveryModelSpecWithLag',
+  'recoveryModelSpecWithSeverityVector',
   'scheduleParamsAnnualActact',
   'scheduleParamsEurEstrSwap',
   'scheduleParamsEurGovBond',
@@ -530,6 +544,19 @@ test('cashflow accrual slices preserve the original coupon period', () => {
     context: { calendar_id: 'weekends_only', end_is_termination_date: false },
   };
   const slice = { ...parent, start: '2025-04-01' };
+  const withRate = (projected_index_rate) =>
+    core.cashFlowAccrualWithCouponPeriod({ ...slice, projected_index_rate }, parent);
+  for (const flag of [false, true]) {
+    assert.throws(
+      () => withRate(flag),
+      (error) => error.kind === 'validation'
+    );
+  }
+  for (const rate of [0, 0.035, 1]) assert.equal(withRate(rate).projected_index_rate, rate);
+  for (const nominal_dates of [null, [], [parent.start], [parent.start, slice.start, parent.end]]) {
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod({ ...slice, nominal_dates }, parent));
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod(slice, { ...parent, nominal_dates }));
+  }
   const quoted = core.cashFlowAccrualWithCouponPeriod(slice, parent);
   assert.equal(quoted.start, '2025-04-01');
   assert.equal(quoted.coupon_period.start, '2025-01-01');
@@ -551,7 +578,12 @@ test('cashflows quotes negative fixed cash interest and rejects obsolete options
   const schedule = buildScheduleJson(JSON.stringify(spec), null);
   const accrued = accruedInterest(schedule, '2025-04-01', null);
   assert.ok(Math.abs(accrued + 100000) < 1e-8);
-  for (const config of [{ method: 'compounded' }, { include_pik: true }]) {
+  for (const config of [
+    { method: 'compounded' },
+    { include_pik: true },
+    { frequency: null },
+    { frequency: { count: 6, unit: 'months' } },
+  ]) {
     assert.throws(
       () => accruedInterest(schedule, '2025-04-01', JSON.stringify(config)),
       /unknown field/
@@ -575,7 +607,7 @@ test('cashflows preserves principal deltas and accrual calendars through JSON', 
       payment_date: '2025-02-03',
       kind: 'notional',
       delta: { amount: '100', currency: 'USD' },
-      cash: { amount: '98', currency: 'USD' },
+      settlement_cash: { amount: '-98', currency: 'USD' },
     },
   ];
   const raw = buildScheduleJson(JSON.stringify(spec), null);
@@ -624,15 +656,17 @@ test('cashflows accrual preserves ICMA reference periods and ISDA termination da
       stub: 'long_back',
     });
     const raw = validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null));
-    const cfg = JSON.stringify({
-      ex_coupon: null,
-      frequency: { count: 6, unit: 'months' },
-    });
-    assert.ok(Math.abs(accruedInterest(raw, asOf, cfg) - expected) < 1e-8);
+    assert.ok(Math.abs(accruedInterest(raw, asOf, null) - expected) < 1e-8);
   }
 });
 
 test('canonical credit-rate conversions preserve boundaries and reject invalid rates', () => {
+  for (const annual of [5e-11, 1e-15, 1e-20]) {
+    const monthly = cashflows.annualToMonthly(annual);
+    assert.ok(monthly > 0);
+    assert.ok(Math.abs(cashflows.monthlyToAnnual(monthly) / annual - 1) < 1e-15);
+  }
+  assert.throws(() => cashflows.annualToMonthly(Number.MIN_VALUE), /too small/);
   for (const rate of [0, 0.02, 0.06, 0.5, 1]) {
     const monthly = cashflows.annualToMonthly(rate);
     assert.ok(Math.abs(cashflows.monthlyToAnnual(monthly) - rate) < 1e-14);
@@ -787,5 +821,24 @@ test('buildCashflowSchedule and buildCashflowScheduleJson accept asOf cutoff ove
     }
   } finally {
     market.free();
+  }
+});
+
+test('nominal ICMA dates are validated on slices and their parent periods', () => {
+  const dates = ['2025-01-15', '2025-07-15', '2026-01-15'];
+  const parent = {
+    start: dates[0],
+    end: '2025-10-15',
+    day_count: 'act_act_isma',
+    context: { frequency: { count: 6, unit: 'months' }, end_is_termination_date: true },
+    nominal_dates: dates,
+  };
+  const slice = { ...parent, start: '2025-03-15' };
+  const quoted = core.cashFlowAccrualWithCouponPeriod(slice, parent);
+  assert.deepEqual(quoted.nominal_dates, dates);
+  assert.deepEqual(quoted.coupon_period.nominal_dates, dates);
+  for (const nominal_dates of [null, [], dates.slice(0, 2), [dates[0], dates[2], dates[1]]]) {
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod({ ...slice, nominal_dates }, parent));
+    assert.throws(() => core.cashFlowAccrualWithCouponPeriod(slice, { ...parent, nominal_dates }));
   }
 });

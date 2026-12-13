@@ -426,7 +426,7 @@ pub(super) fn cms_coupon_rate(
                 &vol_surface,
                 time_to_fixing.max(0.0),
                 forward_swap_rate,
-            ),
+            )?,
             time_to_fixing,
             inst.cms_tenor.to_years_approx(),
             forward_swap_rate,
@@ -552,7 +552,7 @@ pub(super) fn cms_embedded_option_value(
     option_type: finstack_quant_models::types::OptionType,
 ) -> Result<f64> {
     use crate::vol_resolution::ResolvedVolatility;
-    use finstack_quant_models::closed_form::{black_call, black_put};
+    use finstack_quant_models::closed_form::black76_price;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_models::volatility::VolatilityConvention;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
@@ -580,16 +580,13 @@ pub(super) fn cms_embedded_option_value(
         vol_surface,
         time_to_fixing,
         strike,
-    ))?;
+    )?)?;
     let quote = ResolvedVolatility {
         sigma,
         convention: VolatilityConvention::Lognormal,
     };
     let (forward, strike) = quote.model_rates(adjusted_forward, strike)?;
-    Ok(match option_type {
-        OptionType::Call => black_call(forward, strike, sigma, time_to_fixing),
-        OptionType::Put => black_put(forward, strike, sigma, time_to_fixing),
-    })
+    black76_price(forward, strike, sigma, time_to_fixing, option_type)
 }
 
 #[cfg(test)]

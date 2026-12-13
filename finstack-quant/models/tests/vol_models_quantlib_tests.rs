@@ -21,7 +21,7 @@
 //! - QuantLib `blackFormula(type, strike, forward, stdDev, discount)` takes
 //!   `stdDev = sigma * sqrt(T)`; fixtures use `discount = 1.0` so expected
 //!   Black-76/Bachelier prices are undiscounted, matching the unit-annuity
-//!   convention of [`black_call`]/[`bachelier_call`]. The fixture records the
+//!   convention of [`black76_price`]/[`bachelier_price`]. The fixture records the
 //!   discount factor `exp(-r*T)` separately for Black-76 to document the
 //!   mapping.
 //! - BSM expected prices are discounted spot-based values; QuantLib computed
@@ -72,12 +72,12 @@
 //! - El Euch, O., & Rosenbaum, M. (2019). "The characteristic function of
 //!   rough Heston models." *Mathematical Finance*, 29(1), 3-38.
 
-use finstack_quant_models::closed_form::{bachelier_call, bachelier_put, black_call, black_put};
+use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+use finstack_quant_models::closed_form::{bachelier_price, black76_price};
 use finstack_quant_models::volatility::heston::HestonParams;
 use finstack_quant_models::volatility::rough_heston::RoughHestonFourierParams;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_models::volatility::svi::SviParams;
-use finstack_quant_models::volatility::{implied_vol_bachelier, implied_vol_black};
 use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
 use finstack_quant_test_utils::golden_path;
 use serde::Deserialize;
@@ -126,7 +126,6 @@ enum VolCase {
         /// Recorded for provenance; prices are undiscounted (unit annuity).
         #[allow(dead_code)]
         rate: f64,
-        discount_factor: f64,
         expected: PricePair,
         #[serde(default)]
         skip: bool,
@@ -276,7 +275,6 @@ fn test_vol_models_quantlib_parity() {
                 strike,
                 sigma,
                 t,
-                discount_factor,
                 expected,
                 skip,
                 ..
@@ -285,20 +283,25 @@ fn test_vol_models_quantlib_parity() {
                     continue;
                 }
                 *counts.entry("black76").or_default() += 1;
-                let call = black_call(*forward, *strike, *sigma, *t);
-                let put = black_put(*forward, *strike, *sigma, *t);
+                let call = black76_price(
+                    *forward,
+                    *strike,
+                    *sigma,
+                    *t,
+                    finstack_quant_models::types::OptionType::Call,
+                )
+                .expect("valid option inputs");
+                let put = black76_price(
+                    *forward,
+                    *strike,
+                    *sigma,
+                    *t,
+                    finstack_quant_models::types::OptionType::Put,
+                )
+                .expect("valid option inputs");
                 let tol = expected.tolerance_rel;
                 check_rel(&mut failures, id, "call", call, expected.call, tol);
                 check_rel(&mut failures, id, "put", put, expected.put, tol);
-                // Convention mapping check: discounted premium = df * undiscounted.
-                check_rel(
-                    &mut failures,
-                    id,
-                    "discounted_call",
-                    discount_factor * call,
-                    discount_factor * expected.call,
-                    tol,
-                );
             }
             VolCase::Bsm {
                 id,
@@ -356,8 +359,22 @@ fn test_vol_models_quantlib_parity() {
                     continue;
                 }
                 *counts.entry("bachelier").or_default() += 1;
-                let call = bachelier_call(*forward, *strike, *sigma_n, *t);
-                let put = bachelier_put(*forward, *strike, *sigma_n, *t);
+                let call = bachelier_price(
+                    *forward,
+                    *strike,
+                    *sigma_n,
+                    *t,
+                    finstack_quant_models::types::OptionType::Call,
+                )
+                .expect("valid option inputs");
+                let put = bachelier_price(
+                    *forward,
+                    *strike,
+                    *sigma_n,
+                    *t,
+                    finstack_quant_models::types::OptionType::Put,
+                )
+                .expect("valid option inputs");
                 let tol = expected.tolerance_rel;
                 check_rel(&mut failures, id, "call", call, expected.call, tol);
                 check_rel(&mut failures, id, "put", put, expected.put, tol);
@@ -464,7 +481,6 @@ fn test_vol_models_quantlib_parity() {
                             option_type: finstack_quant_models::types::OptionType::Call,
                         },
                         &dynamics.model,
-                        None,
                     )
                 }
                 .expect("checked Heston price");
@@ -485,7 +501,6 @@ fn test_vol_models_quantlib_parity() {
                             option_type: finstack_quant_models::types::OptionType::Put,
                         },
                         &dynamics.model,
-                        None,
                     )
                 }
                 .expect("checked Heston price");
@@ -676,7 +691,16 @@ fn test_implied_vol_round_trip_quantlib_prices() {
                     expected.call,
                     call_intrinsic,
                     scale,
-                    implied_vol_black(expected.call, *forward, *strike, *t, true),
+                    implied_vol(
+                        &OptionModel::Black76 {
+                            forward: *forward,
+                            strike: *strike,
+                            expiry: *t,
+                            is_call: true,
+                        },
+                        expected.call,
+                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
+                    ),
                     *sigma,
                     &mut failures,
                 ) {
@@ -688,7 +712,16 @@ fn test_implied_vol_round_trip_quantlib_prices() {
                     expected.put,
                     put_intrinsic,
                     scale,
-                    implied_vol_black(expected.put, *forward, *strike, *t, false),
+                    implied_vol(
+                        &OptionModel::Black76 {
+                            forward: *forward,
+                            strike: *strike,
+                            expiry: *t,
+                            is_call: false,
+                        },
+                        expected.put,
+                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
+                    ),
                     *sigma,
                     &mut failures,
                 ) {
@@ -715,7 +748,16 @@ fn test_implied_vol_round_trip_quantlib_prices() {
                 let tol_scale = sigma_n.max(1.0);
                 if expected.call - call_intrinsic > MIN_TIME_VALUE_REL * scale {
                     round_trips += 1;
-                    match implied_vol_bachelier(expected.call, *forward, *strike, *t, true) {
+                    match implied_vol(
+                        &OptionModel::Bachelier {
+                            forward: *forward,
+                            strike: *strike,
+                            expiry: *t,
+                            is_call: true,
+                        },
+                        expected.call,
+                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
+                    ) {
                         Ok(vol) => {
                             if (vol - sigma_n).abs() > ROUND_TRIP_TOL * tol_scale {
                                 failures.push(format!(
@@ -728,7 +770,16 @@ fn test_implied_vol_round_trip_quantlib_prices() {
                 }
                 if expected.put - put_intrinsic > MIN_TIME_VALUE_REL * scale {
                     round_trips += 1;
-                    match implied_vol_bachelier(expected.put, *forward, *strike, *t, false) {
+                    match implied_vol(
+                        &OptionModel::Bachelier {
+                            forward: *forward,
+                            strike: *strike,
+                            expiry: *t,
+                            is_call: false,
+                        },
+                        expected.put,
+                        &IvControls::new(100.0, 1e-15, 200, 0.0, 1e-8).expect("controls"),
+                    ) {
                         Ok(vol) => {
                             if (vol - sigma_n).abs() > ROUND_TRIP_TOL * tol_scale {
                                 failures.push(format!(

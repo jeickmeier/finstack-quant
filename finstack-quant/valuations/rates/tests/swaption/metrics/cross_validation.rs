@@ -78,9 +78,7 @@ fn test_metric_stability_across_maturities() {
 #[test]
 fn positive_time_greeks_match_frozen_annuity_formulas_and_bumps() {
     use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
-    use finstack_quant_models::closed_form::{
-        bachelier_call, bachelier_put, black_call, black_put,
-    };
+    use finstack_quant_models::closed_form::{bachelier_price, black76_price};
     use finstack_quant_models::types::OptionType;
     use finstack_quant_models::volatility::sabr::SabrParameters;
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -162,12 +160,38 @@ fn positive_time_greeks_match_frozen_annuity_formulas_and_bumps() {
                     let price = |forward: f64, volatility: f64| {
                         scale
                             * match (normal, side) {
-                                (true, OptionType::Call) => {
-                                    bachelier_call(forward, k, volatility, t)
-                                }
-                                (true, OptionType::Put) => bachelier_put(forward, k, volatility, t),
-                                (false, OptionType::Call) => black_call(forward, k, volatility, t),
-                                (false, OptionType::Put) => black_put(forward, k, volatility, t),
+                                (true, OptionType::Call) => bachelier_price(
+                                    forward,
+                                    k,
+                                    volatility,
+                                    t,
+                                    finstack_quant_models::types::OptionType::Call,
+                                )
+                                .expect("valid option inputs"),
+                                (true, OptionType::Put) => bachelier_price(
+                                    forward,
+                                    k,
+                                    volatility,
+                                    t,
+                                    finstack_quant_models::types::OptionType::Put,
+                                )
+                                .expect("valid option inputs"),
+                                (false, OptionType::Call) => black76_price(
+                                    forward,
+                                    k,
+                                    volatility,
+                                    t,
+                                    finstack_quant_models::types::OptionType::Call,
+                                )
+                                .expect("valid option inputs"),
+                                (false, OptionType::Put) => black76_price(
+                                    forward,
+                                    k,
+                                    volatility,
+                                    t,
+                                    finstack_quant_models::types::OptionType::Put,
+                                )
+                                .expect("valid option inputs"),
                             }
                     };
                     for bump in [1e-7, 5e-8] {

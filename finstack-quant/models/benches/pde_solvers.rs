@@ -280,8 +280,7 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 };
                 let heston = HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
                     .expect("valid Heston params");
-                let exact =
-                    heston_price(&contract, &heston, None).expect("Heston Fourier reference");
+                let exact = heston_price(&contract, &heston).expect("Heston Fourier reference");
                 let disc_spot = spot * (-q * maturity).exp();
                 let lower = (disc_spot - strike * (-r * maturity).exp()).max(0.0);
                 assert!(price.is_finite() && price >= lower - 1e-9 && price <= disc_spot + 1e-9);

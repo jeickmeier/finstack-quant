@@ -106,12 +106,12 @@ impl JsYieldPanel {
     /// Panel from tenors and yield rows.
     /// @param tenors - Maturities in years, strictly increasing and positive, one per column.
     /// @param yields - Yields as nested rows: one `number[]` per date, each with one decimal yield per tenor.
-    /// @param dates - Optional observation dates as ISO-8601 strings, ascending, one per row.
+    /// @param dates - Optional observation dates as strictly increasing ISO-8601 strings, one per row.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the rows are ragged, the dimensions do
-    /// not match, a value is non-finite, or a date does not parse.
+    /// not match, a value is non-finite, or dates fail to parse or increase strictly.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
@@ -172,19 +172,22 @@ wasm_getters!(JsDieboldLi, DieboldLi |s| {
         Some(phi) => to_js_value(&rows_of(phi)),
         None => Ok(JsValue::UNDEFINED),
     };
-    /// Extracted level, slope and curvature factors as a `FactorTimeSeries` object, or `undefined` before extraction.
+    /// Extracted level, slope and curvature factors, or `undefined` before extraction.
+    /// A constant tenor has a null R-squared and makes the overall mean null.
     factors returns "generated.models.FactorTimeSeries | undefined" -> Result<JsValue, JsValue> = match s.inner.factors() {
         Some(factors) => to_js_value(factors),
         None => Ok(JsValue::UNDEFINED),
     };
-    /// VAR(1) intercept `[level, slope, curvature]`, or `undefined` before `fitVar`.
-    mu -> Option<Box<[f64]>> = s
-        .inner
-        .mu()
-        .map(|mu| mu.iter().copied().collect::<Vec<f64>>().into_boxed_slice());
-    /// VAR(1) innovation covariance as 3 by 3 nested rows, or `undefined` before `fitVar`.
-    q_cov as qCov returns "number[][] | undefined" -> Result<JsValue, JsValue> = match s.inner.q_cov() {
-        Some(q_cov) => to_js_value(&rows_of(q_cov)),
+    /// One-step VAR intercept in decimal yield units, ordered level, slope, curvature, or `undefined` before fitting.
+    intercept -> Option<Box<[f64]>> = s.inner.intercept().map(|v| v.as_slice().into());
+    /// Stationary factor mean in decimal yield units solving (I − Phi) mean = intercept, or `undefined` before fitting.
+    /// @throws A `computation` error if the mean is unrepresentable.
+    long_run_mean as longRunMean -> Result<Option<Box<[f64]>>, JsValue> = Ok(s.inner.long_run_mean()
+        .map_err(to_js_err)?.map(|v| v.as_slice().into()));
+    /// One-step innovation covariance in squared decimal yields as three nested rows, or `undefined` before fitting.
+    /// @throws A `computation` error if the covariance cannot be represented.
+    q_cov as qCov returns "number[][] | undefined" -> Result<JsValue, JsValue> = match s.inner.q_cov().map_err(to_js_err)? {
+        Some(q_cov) => to_js_value(&rows_of(&q_cov)),
         None => Ok(JsValue::UNDEFINED),
     };
 });
@@ -223,7 +226,8 @@ impl JsDieboldLi {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the panel has too few tenors or dates.
+    /// Throws a `validation` error for fewer than three tenors or a rank-deficient design
+    /// and a `computation` error if the decomposition fails.
     #[wasm_bindgen(js_name = extractFactors)]
     pub fn extract_factors(&self, panel: &JsYieldPanel) -> Result<JsDieboldLi, JsValue> {
         self.inner
@@ -234,13 +238,13 @@ impl JsDieboldLi {
     }
 
     /// Fit the VAR(1) dynamics of the extracted factors.
-    /// @returns A new model carrying `phi`, `mu` and `qCov`.
+    /// @returns A new stable model with `phi`, `intercept` and an innovation root.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if factors have not been extracted or there
-    /// are too few observations, and a `computation` error if the regression
-    /// is singular.
+    /// Throws a `validation` error for missing factors, fewer than six observations,
+    /// deficient rank or an unstable transition, and a `computation` error for
+    /// decomposition or numerical range failures.
     #[wasm_bindgen(js_name = fitVar)]
     pub fn fit_var(&self) -> Result<JsDieboldLi, JsValue> {
         self.inner
@@ -251,13 +255,13 @@ impl JsDieboldLi {
     }
 
     /// Extract the factors and fit their VAR(1) dynamics in one call.
-    /// @param panel - `YieldPanel` handle of observed yields.
-    /// @returns A new fully fitted model.
+    /// @param panel - At least six successive observations at three or more tenors.
+    /// @returns A new fully fitted model with a strictly stable transition.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the panel is too small, and a
-    /// `computation` error if the regression is singular.
+    /// Throws a `validation` error for insufficient data, rank deficiency or instability
+    /// and a `computation` error for decomposition or numerical range failures.
     pub fn fit(&self, panel: &JsYieldPanel) -> Result<JsDieboldLi, JsValue> {
         self.inner
             .clone()
@@ -267,12 +271,14 @@ impl JsDieboldLi {
     }
 
     /// Forecast the yield curve a number of periods ahead.
-    /// @param horizon - Forecast horizon in observation periods; a positive safe integer.
+    /// @param horizon - Forecast horizon from 1 to 4294967295 observation periods.
     /// @returns The `YieldForecast` object (`horizon`, `yields`, `tenors`, `factors`, `lower_95`, `upper_95`).
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the model is not fitted or `horizon` is zero.
+    /// Throws a `TypeError` for a noninteger or out-of-range unsigned input,
+    /// a `validation` error for an unfitted model or a zero horizon, and a
+    /// `computation` error for an unrepresentable forecast or interval.
     #[wasm_bindgen(unchecked_return_type = "generated.models.YieldForecast")]
     pub fn forecast(
         &self,
@@ -287,6 +293,11 @@ impl JsDieboldLi {
 }
 
 /// Principal-component analysis of yield-curve changes.
+/// Each loading's largest absolute entry is positive, with the first tenor
+/// breaking exact ties. A positive shock on one axis raises that yield.
+/// A shockable direction has a score norm strictly above machine epsilon times
+/// the larger matrix dimension times the leading score norm. All score norms
+/// contribute to the variance denominator.
 ///
 /// @example
 /// ```typescript
@@ -308,7 +319,7 @@ pub struct JsYieldPca {
 json_round_trip!(JsYieldPca, YieldPca);
 
 wasm_getters!(JsYieldPca, YieldPca |s| {
-    /// Number of principal components (equal to the number of tenors).
+    /// One loading axis per tenor, including the null space. At most `m - 1` axes carry variance for `m` yield-change rows.
     num_components as numComponents -> usize = s.inner.num_components();
     /// Eigenvalues of the covariance of yield changes, largest first.
     eigenvalues -> Box<[f64]> = s.inner.eigenvalues().into();
@@ -341,7 +352,7 @@ impl JsYieldPca {
     /// # Errors
     ///
     /// Throws a `validation` error if the panel has too few dates or tenors,
-    /// and a `computation` error if the eigendecomposition fails.
+    /// and a `computation` error if the SVD fails.
     pub fn fit(panel: &JsYieldPanel) -> Result<JsYieldPca, JsValue> {
         YieldPca::fit(&panel.inner)
             .map(|inner| Self { inner })
@@ -355,7 +366,7 @@ impl JsYieldPca {
     /// # Errors
     ///
     /// Throws a `validation` error if the rows are ragged or too few, and a
-    /// `computation` error if the eigendecomposition fails.
+    /// `computation` error if the SVD fails.
     #[wasm_bindgen(js_name = fitYieldChanges)]
     pub fn fit_yield_changes(
         #[wasm_bindgen(js_name = "yieldChanges", unchecked_param_type = "NumericArray[]")]
@@ -385,19 +396,19 @@ impl JsYieldPca {
 
     /// Smallest number of leading components whose cumulative variance reaches a threshold.
     /// @param threshold - Target cumulative explained-variance fraction, from 0 through 1.
-    /// @returns The number of components needed.
+    /// @returns The number of components needed before rounding displayed shares. Zero selects none.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `threshold` is not a number.
+    /// Throws a `TypeError` for nonnumeric inputs and a `validation` error for nonfinite, out-of-range or unreachable fractions.
     #[wasm_bindgen(js_name = componentsForThreshold)]
     pub fn components_for_threshold(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
     ) -> Result<usize, JsValue> {
-        Ok(self
-            .inner
-            .components_for_threshold(js_f64(&threshold, "threshold")?))
+        self.inner
+            .components_for_threshold(js_f64(&threshold, "threshold")?)
+            .map_err(to_js_err)
     }
 
     /// Yield-change scenario from component shocks in standard deviations.
@@ -406,7 +417,7 @@ impl JsYieldPca {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if more shocks than components are given.
+    /// Throws a `validation` error for excess, nonfinite or unresolved-axis shocks and a `computation` error for unrepresentable changes.
     pub fn scenario(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] shocks: JsValue,
@@ -424,7 +435,7 @@ impl JsYieldPca {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the lengths do not match the model.
+    /// Throws a `validation` error for invalid lengths, nonfinite inputs or nonzero shocks on unresolved axes, and a `computation` error for unrepresentable yields.
     #[wasm_bindgen(js_name = applyScenario)]
     pub fn apply_scenario(
         &self,
@@ -461,7 +472,7 @@ impl JsYieldPca {
 
     /// Reporting view restricted to the leading components.
     /// @param nComponents - Number of leading components to keep.
-    /// @returns The `YieldPcaView` object (`loadings`, `scores`, `eigenvalues`, `explained_variance_ratio`, `cumulative_variance`, `mean_change`, `tenors`).
+    /// @returns A `YieldPcaView` with leading loadings and scores. Shares use `total_variance` of the full fit in squared decimal yield units.
     ///
     /// # Errors
     ///

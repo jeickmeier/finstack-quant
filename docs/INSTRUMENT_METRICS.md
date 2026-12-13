@@ -1,11 +1,30 @@
 # Instrument and metric reference
 
-**10 December 2026** · 79 priced instrument types · 214 unique metric IDs ·
-1,556 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
+**12 December 2026** · 79 priced instrument types · 217 unique metric IDs ·
+1,562 registered pairs. The [standard registry snapshot](../finstack-quant/valuations/tests/data/registry_snapshot.json)
 defines the type-level menu. Present value is the result's `value` field.
 It is separate from the requested metrics.
 
+## Price and risk units
+
+`clean_price` and `dirty_price` are settlement amounts in native currency.
+`clean_price_pct` and `dirty_price_pct` quote those amounts per 100 of positive
+qualified face. Bonds use original face and structured credit uses current
+balance. A missing denominator makes the quote unavailable. The monetary
+claim remains measurable. For a face of 80, a clean quote of 97.50 and
+accrued cash of 1.50 give clean cash of 78, dirty cash of 79.50 and a dirty
+quote of 99.375.
+
+Bond `embedded_option_vega` is the signed change in option value in native
+currency per +0.01 model sigma. `variance_vega` is a currency sensitivity
+per 1.0 annualized variance. Futures marks use each contract's quote unit.
+Use the producing instrument's metric convention for the normalization and
+denominator. Quotes and ratios remain independent of holding size and FX.
+
 ## Reading the tables
+
+Error annotations refer to the 10 December baseline. Its sample predates
+the cash and quote split and the dedicated bond option sensitivity.
 
 Each row includes **all 12 shared IDs** below plus the IDs in the second column.
 The number in parentheses is the full count. A dagger (†) marks an additional
@@ -71,7 +90,7 @@ outside the static list.
 
 | Instrument (total) | Additional registered IDs | Shared time or carry errors | Practitioner review priority |
 | --- | --- | --- | --- |
-| `bond` (46) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `recovery01`†, `spread_duration`, `vega`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
+| `bond` (48) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
 | `bond_future` (16) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price` | All five carry IDs | Add price-point delta, implied repo, basis and cheapest-to-deliver switch scenarios. |
 | `convertible_bond` (34) | `accrued`, `bond_floor`, `bucketed_cs01`, `bucketed_dv01`, `clean_price`, `conversion01`, `conversion_premium`, `conversion_value`, `cross_gamma_credit_vol`, `cross_gamma_rates_credit`, `cross_gamma_spot_credit`, `cross_gamma_spot_vol`, `cs01`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `oas`†, `parity`, `rho`, `vega` | — | Add default and recovery shocks when hazard-priced. Qualify issuer spread risk. |
 | `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
@@ -97,8 +116,8 @@ outside the static list.
 | `agency_tba` (14) | `bucketed_dv01`, `dv01` | All five carry IDs, `theta`, `theta_carry`, `theta_period_days`, `theta_roll_down` | Support physical-delivery carry and forward mark, spread and prepayment risk. |
 | `dollar_roll` (16) | `bucketed_dv01`, `dv01`, `implied_financing_rate`, `roll_specialness` | — | Add front and back price risk and a financing-rate shock. |
 | `asset_backed_facility` (23) | `abf_advance_rate_utilization`, `abf_borrowing_base`, `abf_borrowing_base_cushion`, `abf_facility_irr`, `abf_residual_irr`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `dv01`, `hazard01`† | — | Replace unusable hazard shocks with modeled default, recovery and prepayment risk. |
-| `structured_credit` (42) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `duration_mac`†, `duration_mod`†, `dv01`, `expected_loss`†, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Separate model loss tails from historical shortfall. Identify the deal in spread buckets. |
-| `structured_credit_tranche` (41) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clo_warf`†, `clo_was`†, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `duration_mac`†, `duration_mod`†, `dv01`, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Repair note-specific price, yield, duration, convexity and pool lookups. |
+| `structured_credit` (44) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clean_price_pct`, `clo_warf`, `clo_was`, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `dirty_price_pct`, `duration_mac`†, `duration_mod`†, `dv01`, `expected_loss`†, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Separate model loss tails from historical shortfall. Identify the deal in spread buckets. |
+| `structured_credit_tranche` (43) | `abs_ce_level`, `abs_charge_off`, `abs_delinquency`, `abs_excess_spread`†, `abs_payment_rate`†, `accrued`†, `bucketed_cs01`†, `bucketed_dv01`, `cdr`, `clean_price`†, `clean_price_pct`, `clo_warf`†, `clo_was`†, `cmbs_dscr`†, `convexity`†, `cpr`, `cs01`†, `default01`, `dirty_price`†, `dirty_price_pct`, `duration_mac`†, `duration_mod`†, `dv01`, `prepayment01`, `recovery01`, `severity01`, `spread_duration`†, `wal`, `wam`, `ytm`†, `z_spread`† | All five carry IDs | Repair note-specific price, yield, duration, convexity and pool lookups. |
 
 ## Equities and volatility
 

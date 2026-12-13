@@ -7,6 +7,7 @@ use crate::metrics::risk::MarketHistory;
 use crate::pricer::{ModelKey, PricerRegistry};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::explain::ExplainOpts;
+use finstack_quant_models::capture::CaptureRequest;
 use std::sync::Arc;
 
 /// Optional overrides for a pricing-and-metrics request.
@@ -46,6 +47,9 @@ pub struct PricingOptions {
     /// Whether to attach a step trace to the result's `explanation` field.
     /// Disabled by default.
     pub explain: ExplainOpts,
+    /// Optional path or lattice data to retain from this base valuation only.
+    /// Metric repricing and the cashflow explanation are independent of capture.
+    pub capture: Option<CaptureRequest>,
     /// Retain the canonical base result when its requested metric batch fails.
     ///
     /// Defaults to strict enrichment. When enabled, inspect
@@ -147,6 +151,18 @@ impl PricingOptions {
     ///   `ExplainOpts::default()` (disabled) attaches nothing.
     pub fn with_explain(mut self, explain: ExplainOpts) -> Self {
         self.explain = explain;
+        self
+    }
+
+    /// Retain diagnostic data from the selected pricing algorithm.
+    ///
+    /// # Arguments
+    ///
+    /// * `capture` - Requested path samples or lattice levels for this valuation.
+    ///   The request controls retention only. It does not override model inputs,
+    ///   the pricing grid, or the number of simulated paths.
+    pub fn with_capture(mut self, capture: CaptureRequest) -> Self {
+        self.capture = Some(capture);
         self
     }
 }

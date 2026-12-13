@@ -47,5 +47,8 @@ def test_student_t_rejects_nan_instead_of_panicking() -> None:
     with pytest.raises(ValueError, match="non-NaN"):
         special_functions.student_t_cdf(math.nan, 5.0)
     copula = correlation.CopulaSpec.student_t(5.0).build()
-    assert math.isnan(copula.tail_dependence(math.nan))
+    for invalid in (math.nan, math.inf, -math.inf, -0.1, 1.1):
+        with pytest.raises(ValueError, match="correlation"):
+            copula.tail_dependence(invalid)
+    assert copula.tail_dependence(1.0) == 1.0
     assert copula.tail_dependence(0.5) > 0.0

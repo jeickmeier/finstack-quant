@@ -1,6 +1,6 @@
 //! Python bindings for `finstack_quant_core::types`.
 
-use crate::bindings::dataframe_utils::extract_real_f64;
+use crate::bindings::dataframe_utils::{extract_real_f64, integer};
 use crate::bindings::macros::{label_enum, py_getters, serde_repr, typed_or_label, wire_methods};
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_core::types::{Attributes, Bps, CreditRating, Rate};
@@ -61,14 +61,7 @@ impl PyRate {
                 .map(Self::from_inner)
                 .map_err(core_to_py);
         }
-        if crate::bindings::dataframe_utils::is_bool_scalar(value) {
-            return Err(type_error(
-                "Rate value must be a float or a str quote, not bool",
-            ));
-        }
-        let decimal: f64 = value
-            .extract()
-            .map_err(|_| type_error("Rate value must be a float or a str quote"))?;
+        let decimal = extract_real_f64(value, "Rate value")?;
         Rate::from_decimal(decimal)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -213,14 +206,6 @@ impl Hash for PyBps {
     }
 }
 
-/// Extract an integer scalar for [`PyBps`] arithmetic, rejecting `bool`.
-fn int_bps_scalar(value: &Bound<'_, PyAny>, what: &str) -> PyResult<i32> {
-    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
-        return Err(type_error(format!("{what} must be an int, not bool")));
-    }
-    value.extract::<i32>()
-}
-
 #[pymethods]
 impl PyBps {
     #[classattr]
@@ -284,7 +269,7 @@ impl PyBps {
     }
 
     fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let rhs = int_bps_scalar(rhs, "scalar")?;
+        let rhs = integer(rhs)?;
         self.inner
             .checked_mul(rhs)
             .map(Self::from_inner)
@@ -296,7 +281,7 @@ impl PyBps {
     }
 
     fn __truediv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let rhs = int_bps_scalar(rhs, "divisor")?;
+        let rhs = integer(rhs)?;
         self.inner
             .checked_div(rhs)
             .map(Self::from_inner)

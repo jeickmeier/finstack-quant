@@ -81,7 +81,7 @@ QUOTES = {
         "attachment": 0.03,
         "detachment": 0.07,
         "maturity": "2031-05-08",
-        "upfront_pct": 0.0425,
+        "upfront_fraction": 0.0425,
         "coupon_bp": 100.0,
         "convention": {"currency": "USD", "doc_clause": "cr14"},
     }),
@@ -97,7 +97,7 @@ QUOTES = {
         "convention": {"currency": "USD", "doc_clause": "isda_na"},
         "pillar": {"tenor": {"count": 5, "unit": "years"}},
         "coupon_bp": 100.0,
-        "upfront_pct": 0.01,
+        "upfront_fraction": 0.01,
         "upfront_basis": "clean",
         "recovery_rate": 0.4,
     }),
@@ -215,6 +215,33 @@ def cap_floor_quotes() -> list[CapFloorQuote]:
 @pytest.mark.parametrize("name", sorted(QUOTES))
 def test_quote_constructors_match_the_shared_golden(name: str) -> None:
     assert json.loads(QUOTES[name]().to_json()) == GOLDEN["quotes"][name]
+
+
+def test_upfront_quotes_reject_retired_percentage_key() -> None:
+    for name, quote_type in (("upfront", CdsQuote), ("cds_tranche", CdsTrancheQuote)):
+        payload = dict(GOLDEN["quotes"][name])
+        payload["upfront_pct"] = payload.pop("upfront_fraction")
+        with pytest.raises(ValueError, match="upfront_pct"):
+            quote_type.from_json(json.dumps(payload))
+
+
+def test_only_interior_fractions_identify_base_correlation_knots() -> None:
+    params = {
+        "copula": {"type": "gaussian"},
+        "currency": "USD",
+        "base_date": "2026-05-08",
+        "index_id": "CDX.NA.IG",
+        "series": 42,
+        "curve_id": "CDX-42-V1-2031",
+        "index_version": 1,
+        "maturity": "2031-05-08",
+        "discount_curve_id": "USD-OIS",
+        "date_regime": "bespoke",
+    }
+    BaseCorrelationParams.from_json(json.dumps(params | {"detachment_points": [0.005, 0.01]}))
+    for endpoint in (0.0, 1.0):
+        with pytest.raises(ValueError, match="detachment"):
+            BaseCorrelationParams.from_json(json.dumps(params | {"detachment_points": [endpoint]}))
 
 
 def test_quote_constructors_reject_invalid_inputs() -> None:
@@ -346,15 +373,19 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         "attachment": 0.03,
         "detachment": 0.07,
         "maturity": "2031-05-08",
-        "upfront_pct": 0.0425,
+        "upfront_fraction": 0.0425,
         "coupon_bp": 100.0,
         "convention": {"currency": "USD", "doc_clause": "cr14"},
     }
+    half_percent = CdsTrancheQuote(fields | {"attachment": 0.0, "detachment": 0.005})
+    assert (half_percent.attachment, half_percent.detachment) == (0.0, 0.005)
+    assert CdsTrancheQuote(fields | {"attachment": 0.01, "detachment": 1.0}).detachment == 1.0
     invalid: list[dict[str, Any]] = [
         {"attachment": -0.01},
+        {"detachment": math.nextafter(0.03, 1.0)},
         {"detachment": 1.01},
         {"attachment": 0.07},
-        {"upfront_pct": 4.25},
+        {"upfront_fraction": 4.25},
         {"coupon_bp": 0.0},
         {"convention": {"currency": "USD", "doc_clause": "bad_clause"}},
         {"convention": {"currency": "NOT_CURRENCY", "doc_clause": "cr14"}},
@@ -362,14 +393,14 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
     ]
     invalid.extend(
         {field: value}
-        for field in ("attachment", "detachment", "upfront_pct", "coupon_bp")
+        for field in ("attachment", "detachment", "upfront_fraction", "coupon_bp")
         for value in (math.nan, math.inf, -math.inf)
     )
     for patch in invalid:
         # A non-finite float is not JSON, so the params object itself is rejected.
         with pytest.raises(
             ValueError,
-            match=r"attachment|detachment|upfront_pct|coupon_bp|NOT_CURRENCY|bad_clause|date|CdsTrancheQuote params",
+            match=r"attachment|detachment|upfront_fraction|coupon_bp|NOT_CURRENCY|bad_clause|date|CdsTrancheQuote params",
         ):
             CdsTrancheQuote(fields | patch)
 
@@ -485,7 +516,7 @@ def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> 
     spec = wire["instrument"]["spec"]
     settlement, cash = spec["upfront"]
     assert settlement == quote["settlement_date"]
-    assert float(cash["amount"]) == quote["upfront_pct"] * float(spec["notional"]["amount"])
+    assert float(cash["amount"]) == quote["upfront_fraction"] * float(spec["notional"]["amount"])
 
     def price() -> float:
         return price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount

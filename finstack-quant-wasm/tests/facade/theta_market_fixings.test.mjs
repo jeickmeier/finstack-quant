@@ -120,6 +120,13 @@ test('insertDiscountWithProjection sets and clears the overnight role', () => {
   assert.equal(market.insertDiscountWithProjection(curve, link), market);
   assert.deepEqual(market.curveIds().sort(), ['OIS', 'PROJ']);
   assert.deepEqual(JSON.parse(market.toJson()).overnight_projections, { OIS: link });
+  const before = market.toJson();
+  for (const args of [[], [undefined]]) {
+    assert.throws(() => market.insertDiscountWithProjection(curve, ...args), TypeError);
+    assert.equal(market.toJson(), before);
+  }
+  market.insert(curve);
+  assert.deepEqual(market.curveIds().sort(), ['OIS', 'PROJ']);
   market.insertDiscountWithProjection(curve, null);
   assert.deepEqual(market.curveIds(), ['OIS']);
   assert.ok(!JSON.parse(market.toJson()).overnight_projections);

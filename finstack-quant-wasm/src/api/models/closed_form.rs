@@ -6,36 +6,33 @@
 //! All rates (`rate`, `divYield`) are continuously compounded decimals; `vol`
 //! is annualized lognormal vol (decimal); `normalVol` is an absolute
 //! Bachelier vol in the forward's units; `expiry` is time to expiry in years.
-//! Greeks scale matches the Rust crate: `vega` and both rho values are per 1%
-//! move, `theta` is per-day under the `thetaDaysPerYear` day-count (ACT/365 by
-//! default). `bsGreeks` and the barrier, Asian, lookback and quanto prices
+//! Black-Scholes vega and both rhos are per percentage point (0.01 absolute
+//! change in volatility or rate). Theta is per day under the `thetaDaysPerYear` day-count (ACT/365 by
+//! default). `bsGreeks` and the barrier, lookback and quanto prices
 //! take the shared `OptionMarketParams` object (`market`: `spot`, `strike`,
 //! `rate`, `dividend_yield`, `volatility`, `time_to_expiry`, `option_type`);
+//! `asianOptionPrice` takes explicitly dated forwards, observations and payment terms.
 //! `hestonPrice` takes an option contract and the Heston variance dynamics.
 //!
 //! Named-model sources: `docs/REFERENCES.md#black-scholes-1973`,
 //! `docs/REFERENCES.md#merton-1973`, `docs/REFERENCES.md#garman-kohlhagen-1983`,
 //! `docs/REFERENCES.md#black-1976`.
 
-use crate::utils::input::{
-    from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string, js_uint, opt_from_js_json,
-};
+use crate::utils::input::{from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string};
 use crate::utils::to_js_err;
-use finstack_quant_core::wire::serde_parse;
 use finstack_quant_models::closed_form::{
-    DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    HestonFourierSettings, OptionCalculation, asian_option_price as asian_option_price_core,
-    bachelier_greeks as bachelier_greeks_core, bachelier_price as bachelier_price_core,
-    barrier_option_price as barrier_option_price_core,
-    black_shifted_price as black_shifted_price_core, black_shifted_vega as black_shifted_vega_core,
-    black76_greeks as black76_greeks_core, black76_price as black76_price_core,
-    bs_greeks as bs_greeks_core, bs_implied_vol as bs_implied_vol_core, bs_price as bs_price_core,
-    heston_price as heston_price_core, lookback_option_price as lookback_option_price_core,
+    AsianPriceParams, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR, OptionCalculation,
+    asian_option_price as asian_option_price_core, bachelier_greeks as bachelier_greeks_core,
+    bachelier_price as bachelier_price_core, barrier_option_price as barrier_option_price_core,
+    black_shifted_greeks as black_shifted_greeks_core,
+    black_shifted_price as black_shifted_price_core, black76_greeks as black76_greeks_core,
+    black76_price as black76_price_core, bs_greeks as bs_greeks_core, bs_price as bs_price_core,
+    heston_price as heston_price_core, implied_vol as implied_vol_core,
+    lookback_option_price as lookback_option_price_core,
     option_calculation as option_calculation_core, quanto_option_price as quanto_option_price_core,
     vanilla_expiry_payoff as vanilla_expiry_payoff_core,
     vanilla_expiry_payoff_curve as vanilla_expiry_payoff_curve_core,
 };
-use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
 use wasm_bindgen::prelude::*;
@@ -51,7 +48,7 @@ use wasm_bindgen::prelude::*;
 /// Throws a `validation` error for a malformed request, an unknown field or
 /// kind, an input outside the model's domain, or a price whose implied
 /// volatility cannot be solved; `invalid_type` for a non-finite number.
-/// @param request - `OptionCalculation` object or JSON text: `model` tagged by `kind` (`"black_scholes"` with `spot`, `strike`, continuously compounded decimal `rate` and `div_yield`, `expiry` in years, `is_call` and an optional `theta_days_per_year` defaulting to 365; `"black76"` with `forward`, `strike`, discount factor `df`, `expiry`, `is_call`; `"bachelier"` with `forward`, `strike`, `expiry`, `is_call`) and `solve` (`{kind: "price", vol}` with a decimal Black vol or an absolute normal vol for Bachelier, or `{kind: "implied_vol", price}` discounted for Black-Scholes and Black-76, undiscounted for Bachelier).
+/// @param request - `OptionCalculation` object or JSON. Use `black_scholes` with a spot and continuous carry rates, or `black76`, `shifted_black` (also supply `shift`) or `bachelier` with a forward. Specify strike, expiry in years and `is_call`. Solve with `{kind: "price", vol}` or `{kind: "implied_vol", price, controls}`. Spot premiums are discounted. Forward premiums are undiscounted.
 /// @returns The price, the volatility both are at (the supplied vol, or the solved implied vol) and the model's Greeks tagged by `kind` (`"black_scholes"` or `"forward"`).
 ///
 /// @example
@@ -59,7 +56,7 @@ use wasm_bindgen::prelude::*;
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const result = models.optionCalculation({
-///   model: { kind: "black76", forward: 100, strike: 100, df: 0.98, expiry: 1, is_call: true },
+///   model: { kind: "black76", forward: 100, strike: 100, expiry: 1, is_call: true },
 ///   solve: { kind: "price", vol: 0.2 },
 /// });
 /// console.log(result.price, result.greeks?.kind); // ..., "forward"
@@ -197,7 +194,8 @@ pub fn bs_price_many(
 /// @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
 /// @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
 /// @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-/// @returns One fixed-shape BsGreeks row per pair, in input order. A zero volatility or expiry returns a null row.
+/// @returns One BsGreeks row per pair, in input order. Vega and both rhos are per percentage point
+/// (0.01 absolute change). Theta is per day. A zero volatility or expiry returns a null row.
 /// @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
 #[wasm_bindgen(js_name = bsGreeksMany, unchecked_return_type = "(BsGreeks | null)[]")]
 pub fn bs_greeks_many(
@@ -301,7 +299,8 @@ pub fn vanilla_expiry_payoff_curve(
 /// Pass `252` for trading-day theta.
 /// @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
 /// matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
-/// both rho values are **per 1% move**; `theta` is **per day** under
+/// both rho values are **per percentage point** (0.01 absolute change in
+/// volatility or rate). `theta` is **per day** under
 /// `thetaDaysPerYear`.
 /// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
 ///
@@ -330,94 +329,58 @@ pub fn bs_greeks(
     crate::utils::to_js_value(&g)
 }
 
-/// Solve for Black-Scholes / Garman-Kohlhagen implied volatility.
+/// Solve for annualized volatility and verify that the model reprices the premium.
 ///
-/// Black-Scholes (1973): see docs/REFERENCES.md#black-scholes-1973.
-/// Merton (1973): see docs/REFERENCES.md#merton-1973.
-/// Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
-///
-/// @param spot - Spot price of the underlying.
-/// @param strike - Strike of the option.
-/// @param rate - Risk-free rate, **decimal** continuously compounded.
-/// @param divYield - Dividend yield, **decimal** continuously compounded.
-/// @param expiry - Time to expiry in **years**; must be positive.
-/// @param price - Observed option price (per unit).
-/// @param isCall - `true` for a call, `false` for a put.
-/// @returns Annualized implied volatility, **decimal** (e.g. `0.20`).
-/// @throws If `expiry` is not positive, `price` is below intrinsic value,
-/// above the no-arbitrage upper bound, or the solver fails to converge.
-///
+/// @param model - Option terms as an `OptionModel` object or JSON text. Use `black_scholes` with spot and continuous rates, or a forward with `black76`, `shifted_black` or `bachelier`. Expiry is in years.
+/// @param price - Nonnegative premium in underlying units, discounted only for Black-Scholes.
+/// @param controls - `IvControls` object or JSON text. Supply a positive `max_vol`, `vol_tol` and integer `max_iterations`. Nonnegative `price_abs_tol` (premium units) and `price_rel_tol` (fraction) cannot both be zero.
+/// @returns Annual volatility in absolute forward units for Bachelier or a decimal for the Black models.
+/// @throws A validation error for an invalid quote, model or solver controls. A computation error indicates the solver cannot resolve or reprice the premium.
 /// @example
-/// ```javascript
-/// const iv = models.bsImpliedVol(100, 100, 0.05, 0.0, 1.0, 10.45, true);
-/// // iv ≈ 0.20
+/// ```typescript
+/// import init, { models } from "finstack-quant-wasm";
+/// await init();
+/// const vol = models.impliedVol(
+///   {kind: "black76", forward: 100, strike: 100, expiry: 1, is_call: true},
+///   7.9655674554058,
+///   {max_vol: 5, vol_tol: 1e-13, max_iterations: 100, price_abs_tol: 0, price_rel_tol: 1e-9}
+/// );
+/// console.log(vol);
 /// ```
-#[wasm_bindgen(js_name = bsImpliedVol)]
-pub fn bs_implied_vol(
-    #[wasm_bindgen(unchecked_param_type = "number")] spot: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] rate: JsValue,
-    #[wasm_bindgen(js_name = "divYield", unchecked_param_type = "number")] div_yield: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
+#[wasm_bindgen(js_name = impliedVol)]
+pub fn implied_vol(
+    #[wasm_bindgen(unchecked_param_type = "OptionModel | string")] model: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] price: JsValue,
-    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
 ) -> Result<f64, JsValue> {
-    let spot = js_f64(&spot, "spot")?;
-    let strike = js_f64(&strike, "strike")?;
-    let rate = js_f64(&rate, "rate")?;
-    let div_yield = js_f64(&div_yield, "divYield")?;
-    let expiry = js_f64(&expiry, "expiry")?;
+    let model = from_js_json(&model, "model")?;
     let price = js_f64(&price, "price")?;
-    let is_call = js_bool(&is_call, "isCall")?;
-    bs_implied_vol_core(
-        spot,
-        strike,
-        rate,
-        div_yield,
-        expiry,
-        price,
-        OptionType::from(is_call),
-    )
-    .map_err(to_js_err)
+    let controls = from_js_json(&controls, "controls")?;
+    implied_vol_core(&model, price, &controls).map_err(to_js_err)
 }
 
-/// Black-76 per-unit price of a European option on a forward: `df * Black(F, K, vol, expiry)`.
-///
-/// Calls the Rust `closed_form::black76_price`, which owns the call/put
-/// dispatch, the discounting and the input validation.
-///
-/// Black (1976): see docs/REFERENCES.md#black-1976.
-/// @param forward - Forward price or rate at expiry.
-/// @param strike - Strike in the same units as `forward`.
-/// @param df - Discount factor from valuation to expiry; a finite decimal
-/// strictly greater than zero.
-/// @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
-/// @param expiry - Time to expiry in years; non-negative.
-/// @param isCall - Whether to value a call (`true`) or put (`false`).
-///
-/// # Errors
-///
-/// Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
-/// `forward`, `strike` or `df` is not positive, `vol` or `expiry` is negative,
-/// or the price is non-finite.
-/// @returns Discounted per-unit option price in the units of `forward`.
+/// Black-76 undiscounted price per unit of a European option on a forward.
+/// @param forward - Positive finite forward price or rate at expiry.
+/// @param strike - Positive strike in the same units as `forward`.
+/// @param vol - Nonnegative annualized lognormal volatility in decimals.
+/// @param expiry - Nonnegative time to expiry in years.
+/// @param isCall - True for a call, false for a put.
+/// @returns Undiscounted forward premium in the same units as the forward.
+/// @throws A validation error for invalid inputs or a computation error for an unrepresentable price.
 #[wasm_bindgen(js_name = black76Price)]
 pub fn black76_price(
     #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] df: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
 ) -> Result<f64, JsValue> {
     let forward = js_f64(&forward, "forward")?;
     let strike = js_f64(&strike, "strike")?;
-    let df = js_f64(&df, "df")?;
     let vol = js_f64(&vol, "vol")?;
     let expiry = js_f64(&expiry, "expiry")?;
     let is_call = js_bool(&is_call, "isCall")?;
-    black76_price_core(forward, strike, df, vol, expiry, OptionType::from(is_call))
-        .map_err(to_js_err)
+    black76_price_core(forward, strike, vol, expiry, OptionType::from(is_call)).map_err(to_js_err)
 }
 
 /// Black-76 undiscounted forward Greeks as a `{delta, gamma, vega}` object.
@@ -575,34 +538,34 @@ pub fn black_shifted_price(
     .map_err(to_js_err)
 }
 
-/// Shifted (displaced) Black vega per unit (1.0) change in `vol`, undiscounted.
-/// @param forward - Forward rate at expiry (decimal; may be negative).
-/// @param strike - Strike (decimal, same units as `forward`).
-/// @param vol - Annualized shifted-lognormal volatility, decimal.
-/// @param expiry - Time to expiry in years.
-/// @param shift - Displacement added to forward and strike, in rate units;
-/// both shifted values must be positive.
-///
-/// # Errors
-///
-/// Throws a `FinstackError` (`kind: "validation"`) if an input is non-finite,
-/// `forward + shift` or `strike + shift` is not positive, `vol` or `expiry` is
-/// negative, or the vega is non-finite.
-/// @returns Undiscounted vega in the units of `forward` per unit vol.
-#[wasm_bindgen(js_name = blackShiftedVega)]
-pub fn black_shifted_vega(
+/// Undiscounted shifted Black forward delta, gamma and vega per unit volatility.
+/// @param forward - Forward price or rate at expiry. Its sum with `shift` must be positive.
+/// @param strike - Strike in forward units. Its sum with `shift` must be positive.
+/// @param vol - Nonnegative annualized shifted-lognormal volatility in decimals.
+/// @param expiry - Nonnegative time to expiry in years.
+/// @param shift - Finite displacement added to both forward and strike in their original units.
+/// @param isCall - True for a call, false for a put.
+/// @returns The forward Greek bundle or null at zero volatility or expiry.
+/// @throws A validation error for invalid model inputs or a computation error for unresolved Greeks.
+#[wasm_bindgen(js_name = blackShiftedGreeks, unchecked_return_type = "ForwardGreeks | null")]
+pub fn black_shifted_greeks(
     #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] shift: JsValue,
-) -> Result<f64, JsValue> {
-    let forward = js_f64(&forward, "forward")?;
-    let strike = js_f64(&strike, "strike")?;
-    let vol = js_f64(&vol, "vol")?;
-    let expiry = js_f64(&expiry, "expiry")?;
-    let shift = js_f64(&shift, "shift")?;
-    black_shifted_vega_core(forward, strike, vol, expiry, shift).map_err(to_js_err)
+    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
+) -> Result<JsValue, JsValue> {
+    let greeks = black_shifted_greeks_core(
+        js_f64(&forward, "forward")?,
+        js_f64(&strike, "strike")?,
+        js_f64(&vol, "vol")?,
+        js_f64(&expiry, "expiry")?,
+        js_f64(&shift, "shift")?,
+        OptionType::from(js_bool(&is_call, "isCall")?),
+    )
+    .map_err(to_js_err)?;
+    crate::utils::to_js_value(&greeks)
 }
 
 /// Reiner-Rubinstein continuous-monitoring barrier option price.
@@ -635,38 +598,22 @@ pub fn barrier_option_price(
     barrier_option_price_core(&market, barrier, direction, knock).map_err(to_js_err)
 }
 
-/// Arithmetic (Turnbull-Wakeman) or geometric (Kemna-Vorst) Asian option.
+/// Discounted European option on an equally weighted discrete average.
 ///
-/// Kemna-Vorst (1990): see docs/REFERENCES.md#kemna-vorst-1990.
-/// Turnbull-Wakeman (1991): see docs/REFERENCES.md#turnbull-wakeman-1991.
-/// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-/// @param numFixings - Positive integer number of equally spaced averaging observations, at most 4294967295.
-/// @param averaging - Asian averaging convention: `"arithmetic"` (default) or `"geometric"`.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if `market` does not match
-/// `OptionMarketParams`, `numFixings` is not a positive whole number,
-/// `averaging` is not `"arithmetic"` or `"geometric"`, or the supplied model
-/// inputs produce a non-finite option price.
-/// @returns Discounted Asian option price in the same units as `spot`.
+/// Geometric averaging uses the exact lognormal law. Arithmetic averaging
+/// keeps observed levels fixed and matches two moments of the projected
+/// contribution. The arithmetic price is generally approximate when
+/// projections span multiple stochastic times.
+/// @param params - Object or JSON text with positive strike, call or put direction, arithmetic or geometric averaging, nonnegative annual decimal volatility, nonnegative payment time in years and positive payment discount factor. Include both fixing arrays and at least one observation overall. Observed levels may be signed for arithmetic and must be positive for geometric averaging. Each projected row requires a positive forward and a positive model time in years, in nondecreasing order through payment. Tied rows count separately.
+/// @returns Premium per unit in strike units, discounted once by the supplied payment factor.
+/// @throws TypeError for non-JSON inputs. FinstackError has kind `validation` for malformed requests or invalid schedules and `computation` for unresolved numerical results.
 #[wasm_bindgen(js_name = asianOptionPrice)]
 pub fn asian_option_price(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
-    market: JsValue,
-    #[wasm_bindgen(js_name = "numFixings", unchecked_param_type = "number")] num_fixings: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "'arithmetic' | 'geometric'")] averaging: Option<
-        JsValue,
-    >,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.AsianPriceParams | string")]
+    params: JsValue,
 ) -> Result<f64, JsValue> {
-    let market: OptionMarketParams = from_js_json(&market, "market")?;
-    let num_fixings: usize = js_uint(&num_fixings, "numFixings")?;
-    let averaging = js_opt_string(averaging.as_ref(), "averaging")?
-        .map(|label| serde_parse::<AveragingMethod>(&label))
-        .transpose()
-        .map_err(to_js_err)?
-        .unwrap_or(DEFAULT_ASIAN_AVERAGING);
-    asian_option_price_core(&market, num_fixings, averaging).map_err(to_js_err)
+    let params: AsianPriceParams = from_js_json(&params, "params")?;
+    asian_option_price_core(&params).map_err(to_js_err)
 }
 
 /// Conze-Viswanathan lookback option.
@@ -704,17 +651,17 @@ pub fn lookback_option_price(
     lookback_option_price_core(&market, extremum, strike_type).map_err(to_js_err)
 }
 
-/// Quanto option (FX-adjusted cross-currency) price in domestic currency.
+/// Price a quanto option per unit of the underlying at unit fixed conversion.
 ///
 /// Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
 /// Brigo-Mercurio (2006): see docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models.
 ///
-/// @throws If `market` does not match `OptionMarketParams` or the inputs produce a non-finite price.
+/// @throws If `market` does not match `OptionMarketParams` or the market or FX inputs are invalid, or the drift, strike comparison or premium cannot be resolved.
 /// @param market - `OptionMarketParams` object or JSON text for the foreign asset, every key required: `spot` and `strike` in foreign currency, `rate` (the **domestic** continuously compounded risk-free rate, decimal), `dividend_yield` (the asset's continuous dividend yield, decimal), `volatility` (annualized asset-price volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
 /// @param rateForeign - Foreign continuously compounded risk-free rate, expressed as a decimal.
 /// @param volFx - Annualized FX-rate volatility expressed as a decimal.
-/// @param correlation - Instantaneous correlation between the asset and FX-rate shocks, from -1 to 1.
-/// @returns Discounted quanto option price in domestic currency units.
+/// @param correlation - Correlation of asset returns with returns on the FX quote in domestic currency per foreign unit, from -1 to 1.
+/// @returns Foreign payoff per underlying unit discounted at the domestic rate. Apply contractual fixed FX conversion and quantity once for the domestic position value.
 #[wasm_bindgen(js_name = quantoOptionPrice)]
 pub fn quanto_option_price(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
@@ -758,9 +705,8 @@ pub fn heston_params_satisfies_feller(
 /// Price a European option by Heston Fourier inversion.
 /// @param contract - Positive spot and strike in quote units, finite annual continuous rates, nonnegative expiry in years, and call or put payoff. A zero expiry returns intrinsic value.
 /// @param heston - Checked opening variance, mean reversion, long-run variance, vol-of-vol and spot/variance correlation.
-/// @param settings - Optional integration settings with positive upper frequency u_max, positive panel count panels and Gauss–Legendre order gl_order in {2, 4, 8, 16}. Omission selects a grid using maturity and variance.
 /// @returns Present value per unit of the underlying in its quote currency.
-/// @throws TypeError for non-JSON inputs and FinstackError for invalid parameters or unresolved integration.
+/// @throws TypeError for non-JSON inputs and FinstackError for invalid inputs, an unrepresentable price or a time value unresolved within 1,048,576 cumulative quadrature nodes, including deep in-the-money and out-of-the-money options.
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
@@ -775,22 +721,15 @@ pub fn heston_price(
     contract: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.HestonParams | string")]
     heston: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.models.HestonFourierSettings | string | null"
-    )]
-    settings: Option<JsValue>,
 ) -> Result<f64, JsValue> {
     let contract: OptionContractParams = from_js_json(&contract, "contract")?;
     let heston: HestonParams = from_js_json(&heston, "heston")?;
-    let settings: Option<HestonFourierSettings> = opt_from_js_json(settings.as_ref(), "settings")?;
-    heston_price_core(&contract, &heston, settings.as_ref()).map_err(to_js_err)
+    heston_price_core(&contract, &heston).map_err(to_js_err)
 }
 
-/// Whether a set of Black-Scholes Greeks is internally consistent: gamma and
-/// vega non-negative and every value finite.
-///
-/// Twin of the Rust and Python `BsGreeks.is_valid`. Delta is not bounded here
-/// because its true bound `exp(-q T)` depends on the carry.
+/// Validate a finite Black-Scholes Greek bundle with positive gamma and vega.
+/// Delta and the rate rho share the option direction. Dividend rho has the
+/// opposite sign. The delta bound depends on the carry.
 /// @param greeks - `BsGreeks` object or JSON, as returned by `bsGreeks`.
 /// @returns `true` when the Greeks pass the consistency checks.
 ///

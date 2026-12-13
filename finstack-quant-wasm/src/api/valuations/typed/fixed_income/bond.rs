@@ -4,8 +4,8 @@ use super::super::data::JsMertonMcConfig;
 use crate::api::core::money::JsMoney;
 use crate::api::core::types::JsRate;
 use crate::utils::input::{from_js_json, js_f64, js_string};
+use crate::utils::to_js_err;
 use crate::utils::wire::js_date;
-use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::StubKind;
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
@@ -541,22 +541,28 @@ impl JsBond {
     /// @param config - Merton Monte Carlo configuration built with `MertonMcConfig`.
     /// @param discountRate - Flat continuously compounded risk-free rate as a decimal (`0.04` = 4%).
     /// @param asOf - ISO-8601 valuation date.
-    /// @returns `MertonMcResult` with clean and dirty price in percent of par, loss statistics and path statistics.
+    /// @param capture - Optional capture request for selected trajectories from this valuation. Omit to disable path retention.
+    /// @returns `MertonMcResult` with prices per 100 face. `expected_shortfall_95` is the signed benchmark loss over the worst 5% of physical path mass as a fraction of initial face. Benchmark diagnostics are null without a positive no-default PV or explicit elections for toggle dates.
     /// @throws Error - Throws with kind `validation` if `asOf` is malformed or the bond or configuration is invalid, kind `invalid_type` if `discountRate` is not a number, and kind `computation` if the simulation fails.
-    #[wasm_bindgen(js_name = priceMertonMc, unchecked_return_type = "generated.valuations.MertonMcResult")]
+    #[wasm_bindgen(js_name = priceMertonMc, unchecked_return_type = "MertonMcResult")]
     pub fn price_merton_mc(
         &self,
         config: &JsMertonMcConfig,
         #[wasm_bindgen(js_name = "discountRate", unchecked_param_type = "number")]
         discount_rate: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.PathRequest | string | null"
+        )]
+        capture: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
+        let capture = crate::utils::input::opt_from_js_json(capture.as_ref(), "capture")?;
         let discount_rate = js_f64(&discount_rate, "discountRate")?;
         let as_of = js_date(&as_of, "asOf")?;
-        to_js_value(
+        crate::api::models::capture::result_value(
             &self
                 .inner
-                .price_merton_mc(&config.inner, discount_rate, as_of)
+                .price_merton_mc(&config.inner, discount_rate, as_of, capture.as_ref())
                 .map_err(to_js_err)?,
         )
     }

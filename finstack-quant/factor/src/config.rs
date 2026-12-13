@@ -185,10 +185,10 @@ pub struct BumpSizeConfig {
     /// hazard-intensity bp, which is about `(1 − R)` of a spread bp).
     #[serde(default = "default_one")]
     pub credit_bp: f64,
-    /// Default equity spot bump in percent.
+    /// Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
     #[serde(default = "default_one")]
     pub equity_pct: f64,
-    /// Default FX spot bump in percent.
+    /// Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
     #[serde(default = "default_one")]
     pub fx_pct: f64,
     /// Default volatility bump in vol points (`1.0` = one vol point =
@@ -221,8 +221,8 @@ impl BumpSizeConfig {
     /// Return the configured bump size for `factor_id`, checking overrides first.
     ///
     /// The returned `f64` is in the *canonical* units for the factor type:
-    /// basis points for rates/credit/inflation, percent for equity/commodity/FX,
-    /// vol points for volatility. Callers that cannot statically
+    /// basis points for rates/credit/inflation, relative percent for equity/commodity/FX,
+    /// absolute vol points for volatility. Callers that cannot statically
     /// know the unit pair this with [`FactorType::bump_units`], which
     /// carries the unit as a `BumpUnits` tag. Per-factor `overrides`
     /// inherit the factor type's canonical unit.
@@ -261,7 +261,7 @@ pub struct FactorModelConfig {
     pub risk_measure: RiskMeasure,
     /// Optional finite-difference bump overrides for sensitivity engines;
     /// `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    /// equity/FX, one vol point).
+    /// equity/commodity/FX, one vol point).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump_config: Option<BumpSizeConfig>,
     /// Policy used when a dependency does not map to a configured factor.
@@ -279,8 +279,8 @@ impl FactorModelConfig {
     /// Returns a validation error when covariance axes do not exactly match the
     /// ordered factor definitions, a factor's mapping names no market object
     /// ([`FactorDefinition::validate_mapping`]), matching rules emit undeclared factor IDs,
-    /// issuer rows are duplicated, or a confidence-bearing risk measure is
-    /// outside its accepted range.
+    /// issuer rows are duplicated, credit horizons or issuer variances are
+    /// invalid, or a confidence-bearing risk measure is outside its accepted range.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         if self.factors.len() != self.covariance.factor_ids().len()
             || !self
@@ -315,18 +315,35 @@ impl FactorModelConfig {
                 )));
             }
         }
-        check_no_duplicate_issuer_rows(&self.matching)?;
-        Ok(())
+        validate_credit_rows(self)
     }
 }
 
-/// Reject matching configs with more than one beta row for the same issuer —
-/// within a single credit-hierarchical config **or across cascade members**.
-fn check_no_duplicate_issuer_rows(matching: &MatchingConfig) -> finstack_quant_core::Result<()> {
+/// All credit rows share the covariance horizon, even across cascade members.
+fn validate_credit_rows(model: &FactorModelConfig) -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::validation::validate_f64_non_negative;
+    use std::cmp::Ordering;
     use std::collections::BTreeSet;
     let mut seen = BTreeSet::new();
-    for config in matching.credit_configs() {
+    let mut horizon = None;
+    for config in model.matching.credit_configs() {
+        validate_f64_non_negative(config.horizon_years, "credit horizon_years")?;
+        if horizon
+            .replace(config.horizon_years)
+            .is_some_and(|h| h.partial_cmp(&config.horizon_years) != Some(Ordering::Equal))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "credit matching configurations must share one horizon_years".into(),
+            ));
+        }
         for row in &config.issuer_betas {
+            validate_f64_non_negative(row.adder_vol_annualized, "annual issuer volatility")?;
+            if !(row.adder_vol_annualized.powi(2) * config.horizon_years).is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "nonfinite residual variance for issuer {}",
+                    row.issuer_id
+                )));
+            }
             if !seen.insert(row.issuer_id.as_str()) {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "FactorModelConfig: duplicate issuer_id {:?} in credit \
@@ -336,6 +353,11 @@ fn check_no_duplicate_issuer_rows(matching: &MatchingConfig) -> finstack_quant_c
                 )));
             }
         }
+    }
+    if horizon == Some(0.0) && model.covariance.as_slice().iter().any(|&v| v != 0.0) {
+        return Err(finstack_quant_core::Error::Validation(
+            "credit horizon_years of zero requires zero covariance".into(),
+        ));
     }
     Ok(())
 }
@@ -746,6 +768,7 @@ mod tests {
             spread_duration: 1.0,
         };
         let credit_config = CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: DependencyFilter::default(),
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
@@ -893,6 +916,7 @@ mod tests {
             factors,
             covariance,
             matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+                horizon_years: 1.0,
                 dependency_filter: Default::default(),
                 hierarchy: CreditHierarchySpec {
                     levels: vec![HierarchyDimension::Rating],
@@ -940,6 +964,7 @@ mod tests {
         };
         let member = |r: IssuerBetaRow| {
             MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+                horizon_years: 1.0,
                 dependency_filter: Default::default(),
                 hierarchy: CreditHierarchySpec {
                     levels: vec![HierarchyDimension::Rating],

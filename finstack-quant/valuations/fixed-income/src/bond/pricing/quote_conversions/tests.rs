@@ -292,11 +292,11 @@ fn overnight_asset_swap_forward_paths_use_observation_average() {
 }
 
 #[test]
-fn compute_quotes_returns_zeroes_for_effectively_zero_notional() {
+fn compute_quotes_requires_positive_face_for_its_per_100_view() {
     let as_of = date!(2025 - 01 - 01);
-    let bond = Bond::fixed(
-        "QE-NEAR-ZERO-NOTIONAL",
-        Money::new(1e-12, Currency::USD).expect("valid test amount"),
+    let mut bond = Bond::fixed(
+        "QE-ZERO-NOTIONAL",
+        Money::new(80.0, Currency::USD).expect("valid test amount"),
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid test rate"),
         as_of,
         date!(2030 - 01 - 01),
@@ -313,7 +313,8 @@ fn compute_quotes_returns_zeroes_for_effectively_zero_notional() {
         .build()
         .expect("curve");
 
-    let quotes = compute_quotes(
+    bond.notional = Money::from((0_i64, Currency::USD));
+    let error = compute_quotes(
         &bond,
         &MarketContext::new()
             .insert(curve)
@@ -323,12 +324,8 @@ fn compute_quotes_returns_zeroes_for_effectively_zero_notional() {
         finstack_quant_valuations_core::instruments::PricingOptions::default()
             .with_model(finstack_quant_valuations_core::pricer::ModelKey::Discounting),
     )
-    .expect("quote conversion");
-
-    assert_eq!(quotes.clean_price_currency, 0.0);
-    assert_eq!(quotes.clean_price_pct, 0.0);
-    assert_eq!(quotes.dirty_price_currency, 0.0);
-    assert!(quotes.ytm.is_none());
+    .expect_err("a per-100 quote has no denominator");
+    assert!(error.to_string().contains("positive quote face"));
 }
 
 #[test]

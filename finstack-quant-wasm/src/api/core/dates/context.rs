@@ -138,13 +138,17 @@ impl JsDayCountContext {
     }
 
     /// Reference coupon period as `[startEpochDays, endEpochDays]`, or `undefined`.
-    #[wasm_bindgen(getter, js_name = couponPeriod)]
-    pub fn coupon_period(&self) -> Option<Box<[i32]>> {
+    #[wasm_bindgen(
+        getter,
+        js_name = couponPeriod,
+        unchecked_return_type = "readonly [number, number] | undefined"
+    )]
+    pub fn coupon_period(&self) -> Option<js_sys::Array> {
         self.inner.get_coupon_period().map(|(start, end)| {
-            Box::new([
-                finstack_quant_core::dates::days_since_epoch(start),
-                finstack_quant_core::dates::days_since_epoch(end),
-            ]) as Box<[i32]>
+            js_sys::Array::of2(
+                &JsValue::from(finstack_quant_core::dates::days_since_epoch(start)),
+                &JsValue::from(finstack_quant_core::dates::days_since_epoch(end)),
+            )
         })
     }
 

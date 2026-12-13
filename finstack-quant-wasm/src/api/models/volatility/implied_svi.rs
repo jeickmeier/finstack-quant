@@ -1,4 +1,4 @@
-//! Implied volatility solvers, SVI calibration/evaluation, and FX delta math.
+//! ATM volatility conversion, SVI calibration/evaluation, and FX delta math.
 
 //! JS/TS alongside evaluators for the core data-only volatility artifacts.
 //!
@@ -12,75 +12,6 @@ use finstack_quant_models::volatility as vol;
 use finstack_quant_models::volatility::svi::SviParams;
 use wasm_bindgen::prelude::*;
 
-/// Bachelier (normal) implied volatility from an undiscounted option price.
-///
-/// Inverts the Bachelier price per unit annuity (`df = 1`); forward and
-/// strike may be zero or negative.
-///
-/// @returns Normal volatility in absolute forward units per square-root year;
-/// `0` when `price` equals intrinsic value.
-///
-/// # Errors
-///
-/// Throws a `FinstackError` (kind `validation`) if `forward` or `strike` is
-/// non-finite, `t` is not positive, `price` is negative, non-finite or below
-/// intrinsic value, or the solver does not converge.
-/// @param price - Non-negative undiscounted option price (forward premium per unit annuity) in the forward's units.
-/// @param forward - Finite forward rate or price; negative values are allowed.
-/// @param strike - Finite strike in the forward's units; negative values are allowed.
-/// @param t - Strictly positive time to expiry in years.
-/// @param isCall - `true` for a call, `false` for a put.
-#[wasm_bindgen(js_name = impliedVolBachelier)]
-pub fn implied_vol_bachelier(
-    #[wasm_bindgen(unchecked_param_type = "number")] price: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
-) -> Result<f64, JsValue> {
-    let price = js_f64(&price, "price")?;
-    let forward = js_f64(&forward, "forward")?;
-    let strike = js_f64(&strike, "strike")?;
-    let t = js_f64(&t, "t")?;
-    let is_call = js_bool(&is_call, "isCall")?;
-    vol::implied_vol_bachelier(price, forward, strike, t, is_call).map_err(to_js_err)
-}
-
-/// Black-76 (lognormal) implied volatility from an undiscounted option price.
-///
-/// Inverts the Black-76 price per unit annuity (`df = 1`). Divide a
-/// discounted per-unit premium by its positive discount factor before calling.
-///
-/// @returns Black volatility as an annualized decimal; `0` when `price`
-/// equals intrinsic value.
-///
-/// # Errors
-///
-/// Throws a `FinstackError` (kind `validation`) if `forward`, `strike` or `t`
-/// is not positive and finite, `price` is negative or non-finite, `price` is
-/// below intrinsic value or at/above the upper bound (forward for a call,
-/// strike for a put), or the solver does not converge.
-/// @param price - Non-negative undiscounted option price (forward premium per unit annuity) in the forward's units.
-/// @param forward - Strictly positive forward rate or price.
-/// @param strike - Strictly positive strike in the forward's units.
-/// @param t - Strictly positive time to expiry in years.
-/// @param isCall - `true` for a call, `false` for a put.
-#[wasm_bindgen(js_name = impliedVolBlack)]
-pub fn implied_vol_black(
-    #[wasm_bindgen(unchecked_param_type = "number")] price: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
-) -> Result<f64, JsValue> {
-    let price = js_f64(&price, "price")?;
-    let forward = js_f64(&forward, "forward")?;
-    let strike = js_f64(&strike, "strike")?;
-    let t = js_f64(&t, "t")?;
-    let is_call = js_bool(&is_call, "isCall")?;
-    vol::implied_vol_black(price, forward, strike, t, is_call).map_err(to_js_err)
-}
-
 /// Convert an ATM volatility quote between normal, lognormal and shifted-lognormal conventions.
 ///
 /// Prices are equated at the money (strike = forward) and the target vol is
@@ -90,11 +21,13 @@ pub fn implied_vol_black(
 ///
 /// Throws a JavaScript exception if a convention cannot be decoded, an input
 /// is outside its domain, or the price-matching solver fails to converge.
-/// @param vol - Input volatility in the source convention: decimal Black vol for `"lognormal"` / shifted-lognormal, absolute vol in the forward's rate units for `"normal"`. Must be positive.
+/// @param vol - Input volatility in the source convention: decimal Black vol for `"lognormal"` / shifted-lognormal, absolute vol in the forward's rate units for `"normal"`. Must be nonnegative.
 /// @param fromConvention - `"normal"`, `"lognormal"`, or `{"shifted_lognormal": {"shift": s}}` (serde form of `VolatilityConvention`).
 /// @param toConvention - Target convention in the same encoding.
 /// @param forwardRate - ATM forward rate or price; must satisfy the target convention's domain.
-/// @param timeToExpiry - Time to expiry in years (non-negative).
+/// @param timeToExpiry - Positive finite time to expiry in years.
+/// @param priceAbsTol - Nonnegative absolute tolerance in premium units for the ATM repricing check.
+/// @param priceRelTol - Relative error limit strictly between zero and one. ATM repricing must satisfy both limits.
 /// @returns Volatility in the target convention (decimal Black vol, or absolute normal vol).
 #[wasm_bindgen(js_name = convertAtmVolatility)]
 pub fn convert_atm_volatility(
@@ -112,6 +45,10 @@ pub fn convert_atm_volatility(
     #[wasm_bindgen(js_name = "forwardRate", unchecked_param_type = "number")] forward_rate: JsValue,
     #[wasm_bindgen(js_name = "timeToExpiry", unchecked_param_type = "number")]
     time_to_expiry: JsValue,
+    #[wasm_bindgen(js_name = "priceAbsTol", unchecked_param_type = "number")]
+    price_abs_tol: JsValue,
+    #[wasm_bindgen(js_name = "priceRelTol", unchecked_param_type = "number")]
+    price_rel_tol: JsValue,
 ) -> Result<f64, JsValue> {
     let vol = js_f64(&vol, "vol")?;
     let forward_rate = js_f64(&forward_rate, "forwardRate")?;
@@ -120,7 +57,16 @@ pub fn convert_atm_volatility(
     // (`"normal"`), which `from_js_json` would parse as JSON text.
     let from: vol::VolatilityConvention = js_wire(&from_convention, "fromConvention")?;
     let to: vol::VolatilityConvention = js_wire(&to_convention, "toConvention")?;
-    vol::convert_atm_volatility(vol, from, to, forward_rate, time_to_expiry).map_err(to_js_err)
+    vol::convert_atm_volatility(
+        vol,
+        from,
+        to,
+        forward_rate,
+        time_to_expiry,
+        js_f64(&price_abs_tol, "priceAbsTol")?,
+        js_f64(&price_rel_tol, "priceRelTol")?,
+    )
+    .map_err(to_js_err)
 }
 
 /// Calibrate Gatheral SVI parameters `{a, b, rho, m, sigma}` to a market smile.
@@ -363,8 +309,8 @@ pub fn svi_total_variance(
     Ok(params.total_variance(js_f64(&k, "k")?))
 }
 
-/// Durrleman's function `g(k)` of an SVI slice; the slice is free of butterfly
-/// arbitrage where `g(k) >= 0`.
+/// Sample Durrleman's function `g(k)` on an SVI slice.
+/// A negative value at positive variance indicates negative implied density.
 ///
 /// Twin of the Rust and Python `SviParams.durrleman_g`.
 /// @param params - `SviParams` object or JSON (`a`, `b`, `rho`, `m`, `sigma`).
@@ -381,4 +327,31 @@ pub fn svi_durrleman_g(
 ) -> Result<f64, JsValue> {
     let params: SviParams = from_js_json(&params, "params")?;
     Ok(params.durrleman_g(js_f64(&k, "k")?))
+}
+
+/// Construct a checked raw SVI slice for one expiry.
+/// @param a - Total variance intercept, subject to a nonnegative global minimum.
+/// @param b - Nonnegative variance slope with left wing at most two and right wing strictly below two.
+/// @param rho - Dimensionless skew parameter strictly between minus and plus one.
+/// @param m - Horizontal translation in log-forward moneyness.
+/// @param sigma - Strictly positive smoothing width in log-forward moneyness.
+/// @returns Validated raw SVI parameters. Density requires a separate check.
+/// @throws A type error for nonnumeric inputs or a validation error for nonfinite inputs or inadmissible slice geometry.
+#[wasm_bindgen(js_name = sviParamsNew, unchecked_return_type = "SviParams")]
+pub fn svi_params_new(
+    #[wasm_bindgen(unchecked_param_type = "number")] a: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] b: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] rho: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] m: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] sigma: JsValue,
+) -> Result<JsValue, JsValue> {
+    let params = SviParams::new(
+        js_f64(&a, "a")?,
+        js_f64(&b, "b")?,
+        js_f64(&rho, "rho")?,
+        js_f64(&m, "m")?,
+        js_f64(&sigma, "sigma")?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&params)
 }

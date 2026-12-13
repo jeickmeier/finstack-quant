@@ -34,8 +34,7 @@
   "description": "Schedule-driven accrued-interest configuration.",
   "examples": [
     {
-      "ex_coupon": null,
-      "frequency": null
+      "ex_coupon": null
     }
   ],
   "properties": {
@@ -49,17 +48,6 @@
         }
       ],
       "description": "Optional ex-coupon rule applied to coupon dates."
-    },
-    "frequency": {
-      "anyOf": [
-        {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Coupon frequency used where the original context supplies none.\n\nIf both frequency sources are absent, ACT/ACT ISMA returns\n[`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);\nOther day counts use their own contractual context."
     }
   },
   "title": "AccrualConfig",

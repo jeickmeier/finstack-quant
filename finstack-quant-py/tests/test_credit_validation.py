@@ -94,12 +94,15 @@ def test_structural_spec_constructors_and_equality() -> None:
     assert tabular.hazard_at_leverage(4.0) == pytest.approx(0.03)
     assert credit.EndogenousHazardSpec.exponential(0.02, 4.0, 0.5).hazard_at_leverage(4.0) == pytest.approx(0.02)
 
+    def state(value: float) -> credit.CreditState:
+        return credit.CreditState({"type": "feature", "variable": "leverage", "basis": "debt / assets", "value": value})
+
     rule = credit.ToggleExerciseModel.stochastic("leverage", 100.0, 0.0)
     assert rule.kind == "stochastic"
-    assert rule.should_pik(credit.CreditState(leverage=5.0), 0.5)
+    assert rule.should_pik(state(5.0), 0.5)
     threshold = credit.ToggleExerciseModel.threshold("leverage", 5.0, "above")
-    assert threshold.should_pik(credit.CreditState(leverage=6.0), 0.0)
-    assert not threshold.should_pik(credit.CreditState(leverage=4.0), 0.0)
+    assert threshold.should_pik(state(6.0), 0.0)
+    assert not threshold.should_pik(state(4.0), 0.0)
     with pytest.raises(ValueError, match="expected one of `hazard_rate`, `distance_to_default`, `leverage`"):
         credit.ToggleExerciseModel.threshold("ebitda", 1.0, "above")
 

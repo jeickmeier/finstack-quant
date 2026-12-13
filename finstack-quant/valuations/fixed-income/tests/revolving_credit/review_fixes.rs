@@ -158,12 +158,10 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
             0.4,
         );
         f.instrument_pricing_overrides.model_config.mc_paths = Some(8);
-        let result = f
-            .price_with_paths(&market, as_of)
-            .unwrap_or_else(|e| panic!("seasoned stochastic pricing failed at {as_of}: {e}"));
-        assert_eq!(result.path_results.len(), 8);
-        for (i, path) in result.path_results.iter().enumerate() {
-            let sum = notional_sum(&path.cashflows);
+        let (_, result) = super::captured(&f, &market, as_of);
+        assert_eq!(result.paths.len(), 8);
+        for (i, path) in result.paths.iter().enumerate() {
+            let sum = notional_sum(path.schedule.as_ref().expect("schedule"));
             assert!(
                 (sum - drawn).abs() < 1e-6,
                 "path {i} at {as_of}: notional flows sum to {sum}, drawn = {drawn}"
@@ -172,7 +170,9 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
             // path must carry interim principal flows besides the terminal
             // repayment.
             let interim = path
-                .cashflows
+                .schedule
+                .as_ref()
+                .expect("schedule")
                 .get_flows()
                 .iter()
                 .filter(|cf| {
@@ -185,7 +185,7 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
                 interim >= 1,
                 "path {i} at {as_of}: expected simulated draws/repayments"
             );
-            assert!(path.pv.amount().is_finite());
+            assert!(path.pv.is_finite());
         }
     }
 
@@ -382,11 +382,11 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .recovery_rate(0.0)
         .build()
         .expect("stochastic facility");
-    let result = stochastic
-        .price_with_paths(&market, as_of)
-        .expect("stochastic pricing");
-    let path_coupons: Vec<f64> = result.path_results[0]
-        .cashflows
+    let (result_details, result) = super::captured(&stochastic, &market, as_of);
+    let path_coupons: Vec<f64> = result.paths[0]
+        .schedule
+        .as_ref()
+        .expect("schedule")
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Floating)
@@ -406,7 +406,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         );
     }
     let pv_det = deterministic.value(&market, as_of).expect("pv").amount();
-    let pv_stoch = result.mc_result.estimate.mean.amount();
+    let pv_stoch = result_details.pv.mean.amount();
     assert!(
         ((pv_det - pv_stoch) / pv_det).abs() < 1e-9,
         "monthly-reset parity: det {pv_det} vs stoch {pv_stoch}"
@@ -454,30 +454,34 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
         drifting_stochastic(0.6, Some(hull_white)),
         0.0,
     );
-    let pv_fwd = forward_mode
-        .price_with_paths(&market, as_of)
-        .expect("forward-mode pricing");
-    let pv_hw = hw_mode
-        .price_with_paths(&market, as_of)
-        .expect("HW pricing");
+    let (pv_fwd_details, pv_fwd) = super::captured(&forward_mode, &market, as_of);
+    let (pv_hw_details, pv_hw) = super::captured(&hw_mode, &market, as_of);
+    assert_eq!(pv_fwd.parameters["rate_type"], 2.0);
+    assert!(pv_fwd.parameters.contains_key("rate_forward_0"));
+    assert!(!pv_fwd.parameters.contains_key("rate_sigma"));
+    assert_eq!(pv_hw.parameters["rate_type"], 1.0);
+    assert_eq!(pv_hw.parameters["rate_kappa"], 0.05);
+    assert_eq!(pv_hw.parameters["rate_sigma"], 1e-6);
+    assert!(!pv_hw.parameters.contains_key("rate_fixed"));
 
-    let first_rate =
-        |r: &finstack_quant_valuations_fixed_income::revolving_credit::EnhancedMonteCarloResult| {
-            r.path_results[0]
-                .cashflows
-                .get_flows()
-                .iter()
-                .find(|cf| cf.get_kind() == CFKind::Floating)
-                .and_then(|cf| cf.get_rate())
-                .expect("first coupon rate")
-        };
+    let first_rate = |r: &finstack_quant_models::capture::PathDataset| {
+        r.paths[0]
+            .schedule
+            .as_ref()
+            .expect("schedule")
+            .get_flows()
+            .iter()
+            .find(|cf| cf.get_kind() == CFKind::Floating)
+            .and_then(|cf| cf.get_rate())
+            .expect("first coupon rate")
+    };
     let rate_hw = first_rate(&pv_hw);
     assert!(
         (rate_hw - 0.05).abs() < 1e-5,
         "HW-mode first coupon must carry the index forward (5%), got {rate_hw}"
     );
-    let a = pv_fwd.mc_result.estimate.mean.amount();
-    let b = pv_hw.mc_result.estimate.mean.amount();
+    let a = pv_fwd_details.pv.mean.amount();
+    let b = pv_hw_details.pv.mean.amount();
     // Flat OIS curve, exact θ(t) fit and a trapezoid over a constant short
     // rate make the pathwise bank account equal the static curve, so the two
     // modes agree to solver precision rather than a loose tolerance.
@@ -485,6 +489,85 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
         ((a - b) / a).abs() < 1e-5,
         "σ → 0 Hull-White PV {b} must match the deterministic-forward PV {a}"
     );
+}
+
+#[test]
+fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_models::rates::clock::model_time;
+    let as_of = date!(2025 - 02 - 14);
+    let market = MarketContext::new()
+        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-SOFR-3M", COMMITMENT, 0.05, DayCount::Act360).unwrap())
+        .unwrap()
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![(COMMITMENT, 0.04), (date!(2025 - 01 - 02), 0.04)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        );
+    let config = McConfig {
+        interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
+            hw1f_mean_reversion: 0.1,
+            hw1f_sigma: 0.01,
+            initial: 0.99,
+            theta: 0.99,
+        }),
+        ..no_credit_config()
+    };
+    let facility = facility(
+        "RC-SEASONED-HW",
+        3_000_000.0,
+        RateSpec::Floating(term_spec(Tenor::quarterly())),
+        stochastic(0.6, 0.25, Some(config)),
+        0.4,
+    );
+    let plain = facility.value(&market, as_of).unwrap();
+    let (details, dataset) = super::captured(&facility, &market, as_of);
+    assert_eq!(details.pv.mean, plain);
+    assert_eq!(dataset.as_of, Some(as_of));
+    assert_eq!(dataset.parameters["rate_type"], 1.0);
+    assert_eq!(dataset.parameters["rate_kappa"], 0.1);
+    assert_eq!(dataset.parameters["rate_sigma"], 0.01);
+    assert!(!dataset.parameters.contains_key("rate_fixed"));
+    assert!(!dataset.parameters.contains_key("rate_theta"));
+    assert_eq!(dataset.simulation_factors.len(), 3);
+    assert_eq!(dataset.simulation_factors[1].name, "short_rate");
+    let n = dataset.run.unwrap().num_steps + 1;
+    for path in &dataset.paths {
+        assert_eq!(path.simulation_times.len(), n);
+        assert_eq!(path.simulation_states.len(), n * 3);
+        assert_eq!(path.simulation_times[0], 0.0);
+        assert_eq!(
+            path.simulation_states[1],
+            dataset.parameters["rate_initial"]
+        );
+        assert!((path.simulation_states[1] - 0.03).abs() < 5e-4);
+        assert_ne!(path.simulation_states[1], path.simulation_states[4]);
+        assert_eq!(path.dates[0], Some(COMMITMENT));
+        assert!(!path.dates.contains(&Some(as_of)));
+        assert!(path.times.len() < n);
+        for (index, date) in path.dates.iter().enumerate() {
+            let date = date.expect("contractual observation date");
+            assert_eq!(path.times[index], model_time(COMMITMENT, date));
+            let t = model_time(as_of, date).max(0.0);
+            let model_step = path
+                .simulation_times
+                .binary_search_by(|x| x.total_cmp(&t))
+                .unwrap();
+            assert_eq!(
+                path.state(index, 3).unwrap(),
+                &path.simulation_states[model_step * 3..(model_step + 1) * 3]
+            );
+        }
+    }
 }
 
 /// Fix 5: `leq` adds the cost of the undrawn commitment drawn at default. For
@@ -599,10 +682,12 @@ fn stochastic_funding_leg_conserves_cash_for_small_draws() {
         stochastic(0.300_002, 1e-8, Some(no_credit_config())),
         0.4,
     );
-    let result = f.price_with_paths(&market, COMMITMENT).expect("price");
-    for (i, path) in result.path_results.iter().enumerate() {
+    let (_, result) = super::captured(&f, &market, COMMITMENT);
+    for (i, path) in result.paths.iter().enumerate() {
         let terminal: f64 = path
-            .cashflows
+            .schedule
+            .as_ref()
+            .expect("schedule")
             .get_flows()
             .iter()
             .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() >= MATURITY)
@@ -612,7 +697,7 @@ fn stochastic_funding_leg_conserves_cash_for_small_draws() {
             terminal > drawn + 10.0,
             "the balance drifted up: {terminal}"
         );
-        let sum = notional_sum(&path.cashflows);
+        let sum = notional_sum(path.schedule.as_ref().expect("schedule"));
         assert!(
             (sum - drawn).abs() < 1e-6,
             "path {i}: notional flows sum to {sum}, drawn = {drawn}"

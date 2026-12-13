@@ -7,6 +7,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDate, PyDateAccess, PyDateTime};
 
+use crate::bindings::dataframe_utils::integer;
 use crate::errors::value_error;
 
 fn parse_iso_date_or_datetime(
@@ -73,9 +74,9 @@ pub(crate) fn py_to_date(obj: &Bound<'_, PyAny>) -> PyResult<finstack_quant_core
             type_name
         )));
     }
-    let year: i32 = obj.getattr("year")?.extract()?;
-    let month: u8 = obj.getattr("month")?.extract()?;
-    let day: u8 = obj.getattr("day")?.extract()?;
+    let year = integer(&obj.getattr("year")?)?;
+    let month = integer(&obj.getattr("month")?)?;
+    let day = integer(&obj.getattr("day")?)?;
     date_from_ymd(year, month, day)
 }
 

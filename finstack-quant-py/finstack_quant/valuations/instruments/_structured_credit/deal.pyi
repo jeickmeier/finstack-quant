@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant._wire.models import CaptureRequest
+
 import datetime
 from typing import Any, Literal
 import pandas as pd
@@ -368,10 +370,16 @@ class StructuredCredit(_FactoryOnly):
         """
         ...
 
-    def enable_stochastic(self) -> StructuredCredit:
+    def enable_stochastic(self, granularity: Literal["per_name", "conditional_fraction"]) -> StructuredCredit:
         """
         Return a copy with the deal-type stochastic prepayment, default and
         correlation specifications enabled for :meth:`price_stochastic`.
+
+        Parameters
+        ----------
+        granularity : str
+            ``"per_name"`` realizes individual indicators. ``"conditional_fraction"``
+            applies each conditional default probability as a fraction.
 
         Returns
         -------
@@ -381,8 +389,15 @@ class StructuredCredit(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the deal-type defaults cannot be built (for example an empty
+            If the granularity is unsupported or the defaults cannot be built (for example an empty
             pool for the RMBS coupon-driven incentive).
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import StructuredCredit
+        >>> deal = StructuredCredit.example().enable_stochastic("conditional_fraction")
+        >>> deal.stochastic_default_spec is not None
+        True
         """
         ...
 
@@ -1008,6 +1023,7 @@ class StructuredCredit(_FactoryOnly):
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
         num_paths: int | None = None,
         antithetic: bool | None = None,
+        capture: CaptureRequest | None = None,
     ) -> StochasticPricingResult:
         """
         Price the deal with the scenario-waterfall Monte Carlo engine.
@@ -1032,6 +1048,10 @@ class StructuredCredit(_FactoryOnly):
         antithetic : bool, optional
             Pair each estimator's path with its sign-flipped mirror; defaults
             to the deal's configured ``mc_antithetic`` override or ``True``.
+        capture : CaptureRequest, optional
+            Use ``{"paths": {"mode": "all"}}`` for every simulated path, or
+            ``{"paths": {"mode": "sample", "count": 5, "seed": "42"}}`` to select
+            five physical paths. Omit for no capture.
 
         Returns
         -------

@@ -198,7 +198,7 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,

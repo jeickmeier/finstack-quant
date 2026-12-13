@@ -13,20 +13,19 @@ use wasm_bindgen::prelude::*;
 ///
 /// The convention is required: there is no default convention.
 pub(super) fn roll_rule(
-    calendar_code: Option<JsValue>,
-    convention: Option<JsValue>,
+    calendar_code: &JsValue,
+    convention: &JsValue,
 ) -> Result<(Option<&'static dyn HolidayCalendar>, BusinessDayConvention), JsValue> {
-    let calendar = js_opt_string(calendar_code.as_ref(), "calendarCode")?
-        .map(|code| calendar_by_id_strict(&code))
-        .transpose()
-        .map_err(to_js_err)?;
-    let convention = match js_opt_string(convention.as_ref(), "convention")? {
-        Some(name) => name.parse().map_err(to_js_err)?,
-        None => {
-            return Err(to_js_err(finstack_quant_core::Error::Validation(
-                "a business-day convention is required: there is no default convention".to_string(),
-            )));
-        }
+    let name = js_opt_string(Some(convention), "convention")?.ok_or_else(|| {
+        to_js_err(finstack_quant_core::Error::Validation(
+            "a business-day convention is required: there is no default convention".into(),
+        ))
+    })?;
+    let convention = name.parse().map_err(to_js_err)?;
+    let calendar = if calendar_code.is_null() {
+        None
+    } else {
+        Some(calendar_by_id_strict(&js_string(calendar_code, "calendarCode")?).map_err(to_js_err)?)
     };
     Ok((calendar, convention))
 }

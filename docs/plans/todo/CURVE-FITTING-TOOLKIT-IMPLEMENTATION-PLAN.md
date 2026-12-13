@@ -2,6 +2,10 @@
 
 **2026-12-10 · Proposed work · Implements [the spec](CURVE-FITTING-TOOLKIT-SPEC.md)**
 
+**Re-checked 2026-12-12 against `master` at `f2bea7482b`.** Every path, link,
+`mise` task and precedent cited here was read again, and the steps that had
+gone stale in two days were corrected.
+
 The spec fixes the design; this plan fixes the order, the files and the
 evidence each slice must produce. Slices 1 to 5 are planned in full, slice 6
 is gated on one open item, and slices 7 to 9 (layer 2) are outlined with their
@@ -20,13 +24,15 @@ follow.
 
 ## Baseline
 
-- **Start from a clean branch off `master`.** This plan was written in a
-  checkout holding about 70 uncommitted files from another session. Record the
-  starting SHA in the first commit message, and re-read every path this plan
-  cites at the start of each slice: several sit in files that session was
-  editing.
-- **The spec and this plan are untracked.** No step here commits either;
-  whether and when they are committed is the owner's call.
+- **Start from a clean branch off `master`.** Record the starting SHA in the
+  first commit message, and re-read every path this plan cites at the start
+  of each slice. The tree moves quickly: two days after this plan was
+  written, a cargo feature it named was gone, the loader it copied had been
+  deleted, and the schema index it treated as optional had become a required
+  site.
+- **Unused public API gets deleted.** The dead-code passes of December 2026
+  removed Rust API that no binding reaches. Every public Rust item this plan
+  adds is reached from Python and WASM in the slice that adds it.
 - **Template.** `finstack-quant/features` is the nearest crate in shape (a
   bindings-facing leaf on `core` plus `nalgebra`). Every registration step
   below copies what that crate does today.
@@ -94,8 +100,8 @@ there.
 | Rust | Python `finstack_quant.curve_fit` | WASM `curve_fit` | Ledger | Slice |
 | --- | --- | --- | --- | --- |
 | `ModelSpec` and its nested types | `ModelSpec` class | Generated `ModelSpec` type | `types` map | 1 |
-| `ModelSpec::from_slice_strict` | `ModelSpec.from_json` | None: the spec is a plain object | Data exit, paired by rule | 1 |
-| `ModelSpec::validate` | `ModelSpec.validate` | `modelSpecValidate` | `renames` to a free function | 1 |
+| `ModelSpec::from_slice_strict` | `ModelSpec.from_json` | `modelSpecNew`, given a JSON string | Data exit, paired by rule | 1 |
+| `ModelSpec::validate` | The `ModelSpec(...)` constructor | `modelSpecNew`, given an object | `constructors` map | 1 |
 | `fit` | `fit(spec, data)` | `fit(spec, data)` | Function | 3 |
 | `FittedModel` | `FittedModel` class | `FittedModel` class | Class | 3 |
 | `FittedModel::predict` | `predict(data)` | `predict(data)` | Method | 3 |
@@ -115,19 +121,26 @@ there.
 - **`PublishedCurve` is a class in WASM too**, not a plain value with free
   functions as `features` results are. A curve is loaded once and queried many
   times, so it is parsed and validated once. `CreditFactorModel` is the
-  precedent for a WASM class that is also a schema type: the wire macro in
-  `finstack-quant-wasm/src/api/macros.rs` supplies `fromJson` and `toJson`,
-  and `src/prelude.d.ts` does not import the generated type under the class's
-  name.
+  precedent for a WASM class that is also a schema type: `json_round_trip!`
+  in `finstack-quant-wasm/src/api/macros.rs` supplies its `fromJson` and
+  `toJson`, and `src/prelude.d.ts` does not import the generated type under
+  the class's name. That model loads through its Rust `from_json`.
+  `PublishedCurve.fromJson` must run the strict loader and map with
+  `contract_to_js_err`, as `MarketContext.fromJson` does in
+  `src/api/core/market_context.rs`; write it by hand if no arm of the macro
+  takes that loader.
 - **`ModelSpec`, `Diagnostics` and `CurveQuery` are plain values in WASM**,
-  typed by the generated TypeScript. In Python they are classes whose
-  constructors are `literal` members, and whose `to_json`, `from_json`,
-  `to_dict` and `from_dict` are data exits the ledger pairs by rule.
-- **`ModelSpec.validate` is the one spec member that needs a WASM function.**
-  A Python spec is validated when it is built, so the method re-runs a check
-  that has passed; it is bound because Rust's `ModelSpec::validate` is public
-  and a WASM spec, being a plain object, has no other place to be checked
-  before a fit.
+  typed by the generated TypeScript and recorded in the ledger's `types` map.
+  Their Python `to_json`, `from_json`, `to_dict` and `from_dict` are data
+  exits the ledger pairs by rule.
+- **`modelSpecNew` is the spec's checked factory.** The Python constructor
+  validates in Rust, so the generated type alone is not its WASM twin: the
+  ledger keeps `literal` for a member that only rebuilds a plain value.
+  `modelSpecNew` runs the strict loader on a JSON string and
+  `ModelSpec::validate` on an object, returns the spec, and is recorded under
+  `constructors`, as `core.toleranceConfigNew` is. `CurveQuery`'s constructor
+  is passive and needs no function; the test that demands an entry for every
+  constructible data class covers `finstack_quant.models` only.
 - **Table input.** Python takes a pandas or polars DataFrame, as spec
   section 7 says. WASM takes the generated `TableEnvelope`. Table outputs are
   `ArrowTable` in Python and `TableEnvelope` in WASM.
@@ -135,7 +148,8 @@ there.
 ## Departures from the spec
 
 Found while tracing the registration sites. The spec was patched for the two
-renames only; the rest is recorded here.
+renames, and on 2026-12-12 for its statements about the repo that had gone
+stale; the rest is recorded here.
 
 1. **Bindings grow with each slice.** The spec's slice 5 held all binding
    work. The house rule is that a public change ships through Rust, Python and
@@ -157,18 +171,19 @@ renames only; the rest is recorded here.
    that name shadows the global in every file that imports it by name,
    starting with `finstack-quant-wasm/src/prelude.d.ts`.
 4. **Wire type names are global.** The two cases above are the only
-   collisions among the planned names today, checked against all 1,677
-   existing schema definitions and against TypeScript's `lib.dom.d.ts` and
-   `lib.es5.d.ts`. Slice 1 repeats the check before freezing names. `ModelSpec`, `Term`, `Loss`, `Search` and `Weights` are unique but
-   generic at the package root; the owner may prefer a prefix, and after
-   slice 1 a rename costs three hosts.
-5. **Registration sites the spec's section 9 does not list:** both feature
-   lists in `finstack-quant/Cargo.toml` (`default` and `json-schema`);
+   collisions among the planned names, checked on 2026-12-12 against all
+   1,683 schema definition names and against TypeScript's `lib.dom.d.ts` and
+   `lib.es5.d.ts`. Slice 1 repeats the check before freezing names.
+   `ModelSpec`, `Term`, `Loss`, `Search` and `Weights` are unique but generic
+   at the package root; the owner may prefer a prefix, and after slice 1 a
+   rename costs three hosts.
+5. **Registration sites the spec's section 9 does not list:**
    `finstack-quant-py/wire_host_types.toml`;
    `finstack-quant-wasm/src/prelude.d.ts`; the `[pyi_top_level]` names in the
    parity contract with `finstack_quant/finstack_quant.pyi`; the
-   `[crates.curve_fit.modules]` entry for the Rust `schema` module; and a
-   shared cross-host golden with its two tests.
+   `[crates.curve_fit.modules]` entry for the Rust `schema` module; the
+   namespace tables in four binding READMEs; and a shared cross-host golden
+   with its two tests.
 6. **Paths.** The generator source is `src/bin/gen_schemas.rs` with the binary
    named `gen_curve_fit_schemas` in `Cargo.toml`, and schemas are written to
    `schemas/curve_fit/1/`, as `features` does.
@@ -178,12 +193,16 @@ renames only; the rest is recorded here.
    tests, so slice 2 is lint-clean only once slice 3 calls it. For the same
    reason the tests of private pieces are unit tests beside the code:
    the integration binary under `tests/` sees only the public API.
-8. **The merged schema index is a choice.** `domain_registries()` in
-   `finstack-quant/src/schema.rs` lists eleven crates. `features` and
-   `covenants` publish schemas without joining it, so nothing forces a new
-   crate in. This plan joins it in slice 1, because both of this crate's
-   schemas are root contracts and the root `schema` namespace is where a
-   caller looks one up. To follow `features` instead, drop that step.
+8. **The strict loaders have no live precedent to copy.** The spec first
+   cited `CreditFactorModel::from_slice_strict`. A dead-code pass deleted it
+   (`abddad85b2`), and that model now loads through `from_json`. The strict
+   loaders left are the instrument and calibration envelopes, which return a
+   report, and `FinancialModelSpec`, which returns the value alone. None
+   calls `ContractDescriptor::decode` or `semantic_error`: both are public in
+   `core`, but `decode` is called by one test and `semantic_error` by
+   nothing. Slice 1 builds on those two functions and gives them a caller.
+   D7 now also settles the return shape: these loaders define no warning, so
+   a report would always be empty, the kind of inert API that pass removed.
 
 ## Slice 1 — Skeleton, spec contract, registration
 
@@ -201,11 +220,13 @@ identically in three hosts.
 
 **Owners (edited)** — root `Cargo.toml`; `finstack-quant/Cargo.toml`,
 `finstack-quant/src/{lib.rs,schema.rs}`; `scripts/check_schema_generation.py`;
-`finstack-quant-py/{Cargo.toml,parity_contract.toml,wire_host_types.toml}`,
-`src/bindings/mod.rs`, `finstack_quant/{__init__.py,finstack_quant.pyi}`;
-`finstack-quant-wasm/{Cargo.toml,index.js}`, `src/api/mod.rs`,
-`src/prelude.d.ts`; `ARCHITECTURE.md`, `README.md`, `docs/CONTRACTS.md`,
-`.agents/rules/selective-test-running.mdc`.
+`finstack-quant-py/{Cargo.toml,README.md,parity_contract.toml,wire_host_types.toml}`,
+`src/bindings/{mod.rs,README.md}`,
+`finstack_quant/{__init__.py,finstack_quant.pyi}`,
+`tests/parity/test_rust_names.py`;
+`finstack-quant-wasm/{Cargo.toml,README.md,index.js}`,
+`src/api/{mod.rs,README.md}`, `src/prelude.d.ts`; `ARCHITECTURE.md`,
+`README.md`, `docs/CONTRACTS.md`, `.agents/rules/selective-test-running.mdc`.
 
 **Red**
 
@@ -215,11 +236,12 @@ identically in three hosts.
   give the matching `ContractError`.
 - One case per item of the first row of spec section 5.10, each asserting
   `ErrorKind::Validation`.
-- Python: `ModelSpec.from_json` and a wire dict give equal specs, and
-  `validate()` returns `None` on each; invalid input raises `ValueError`; a
-  bad marker raises the contract exception.
-- WASM: `modelSpecValidate` accepts the example as an object and as a JSON
-  string, and throws a `validation` error for the same invalid cases.
+- Python: `ModelSpec.from_json` and the constructor on a wire dict give
+  equal specs; invalid input raises `ValueError`; a bad marker raises the
+  contract exception.
+- WASM: `modelSpecNew` accepts the example as an object and as a JSON
+  string, returns the same spec for both, and throws a `validation` error
+  for the same invalid cases.
 
 **Steps**
 
@@ -228,45 +250,62 @@ identically in three hosts.
    a TypeScript global. Freeze the names.
 2. Create the crate from the `features` manifest: `autotests = false` with
    one `[[test]]` named `curve_fit` at `tests/main.rs`, `autobenches = false`,
-   the `json-schema` feature, workspace lints, and a `[[bin]]`
-   `gen_curve_fit_schemas` that requires `json-schema`.
+   workspace lints, `schemars` as a plain workspace dependency, and a
+   `[[bin]]` `gen_curve_fit_schemas` with `test = false`. No crate has a
+   `json-schema` feature any more: derive `schemars::JsonSchema` directly.
 3. Write the layer-1 wire types in `src/spec.rs` only: no `joint` mode, no
    `constraints`, no `Knots::Support`. Closed serde enums with
    `deny_unknown_fields`, snake_case tags and `BTreeMap` for every map.
-4. Add the typed marker and loader by copying `CreditFactorModel`
-   (`finstack-quant/factor/src/credit/hierarchy/model.rs`): a
-   `ContractDescriptor`, a one-variant marker enum, `ModelSpec::validate`, and
-   `from_slice_strict` that decodes with `LoadLimits` and maps a validation
-   failure through `semantic_error`.
+4. Add the typed marker and loader. The marker is a one-variant enum, as
+   `CalibrationSchema` is in
+   `finstack-quant/calibration/src/api/schema/envelope.rs`. The loader holds
+   a `ContractDescriptor`: `decode` applies `LoadLimits`, checks the marker
+   and deserializes; `ModelSpec::validate` follows; a failure maps through
+   `semantic_error`. Both functions are in
+   `finstack-quant/core/src/contract/descriptor.rs`. Neither has a production
+   caller today (departure 8), so a later dead-code pass may remove them. If
+   they are gone at slice start, parse under `LoadLimits` and check the
+   marker as the calibration loader does, or with the descriptor's
+   `parse_schema` as `finstack-quant/models/src/monte_carlo/registry.rs`
+   does.
 5. Register the root in `src/schema.rs` as an `Input` artifact, and add
    `Generator(Path("finstack-quant/curve_fit"), "gen_curve_fit_schemas")` to
    `GENERATORS`.
 6. Register the crate: `members` and `default-members` in the root manifest;
-   the dependency and both feature lists in the umbrella manifest; the module
-   table and `pub use ... as curve_fit` in the umbrella `lib.rs`. Add the
-   `curve_fit` domain to `domain_registries()` in the umbrella `schema.rs`
-   (departure 8), and update what pins the domain list: the count in the
-   parity contract's comment, and `test_schema_access.py` and
-   `test_schema_wasm_parity.py` where they name domains.
+   the dependency in the umbrella manifest, which has no feature lists; the
+   module table and `pub use ... as curve_fit` in the umbrella `lib.rs`. Add
+   the `curve_fit` domain to `domain_registries()` in the umbrella
+   `schema.rs`, which lists every schema-publishing crate: raise the array
+   length to fifteen and extend the two literal domain lists in that file's
+   tests. One of them, `index_covers_all_fourteen_domains`, runs only in the
+   slow tier and takes a new name with its list. Correct the count in the
+   comment of the parity contract's `[pyi_top_level]` table, which still
+   says eleven. The Python schema tests read the domain list from the index
+   and the regenerated golden, so they need no edit.
 7. Python: the dependency; `pub mod`, the `register` call and the name list
    in `src/bindings/mod.rs`; a `ModelSpec` class with `pub(crate) inner` and
    `from_inner()`. `from_json` calls `from_slice_strict` and maps with
-   `contract_to_py`, as `src/bindings/calibration/result.rs` does; the dict
-   constructor ends in `ModelSpec::validate`; `validate()` binds it directly.
-   Add the stubs, both lists in `__init__.py`, the top-level stub name, and
-   the ledger entries: `[crates.curve_fit]`, its `modules` entry recording
-   the Rust `schema` module as not bound, `[pyi_top_level]` and
-   `[parity.modules."finstack_quant.curve_fit"]`.
-8. WASM: the dependency; `pub mod` in `src/api/mod.rs`; `modelSpecValidate`,
-   which runs the strict loader on a JSON string and `validate` on an object,
-   mapping errors with `contract_to_js_err` and `to_js_err`; the namespace
-   object with its JSDoc and example in `exports/curve_fit.js`; the export in
-   `index.js`; the type import and re-export in `src/prelude.d.ts`; the
-   `renames` entry that pairs it with `ModelSpec.validate`.
+   `contract_to_py`, as `src/bindings/calibration/result.rs` does; the
+   constructor ends in `ModelSpec::validate`. Add the stubs, both lists in
+   `__init__.py`, the top-level stub name, the `curve_fit` row of
+   `CRATES_BY_DOMAIN` in `tests/parity/test_rust_names.py`, and the ledger
+   entries: `[crates.curve_fit]`, its `modules` entry recording the Rust
+   `schema` module as not bound, `[pyi_top_level]`, and
+   `[parity.modules."finstack_quant.curve_fit"]` with its `types` and
+   `constructors` maps.
+8. WASM: the dependency; `pub mod` in `src/api/mod.rs`; `modelSpecNew`,
+   which runs the strict loader on a JSON string and `validate` on an object
+   and returns the spec, mapping errors with `contract_to_js_err` and
+   `to_js_err`; the namespace object with its JSDoc and example in
+   `exports/curve_fit.js`; the export in `index.js`; the type import and
+   re-export in `src/prelude.d.ts`.
 9. Regenerate in the order validation step 3 gives: `mise run gen-write`,
    build the extension, re-derive the host types, `mise run gen-write`.
 10. Documentation: the crate map and dependency line in `ARCHITECTURE.md`; the
-    workspace tree and crate list in `README.md`; the path-to-package row in
+    workspace tree and crate list in `README.md`; the namespace tables in
+    `finstack-quant-py/README.md`, `finstack-quant-py/src/bindings/README.md`,
+    `finstack-quant-wasm/README.md` and `finstack-quant-wasm/src/api/README.md`;
+    the path-to-package row in
     the selective-test rule; the spec's row in `docs/CONTRACTS.md`; a new area
     directory `docs/decisions/financial/curve-fit/` holding a `README.md` and
     a `coverage.json` with no records yet, as the `features` area is laid
@@ -274,8 +313,9 @@ identically in three hosts.
     `AUDIT_BOUNDARY.md`.
 
 **Exit** — `mise run slice-gate` passes. `git status` shows no generated file
-left unstaged. The untraced checkers the spec lists in section 9 pass or have
-their per-crate entries added.
+left unstaged. No checker needs a per-crate entry beyond `GENERATORS`: a
+search of `scripts/`, `mise.toml` and the workflow files for another crate's
+name on 2026-12-12 found no other list.
 
 ## Slice 2 — Terms
 
@@ -342,9 +382,10 @@ values and `predict`; the fit fixtures of "Reference evidence".
 2. `src/weights.rs`: raw and effective-sample-size schemes, per cohort (N2).
 3. `src/solve/system.rs`: assemble the penalized matrix, scale it once by its
    diagonal at unit robustness weights, factor it with core's
-   `cholesky_decomposition`, read the smallest pivot from the returned factor
-   and apply `control.min_pivot`. Compute the degrees of freedom by solving
-   against the factor, never by forming an inverse.
+   `cholesky_decomposition`, which takes and returns flat row-major storage,
+   read the smallest pivot from the returned factor and apply
+   `control.min_pivot`. Compute the degrees of freedom with core's
+   `cholesky_solve` against that factor, never by forming an inverse.
 4. `src/solve/scale.rs`: the weighted median and the scale exactly as N3
    writes them, private to the crate.
 5. `src/solve/irls.rs`: the loop of spec section 5.6 line for line, including
@@ -399,7 +440,9 @@ methodology record for tabulation and serving; the `INVARIANTS.md` clause for
 exact tabulation.
 
 **Owners (edited)** — `src/fit.rs` (the two check-grid diagnostics),
-`docs/CONTRACTS.md` (the published curve's row), and the slice 1 registries.
+`docs/CONTRACTS.md` (the published curve's row),
+`finstack-quant-wasm/tests/facade/contract_types.test.mjs`, and the slice 1
+registries.
 
 **Red** — section 8 rows "Serving" and "Contracts", the published-bytes half
 of "Determinism", the serving fixtures of "Reference evidence", and the three
@@ -423,8 +466,11 @@ of "Determinism", the serving fixtures of "Reference evidence", and the three
 6. Bindings: `publish(as_of)` on `FittedModel`; `PublishedCurve` as a class
    in both hosts with `from_json`, `to_json`, `value` and the two views;
    `CurveQuery` as a Python class, which `value` accepts beside a wire dict.
-   Register `PublishedCurve` as an `Output` artifact and `CurveQuery` as an
-   `Input` artifact, then regenerate.
+   Both hosts load a curve through `from_slice_strict`. Register
+   `PublishedCurve` as an `Output` artifact and `CurveQuery` as an `Input`
+   artifact, then regenerate. Add a `curve_fit` section to the namespace
+   test in `contract_types.test.mjs`, so the diagnostics and the published
+   curve compile against their generated types.
 
 **Exit** — `value` equals `predict` on a grid running past the supported
 range on both sides, in three hosts; the gate passes.
@@ -536,8 +582,8 @@ slice; a row that spans two contracts is split and says so.
 
 | Spec section 9 site | Slice |
 | --- | --- |
-| Workspace and umbrella manifests; the crate directory; the schema generator list | 1 |
-| Python and WASM registration; the parity contract's crate and module entries | 1 |
+| Workspace and umbrella manifests; the crate directory; the schema generator list; the merged schema index | 1 |
+| Python and WASM registration; the parity contract's crate and module entries; `CRATES_BY_DOMAIN` | 1 |
 | Generated files | Every slice that changes a wire type, by `mise run gen-write` |
 | The selective-test rule; `ARCHITECTURE.md`; the root `README.md` | 1 |
 | `docs/CONTRACTS.md` | 1 for `ModelSpec`, 4 for `PublishedCurve` |
@@ -545,7 +591,7 @@ slice; a row that spans two contracts is split and says so.
 | The methodology area and its two index entries | 1 |
 | Methodology records and `coverage.json` | 2, 3, 4, 6 and 8, with the code they describe |
 | `INVARIANTS.md` clauses | 2 for the clamp, 4 for exact tabulation |
-| Checkers the spec did not trace | 1, at the slice exit |
+| Checkers | None needs a per-crate entry; confirmed at the slice 1 exit |
 
 ## Completion
 

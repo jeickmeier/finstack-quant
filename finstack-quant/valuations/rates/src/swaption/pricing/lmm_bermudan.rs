@@ -28,8 +28,10 @@
 //! - Glasserman, P. (2003). *Monte Carlo Methods in Financial Engineering*,
 //!   Ch. 8, Springer. `docs/REFERENCES.md#glasserman-2004-monte-carlo`
 
+use super::capture::{Settlement, SwaptionCapture};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
 use finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS;
@@ -39,7 +41,7 @@ use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_models::rates::hw1f::{build_event_aligned_grid, money_estimate_from_pairs};
+use finstack_quant_models::rates::hw1f::money_estimate_from_pairs;
 
 const EXERCISE_TIME_TOLERANCE: f64 = 1e-10;
 
@@ -116,6 +118,34 @@ pub fn price_bermudan_lmm(
     let num_steps = time_grid.num_steps();
     let work_size = disc.work_size(&process);
 
+    let mut recorder = SwaptionCapture::new(config, currency, &time_grid, "lmm_swaption", || {
+        (0..n).map(|i| format!("forward_{i}")).collect()
+    })?;
+    if let Some(rec) = &mut recorder {
+        let parameters = &mut rec.recorder.dataset_mut().parameters;
+        parameters.insert("discount_factor_terminal".into(), discount_factor_terminal);
+        parameters.insert("strike".into(), strike);
+        parameters.insert("payer".into(), f64::from(payer));
+        parameters.insert("num_factors".into(), params.num_factors as f64);
+        for (i, &displacement) in params.displacements.iter().enumerate() {
+            parameters.insert(format!("displacement_{i}"), displacement);
+            parameters.insert(format!("accrual_{i}"), params.accrual_factors[i]);
+        }
+        for (i, &t) in params.vol_times.iter().enumerate() {
+            parameters.insert(format!("vol_time_{i}"), t);
+        }
+        for (i, block) in params.vol_values.iter().enumerate() {
+            for (j, forward) in block.iter().enumerate() {
+                for (k, &vol) in forward.iter().take(params.num_factors).enumerate() {
+                    parameters.insert(format!("vol_{i}_{j}_{k}"), vol);
+                }
+            }
+        }
+        parameters.insert("notional".into(), notional);
+        for (i, &tenor) in params.tenors.iter().enumerate() {
+            parameters.insert(format!("tenor_{i}"), tenor);
+        }
+    }
     let raw_paths = config.num_paths;
 
     // --- Phase 1: Simulate forward rate paths ---
@@ -196,6 +226,27 @@ pub fn price_bermudan_lmm(
     let eval_basis =
         |sr: f64, ann: f64| -> [f64; 6] { [1.0, sr, ann, sr * sr, sr * ann, sr * sr * sr] };
 
+    let continuation_at = |(sr, ann), coefficients: &[f64]| -> f64 {
+        eval_basis(sr, ann)[..num_basis]
+            .iter()
+            .zip(coefficients)
+            .map(|(b, c)| b * c)
+            .sum()
+    };
+    let intrinsic_at = |(swap_rate, annuity)| {
+        if payer {
+            (swap_rate - strike) * annuity * notional
+        } else {
+            (strike - swap_rate) * annuity * notional
+        }
+    };
+    // Preserve only the stopping index. All pricing states are already
+    // available, including the forwards defining the terminal numeraire.
+    let mut stopping_steps = recorder.as_mut().map(|capture| {
+        capture.retain_owner_bytes(total_paths * size_of::<usize>());
+        vec![exercise_step_indices[exercise_step_indices.len() - 1]; total_paths]
+    });
+
     // Reused scratch buffers across exercise dates.
     let mut exercise_values = Vec::with_capacity(total_paths);
     let mut basis_inputs = Vec::with_capacity(total_paths);
@@ -229,11 +280,7 @@ pub fn price_bermudan_lmm(
             // *time-`t`* quantity (reference date `t`).
             let (swap_rate, annuity) =
                 compute_swap_rate_and_annuity(forwards, &params.accrual_factors, first_alive, n);
-            let intrinsic = if payer {
-                (swap_rate - strike) * annuity * notional
-            } else {
-                (strike - swap_rate) * annuity * notional
-            };
+            let intrinsic = intrinsic_at((swap_rate, annuity));
             // Deflator: the pathwise terminal-measure numéraire
             // `P(t,T_N) = Π_{j>=first_alive} 1/(1+τ_j F_j)` — also a
             // *time-`t`* quantity, built from the same `first_alive`
@@ -306,18 +353,19 @@ pub fn price_bermudan_lmm(
                     if ev <= 0.0 {
                         continue;
                     }
-                    let (sr, ann) = basis_inputs[i];
-                    let basis = eval_basis(sr, ann);
-                    let cont_value: f64 = basis[..num_basis]
-                        .iter()
-                        .zip(coeffs.iter())
-                        .map(|(b, c)| b * c)
-                        .sum();
+                    let cont_value = continuation_at(basis_inputs[i], &coeffs);
                     if ev > cont_value {
                         cashflow[i] = ev;
+                        if let Some(steps) = &mut stopping_steps {
+                            steps[i] = step;
+                        }
                     }
-                    // else keep existing cashflow (continuation)
                 }
+                if let Some(rec) = &mut recorder {
+                    rec.freeze(step, Some(coeffs));
+                }
+            } else if let Some(rec) = &mut recorder {
+                rec.freeze(step, None);
             }
             // With insufficient ITM training observations retain the later exercise
             // policy (`cashflow[i]`); comparing against realized future payoffs would
@@ -332,6 +380,45 @@ pub fn price_bermudan_lmm(
     // `V(0) = P(0, T_N) · E^{T_N}[ payoff / P(t, T_N) ]` then recovers the
     // present value with a single multiplication by the constant
     // `discount_factor_terminal = P(0, T_N)`.
+    if let (Some(capture), Some(stopping_steps)) = (recorder, stopping_steps) {
+        let terms = |i: usize, step: usize| {
+            let t = time_grid.time(step);
+            let forwards = &all_paths[i][step];
+            let alive = first_alive_forward(&params.tenors[..n], t);
+            let inputs = compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n);
+            let bond = pathwise_terminal_numeraire(forwards, params, t);
+            (inputs, bond)
+        };
+        capture.finish(
+            &time_grid,
+            &cashflow,
+            discount_factor_terminal,
+            |i| {
+                let step = stopping_steps[i];
+                let (inputs, bond) = terms(i, step);
+                Settlement {
+                    step,
+                    amount: cashflow[i] * bond,
+                    exercise: intrinsic_at(inputs),
+                    // LMM is physical delivery of the remaining swap.
+                    cash: None,
+                }
+            },
+            |i, path, last| {
+                for (step, state) in all_paths[i].iter().enumerate().take(last + 1) {
+                    path.point(time_grid.time(step), state, None);
+                }
+            },
+            |i, step, coefficients| {
+                let (inputs, bond) = terms(i, step);
+                let immediate = intrinsic_at(inputs);
+                let continuation = coefficients
+                    .filter(|_| immediate > 0.0 && bond > 0.0)
+                    .map(|coeffs| continuation_at(inputs, coeffs) * bond);
+                Ok((Some(immediate), continuation))
+            },
+        );
+    }
     money_estimate_from_pairs(&cashflow, split, discount_factor_terminal, currency)
 }
 
@@ -399,7 +486,35 @@ pub fn build_exercise_aligned_grid(
         .collect();
     events.sort_by(f64::total_cmp);
     events.dedup();
-    let (grid, _) = build_event_aligned_grid(&events, maturity, min_steps_between)?;
+    // The predictor-corrector discretization requires its own mesh between
+    // critical dates. Exact Gaussian Hull-White transitions do not.
+    events.insert(0, 0.0);
+    events.push(maturity);
+    let subdivisions = |pair: &[f64]| {
+        min_steps_between
+            .max(1)
+            .max(((pair[1] - pair[0]) * 12.0).ceil() as usize)
+    };
+    let nodes = events.windows(2).try_fold(1_usize, |total, pair| {
+        total
+            .checked_add(subdivisions(pair))
+            .filter(|&count| count <= MAX_WORKSPACE_BYTES / (2 * size_of::<f64>()))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("LMM grid exceeds the storage budget".into())
+            })
+    })?;
+    let mut times = Vec::new();
+    times
+        .try_reserve_exact(nodes)
+        .map_err(|_| finstack_quant_core::Error::Internal("LMM grid allocation failed".into()))?;
+    times.push(0.0);
+    for pair in events.windows(2) {
+        let count = subdivisions(pair);
+        let dt = (pair[1] - pair[0]) / count as f64;
+        times.extend((1..count).map(|i| pair[0] + i as f64 * dt));
+        times.push(pair[1]);
+    }
+    let grid = TimeGrid::from_times(times)?;
     process.validate_time_grid(&grid)?;
     let exercise_indices = canonical_exercises
         .iter()
@@ -461,12 +576,11 @@ fn validate_exercise_schedule(exercise_times: &[f64], maturity: f64) -> Result<(
 }
 
 fn validate_path_config(config: &Hw1fMcConfig) -> Result<()> {
-    if config.simulated_path_count() > MAX_NUM_PATHS {
+    let physical_paths = config.num_paths as u128 * config.split().multiplicity as u128;
+    if physical_paths > MAX_NUM_PATHS as u128 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "LMM Bermudan simulated path count {} (num_paths {} with antithetic={}) exceeds maximum {MAX_NUM_PATHS}",
-            config.simulated_path_count(),
-            config.num_paths,
-            config.antithetic
+            "LMM Bermudan simulated path count {physical_paths} (num_paths {} with antithetic={}) exceeds maximum {MAX_NUM_PATHS}",
+            config.num_paths, config.antithetic
         )));
     }
 
@@ -717,6 +831,7 @@ mod tests {
     #[test]
     fn path_config_requires_two_independent_pricing_observations() {
         let invalid = [
+            (test_config(usize::MAX, true, false), "exceeds maximum"),
             (test_config(0, false, false), "at least two"),
             (test_config(1, false, false), "at least two"),
             (test_config(2, false, true), "at least two"),
@@ -850,7 +965,9 @@ mod tests {
         assert_eq!(estimate.num_paths, 25_000);
         assert_eq!(estimate.num_simulated_paths, 50_000);
         assert!((estimate.mean.amount() - 13_094.093_557_288_317).abs() < 3e-9);
-        assert!((estimate.stderr - 25.752_437_242_585_245).abs() < 2e-11);
+        assert!(
+            (estimate.stderr.expect("sampled estimate") - 25.752_437_242_585_245).abs() < 2e-11
+        );
     }
 
     #[test]
@@ -899,7 +1016,9 @@ mod tests {
         // Allow for MC noise: Bermudan should be approximately >= European
         let euro_val = european.mean.amount();
         let berm_val = bermudan.mean.amount();
-        let tolerance = 3.0 * (european.stderr + bermudan.stderr);
+        let tolerance = 3.0
+            * (european.stderr.expect("sampled estimate")
+                + bermudan.stderr.expect("sampled estimate"));
         assert!(
             berm_val >= euro_val - tolerance,
             "Bermudan ({berm_val:.2}) should be >= European ({euro_val:.2}) within MC noise"
@@ -956,7 +1075,9 @@ mod tests {
 
         assert_eq!(in_sample.num_paths, 8_000);
         assert_eq!(out_sample.num_paths, 4_000, "OOS prices on half the paths");
-        let tol = 4.0 * (in_sample.stderr + out_sample.stderr);
+        let tol = 4.0
+            * (in_sample.stderr.expect("sampled estimate")
+                + out_sample.stderr.expect("sampled estimate"));
         assert!(
             (in_sample.mean.amount() - out_sample.mean.amount()).abs() <= tol,
             "in-sample {} and OOS {} should agree within MC noise {tol}",
@@ -994,5 +1115,78 @@ mod tests {
             bermudan.mean.amount(),
             euro_last.mean.amount()
         );
+    }
+
+    #[test]
+    fn capture_lmm_expiry_is_zero_without_economic_events() -> Result<()> {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let params = test_lmm_params();
+        let config = test_config(64, true, true);
+        let swap = LmmBermudanSwap {
+            strike: 10.0,
+            payer: true,
+            notional: 1_000_000.0,
+            discount_factor_terminal: 0.9,
+            currency: Currency::USD,
+        };
+        let request = CaptureRequest {
+            paths: Some(PathRequest {
+                events: false,
+                states: false,
+                ..PathRequest::all().with_payoffs()
+            }),
+            tree: None,
+        };
+        let (price, capture) = with_capture(Some(&request), || {
+            price_bermudan_lmm(&params, &[1., 2., 3.], &swap, &config)
+        })?;
+        assert_eq!(price.mean.amount(), 0.0);
+        for path in capture.expect("requested").paths.expect("paths").paths {
+            assert_eq!(path.settlement, Some(0.0));
+            assert_eq!(path.times.last(), Some(&3.0));
+            assert_eq!(path.payoffs.last(), Some(&Some(0.0)));
+            assert!(path.states.is_empty() && path.events.is_empty() && path.cashflows.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn capture_observes_actual_lmm_forward_curves_and_exercise() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let params = test_lmm_params();
+        let config = test_config(64, true, true);
+        let swap = LmmBermudanSwap {
+            strike: 0.025,
+            payer: true,
+            notional: 1_000_000.0,
+            discount_factor_terminal: 0.9,
+            currency: Currency::USD,
+        };
+        let price = || price_bermudan_lmm(&params, &[1., 2., 3.], &swap, &config);
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate.mean, plain.mean);
+        assert_eq!(estimate.stderr, plain.stderr);
+        let paths = result.unwrap().paths.unwrap();
+        assert_eq!(paths.paths.len(), 64);
+        for path in paths.paths {
+            assert_eq!(
+                path.state(0, params.num_forwards),
+                Some(params.initial_forwards.as_slice())
+            );
+            let last = path.events.last().unwrap();
+            assert_eq!(path.times.last(), Some(&last.time));
+            if last.kind == "exercise" {
+                let forwards = path.state(last.step, params.num_forwards).unwrap();
+                let bond = pathwise_terminal_numeraire(forwards, &params, last.time);
+                assert!((last.exercise.unwrap() / bond * 0.9 - path.pv).abs() < 1e-8);
+            } else {
+                assert_eq!(last.kind, "expire");
+            }
+        }
     }
 }

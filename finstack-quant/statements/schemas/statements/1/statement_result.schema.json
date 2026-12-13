@@ -129,6 +129,7 @@
       "description": "Defines how an adjustment value is derived.",
       "oneOf": [
         {
+          "additionalProperties": false,
           "description": "Signed fixed amount per period, in the target's units: a scalar for a\nscalar target, money in the target's currency for a monetary one. A\nperiod of the plan that is not listed adjusts by zero; a period\noutside the plan is rejected.",
           "properties": {
             "amounts": {
@@ -150,26 +151,27 @@
           "type": "object"
         },
         {
-          "description": "Signed decimal percentage of a reference node's reported value in the\nsame period. The reference must share the target's units.",
+          "additionalProperties": false,
+          "description": "Signed decimal fraction of a reference node's reported value in the\nsame period. The reference must share the target's units.",
           "properties": {
+            "fraction": {
+              "description": "Signed decimal fraction to apply (0.05 for 5%)",
+              "format": "double",
+              "type": "number"
+            },
             "node_id": {
               "description": "Node ID to reference (e.g., \"revenue\")",
               "type": "string"
             },
-            "percentage": {
-              "description": "Signed decimal percentage to apply (0.05 for 5%)",
-              "format": "double",
-              "type": "number"
-            },
             "type": {
-              "const": "percentage_of_node",
+              "const": "fraction_of_node",
               "type": "string"
             }
           },
           "required": [
             "type",
             "node_id",
-            "percentage"
+            "fraction"
           ],
           "type": "object"
         }
@@ -1417,14 +1419,14 @@
             "cash_sweep": {
               "additionalProperties": false,
               "properties": {
-                "sweep_percentage": {
-                  "description": "Percentage of cash flow to sweep",
+                "sweep_fraction": {
+                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
                   "format": "double",
                   "type": "number"
                 }
               },
               "required": [
-                "sweep_percentage"
+                "sweep_fraction"
               ],
               "type": "object"
             }
@@ -1504,7 +1506,7 @@
                     "null"
                   ]
                 },
-                "trap_percentage": {
+                "trap_fraction": {
                   "default": 1.0,
                   "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
                   "format": "double",
@@ -3000,7 +3002,7 @@
         },
         "requested": {
           "$ref": "#/$defs/Money",
-          "description": "Amount the priority requested: the mandatory or voluntary amount, or\nthe sweep percentage of positive excess cash flow."
+          "description": "Amount the priority requested: the mandatory or voluntary amount, or\nthe sweep fraction of positive excess cash flow."
         },
         "unpaid": {
           "$ref": "#/$defs/Money",

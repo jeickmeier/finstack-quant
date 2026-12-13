@@ -163,19 +163,20 @@ impl MetricCalculator for SpeedCalculator {
                 option.currency,
             )?;
 
-        let bump_pct = spot_bump_decimal(context, option, current_spot)?;
-        let spot_bump = current_spot * bump_pct;
+        let bump_fraction = spot_bump_decimal(context, option, current_spot)?;
+        let spot_bump = current_spot * bump_fraction;
 
-        let curves_up_up = bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_pct)?;
+        let curves_up_up =
+            bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_fraction)?;
         let pv_up_up = context.reprice_instrument_raw(option, &curves_up_up, as_of)?;
-        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_pct)?;
+        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
         let pv_up = context.reprice_instrument_raw(option, &curves_up, as_of)?;
         let gamma_up = (pv_up_up - 2.0 * pv_up + base_pv) / (spot_bump * spot_bump);
 
-        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_pct)?;
+        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
         let pv_down = context.reprice_instrument_raw(option, &curves_down, as_of)?;
         let curves_down_down =
-            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_pct)?;
+            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_fraction)?;
         let pv_down_down = context.reprice_instrument_raw(option, &curves_down_down, as_of)?;
         let gamma_down = (base_pv - 2.0 * pv_down + pv_down_down) / (spot_bump * spot_bump);
 

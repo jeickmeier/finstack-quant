@@ -255,7 +255,7 @@ fn b14_midperiod_draw_accrues_from_its_event_date() {
     v["notional"]["initial"]["amount"] = json!("0");
     v["principal_events"] = json!([{
         "date":"2025-02-01", "payment_date": "2025-02-03", "delta":{"amount":"1000000","currency":"USD"},
-        "cash":{"amount":"1000000","currency":"USD"}, "kind":"notional"
+        "settlement_cash":{"amount":"-1000000","currency":"USD"}, "kind":"notional"
     }]);
     let schedule = build(v);
     let interest: f64 = schedule
@@ -345,7 +345,7 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
 fn amortization_spans_all_step_up_segments() {
     for amort in [
         json!({"linear_to":{"final_notional":{"amount":"0","currency":"USD"}}}),
-        json!({"percent_of_original_per_period":{"pct":0.25}}),
+        json!({"percent_of_original_per_period":{"fraction":"0.25"}}),
     ] {
         let mut v = spec("2025-01-01", "2026-01-01");
         v["notional"]["initial"]["amount"] = json!("1000");
@@ -375,7 +375,7 @@ fn discounted_draw_roundtrips_principal_independently_of_cash() {
     let mut v = spec("2025-01-01", "2026-01-01");
     v["notional"]["initial"]["amount"] = json!("1000");
     v["coupon_program"] = json!([]);
-    v["principal_events"] = json!([{"date":"2025-07-01", "payment_date": "2025-07-01","delta":{"amount":"100","currency":"USD"},"cash":{"amount":"98","currency":"USD"},"kind":"notional"}]);
+    v["principal_events"] = json!([{"date":"2025-07-01", "payment_date": "2025-07-01","delta":{"amount":"100","currency":"USD"},"settlement_cash":{"amount":"-98","currency":"USD"},"kind":"notional"}]);
     let s = build(v);
     let s: CashFlowSchedule =
         serde_json::from_str(&serde_json::to_string(&s).expect("encode")).expect("decode");
@@ -414,8 +414,7 @@ fn accrued_and_ex_coupon_follow_payment_date() {
         100000.0 * 181.0 / 360.0,
     );
     close(accrued_json(&raw, "2025-07-03", None).expect("AI"), 0.0);
-    let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null},"frequency":null})
-        .to_string();
+    let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null}}).to_string();
     close(
         accrued_json(&raw, "2025-06-25", Some(&ex)).expect("cum"),
         100000.0 * 175.0 / 360.0,
@@ -708,16 +707,12 @@ fn accrued_interest_preserves_icma_long_stub_reference_on_roundtrip() {
         v["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
         v["coupon_program"][0]["spec"]["stub"] = json!(stub);
         let raw = serde_json::to_string(&build(v)).expect("serialize");
-        let cfg = json!({ "ex_coupon":null,  "frequency":{"count":6,"unit":"months"}}).to_string();
         let expected = if stub == "long_back" {
             50_000.0
         } else {
             100_000.0 * 90.0 / 182.0 / 2.0
         };
-        close(
-            accrued_json(&raw, as_of, Some(&cfg)).expect("accrued"),
-            expected,
-        );
+        close(accrued_json(&raw, as_of, None).expect("accrued"), expected);
     }
 }
 
@@ -753,7 +748,7 @@ fn abs_to_smm_follows_the_absolute_prepayment_ramp() {
 
 mod slice1_regressions {
     use finstack_quant_cashflows::builder::{
-        CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, ScheduleParams,
+        CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, PrincipalEventSpec, ScheduleParams,
     };
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::currency::Currency;
@@ -853,13 +848,12 @@ mod slice1_regressions {
 
             let split = CashFlowSchedule::builder()
                 .principal(Money::from((500_000_i64, Currency::USD)), issue, maturity)
-                .add_principal_event(
+                .add_principal_event(PrincipalEventSpec::new(
                     mid_draw,
                     mid_draw,
                     Money::from((500_000_i64, Currency::USD)),
-                    None,
                     CFKind::Notional,
-                )
+                ))
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate: dec!(0.06),
@@ -1032,7 +1026,8 @@ mod slice1_regressions {
 
 mod slice2_regressions {
     use finstack_quant_cashflows::builder::{
-        AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, ScheduleParams,
+        AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
+        PrincipalEventSpec, ScheduleParams,
     };
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
@@ -1101,13 +1096,12 @@ mod slice2_regressions {
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::from((400_000_i64, Currency::USD)),
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 prepay,
                 prepay,
                 Money::from((-400_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
@@ -1132,13 +1126,12 @@ mod slice2_regressions {
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::from((400_000_i64, Currency::USD)),
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 q1,
                 q1,
                 Money::from((-700_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
@@ -1166,13 +1159,12 @@ mod slice2_regressions {
                 start: issue,
                 end: maturity,
             })
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 mid_prepay,
                 mid_prepay,
                 Money::from((-300_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.04),
@@ -1205,20 +1197,18 @@ mod slice2_regressions {
         let sched = CashFlowSchedule::builder()
             .principal(Money::from((100_000_i64, Currency::USD)), issue, maturity)
             // Repay 150k first on roll_date, draw 200k second on same roll_date -> net +50k.
-            .add_principal_event(
+            .add_principal_event(PrincipalEventSpec::new(
                 roll_date,
                 roll_date,
                 Money::from((-150_000_i64, Currency::USD)),
-                None,
                 CFKind::Amortization,
-            )
-            .add_principal_event(
+            ))
+            .add_principal_event(PrincipalEventSpec::new(
                 roll_date,
                 roll_date,
                 Money::from((200_000_i64, Currency::USD)),
-                None,
                 CFKind::Notional,
-            )
+            ))
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
@@ -1249,8 +1239,7 @@ mod slice2_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-150_000_i64, Currency::USD)))
-        .with_principal_date(overpay_date)
+        .with_principal(Money::from((-150_000_i64, Currency::USD)), overpay_date)
         .build()
         .unwrap();
 
@@ -1633,8 +1622,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-150_i64, Currency::USD)))
-        .with_principal_date(d1)
+        .with_principal(Money::from((-150_i64, Currency::USD)), d1)
         .build()
         .unwrap();
         let subsequent_draw = CashFlowParams::new(
@@ -1645,8 +1633,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((100_i64, Currency::USD)))
-        .with_principal_date(d2)
+        .with_principal(Money::from((100_i64, Currency::USD)), d2)
         .build()
         .unwrap();
         let error = CashFlowSchedule::from_flows(
@@ -1671,8 +1658,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-100_i64, Currency::EUR)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-100_i64, Currency::EUR)), d3)
         .build()
         .unwrap();
         let fx_usd = CashFlowParams::new(
@@ -1683,8 +1669,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-110_i64, Currency::USD)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-110_i64, Currency::USD)), d3)
         .build()
         .unwrap();
         let fx_src = StaticSource(
@@ -1717,8 +1702,7 @@ mod slice3_regressions {
             0.0,
             None,
         )
-        .with_principal_delta(Money::from((-100_i64, Currency::USD)))
-        .with_principal_date(d3)
+        .with_principal(Money::from((-100_i64, Currency::USD)), d3)
         .build()
         .unwrap();
         let tips_src = StaticSource(
@@ -1835,8 +1819,7 @@ mod slice5_regressions {
             1.0,
             Some(0.06),
         )
-        .with_principal_delta(Money::from((60_i64, Currency::USD)))
-        .with_principal_date(maturity)
+        .with_principal(Money::from((60_i64, Currency::USD)), maturity)
         .with_accrual(
             CashFlowAccrual::new(
                 issue,

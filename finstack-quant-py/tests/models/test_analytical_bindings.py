@@ -1,7 +1,7 @@
 """Smoke tests for reusable analytical and correlation model bindings.
 
 Covers:
-- B1: `bs_price`, `bs_greeks`, `bs_implied_vol`, `models.volatility.implied_vol_black`.
+- B1: `bs_price`, `bs_greeks`, `implied_vol`.
 - B2: `finstack_quant.models.correlation.nearest_correlation`.
 - B3: `SabrParameters` / `SabrSmile` / `SabrCalibrator`.
 - B5: `barrier_option_price`, `asian_option_price`, `lookback_option_price`,
@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import math
 import pickle
 
 import pytest
@@ -22,18 +23,20 @@ from finstack_quant.models import (
     barrier_option_price,
     black76_greeks,
     black76_price,
+    black_shifted_greeks,
     black_shifted_price,
-    black_shifted_vega,
+    bs_cos_price,
     bs_greeks,
-    bs_implied_vol,
     bs_price,
+    bs_price_many,
     heston_price,
+    implied_vol,
     lookback_option_price,
     quanto_option_price,
     vanilla_expiry_payoff,
 )
 from finstack_quant.models.correlation import nearest_correlation
-from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile, implied_vol_black
+from finstack_quant.models.volatility import SabrCalibrator, SabrParameters, SabrSmile
 
 # B1 — Black-Scholes / Black-76 primitives
 
@@ -126,18 +129,35 @@ def test_bs_greeks_market_refuses_json_text_and_rejects_unknown_keys() -> None:
         bs_greeks({**market, "is_call": True})
 
 
-def test_bs_implied_vol_rejects_expired_option() -> None:
-    with pytest.raises(ValueError, match="positive time to expiry"):
-        bs_implied_vol(100.0, 100.0, 0.05, 0.0, 0.0, 5.0, True)
+IV_CONTROLS = {"max_vol": 5.0, "vol_tol": 1e-14, "max_iterations": 150, "price_abs_tol": 0.0, "price_rel_tol": 1e-9}
+
+
+def test_implied_vol_rejects_expired_option() -> None:
+    with pytest.raises(ValueError, match="expiry"):
+        implied_vol(
+            {
+                "kind": "black_scholes",
+                "spot": 100,
+                "strike": 100,
+                "rate": 0.05,
+                "div_yield": 0.0,
+                "expiry": 0,
+                "is_call": True,
+            },
+            5.0,
+            IV_CONTROLS,
+        )
 
 
 def test_new_closed_form_bindings_run() -> None:
-    assert abs(black76_price(100.0, 100.0, 0.95, 0.2, 1.0, True) - 7.5673) < 1e-3
+    assert abs(black76_price(100.0, 100.0, 0.2, 1.0, True) - 7.96557) < 1e-3
     assert 0.5 < black76_greeks(100.0, 100.0, 0.2, 1.0, True).delta < 0.6
     assert bachelier_price(0.03, 0.03, 0.0075, 1.0, True) > 0.0
     assert abs(bachelier_greeks(0.03, 0.03, 0.0075, 1.0, True).delta - 0.5) < 1e-9
     assert black_shifted_price(-0.005, -0.005, 0.25, 1.0, 0.03, True) > 0.0
-    assert black_shifted_vega(-0.005, -0.005, 0.25, 1.0, 0.03) > 0.0
+    shifted = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, True)
+    assert shifted is not None
+    assert shifted.vega > 0.0
     assert (
         barrier_option_price(
             {
@@ -169,7 +189,7 @@ def test_new_closed_form_bindings_run() -> None:
     assert 5.0 < p < 15.0
 
 
-def test_bs_implied_vol_round_trip() -> None:
+def test_spot_iv_round_trip() -> None:
     sigma = 0.25
     price = bs_price({
         "spot": 100.0,
@@ -180,14 +200,20 @@ def test_bs_implied_vol_round_trip() -> None:
         "time_to_expiry": 0.75,
         "option_type": "call",
     })
-    iv = bs_implied_vol(100.0, 110.0, 0.03, 0.01, 0.75, price, True)
+    iv = implied_vol(
+        {
+            "kind": "black_scholes",
+            "spot": 100,
+            "strike": 110,
+            "rate": 0.03,
+            "div_yield": 0.01,
+            "expiry": 0.75,
+            "is_call": True,
+        },
+        price,
+        IV_CONTROLS,
+    )
     assert abs(iv - sigma) < 1e-6
-
-
-def test_implied_vol_black_runs() -> None:
-    # Sanity: IV solver returns a positive decimal on a reasonable input.
-    iv = implied_vol_black(8.0 / 0.95, 100.0, 100.0, 1.0, True)
-    assert iv > 0.0
 
 
 # B2 — nearest_correlation
@@ -256,7 +282,7 @@ def test_sabr_unshifted_positive_rates_fit() -> None:
     assert fitted.alpha > 0.0
 
 
-def test_sabr_auto_shift_negative_rates_uses_shift() -> None:
+def test_sabr_negative_rates_preserve_quote_shift() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1, shift=0.02)
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
@@ -264,7 +290,7 @@ def test_sabr_auto_shift_negative_rates_uses_shift() -> None:
     vols = smile.generate_smile(strikes)
     fitted = (
         SabrCalibrator()
-        .with_shift("auto")
+        .with_shift(0.02)
         .calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal")
         .parameters
     )
@@ -286,12 +312,70 @@ def test_sabr_fixed_shift_and_atm_pinning() -> None:
     fitted = calibrator.calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal").parameters
     assert fitted.shift == 0.03
     repriced = SabrSmile(fitted, forward, 1.0, "shifted_black_lognormal").generate_smile(strikes)
-    assert abs(repriced[2] - vols[2]) / vols[2] <= 1e-4
-    with pytest.raises(ValueError, match="auto"):
-        SabrCalibrator().with_shift("later")
+    for actual, quote in zip(repriced, vols, strict=True):
+        assert abs(actual - quote) / quote <= calibrator.tolerance
+    with pytest.raises(ValueError, match="displacement"):
+        SabrCalibrator().calibrate(forward, strikes, vols, 1.0, 0.5, "shifted_black_lognormal")
+
+
+def test_smile_table_uses_the_selected_quote_type() -> None:
+    params = SabrParameters(0.02, 0.5, 0.4, -0.1)
+    for convention in ("normal", "black_lognormal"):
+        smile = SabrSmile(params, 0.03, 1.0, convention)
+        assert f"quote_type='{convention}'" in repr(smile)
+        assert smile.to_pandas([0.03])["vol"].iloc[0] == params.implied_vol(0.03, 0.03, 1.0, convention)
 
 
 # B5 — Closed-form exotics
+
+
+def test_small_premiums_and_deterministic_boundaries() -> None:
+    market = {
+        "spot": 100.0,
+        "strike": 100.0,
+        "rate": 0.0,
+        "dividend_yield": 0.0,
+        "volatility": 1e-18,
+        "time_to_expiry": 1.0,
+        "option_type": "call",
+    }
+    expected = 1e-16 / math.sqrt(2.0 * math.pi)
+    for price in (
+        bs_price(market),
+        bs_price_many(market, [100.0])[0],
+        black76_price(100.0, 100.0, 1e-18, 1.0, True),
+        asian_option_price({
+            "strike": 100.0,
+            "option_type": "call",
+            "averaging": "arithmetic",
+            "volatility": 1e-18,
+            "payment_time": 1.0,
+            "payment_df": 1.0,
+            "observed_fixings": [],
+            "projected_fixings": [{"time": 1.0, "forward": 100.0}],
+        }),
+        quanto_option_price(market, 0.0, 0.1, 0.0),
+    ):
+        assert price == pytest.approx(expected, rel=2e-14, abs=0.0)
+    tail = {**market, "spot": 1e200, "strike": 1e200, "volatility": 4.0, "rate": -152.0}
+    for price in (
+        bs_price(tail),
+        black76_price(1e200, 1e200 * math.exp(152), 4.0, 1.0, True),
+        quanto_option_price(tail, -152.0, 0.1, 0.0),
+    ):
+        assert price == pytest.approx(4.177124093437676e-85, rel=1e-12, abs=0.0)
+    deterministic = {**market, "rate": 0.05, "volatility": 0.0}
+    price = barrier_option_price(deterministic, 105.12710963760242, "up", "out")
+    assert price == pytest.approx(-100.0 * math.expm1(-0.05), abs=1e-13, rel=0)
+    forward = math.nextafter(0.01, math.inf)
+    assert black_shifted_price(forward, 0.01, 0.0, 1.0, 0.03, True) == forward - 0.01
+
+    sigma = 2.0**-24
+    lookback = {**market, "volatility": sigma, "dividend_yield": -sigma, "option_type": "put"}
+    assert lookback_option_price(lookback, 100.0, "floating") == pytest.approx(2.5311723006561654e-6, rel=1e-8, abs=0)
+    cos = {**market, "volatility": 2.0**-520, "spot": 2.0**520, "strike": 2.0**520}
+    controls = {"initial_terms": 4096, "initial_l": 512.0, "price_abs_tol": 1e-8}
+    assert bs_cos_price(cos, controls) == pytest.approx(1.0 / math.sqrt(2 * math.pi), rel=0, abs=1e-8)
 
 
 def test_barrier_knock_in_plus_knock_out_equals_vanilla() -> None:
@@ -336,35 +420,41 @@ def test_barrier_knock_in_plus_knock_out_equals_vanilla() -> None:
     assert abs(up_in + up_out - vanilla) < 1e-6
 
 
-def test_asian_arithmetic_ge_geometric_for_call() -> None:
-    # Arithmetic Asian call dominates the geometric Asian call (AM >= GM).
-    arith = asian_option_price(
-        {
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.02,
-            "volatility": 0.3,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        },
-        12,
-        "arithmetic",
-    )
-    geom = asian_option_price(
-        {
-            "spot": 100.0,
-            "strike": 100.0,
-            "rate": 0.05,
-            "dividend_yield": 0.02,
-            "volatility": 0.3,
-            "time_to_expiry": 1.0,
-            "option_type": "call",
-        },
-        12,
-        "geometric",
-    )
-    assert arith >= geom - 1e-9
+def test_asian_seasoned_tied_forwards_share_one_shock() -> None:
+    # Both future slots share a shock. Subtracting the observed contribution
+    # leaves a single ATM call on their combined forward contribution of 170/3.
+    params = {
+        "strike": 90.0,
+        "option_type": "call",
+        "averaging": "arithmetic",
+        "volatility": 0.2,
+        "payment_time": 1.5,
+        "payment_df": 0.95,
+        "observed_fixings": [100.0],
+        "projected_fixings": [{"time": 1.0, "forward": 70.0}, {"time": 1.0, "forward": 100.0}],
+    }
+    expected = 0.95 * (170 / 3) * math.erf(0.2 / math.sqrt(8))
+    assert asian_option_price(params) == pytest.approx(expected, abs=2e-14)
+    assert asian_option_price({**params, "option_type": "put"}) == pytest.approx(expected, abs=2e-14)
+
+
+def test_asian_signed_history_and_realized_geometric_average() -> None:
+    params = {
+        "strike": 10.0,
+        "option_type": "put",
+        "averaging": "arithmetic",
+        "volatility": 0.3,
+        "payment_time": 0.0,
+        "payment_df": 1.25,
+        "observed_fixings": [-10.0, 0.0],
+        "projected_fixings": [],
+    }
+    assert asian_option_price(params) == 18.75
+    params["averaging"] = "geometric"
+    with pytest.raises(ValueError, match=r"(?i)geometric|observed"):
+        asian_option_price(params)
+    params["observed_fixings"] = [4.0, 16.0]
+    assert asian_option_price(params) == pytest.approx(2.5, abs=1e-14)
 
 
 def test_lookback_floating_strike_call_positive() -> None:

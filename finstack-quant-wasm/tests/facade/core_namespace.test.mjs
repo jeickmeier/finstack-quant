@@ -232,65 +232,42 @@ test('DiscountCurve accepts typed-array options and rejects unknown fields', () 
 });
 
 test('DiscountCurve options are strict and require explicit interp, extrapolation, and dayCount', () => {
-  const knots = new Float64Array([0, 1, 1, 0.98, 5, 0.88]);
-  const curve = new core.DiscountCurve({
+  const options = {
     id: 'USD-OIS',
     baseDate: '2025-01-01',
-    knots,
+    knots: [0, 1, 1, 0.95, 5, 0.88],
     interp: 'monotone_convex',
     extrapolation: 'extend',
     dayCount: 'act_365f',
-  });
-  const explicit = new core.DiscountCurve(
-    JSON.stringify({
-      id: 'USD-OIS',
-      baseDate: '2025-01-01',
-      knots: [...knots],
-      interp: 'monotone_convex',
-      extrapolation: 'extend',
-      dayCount: 'act_365f',
-    })
-  );
-  assert.equal(curve.df(2.5), explicit.df(2.5));
-  assert.throws(
-    () =>
-      new core.DiscountCurve({
-        id: 'X',
-        baseDate: '2025-01-01',
-        knots,
-        interp: 'monotone_convex',
-        extrapolation: 'extend',
-      }),
-    /missing field `dayCount`/
-  );
+  };
+  const curve = new core.DiscountCurve(options);
+  const explicit = new core.DiscountCurve(JSON.stringify(options));
+  try {
+    assert.equal(curve.df(1), 0.95);
+    assert.equal(curve.df(2.5), explicit.df(2.5));
+  } finally {
+    curve.free();
+    explicit.free();
+  }
+  for (const field of ['interp', 'extrapolation', 'dayCount']) {
+    const incomplete = { ...options };
+    delete incomplete[field];
+    assert.throws(
+      () => new core.DiscountCurve(incomplete),
+      (error) => error.kind === 'validation' && error.message.includes(`missing field \`${field}\``)
+    );
+  }
   for (const legacy of [{ validationMode: 'negative_rate_friendly' }, { forwardFloor: -0.01 }]) {
     assert.throws(
-      () =>
-        new core.DiscountCurve({
-          id: 'X',
-          baseDate: '2025-01-01',
-          knots,
-          interp: 'monotone_convex',
-          extrapolation: 'extend',
-          dayCount: 'act_365f',
-          ...legacy,
-        }),
+      () => new core.DiscountCurve({ ...options, ...legacy }),
       (error) => error.kind === 'validation' && /unknown field/.test(error.message)
     );
   }
   assert.throws(
-    () =>
-      new core.DiscountCurve({
-        id: 'X',
-        baseDate: '2025-01-01',
-        knots,
-        interp: 'monotone_convex',
-        extrapolation: 'extend',
-        dayCountt: 'act_360',
-      }),
+    () => new core.DiscountCurve({ ...options, dayCountt: 'act_360' }),
     (error) => error.kind === 'validation' && /unknown field `dayCountt`/.test(error.message)
   );
-  assert.throws(() => new core.DiscountCurve('X', '2025-01-01', knots), /options/);
+  assert.throws(() => new core.DiscountCurve('X', '2025-01-01', options.knots), /options/);
 });
 
 test('ForwardCurve options expose indexTenor', () => {

@@ -93,6 +93,19 @@ fn depreciation_mismatch_flags_warning() {
 // InterestExpenseReconciliation
 
 #[test]
+fn reconciliation_requires_fractional_tolerance_key() {
+    let mut wire = serde_json::json!({
+        "interest_expense_node": "interest",
+        "debt_balance_nodes": [],
+        "tolerance_fraction": 0.05
+    });
+    let check: InterestExpenseReconciliation = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(check.tolerance_fraction, Some(0.05));
+    wire["tolerance_pct"] = 5.into();
+    assert!(serde_json::from_value::<InterestExpenseReconciliation>(wire).is_err());
+}
+
+#[test]
 fn interest_cs_matches_passes() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
@@ -109,7 +122,7 @@ fn interest_cs_matches_passes() {
         interest_expense_node: NodeId::new("interest"),
         debt_balance_nodes: vec![],
         cs_interest_node: Some(NodeId::new("cs_interest")),
-        tolerance_pct: None,
+        tolerance_fraction: None,
     };
 
     let ctx = CheckContext::new(&model, &results);
@@ -136,7 +149,7 @@ fn interest_cs_mismatch_flags_warning() {
         interest_expense_node: NodeId::new("interest"),
         debt_balance_nodes: vec![],
         cs_interest_node: Some(NodeId::new("cs_interest")),
-        tolerance_pct: None,
+        tolerance_fraction: None,
     };
 
     let ctx = CheckContext::new(&model, &results);
@@ -165,7 +178,7 @@ fn interest_implied_rate_reasonable_passes() {
         interest_expense_node: NodeId::new("interest"),
         debt_balance_nodes: vec![(NodeId::new("debt"), Some(NodeId::new("rate")))],
         cs_interest_node: None,
-        tolerance_pct: None,
+        tolerance_fraction: None,
     };
 
     let ctx = CheckContext::new(&model, &results);
@@ -198,7 +211,7 @@ fn interest_implied_rate_uses_average_balance() {
         interest_expense_node: NodeId::new("interest"),
         debt_balance_nodes: vec![(NodeId::new("debt"), Some(NodeId::new("rate")))],
         cs_interest_node: None,
-        tolerance_pct: None,
+        tolerance_fraction: None,
     };
 
     let ctx = CheckContext::new(&model, &results);

@@ -180,7 +180,6 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
 
     let cal_cfg = AccrualConfig {
         ex_coupon: Some(cal_rule),
-        frequency: None,
     };
     let cum = assert_accrual_bit_exact(&sched, &cal_cfg, d(2025, Month::June, 23));
     let ex = assert_accrual_bit_exact(&sched, &cal_cfg, cal_ex);
@@ -202,7 +201,6 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
     );
     let biz_cfg = AccrualConfig {
         ex_coupon: Some(biz_rule),
-        frequency: None,
     };
     let pre_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex - time::Duration::days(1));
     let on_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex);
@@ -362,7 +360,12 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(usd_i(100_000), issue, mat)
-        .add_principal_event(mid_draw, mid_draw, usd_i(100_000), None, CFKind::Notional)
+        .add_principal_event(PrincipalEventSpec::new(
+            mid_draw,
+            mid_draw,
+            usd_i(100_000),
+            CFKind::Notional,
+        ))
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
@@ -390,7 +393,6 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let cum = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::May, 1));
     let ex = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::June, 26));
@@ -679,8 +681,12 @@ fn tier1_builder_amortization_all_variants_conservation() {
                 (d(2028, Month::January, 1), usd_i(250_000)),
             ],
         },
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.20 },
-        AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.25 },
+        AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(2, 1),
+        },
+        AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: Decimal::new(25, 2),
+        },
         AmortizationSpec::LinearBetween {
             start: d(2026, Month::January, 1),
             end: d(2028, Month::January, 1),
@@ -885,11 +891,11 @@ fn tier1_builder_amortization_all_variants_conservation() {
                 weights: vec![1.0, 2.0, 3.0, 4.0],
                 final_notional: Some(usd_i(0)),
             })
-            .add_principal_event_spec(PrincipalEventSpec {
+            .add_principal_event(PrincipalEventSpec {
                 date: d(2026, Month::July, 1),
                 payment_date: d(2026, Month::July, 1),
                 delta: usd_i(-200_000),
-                cash: None,
+                settlement_cash: None,
                 kind: CFKind::PrePayment,
                 cap_to_outstanding: false,
                 application_order: None,
@@ -1228,7 +1234,12 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(usd_i(400_000), issue, mat)
-            .add_principal_event(mid, mid, usd_i(400_000), None, CFKind::Notional)
+            .add_principal_event(PrincipalEventSpec::new(
+                mid,
+                mid,
+                usd_i(400_000),
+                CFKind::Notional,
+            ))
             .fee(FeeSpec::Fixed {
                 date: pre_issue,
                 amount: usd_i(1_500),

@@ -136,6 +136,37 @@ impl PiecewiseConstantCurve {
     /// * `start` - Nonnegative lower integration time in years.
     /// * `end` - Finite upper integration time in years, at or beyond the start.
     pub fn integrate(&self, kappa: f64, anchor: f64, start: f64, end: f64) -> Result<f64> {
+        let Some(log) = self.integrate_log2(kappa, anchor, start, end)? else {
+            return Ok(0.0);
+        };
+        let value = log.exp2();
+        if value.is_finite() && value > 0.0 {
+            Ok(value)
+        } else {
+            Err(Error::Internal(
+                "positive weighted piecewise integral exceeds numerical range".into(),
+            ))
+        }
+    }
+
+    /// Base-two logarithm of the weighted integral in [`Self::integrate`].
+    ///
+    /// Returns `None` only for an exact zero. This lets callers take a square
+    /// root or combine a decay factor before rounding to the requested units.
+    ///
+    /// # Arguments
+    ///
+    /// * `kappa` - Finite signed decay rate per year in the kernel `exp(-2κ(anchor-u))`.
+    /// * `anchor` - Finite reference time in years, at or beyond the integration end.
+    /// * `start` - Nonnegative lower integration time in years.
+    /// * `end` - Finite upper integration time in years, at or beyond the start.
+    pub fn integrate_log2(
+        &self,
+        kappa: f64,
+        anchor: f64,
+        start: f64,
+        end: f64,
+    ) -> Result<Option<f64>> {
         if !kappa.is_finite()
             || !anchor.is_finite()
             || !start.is_finite()
@@ -149,7 +180,7 @@ impl PiecewiseConstantCurve {
             )));
         }
         if exact_f64_eq(start, end) {
-            return Ok(0.0);
+            return Ok(None);
         }
         let first = self.times.partition_point(|&knot| knot <= start) - 1;
         let abs_kappa = kappa.abs();
@@ -174,24 +205,19 @@ impl PiecewiseConstantCurve {
             logs.push(log);
         }
         if logs.is_empty() {
-            return Ok(0.0);
+            return Ok(None);
         }
-        if largest.is_finite() {
-            let total = if logs.len() == 1 {
-                largest.exp2()
-            } else {
-                let sum = crate::math::summation::neumaier_sum(
-                    logs.iter().map(|&log| (log - largest).exp2()),
-                )?;
-                (largest + sum.log2()).exp2()
-            };
-            if total.is_finite() && total > 0.0 {
-                return Ok(total);
-            }
+        if !largest.is_finite() {
+            return Err(Error::Internal(
+                "logarithm of weighted piecewise integral exceeds numerical range".into(),
+            ));
         }
-        Err(Error::Internal(
-            "positive weighted piecewise integral exceeds numerical range".into(),
-        ))
+        if logs.len() == 1 {
+            return Ok(Some(largest));
+        }
+        let sum =
+            crate::math::summation::neumaier_sum(logs.iter().map(|&log| (log - largest).exp2()))?;
+        Ok(Some(largest + sum.log2()))
     }
 }
 

@@ -105,6 +105,23 @@ class TestPrimitives:
 
 
 class TestBuilderSpecs:
+    def test_credit_models_validate_complete_curves_on_construction_and_restore(self) -> None:
+        from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
+
+        with pytest.raises(ValueError, match="annual"):
+            PrepaymentModelSpec.cmbs_with_lockout(60, 1.2)
+        for rates in ([], [0.1, -0.1]):
+            with pytest.raises(ValueError, match="monthly_cpr"):
+                PrepaymentModelSpec.vector(rates)
+            with pytest.raises(ValueError, match="monthly_cdr"):
+                DefaultModelSpec.vector(rates)
+            with pytest.raises(ValueError, match="severity_vector"):
+                RecoveryModelSpec(0.4, 6).with_severity_vector(rates)
+            with pytest.raises(ValueError, match="monthly_cdr"):
+                DefaultModelSpec.from_json(json.dumps({"curve": "vector", "monthly_cdr": rates}))
+            with pytest.raises(ValueError, match="monthly_cpr"):
+                PrepaymentModelSpec.from_json(json.dumps({"curve": "vector", "monthly_cpr": rates}))
+
     def test_floating_leg_compounding_observation_conventions_come_from_rust(self) -> None:
         """Explicit observation mechanics and overnight classification use Rust."""
         from finstack_quant.cashflows.builder import FloatingLegCompounding as C
@@ -230,8 +247,8 @@ class TestBuilderSpecs:
 
         from finstack_quant.cashflows.builder import AmortizationSpec
 
-        pos_zero = AmortizationSpec.percent_of_original_per_period(0.0)
-        neg_zero = AmortizationSpec.percent_of_original_per_period(-0.0)
+        pos_zero = AmortizationSpec.percent_of_original_per_period("0.0")
+        neg_zero = AmortizationSpec.percent_of_original_per_period(Decimal("-0.00"))
         assert pos_zero == neg_zero
         assert hash(pos_zero) == hash(neg_zero)
 
@@ -239,6 +256,90 @@ class TestBuilderSpecs:
         scale_b = AmortizationSpec.linear_to(Money.from_decimal(Decimal("1.00"), "USD"))
         assert scale_a == scale_b
         assert hash(scale_a) == hash(scale_b)
+
+    def test_funded_balloon_round_trip_and_exact_standalone_validation(self) -> None:
+        from decimal import Decimal
+
+        from finstack_quant.cashflows.builder import (
+            AmortizationSpec,
+            CashFlowSchedule,
+            FixedCouponSpec,
+            Notional,
+            ScheduleParams,
+        )
+        from finstack_quant.core.cashflow import CFKind
+
+        with pytest.raises(ValueError, match="non-negative"):
+            Notional.par(-1, "USD")
+        exact = Notional(
+            Money.from_decimal(Decimal(2**53), "USD"),
+            AmortizationSpec.linear_to(Money.from_decimal(Decimal(2**53 + 1), "USD")),
+        )
+        with pytest.raises(ValueError, match="cannot exceed"):
+            exact.validate()
+
+        def funded(target: int) -> CashFlowSchedule:
+            return (
+                CashFlowSchedule
+                .builder()
+                .principal(Money(100, "USD"), dt.date(2025, 1, 15), dt.date(2025, 7, 15))
+                .add_principal_event({
+                    "date": dt.date(2025, 3, 15),
+                    "payment_date": dt.date(2025, 3, 17),
+                    "delta": Money(1, "USD"),
+                    "kind": CFKind.NOTIONAL,
+                })
+                .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+                .amortization(AmortizationSpec.weighted_schedule([1.0], final_notional=Money(target, "USD")))
+                .build(None)
+            )
+
+        schedule = funded(101)
+        terms = schedule.get_notional()
+        assert Notional.from_json(terms.to_json()).to_json() == terms.to_json()
+        restored = pickle.loads(pickle.dumps(terms))  # noqa: S301 - locally generated pickle
+        assert restored.to_json() == terms.to_json()
+        assert CashFlowSchedule.from_json(schedule.to_json()).to_json() == schedule.to_json()
+        with pytest.raises(ValueError, match="final_notional"):
+            funded(200)
+
+    @pytest.mark.parametrize("variant", ["percent_of_original_per_period", "percent_of_remaining_per_period"])
+    def test_exact_per_period_fraction(self, variant: str) -> None:
+        from decimal import Decimal
+
+        from finstack_quant.cashflows.builder import AmortizationSpec
+
+        factory = getattr(AmortizationSpec, variant)
+        text = "0.1234567890123456789012345678"
+        rule = factory(fraction=Decimal(text))
+        assert rule.fraction == Decimal(text)
+        assert rule == factory(text)
+        assert json.loads(rule.to_json()) == {variant: {"fraction": text}}
+        assert AmortizationSpec.from_json(rule.to_json()) == rule
+        assert factory(0).fraction == Decimal(0)
+        assert factory(1).fraction == Decimal(1)
+        assert AmortizationSpec.NONE.fraction is None
+        with pytest.raises(TypeError):
+            factory(pct="0.05")
+        for invalid in (True, 0.05, math.nan, math.inf):
+            with pytest.raises(TypeError):
+                factory(invalid)
+        for invalid in ("5%", "-1e-28", "1e-29", 5, Decimal("1.0000000000000000000000000001")):
+            with pytest.raises(ValueError, match=r"(?i)fraction|decimal|amortization"):
+                factory(invalid)
+        for payload in ({"fraction": 0.05}, {"pct": 0.05}, {"fraction": text, "pct": 0.05}):
+            with pytest.raises(ValueError, match=r"(?i)fraction|decimal|pct|string"):
+                AmortizationSpec.from_json(json.dumps({variant: payload}))
+
+    @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+    def test_nonfinite_amortization_weights_cannot_be_serialized(self, value: float) -> None:
+        from finstack_quant.cashflows.builder import AmortizationSpec
+
+        rule = AmortizationSpec.weighted_schedule([1.0, value])
+        with pytest.raises(ValueError, match="finite"):
+            rule.to_json()
+        with pytest.raises(ValueError, match="finite"):
+            pickle.dumps(rule)
 
     def test_fee_spec_factories(self) -> None:
         from decimal import Decimal
@@ -887,10 +988,12 @@ class TestCashFlowBuilder:
         builder = CashFlowSchedule.builder().principal(
             Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15)
         )
-        # `kind` has no default in Rust (builder/principal.rs) or in the JSON
-        # spec (PrincipalEventSpec in json.rs); the binding must not invent one.
-        with pytest.raises(TypeError):
-            builder.add_principal_event(dt.date(2025, 6, 15), dt.date(2025, 6, 15), Money(-100_000.0, "USD"))
+        with pytest.raises(ValueError, match="missing field `kind`"):
+            builder.add_principal_event({
+                "date": "2025-06-15",
+                "payment_date": "2025-06-17",
+                "delta": Money(-100_000.0, "USD"),
+            })
 
     def test_add_principal_event_repayment_with_explicit_kind(self) -> None:
         from finstack_quant.cashflows.builder import CashFlowSchedule
@@ -900,13 +1003,17 @@ class TestCashFlowBuilder:
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
-            .add_principal_event(
-                dt.date(2025, 6, 15), dt.date(2025, 6, 15), Money(-100_000.0, "USD"), CFKind.AMORTIZATION
-            )
+            .add_principal_event({
+                "date": dt.date(2025, 6, 15),
+                "payment_date": dt.date(2025, 6, 17),
+                "delta": Money(-100_000.0, "USD"),
+                "kind": CFKind.AMORTIZATION,
+            })
             .build(None)
         )
         flows = schedule.get_flows()
-        repayment = next(f for f in flows if f.date == dt.date(2025, 6, 15))
+        repayment = next(f for f in flows if f.date == dt.date(2025, 6, 17))
+        assert repayment.balance_date == dt.date(2025, 6, 15)
         assert repayment.kind == CFKind.AMORTIZATION
         assert repayment.amount.amount == pytest.approx(100_000.0)
 
@@ -1077,7 +1184,15 @@ class TestAccrual:
         schedule = self._semiannual_bond()
         assert accrued_interest_amount(schedule, dt.date(2024, 12, 31)).amount == pytest.approx(0.0)
 
-    @pytest.mark.parametrize("config", [{"method": "compounded"}, {"include_pik": True}])
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"method": "compounded"},
+            {"include_pik": True},
+            {"frequency": None},
+            {"frequency": {"count": 6, "unit": "months"}},
+        ],
+    )
     def test_accrual_config_rejects_obsolete_fields(self, config: dict[str, object]) -> None:
         from finstack_quant.cashflows.accrual import AccrualConfig
 
@@ -1575,7 +1690,7 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
                 "payment_date": "2025-02-03",
                 "kind": "notional",
                 "delta": {"amount": "100", "currency": "USD"},
-                "cash": {"amount": "98", "currency": "USD"},
+                "settlement_cash": {"amount": "-98", "currency": "USD"},
             }
         ],
     }
@@ -1683,6 +1798,12 @@ def test_credit_rate_conversion_boundaries_and_errors() -> None:
 
     from finstack_quant.cashflows.builder import annual_to_monthly, monthly_to_annual
 
+    for annual in (5e-11, 1e-15, 1e-20):
+        monthly = annual_to_monthly(annual)
+        assert monthly > 0.0
+        assert monthly_to_annual(monthly) / annual == pytest.approx(1.0, abs=1e-15)
+    with pytest.raises(RuntimeError):
+        annual_to_monthly(math.ulp(0.0))
     for convert, name in [(annual_to_monthly, "annual"), (monthly_to_annual, "monthly")]:
         assert math.copysign(1.0, convert(-0.0)) == 1.0
         for invalid in [-0.01, 1.01, float("nan"), float("inf"), -float("inf")]:

@@ -14,6 +14,8 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
 use finstack_quant_statements::capital_structure::{CapitalStructureCovenantsSpec, WaterfallSpec};
+use finstack_quant_statements::source::{SourceMapping, SourceTable};
+use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, ForecastSpec, NodeSpec, RollupMethod,
 };
@@ -530,26 +532,166 @@ impl JsModelBuilder {
         Ok(())
     }
 
-    /// Add every built-in statement metric (`fin.*` namespace).
+    /// Import a borrower's reported statements through a mapping onto the
+    /// model's taxonomy.
     ///
-    /// Twin of Python `ModelBuilder.with_builtin_metrics` (Rust
-    /// `ModelBuilder::with_builtin_metrics`). A failed call leaves the
-    /// builder usable. The catalogue reads many input nodes and `build`
-    /// resolves every formula reference, so the model must define all of
-    /// them; use `addMetricFromRegistry` to add a subset. The import is
-    /// atomic, and a node that already holds a metric's unchanged template
-    /// is shared.
+    /// Every source row the mapping does not ignore becomes a value node
+    /// `src.<section>.<label>` (`"Total net sales"` becomes `src.income.total_net_sales`),
+    /// holding the reported figures times the scale, named with the
+    /// borrower's label and carrying its position in `meta.source`. The
+    /// reported sign stays on the `src.*` node; the mapping's `sign` is
+    /// applied where the row enters its item. `meta.source` also records
+    /// what `statements.taxonomyChecks` ties out: the tolerance in units, a
+    /// total row's `total_of` children and a `no_tie_out` reason.
     ///
-    /// @throws Error with kind `validation` if the built-in catalog cannot be loaded, the builder was consumed, or a node with a built-in metric's name is already defined differently (import first, then `replaceNode`).
-    #[wasm_bindgen(js_name = withBuiltinMetrics)]
-    pub fn with_builtin_metrics(&mut self) -> Result<(), JsValue> {
+    /// A column the mapping gives the basis `"ytd"` or `"ltm"` does not enter
+    /// that series. Its figures land on a sibling value node,
+    /// `src.<section>.<label>.ytd` or `.ltm`, at the period the column ends
+    /// on. A row reported only in such columns still has its
+    /// `src.<section>.<label>` node, with no observation.
+    ///
+    /// Every mapped standard item becomes, at `build`, a formula over its
+    /// rows (`cogs = -src.income.product_costs - src.income.service_costs`); a period in
+    /// which one of those rows is blank has no sum, never a partial one. When
+    /// the item
+    /// also has a derivation whose inputs the finished model has, the formula
+    /// is `coalesce(<source rows>, <derivation>)`: the reported figure in
+    /// each period that has one and the derivation in any other, such as a
+    /// forecast period. A node of the item's id that holds only a forecast
+    /// keeps the forecast and takes the formula.
+    ///
+    /// A mapping with a `currency` sets it as the model's currency. Each
+    /// figure read takes its column's `available_on`, or else the mapping's,
+    /// as its availability date, on the cumulative sibling nodes too; with
+    /// neither it is not dated.
+    ///
+    /// Twin of Python `ModelBuilder.import_mapped` (Rust
+    /// `ModelBuilder::import_mapped`). The timeline and `taxonomy` must
+    /// already be set. The import is atomic: a failed call leaves the builder
+    /// unchanged and usable.
+    ///
+    /// @param source - `SourceTable` holding the reported document (object or JSON), e.g. from `statements.sourceTableFromMarkdown` or `statements.sourceTableFromRows`. Every column and every row that holds a cell must be covered by `mapping`; a heading row or spacer column with no cell needs no entry. Numeric cells are taken as they are; text cells are read strictly in the mapping's `number_format`.
+    /// @param mapping - `SourceMapping` (object or JSON): the period of each column, and for each row its standard item, a kind for a row kept unmapped, or a reason to ignore it. Its `taxonomy` must be the builder's. `dash` states whether a text cell holding only a dash is `"zero"` or `"missing"`; `12.3%` is `0.123`, unscaled, on a `"unit": "scalar"` row only.
+    /// @throws Error with kind `validation` if `source` or `mapping` is malformed, the timeline is not set or the builder was consumed. Otherwise one error lists every problem: no taxonomy or a different one; a mapping currency that differs from the currency the model already has; a section name the table does not have, or two sections with one name; a column that holds a cell and has no entry, a header entry with a period that names two columns of one section, a column entry the table does not have (a position entry whose stated header is not at that position among them), a period outside the timeline, or two columns of one section with one period and basis; a source row that holds a cell and is not listed, a mapping row the table does not have, or a target that is not a taxonomy item; a `total_of` child that is not a row of the total's section, that the mapping ignores, that differs from the total in unit or kind, or that maps to the total's own item (as does a row beneath such a child through its own `total_of`); a text cell that is not a number, a dash when the mapping states no `dash`, or a percentage on a row that is not `scalar`; two rows with one `src.*` id, a `src.*` id the model already defines, or an item an earlier import already mapped.
+    #[wasm_bindgen(js_name = importMapped)]
+    pub fn import_mapped(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceTable | string")]
+        source: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceMapping | string")]
+        mapping: JsValue,
+    ) -> Result<(), JsValue> {
+        let source: SourceTable = from_js_json(&source, "source")?;
+        let mapping: SourceMapping = from_js_json(&mapping, "mapping")?;
         self.builder_mut()?
-            .with_builtin_metrics()
+            .import_mapped(&source, &mapping)
             .map_err(to_js_err)?;
         Ok(())
     }
 
+    /// Set the standard line-item taxonomy of the model.
+    ///
+    /// `build` then completes the model from it, whatever the order of the
+    /// other builder calls. An item the model does not define, whose
+    /// derivation inputs all exist, is added as a calculated node (`ebitda`
+    /// from `ebit` and `depreciation_amortization`), repeatedly, so one
+    /// derived item can feed the next. A node with an item's id that has
+    /// only a forecast takes the derivation as its formula. A node with an
+    /// item's id and no rollup method takes the item's: `"sum"` for a flow,
+    /// `"period_end"` for a balance. A node the caller defined with values
+    /// or a formula is never replaced.
+    ///
+    /// Twin of Python `ModelBuilder.taxonomy` (Rust
+    /// `ModelBuilder::taxonomy`). A failed call leaves the builder usable.
+    ///
+    /// @param taxonomy - `Taxonomy` for this model (object or JSON), typically `statements.taxonomyLoad("corporate")`. A later call replaces an earlier taxonomy.
+    /// @throws Error with kind `validation` if `taxonomy` is malformed or inconsistent (a repeated item id, an alias shared by two items, a derivation that reads something that is not an item, a derivation cycle) or the builder was consumed.
+    #[wasm_bindgen(js_name = taxonomy)]
+    pub fn taxonomy(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.Taxonomy | string")]
+        taxonomy: JsValue,
+    ) -> Result<(), JsValue> {
+        let taxonomy: Taxonomy = from_js_json(&taxonomy, "taxonomy")?;
+        self.builder_mut()?.taxonomy(taxonomy).map_err(to_js_err)?;
+        Ok(())
+    }
+
+    /// Report what the model covers, as it stands.
+    ///
+    /// Says where each item of the `taxonomy` gets its figures and which
+    /// metrics of `registry` can be computed. The report is resolved exactly
+    /// as `build` resolves the model, on a copy: mapped items, then
+    /// derivations, then metrics. It can be asked for at any point and does
+    /// not change the builder. It also answers when `build` would fail
+    /// because a metric added with `addMetricFromRegistry` is missing an
+    /// input; that metric is listed as blocked.
+    ///
+    /// An item's `status` is `"reported"`, `"derived"`, `"defined"` (the
+    /// model's own node), `"no_data"` or `"missing"`. A metric's is
+    /// `"available"`, `"blocked"` or `"no_data"`: it resolves, but an input
+    /// holds no figure in any period, such as a row reported only year to
+    /// date. `"available"` is about references, not values: a period with a
+    /// missing input still has no value. `"no_data"` is decided from the
+    /// model's definitions alone and errs towards `"available"`.
+    ///
+    /// Twin of Python `ModelBuilder.coverage` (Rust
+    /// `ModelBuilder::coverage`). The report is a plain object, so its lists
+    /// are filtered and tabulated in JavaScript.
+    ///
+    /// @param registry - `Registry` whose metrics are reported on, one entry each in registry order, e.g. `Registry.withBuiltins()`. They are resolved together with the metrics already offered through `addAvailableMetrics`; the registry itself is not added to the builder.
+    /// @returns `MappingReport` plain object: `items` (every taxonomy item with its status, source rows, `reported_periods`, `derivation` and `derived_periods`, and for a missing item `needs` and the metrics it `blocks`), `metrics` (every registry metric with its status, the `missing` inputs of a blocked one and what each `needs`, and the `no_data` inputs), `unmapped` (source rows kept with no standard item) and `findings` (`negative_item`, `repeated_row`, and `double_counted` for two rows of one item with the same figures or a total mapped beside its lines).
+    /// @throws Error with kind `validation` if the builder was consumed, or an item is mapped from source rows and also defined by the model.
+    ///
+    /// @example
+    /// ```javascript
+    /// import init, { statements } from "finstack-quant-wasm";
+    /// await init();
+    /// const builder = new statements.ModelBuilder("acme");
+    /// builder.periods("2025Q1..Q2");
+    /// builder.taxonomy(statements.taxonomyLoad("corporate"));
+    /// builder.valueScalar("revenue", { "2025Q1": 100 });
+    /// const report = builder.coverage(statements.Registry.withBuiltins());
+    /// const margin = report.metrics.find((m) => m.id === "fin.gross_margin");
+    /// margin?.status;   // "blocked"
+    /// margin?.missing;  // [{ id: "gross_profit", needs: ["cogs"] }]
+    /// ```
+    #[wasm_bindgen(unchecked_return_type = "generated.statements.MappingReport")]
+    pub fn coverage(&self, registry: &JsRegistry) -> Result<JsValue, JsValue> {
+        let report = self
+            .inner
+            .as_ref()
+            .ok_or_else(consumed)?
+            .coverage(&registry.inner)
+            .map_err(to_js_err)?;
+        to_js_value(&report)
+    }
+
+    /// Add every metric of a registry that the finished model can compute.
+    ///
+    /// The choice is made by `build`, on the complete model, so this can be
+    /// called before or after the nodes are defined. A metric is added when
+    /// every node its formula reads exists, counting the items a `taxonomy`
+    /// derives and the other metrics added this way. A metric with a missing
+    /// input is left out without an error; request it with
+    /// `addMetricFromRegistry` to make its inputs mandatory. A node the
+    /// model already defines under a metric's id is kept.
+    ///
+    /// Twin of Python `ModelBuilder.add_available_metrics` (Rust
+    /// `ModelBuilder::add_available_metrics`).
+    ///
+    /// @param registry - `Registry` whose metrics are offered, e.g. `Registry.withBuiltins()` for the `fin.*` catalogue. Their definitions are copied now; calling again with another registry offers its metrics as well.
+    /// @throws Error with kind `validation` if the builder was consumed.
+    #[wasm_bindgen(js_name = addAvailableMetrics)]
+    pub fn add_available_metrics(&mut self, registry: &JsRegistry) -> Result<(), JsValue> {
+        self.builder_mut()?.add_available_metrics(&registry.inner);
+        Ok(())
+    }
+
     /// Add one metric and its dependency closure from a registry.
+    ///
+    /// The metric's inputs are mandatory: `build` fails, naming every missing
+    /// one, unless the model defines them or its `taxonomy` derives them.
     ///
     /// The import is atomic, with dependencies first. A node that already
     /// holds the same unchanged template is shared; a node of that name with

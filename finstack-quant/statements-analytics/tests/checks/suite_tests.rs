@@ -1,13 +1,14 @@
-//! Tests for the surrounding crate component and its documented behavior.
+//! The pre-built check suites read standard taxonomy items from the model.
 //!
 #![allow(clippy::unwrap_used)]
 
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::checks::{CheckOutcome, CheckReport, CheckResult, Severity};
 use finstack_quant_statements::evaluator::Evaluator;
-use finstack_quant_statements::types::{AmountOrScalar, NodeId};
+use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec};
 use finstack_quant_statements_analytics::analysis::{
-    CreditMapping, ThreeStatementMapping, credit_underwriting_checks, lbo_model_checks,
+    CreditPolicy, ThreeStatementPolicy, credit_underwriting_checks, lbo_model_checks,
     three_statement_checks,
 };
 
@@ -19,245 +20,273 @@ fn s(v: f64) -> AmountOrScalar {
     AmountOrScalar::scalar(v)
 }
 
-fn minimal_ts_mapping() -> ThreeStatementMapping {
-    ThreeStatementMapping {
-        assets_nodes: vec![NodeId::new("total_assets")],
-        liabilities_nodes: vec![NodeId::new("total_liabilities")],
-        equity_nodes: vec![NodeId::new("total_equity")],
-        cash_node: NodeId::new("cash"),
-        retained_earnings_node: NodeId::new("retained_earnings"),
-        net_income_node: NodeId::new("net_income"),
-        ppe_node: None,
-        depreciation_node: None,
-        interest_expense_node: None,
-        tax_expense_node: None,
-        pretax_income_node: None,
-        cfo_node: None,
-        cfi_node: None,
-        cff_node: None,
-        total_cf_node: None,
-        capex_node: None,
-        dividends_node: None,
-        ppe_additions_node: None,
-        intangible_additions_node: None,
-        dividends_equity_node: None,
-        debt_balance_nodes: vec![],
-        cs_interest_node: None,
-        wc_change_cf_node: None,
-        current_assets_nodes: vec![],
-        current_liabilities_nodes: vec![],
+fn opening(value: f64) -> finstack_quant_statements::checks::DatedOpening {
+    finstack_quant_statements::checks::DatedOpening {
+        date: time::macros::date!(2025 - 01 - 01),
+        value: AmountOrScalar::scalar(value),
+    }
+}
+
+fn policy() -> ThreeStatementPolicy {
+    ThreeStatementPolicy {
         opening_cash: Some(opening(80.0)),
         opening_retained_earnings: Some(opening(180.0)),
         config: Default::default(),
     }
 }
 
-fn full_ts_mapping() -> ThreeStatementMapping {
-    ThreeStatementMapping {
-        assets_nodes: vec![NodeId::new("total_assets")],
-        liabilities_nodes: vec![NodeId::new("total_liabilities")],
-        equity_nodes: vec![NodeId::new("total_equity")],
-        cash_node: NodeId::new("cash"),
-        retained_earnings_node: NodeId::new("retained_earnings"),
-        net_income_node: NodeId::new("net_income"),
-        ppe_node: Some(NodeId::new("ppe")),
-        depreciation_node: Some(NodeId::new("depreciation")),
-        interest_expense_node: Some(NodeId::new("interest_expense")),
-        tax_expense_node: Some(NodeId::new("tax_expense")),
-        pretax_income_node: Some(NodeId::new("pretax_income")),
-        cfo_node: Some(NodeId::new("cfo")),
-        cfi_node: Some(NodeId::new("cfi")),
-        cff_node: Some(NodeId::new("cff")),
-        total_cf_node: Some(NodeId::new("total_cf")),
-        capex_node: Some(NodeId::new("capex")),
-        dividends_node: Some(NodeId::new("dividends")),
-        ppe_additions_node: None,
-        intangible_additions_node: None,
-        dividends_equity_node: None,
-        debt_balance_nodes: vec![],
-        cs_interest_node: None,
-        wc_change_cf_node: None,
-        current_assets_nodes: vec![],
-        current_liabilities_nodes: vec![],
-        opening_cash: Some(opening(80.0)),
-        opening_retained_earnings: Some(opening(180.0)),
-        config: Default::default(),
+/// Two quarters of the named items, each a `(Q1, Q2)` pair.
+fn model(items: &[(&str, f64, f64)]) -> FinancialModelSpec {
+    let mut builder = ModelBuilder::new("test");
+    builder.periods("2025Q1..Q2", None).unwrap();
+    for (item, q1, q2) in items {
+        builder.value(*item, &[(q(1), s(*q1)), (q(2), s(*q2))]);
+    }
+    builder.build().unwrap()
+}
+
+/// A balance sheet and the two roll-forwards, all tying out.
+const CORE: &[(&str, f64, f64)] = &[
+    ("total_assets", 1000.0, 1100.0),
+    ("total_liabilities", 600.0, 650.0),
+    ("total_equity", 400.0, 450.0),
+    ("cash", 100.0, 120.0),
+    ("net_change_in_cash", 20.0, 20.0),
+    ("retained_earnings", 230.0, 280.0),
+    ("net_income", 50.0, 50.0),
+];
+
+fn run_three_statement(model: &FinancialModelSpec, policy: ThreeStatementPolicy) -> CheckReport {
+    let results = Evaluator::new().evaluate(model).unwrap();
+    three_statement_checks(model, policy)
+        .expect("valid suite")
+        .run(model, &results)
+        .unwrap()
+}
+
+fn result<'a>(report: &'a CheckReport, id: &str) -> &'a CheckResult {
+    report
+        .results
+        .iter()
+        .find(|result| result.check_id == id)
+        .unwrap_or_else(|| panic!("no check '{id}' in the report"))
+}
+
+/// The ids a skipped check names as missing.
+fn missing(report: &CheckReport, id: &str) -> Vec<String> {
+    let result = result(report, id);
+    assert_eq!(result.outcome, CheckOutcome::Unevaluated, "{id}");
+    assert_eq!(result.findings.len(), 1, "{id}");
+    assert_eq!(result.findings[0].severity, Severity::Info, "{id}");
+    assert!(!result.findings[0].coverage, "{id}");
+    result.findings[0]
+        .nodes
+        .iter()
+        .map(|node| node.as_str().to_string())
+        .collect()
+}
+
+const THREE_STATEMENT_IDS: [&str; 12] = [
+    "balance_sheet_articulation",
+    "retained_earnings_reconciliation",
+    "cash_reconciliation",
+    "depreciation_reconciliation",
+    "capex_reconciliation",
+    "dividend_reconciliation",
+    "interest_expense_reconciliation",
+    "working_capital_consistency",
+    "effective_tax_rate",
+    "growth_rate_consistency",
+    "non_finite",
+    "missing_value",
+];
+
+#[test]
+fn every_three_statement_check_is_listed_whatever_the_model_has() {
+    for model in [model(&[("headcount", 10.0, 11.0)]), model(CORE)] {
+        let suite = three_statement_checks(&model, policy()).expect("valid suite");
+        assert_eq!(suite.check_ids(), THREE_STATEMENT_IDS);
     }
 }
 
-fn credit_mapping() -> CreditMapping {
-    CreditMapping {
-        debt_node: NodeId::new("debt"),
-        ebitda_node: NodeId::new("ebitda"),
-        interest_expense_node: NodeId::new("interest_expense"),
-        fcf_node: Some(NodeId::new("fcf")),
-        cash_node: None,
-        cash_burn_node: None,
-        leverage_warn: None,
-        coverage_min_warn: None,
-        config: Default::default(),
+#[test]
+fn a_mapped_core_model_passes_with_no_node_argument() {
+    let report = run_three_statement(&model(CORE), policy());
+    for id in [
+        "balance_sheet_articulation",
+        "retained_earnings_reconciliation",
+        "cash_reconciliation",
+    ] {
+        assert_eq!(result(&report, id).outcome, CheckOutcome::Pass, "{id}");
     }
-}
-
-// Suite check counts
-
-#[test]
-fn three_statement_minimal_has_expected_checks() {
-    let suite = three_statement_checks(minimal_ts_mapping()).expect("valid suite");
-    // BS articulation, RE reconciliation, GrowthRate, NonFinite, MissingValue = 5
-    assert_eq!(suite.len(), 5, "minimal mapping should produce 5 checks");
-}
-
-#[test]
-fn three_statement_full_has_expected_checks() {
-    let suite = three_statement_checks(full_ts_mapping()).expect("valid suite");
-    // BS articulation, RE reconciliation, Cash recon, Depreciation recon,
-    // EffectiveTaxRate, GrowthRate, NonFinite, MissingValue = 8.
-    // Capex / dividend / interest / working-capital reconciliations stay off:
-    // this fixture has no additions, equity-dividend, debt-balance or
-    // working-capital nodes to reconcile against.
-    assert_eq!(suite.len(), 8, "full mapping should produce 8 checks");
-}
-
-#[test]
-fn partial_mapping_skips_optional_checks() {
-    let mut mapping = full_ts_mapping();
-    mapping.total_cf_node = None; // disables cash recon
-    mapping.ppe_node = None; // disables depreciation recon
-
-    let suite = three_statement_checks(mapping).expect("valid suite");
-    // BS articulation, RE reconciliation, EffectiveTaxRate, GrowthRate,
-    // NonFinite, MissingValue = 6
+    // The optional checks are reported as skipped, and do not hold the
+    // suite back.
+    assert_eq!(report.outcome, CheckOutcome::Pass);
     assert_eq!(
-        suite.len(),
-        6,
-        "removing optional nodes should skip their checks"
+        missing(&report, "depreciation_reconciliation"),
+        ["ppe", "depreciation", "capex"]
+    );
+    assert_eq!(
+        missing(&report, "dividend_reconciliation"),
+        ["dividends", "dividends_declared"]
+    );
+    assert_eq!(
+        missing(&report, "effective_tax_rate"),
+        ["tax_expense", "ebt"]
+    );
+    assert_eq!(
+        missing(&report, "working_capital_consistency"),
+        [
+            "change_in_working_capital",
+            "accounts_receivable",
+            "accounts_payable"
+        ]
+    );
+    assert_eq!(missing(&report, "capex_reconciliation"), ["capex"]);
+    assert_eq!(
+        missing(&report, "interest_expense_reconciliation"),
+        ["interest_expense"]
     );
 }
 
 #[test]
-fn credit_suite_has_expected_checks() {
-    let suite = credit_underwriting_checks(credit_mapping()).expect("valid suite");
-    // NonFinite, Leverage, Coverage, FcfSign, TrendEbitda, TrendDebt = 6
-    assert_eq!(suite.len(), 6, "credit suite should produce 6 checks");
-}
+fn a_skipped_check_says_why_when_no_item_is_missing() {
+    let mut items = CORE.to_vec();
+    items.push(("capex", 10.0, 10.0));
+    items.push(("interest_expense", 5.0, 5.0));
+    let report = run_three_statement(&model(&items), ThreeStatementPolicy::default());
 
-#[test]
-fn credit_suite_without_fcf_has_fewer() {
-    let mut cm = credit_mapping();
-    cm.fcf_node = None;
-    let suite = credit_underwriting_checks(cm).expect("valid suite");
-    // NonFinite, Leverage, Coverage, TrendEbitda, TrendDebt = 5
-    assert_eq!(
-        suite.len(),
-        5,
-        "without fcf_node suite should have 5 checks"
-    );
-}
-
-// Newly-registered checks reach the suite when their inputs are supplied
-
-/// Extend the full mapping with the inputs the reconciliation checks need.
-fn reconciliation_ts_mapping() -> ThreeStatementMapping {
-    ThreeStatementMapping {
-        ppe_additions_node: Some(NodeId::new("ppe_additions")),
-        intangible_additions_node: Some(NodeId::new("intangible_additions")),
-        dividends_equity_node: Some(NodeId::new("dividends_equity")),
-        debt_balance_nodes: vec![(NodeId::new("total_debt"), Some(NodeId::new("debt_rate")))],
-        wc_change_cf_node: Some(NodeId::new("wc_change")),
-        current_assets_nodes: vec![NodeId::new("receivables")],
-        current_liabilities_nodes: vec![NodeId::new("payables")],
-        ..full_ts_mapping()
+    for (id, reason) in [
+        ("capex_reconciliation", "neither 'ppe_additions' nor"),
+        ("interest_expense_reconciliation", "no capital structure"),
+    ] {
+        assert!(missing(&report, id).is_empty(), "{id}");
+        let message = &result(&report, id).findings[0].message;
+        assert!(message.contains(reason), "{id}: {message}");
     }
+    // The two roll-forwards are core: without a dated opening the suite is
+    // incomplete, and the finding says which opening is missing.
+    for (id, reason) in [
+        ("cash_reconciliation", "no opening_cash"),
+        (
+            "retained_earnings_reconciliation",
+            "no opening_retained_earnings",
+        ),
+    ] {
+        let skipped = result(&report, id);
+        assert_eq!(skipped.outcome, CheckOutcome::Incomplete, "{id}");
+        let message = &skipped.findings[0].message;
+        assert!(message.contains(reason), "{id}: {message}");
+    }
+    assert_eq!(report.outcome, CheckOutcome::Incomplete);
 }
 
 #[test]
-fn reconciliation_checks_are_registered_when_inputs_present() {
-    let suite = three_statement_checks(reconciliation_ts_mapping()).expect("valid suite");
-    let ids = suite.check_ids();
-
-    for expected in [
+fn the_reconciliations_run_once_their_items_exist() {
+    let mut items = CORE.to_vec();
+    items.extend([
+        ("capex", 30.0, 30.0),
+        ("ppe_additions", 25.0, 25.0),
+        ("intangible_additions", 5.0, 5.0),
+        ("dividends", 0.0, 0.0),
+        ("dividends_declared", 0.0, 0.0),
+        ("tax_expense", 15.0, 15.0),
+        ("ebt", 65.0, 65.0),
+        ("accounts_receivable", 80.0, 90.0),
+        ("inventory", 40.0, 45.0),
+        ("accounts_payable", 50.0, 55.0),
+        // Receivables and inventory up 15, payables up 5: a build of 10.
+        ("change_in_working_capital", 0.0, -10.0),
+    ]);
+    let report = run_three_statement(&model(&items), policy());
+    for id in [
         "capex_reconciliation",
         "dividend_reconciliation",
-        "interest_expense_reconciliation",
-        "working_capital_consistency",
         "effective_tax_rate",
-        "growth_rate_consistency",
+        "working_capital_consistency",
     ] {
-        assert!(
-            ids.contains(&expected),
-            "{expected} should be registered in the three-statement suite; got {ids:?}"
-        );
+        assert_eq!(result(&report, id).outcome, CheckOutcome::Pass, "{id}");
+    }
+}
+
+/// Retained earnings fall by the dividend declared, not the cash paid, and
+/// PP&E rises by its own additions, not by capex that includes intangibles.
+#[test]
+fn the_roll_forwards_read_the_declared_dividend_and_the_ppe_additions() {
+    let mut items = CORE.to_vec();
+    // Opening 180: plus 50 of income, less 10 declared, each period.
+    items[5] = ("retained_earnings", 220.0, 260.0);
+    items.extend([
+        ("dividends_declared", 10.0, 10.0),
+        ("dividends", 0.0, 10.0),
+        // PP&E 100 to 110: additions of 20 less depreciation of 10.
+        ("ppe", 100.0, 110.0),
+        ("depreciation", 10.0, 10.0),
+        ("ppe_additions", 20.0, 20.0),
+        ("intangible_additions", 5.0, 5.0),
+        ("capex", 25.0, 25.0),
+    ]);
+    let report = run_three_statement(&model(&items), policy());
+    for id in [
+        "retained_earnings_reconciliation",
+        "depreciation_reconciliation",
+        "capex_reconciliation",
+    ] {
+        assert_eq!(result(&report, id).outcome, CheckOutcome::Pass, "{id}");
     }
 }
 
 #[test]
-fn liquidity_runway_is_registered_when_cash_and_burn_present() {
-    let mut cm = credit_mapping();
-    cm.cash_node = Some(NodeId::new("cash"));
-    cm.cash_burn_node = Some(NodeId::new("monthly_burn"));
-
-    let suite = credit_underwriting_checks(cm).expect("valid suite");
-    let ids = suite.check_ids();
-    assert!(
-        ids.contains(&"liquidity_runway"),
-        "liquidity_runway should be registered when cash and burn nodes are mapped; got {ids:?}"
+fn a_broken_identity_still_fails() {
+    let mut items = CORE.to_vec();
+    items[2] = ("total_equity", 400.0, 445.0);
+    let report = run_three_statement(&model(&items), policy());
+    assert_eq!(
+        result(&report, "balance_sheet_articulation").outcome,
+        CheckOutcome::Fail
     );
+    assert_eq!(report.outcome, CheckOutcome::Fail);
 }
 
-#[test]
-fn liquidity_runway_stays_off_without_a_burn_node() {
-    let mut cm = credit_mapping();
-    cm.cash_node = Some(NodeId::new("cash"));
-    cm.cash_burn_node = None;
+const CREDIT_IDS: [&str; 7] = [
+    "credit_inputs_non_finite",
+    "leverage_range",
+    "coverage_floor",
+    "fcf_sign",
+    "liquidity_runway",
+    "trend_ebitda",
+    "trend_total_debt",
+];
 
-    let suite = credit_underwriting_checks(cm).expect("valid suite");
-    let ids = suite.check_ids();
-    assert!(
-        !ids.contains(&"liquidity_runway"),
-        "liquidity_runway needs a burn node; got {ids:?}"
+#[test]
+fn every_credit_check_is_listed_and_skips_name_their_items() {
+    let model = model(&[("total_debt", 400.0, 390.0), ("ebitda", 80.0, 84.0)]);
+    let suite = credit_underwriting_checks(&model, CreditPolicy::default()).expect("valid suite");
+    assert_eq!(suite.check_ids(), CREDIT_IDS);
+
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let report = suite.run(&model, &results).unwrap();
+    // Coverage is a core credit check: without it the suite is incomplete.
+    let coverage = result(&report, "coverage_floor");
+    assert_eq!(coverage.outcome, CheckOutcome::Incomplete);
+    assert!(coverage.findings[0].coverage);
+    assert_eq!(coverage.findings[0].nodes[0].as_str(), "interest_expense");
+    assert_eq!(report.outcome, CheckOutcome::Incomplete);
+    assert_eq!(missing(&report, "fcf_sign"), ["free_cash_flow"]);
+    assert_eq!(missing(&report, "liquidity_runway"), ["cash", "cash_burn"]);
+    assert_ne!(
+        result(&report, "leverage_range").outcome,
+        CheckOutcome::Unevaluated
     );
 }
 
 #[test]
 fn lbo_suite_merges_both() {
-    let ts = full_ts_mapping();
-    let cr = credit_mapping();
-    let suite = lbo_model_checks(ts, cr).expect("valid suite");
-    // 8 (three-statement full) + 6 (credit) = 14
-    assert_eq!(suite.len(), 14, "LBO suite should merge both suites");
-}
-
-// Suite runs correctly against a balanced model
-
-#[test]
-fn three_statement_suite_runs_against_balanced_model() {
-    let model = {
-        let mut model_builder = ModelBuilder::new("test");
-        model_builder.periods("2025Q1..Q2", None).unwrap();
-        model_builder.value("total_assets", &[(q(1), s(1000.0)), (q(2), s(1100.0))]);
-        model_builder.value("total_liabilities", &[(q(1), s(600.0)), (q(2), s(650.0))]);
-        model_builder.value("total_equity", &[(q(1), s(400.0)), (q(2), s(450.0))]);
-        model_builder.value("cash", &[(q(1), s(200.0)), (q(2), s(220.0))]);
-        model_builder.value("retained_earnings", &[(q(1), s(300.0)), (q(2), s(350.0))]);
-        model_builder.value("net_income", &[(q(1), s(50.0)), (q(2), s(50.0))]);
-        model_builder.build().unwrap()
-    };
-
-    let mut ev = Evaluator::new();
-    let results = ev.evaluate(&model).unwrap();
-
-    let suite = three_statement_checks(minimal_ts_mapping()).expect("valid suite");
-    let report = suite.run(&model, &results).unwrap();
-
-    // BS should pass (balanced). RE may flag if 300+50 != 350.
-    // The key test is that it runs without error.
-    assert!(report.summary.total_checks > 0);
-}
-
-fn opening(value: f64) -> finstack_quant_statements::checks::DatedOpening {
-    finstack_quant_statements::checks::DatedOpening {
-        date: time::macros::date!(2025 - 01 - 01),
-        value: finstack_quant_statements::types::AmountOrScalar::scalar(value),
-    }
+    let model = model(CORE);
+    let suite = lbo_model_checks(&model, policy(), CreditPolicy::default()).expect("valid suite");
+    assert_eq!(
+        suite.len(),
+        THREE_STATEMENT_IDS.len() + CREDIT_IDS.len(),
+        "LBO suite should merge both suites"
+    );
 }

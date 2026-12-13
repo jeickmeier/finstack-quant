@@ -38,6 +38,8 @@ def add_business_days(
 
     Raises
     ------
+    TypeError
+        If *n* is boolean or lacks a valid integer index.
     KeyError
         If *calendar* names an unknown calendar.
     ValueError
@@ -78,6 +80,8 @@ def add_weekdays(date: datetime.date | str, n: int) -> datetime.date:
 
     Raises
     ------
+    TypeError
+        If *n* is boolean or lacks a valid integer index.
     ValueError
         If *date* is invalid or the shifted date exceeds the supported calendar range.
 
@@ -111,6 +115,8 @@ def add_months(date: datetime.date | str, months: int) -> datetime.date:
 
     Raises
     ------
+    TypeError
+        If *months* is boolean or lacks a valid integer index.
     ValueError
         If *date* is invalid or the shifted date exceeds the supported calendar range.
 

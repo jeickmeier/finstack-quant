@@ -59,10 +59,8 @@ impl SnowballPayoff {
         let floating_rate = event.forward_coeffs.simple_forward(short_rate);
         let coupon_rate = spec.compute_coupon(floating_rate, *prev_coupon);
         let coupon_amount = coupon_rate * event.accrual_fraction * notional;
-        ledger.record_cashflow(coupon_amount, event.discount_factor);
+        ledger.settle_coupon(coupon_amount, notional, event.discount_factor, false);
         *prev_coupon = coupon_rate;
-        ledger.advance();
-        ledger.add_maturity_redemption_if_pending(notional);
     }
 
     fn settle_all_seasoned(&mut self) {
@@ -86,11 +84,26 @@ impl Payoff for SnowballPayoff {
         Ok(())
     }
 
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: finstack_quant_core::currency::Currency,
+        path: &mut finstack_quant_models::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        self.ledger.capture(state, currency, path, None)
+    }
+    fn snapshot(
+        &self,
+        _currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<f64>> {
+        Ok(Some(self.ledger.discounted_pv))
+    }
+
     fn value(
         &self,
         currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<Money> {
-        self.ledger.value(self.notional, currency)
+        self.ledger.value(currency)
     }
 
     fn reset(&mut self) {
@@ -493,6 +506,48 @@ mod tests {
     /// Registry defaults must reproduce the documented explicit estimator
     /// configuration with identical paths, price and sampling error.
     #[test]
+    fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        use finstack_quant_models::rates::clock::model_time;
+        let as_of = date(2025, Month::January, 1);
+        let curves = consistent_market(as_of, 0.02);
+        let note = test_snowball();
+        let pricer = deterministic_mc_pricer(8);
+        let price = || pricer.price_estimate(&note, &curves, as_of);
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest {
+                states: false,
+                ..PathRequest::all()
+            }),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate, plain);
+        for path in result.unwrap().paths.unwrap().paths {
+            assert!(path.states.is_empty());
+            assert_eq!(path.cashflows.len(), note.payment_dates.len() + 1);
+            let fixings = path.events.iter().filter(|e| e.kind == "coupon_fixing");
+            for ((fixing, flow), date) in fixings.zip(&path.cashflows).zip(&note.payment_dates) {
+                assert_eq!(fixing.step + 1, flow.step);
+                assert!((fixing.value.unwrap() - flow.amount.amount()).abs() < 1e-8);
+                assert_eq!(flow.payment_date, Some(*date));
+                assert_eq!(flow.payment_time, Some(model_time(as_of, *date)));
+            }
+            assert_eq!(path.events[0].time, 0.0);
+            let principal = path.cashflows.last().unwrap();
+            assert_eq!(principal.component, "redemption");
+            assert_eq!(principal.payment_date, note.payment_dates.last().copied());
+            let pv: f64 = path
+                .cashflows
+                .iter()
+                .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
+                .sum();
+            assert!((pv - path.pv).abs() < 1e-8);
+        }
+    }
+
+    #[test]
     fn rate_exotic_defaults_match_explicit_estimator_configuration() {
         let as_of = date(2025, Month::January, 1);
         let market = market(as_of, 0.02, 0.03);
@@ -523,7 +578,10 @@ mod tests {
             explicit.mean.amount().to_bits(),
             "default and explicit configurations must replay identical estimators"
         );
-        assert_eq!(estimate.stderr.to_bits(), explicit.stderr.to_bits());
+        assert_eq!(
+            estimate.stderr.expect("standard error").to_bits(),
+            explicit.stderr.expect("standard error").to_bits()
+        );
         assert_eq!(estimate.ci_95, explicit.ci_95);
     }
 
@@ -702,15 +760,8 @@ mod tests {
     ///
     /// # Tolerance
     ///
-    /// On the *sloped* test curve the residual is the θ(t)-bootstrap
-    /// discretization error (the monthly-grid piecewise-constant θ reprices
-    /// bonds to O(spacing²), so the σ → 0 short rate equals the curve forward
-    /// only to a few bp). The snowball coupon is path-dependent
-    /// (`prev + fixed − L`) so this residual compounds across coupons —
-    /// empirically ≲ $1k of notional. The 3,000 bound clears that yet is ~8×
-    /// below the ≈ $26k PV shift an in-arrears `[end, end+τ]` fixing produces,
-    /// so the test genuinely fails if the pricer reverts to sampling at the
-    /// period end.
+    /// The 3,000 bound is about eight times smaller than the 26,000 PV shift
+    /// from sampling the next period's forward on this sloped test curve.
     #[test]
     fn deterministic_mc_snowball_matches_discounted_coupon_formula() {
         let as_of = date(2025, Month::January, 1);
@@ -730,6 +781,20 @@ mod tests {
              indicates the pricer fixed in-arrears",
             estimate.mean.amount()
         );
+    }
+
+    #[test]
+    fn one_period_snowball_discounts_principal_once_with_the_coupon() {
+        let as_of = date(2025, Month::January, 1);
+        let market = market(as_of, 0.02, 0.03);
+        let mut inst = test_snowball();
+        inst.payment_dates.truncate(1);
+        let expected = expected_deterministic_pv(&inst, &market, as_of, Some(0.03));
+        let estimate = deterministic_mc_pricer(32)
+            .price_estimate(&inst, &market, as_of)
+            .expect("known fixing");
+        assert_eq!(estimate.num_simulated_paths, 0);
+        assert!((estimate.mean.amount() - expected).abs() < 1e-7);
     }
 
     #[test]
@@ -764,10 +829,10 @@ mod tests {
         .expect("high path price");
 
         assert!(
-            high.stderr < low.stderr,
+            high.stderr.expect("standard error") < low.stderr.expect("standard error"),
             "high-path stderr {} should be below low-path stderr {}",
-            high.stderr,
-            low.stderr
+            high.stderr.expect("standard error"),
+            low.stderr.expect("standard error")
         );
     }
 

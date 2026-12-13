@@ -553,17 +553,23 @@ fn fx_delta_vol_surface_option_is_attributed_by_every_repricing_method() {
             .unwrap()
     };
     let surface = |base: Date, atm: f64| {
-        FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .expiries(&[0.10, 0.25, 0.50, 1.0])
-            .atm_vols(&[atm; 4])
-            .rr_25d(&[0.025; 4])
-            .bf_25d(&[0.008; 4])
-            .expiry_clock(
-                VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default())
-                    .unwrap(),
-            )
-            .build()
-            .unwrap()
+        FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: eurusd,
+                expiries: vec![0.10, 0.25, 0.50, 1.0],
+                atm_vols: vec![atm; 4],
+                rr_25d: vec![0.025; 4],
+                bf_25d: vec![0.008; 4],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(
+                    VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default())
+                        .unwrap(),
+                ),
+            },
+        )
+        .unwrap()
     };
     let market = |base: Date, atm: f64| {
         let provider = SimpleFxProvider::new();

@@ -349,7 +349,7 @@ impl FractionalRiccatiSolver {
     ///
     /// # Arguments
     ///
-    /// * `d_trajectory` - D values at each grid point (from [`solve_d`](Self::solve_d))
+    /// * `d_trajectory` - Complex Riccati solution D at each grid point, in chronological order.
     /// * `kappa` - Mean reversion speed
     /// * `theta` - Long-run variance
     pub fn solve_c(&self, d_trajectory: &[Complex64], kappa: f64, theta: f64) -> Complex64 {
@@ -381,7 +381,7 @@ impl FractionalRiccatiSolver {
     ///
     /// # Arguments
     ///
-    /// * `d_trajectory` - D values at each grid point (from [`solve_d`](Self::solve_d))
+    /// * `d_trajectory` - Complex Riccati solution D at each grid point, in chronological order.
     pub fn fractional_integral_d(&self, d_trajectory: &[Complex64]) -> Complex64 {
         let Some((&last, earlier)) = d_trajectory.split_last() else {
             return Complex64::default();
@@ -1442,7 +1442,6 @@ mod tests {
                         option_type: crate::types::OptionType::Call,
                     },
                     &dynamics.model,
-                    None,
                 )
             }
             .expect("checked Heston price");

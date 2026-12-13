@@ -12,11 +12,11 @@ use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType, Rollu
 use finstack_quant_statements::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-fn default_interest_limit_pct() -> f64 {
+fn default_interest_limit_fraction() -> f64 {
     0.30
 }
 
-fn default_nol_utilization_cap_pct() -> f64 {
+fn default_nol_utilization_cap_fraction() -> f64 {
     0.80
 }
 
@@ -33,13 +33,13 @@ pub struct LeveragedTaxSpec {
     pub ati_node: String,
     /// Maximum deductible interest as a decimal share of positive ATI
     /// (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
-    #[serde(default = "default_interest_limit_pct")]
-    pub interest_limit_pct: f64,
+    #[serde(default = "default_interest_limit_fraction")]
+    pub interest_limit_fraction: f64,
     /// Maximum decimal share of positive pre-NOL taxable income offsettable by
     /// NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
     /// must lie in `[0.0, 1.0]`).
-    #[serde(default = "default_nol_utilization_cap_pct")]
-    pub nol_utilization_cap_pct: f64,
+    #[serde(default = "default_nol_utilization_cap_fraction")]
+    pub nol_utilization_cap_fraction: f64,
     /// Statutory cash income tax rate in decimal form (e.g., `0.21` for 21%;
     /// must lie in `[0.0, 1.0]`).
     pub statutory_tax_rate: f64,
@@ -72,8 +72,8 @@ impl LeveragedTaxSpec {
             ebit_node: "ebit".to_string(),
             interest_expense_node: "interest_expense".to_string(),
             ati_node: "ebitda".to_string(),
-            interest_limit_pct: default_interest_limit_pct(),
-            nol_utilization_cap_pct: default_nol_utilization_cap_pct(),
+            interest_limit_fraction: default_interest_limit_fraction(),
+            nol_utilization_cap_fraction: default_nol_utilization_cap_fraction(),
             statutory_tax_rate,
             opening_disallowed_interest: None,
             opening_nol: None,
@@ -86,7 +86,7 @@ impl LeveragedTaxSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LeveragedTaxNodes {
-    /// Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+    /// Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_fraction`).
     pub interest_deduction_cap: String,
     /// Beginning disallowed-interest carryforward balance.
     pub disallowed_interest_beg: String,
@@ -105,7 +105,7 @@ pub struct LeveragedTaxNodes {
     /// New NOL generated when `ebt_before_nol < 0` (positive balance addition).
     pub nol_generated: String,
     /// NOL carryforward utilized against positive `ebt_before_nol`, capped by
-    /// `nol_utilization_cap_pct`.
+    /// `nol_utilization_cap_fraction`.
     pub nol_utilized: String,
     /// Ending NOL carryforward balance (`beg + generated - utilized`).
     pub nol_end: String,
@@ -181,8 +181,11 @@ pub fn add_leveraged_tax_schedule(
             "Leveraged tax prefix, when supplied, must not be empty",
         ));
     }
-    validate_unit_fraction("interest_limit_pct", spec.interest_limit_pct)?;
-    validate_unit_fraction("nol_utilization_cap_pct", spec.nol_utilization_cap_pct)?;
+    validate_unit_fraction("interest_limit_fraction", spec.interest_limit_fraction)?;
+    validate_unit_fraction(
+        "nol_utilization_cap_fraction",
+        spec.nol_utilization_cap_fraction,
+    )?;
     validate_unit_fraction("statutory_tax_rate", spec.statutory_tax_rate)?;
 
     let pfx = spec.prefix.as_deref();
@@ -202,8 +205,8 @@ pub fn add_leveraged_tax_schedule(
         cash_taxes: qualify(pfx, "cash_taxes"),
     };
 
-    let limit_lit = fmt_f64(spec.interest_limit_pct);
-    let nol_cap_lit = fmt_f64(spec.nol_utilization_cap_pct);
+    let limit_lit = fmt_f64(spec.interest_limit_fraction);
+    let nol_cap_lit = fmt_f64(spec.nol_utilization_cap_fraction);
     let rate_lit = fmt_f64(spec.statutory_tax_rate);
 
     let interest_cap_formula = format!(
@@ -377,6 +380,23 @@ mod tests {
     use finstack_quant_core::dates::PeriodId;
     use finstack_quant_core::money::Money;
     use finstack_quant_statements::evaluator::Evaluator;
+
+    #[test]
+    fn fractional_tax_limits_round_trip_without_rescaling_or_silent_defaults() {
+        let spec = LeveragedTaxSpec::standard(0.21);
+        let wire = serde_json::to_value(&spec).unwrap();
+        assert_eq!(wire["interest_limit_fraction"], 0.30);
+        assert_eq!(wire["nol_utilization_cap_fraction"], 0.80);
+        assert_eq!(
+            serde_json::from_value::<LeveragedTaxSpec>(wire.clone()).unwrap(),
+            spec
+        );
+        for old in ["interest_limit_pct", "nol_utilization_cap_pct"] {
+            let mut stale = wire.clone();
+            stale[old] = 0.05.into();
+            assert!(serde_json::from_value::<LeveragedTaxSpec>(stale).is_err());
+        }
+    }
 
     #[test]
     fn leveraged_tax_schedule_enforces_163j_and_nol_corkscrews_on_monetary_model() {

@@ -103,6 +103,7 @@ fn stochastic_pricing_zero_notional_returns_validation_error() {
             &market,
             closing_date(),
             StructuredCreditPricingMode::default(),
+            None,
         )
         .expect_err("zero-notional stochastic pricing should be rejected");
 
@@ -126,6 +127,7 @@ fn stochastic_pricing_is_deterministic_and_returns_tranche_results() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing");
     let second = sc
@@ -136,6 +138,7 @@ fn stochastic_pricing_is_deterministic_and_returns_tranche_results() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing");
 
@@ -169,6 +172,7 @@ fn monte_carlo_rejects_fewer_than_two_independent_estimators() {
                         num_paths,
                         antithetic,
                     },
+                    None,
                 )
                 .expect_err("MC uncertainty requires two independent estimators");
 
@@ -208,10 +212,10 @@ fn monte_carlo_parallel_path_evaluation_is_reproducible() {
     };
 
     let first = sc
-        .price_stochastic_with_mode(&market, closing_date(), mode.clone())
+        .price_stochastic_with_mode(&market, closing_date(), mode.clone(), None)
         .expect("first MC price");
     let second = sc
-        .price_stochastic_with_mode(&market, closing_date(), mode)
+        .price_stochastic_with_mode(&market, closing_date(), mode, None)
         .expect("second MC price");
 
     assert_eq!(first.num_paths, 8);
@@ -235,7 +239,8 @@ fn stochastic_helper_methods_toggle_flags() {
     let mut sc = build_sc("ABS-STOCHASTIC", 1_000_000.0);
     assert!(!sc.is_stochastic());
 
-    sc.enable_stochastic().expect("valid built-in defaults");
+    sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+        .expect("valid built-in defaults");
     assert!(sc.is_stochastic());
     assert!(sc.credit_model.stochastic_prepay_spec.is_some());
     assert!(sc.credit_model.stochastic_default_spec.is_some());
@@ -251,7 +256,8 @@ fn stochastic_helper_methods_toggle_flags() {
 #[test]
 fn enable_stochastic_populates_specs_for_each_deal_family() {
     let mut abs = build_sc("ABS-DEFAULTS", 1_000_000.0);
-    abs.enable_stochastic().expect("valid built-in defaults");
+    abs.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+        .expect("valid built-in defaults");
     assert!(abs.is_stochastic());
 
     let pool = |deal_type| AssetPool::new("POOL", deal_type, Currency::USD);
@@ -308,7 +314,8 @@ fn enable_stochastic_populates_specs_for_each_deal_family() {
         ),
     ] {
         let mut sc = sc.expect("valid structured-credit dates");
-        sc.enable_stochastic().expect("valid built-in defaults");
+        sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
+            .expect("valid built-in defaults");
         assert!(sc.credit_model.stochastic_prepay_spec.is_some());
         assert!(sc.credit_model.stochastic_default_spec.is_some());
         assert!(sc.credit_model.correlation_structure.is_some());
@@ -377,6 +384,7 @@ fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
                 num_paths: 4,
                 antithetic: true,
             },
+            None,
         )
         .expect("baseline stochastic value");
 
@@ -395,6 +403,7 @@ fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
                 num_paths: 4,
                 antithetic: true,
             },
+            None,
         )
         .expect("shocked stochastic value");
 
@@ -460,7 +469,7 @@ fn structured_credit_pricing_conveniences_validate_before_market_access() {
         sc.price_with_metrics(&market, closing_date(), &[], Default::default())
             .expect_err("invalid metric pricing")
             .to_string(),
-        sc.price_stochastic(&market, closing_date(), None, None)
+        sc.price_stochastic(&market, closing_date(), None, None, None)
             .expect_err("invalid stochastic pricing")
             .to_string(),
         sc.price_stochastic_with_mode(
@@ -470,6 +479,7 @@ fn structured_credit_pricing_conveniences_validate_before_market_access() {
                 num_paths: 4,
                 antithetic: true,
             },
+            None,
         )
         .expect_err("invalid explicit stochastic pricing")
         .to_string(),
@@ -593,6 +603,7 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
                 num_paths: 500,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing on large-PV deal");
 
@@ -704,10 +715,10 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
     // ── Assertion 1: repeated-run determinism ─────────────────────────────
     // Both calls use the same instrument/date-derived seed; results must be bit-identical.
     let run1 = sc
-        .price_stochastic_with_mode(&market, close, mode_4.clone())
+        .price_stochastic_with_mode(&market, close, mode_4.clone(), None)
         .expect("first stochastic run");
     let run2 = sc
-        .price_stochastic_with_mode(&market, close, mode_4)
+        .price_stochastic_with_mode(&market, close, mode_4, None)
         .expect("second stochastic run");
 
     assert_eq!(
@@ -730,10 +741,10 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
         antithetic: false,
     };
     let minimum_run_a = sc
-        .price_stochastic_with_mode(&market, close, mode_2.clone())
+        .price_stochastic_with_mode(&market, close, mode_2.clone(), None)
         .expect("two-estimator run A");
     let minimum_run_b = sc
-        .price_stochastic_with_mode(&market, close, mode_2)
+        .price_stochastic_with_mode(&market, close, mode_2, None)
         .expect("two-estimator run B");
 
     assert_eq!(
@@ -789,6 +800,7 @@ fn explicit_monte_carlo_mode_prices_canonical_deal() {
                 num_paths: 8,
                 antithetic: true,
             },
+            None,
         )
         .expect("MonteCarlo mode must price");
 
@@ -931,6 +943,10 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
                 0.25,
                 0.15,
             ));
+            sc.instrument_pricing_overrides
+                .model_config
+                .structured_credit_pool_granularity =
+                Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
             sc.credit_model.correlation_structure =
@@ -955,11 +971,11 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
             .insert(discount_curve(closing_date()))
             .expect("insert market curve");
         let result = sc
-            .price_stochastic_with_mode(&market, closing_date(), case.mode.clone())
+            .price_stochastic_with_mode(&market, closing_date(), case.mode.clone(), None)
             .unwrap_or_else(|err| panic!("{} should price: {err}", case.label));
 
         let repeated = sc
-            .price_stochastic_with_mode(&market, closing_date(), case.mode.clone())
+            .price_stochastic_with_mode(&market, closing_date(), case.mode.clone(), None)
             .expect("repeat pricing");
         assert_eq!(
             result_bit_hash(&result),
@@ -1066,7 +1082,7 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
             ];
             for mode in modes {
                 let result = sc
-                    .price_stochastic_with_mode(&market, start, mode.clone())
+                    .price_stochastic_with_mode(&market, start, mode.clone(), None)
                     .unwrap();
                 let senior = result
                     .tranche_results
@@ -1110,6 +1126,10 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
         0.25,
         0.15,
     ));
+    sc.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
     sc.credit_model.correlation_structure =
@@ -1129,7 +1149,7 @@ fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
         .expect("insert market curve");
 
     let result = sc
-        .price_stochastic(&market, closing_date(), None, None)
+        .price_stochastic(&market, closing_date(), None, None, None)
         .expect("default stochastic price");
     assert_eq!(
         result.pricing_mode,
@@ -1149,6 +1169,7 @@ fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
                 num_paths: 5_000,
                 antithetic: true,
             },
+            None,
         )
         .expect("explicit default estimator count");
     assert_eq!(explicit_default.num_paths, 10_000);
@@ -1163,6 +1184,7 @@ fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
             &market,
             closing_date(),
             StructuredCreditPricingMode::monte_carlo(100).expect("valid estimator count"),
+            None,
         )
         .expect("reduced estimator count");
     assert_eq!(

@@ -84,7 +84,8 @@ fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
 /// * `as_of` - Valuation date for pricing and spot FX lookup.
 /// * `bump_config` - Bump sizes per factor; `None` selects
 ///   [`BumpSizeConfig::default`] (1 bp for rates, 1 CDS par-spread bp for
-///   credit, 1 % for relative factors). A credit factor mapped to a hazard
+///   credit, 1% relative for equity, commodity and FX prices, one absolute
+///   percentage point for volatility). A credit factor mapped to a hazard
 ///   curve re-solves the curve from its shocked par spreads, so the curve
 ///   needs a calibration recipe.
 ///

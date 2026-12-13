@@ -3,13 +3,14 @@
 //! Handles payoffs that depend on the entire price path (Asians, barriers, lookbacks)
 //! with flexible event scheduling.
 
+mod asian;
 mod config;
+mod lrm;
 mod pricer;
 mod sobol_bridge;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-pub(crate) use config::MAX_LRM_CAPTURED_POINTS;
-pub use config::PathDependentPricerConfig;
+pub use asian::{AsianFixing, AsianMcSettings};
+pub use config::{PathDependentPricerConfig, SobolConstruction, SobolProfile};
 pub use pricer::PathDependentPricer;

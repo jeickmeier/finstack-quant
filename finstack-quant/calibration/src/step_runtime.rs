@@ -755,9 +755,9 @@ mod tests {
     /// 0.2075892485473611. Discount protection on day 45 and the 500bp premium on
     /// day 92, with default-time accrual fraction 0.4895004959567775. Convert
     /// the resulting PV to the day-5 cash upfront using the flat 3% discount curve.
-    const STUDENT_T_FIXTURE_UPFRONT_PCT: f64 = 0.195_565_616_769_322_66;
+    const STUDENT_T_FIXTURE_UPFRONT_FRACTION: f64 = 0.195_565_616_769_322_66;
 
-    fn build_student_t_quote(upfront_pct: f64) -> CdsTrancheQuote {
+    fn build_student_t_quote(upfront_fraction: f64) -> CdsTrancheQuote {
         let maturity = Date::from_calendar_date(2025, Month::June, 20).expect("valid maturity");
         CdsTrancheQuote {
             fit_tolerance: 1e-3,
@@ -771,7 +771,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity,
-            upfront_pct,
+            upfront_fraction,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,
@@ -842,7 +842,7 @@ mod tests {
             correlation: 0.3,
         });
         let quotes = vec![MarketQuote::CdsTranche(build_student_t_quote(
-            STUDENT_T_FIXTURE_UPFRONT_PCT,
+            STUDENT_T_FIXTURE_UPFRONT_FRACTION,
         ))];
         let context = build_student_t_market(base_date, 0.25);
 
@@ -864,7 +864,7 @@ mod tests {
     fn student_t_fixture_upfront_matches_default_pricer() {
         let base_date = Date::from_calendar_date(2025, Month::March, 20).expect("valid date");
         let market = build_student_t_market(base_date, 0.3);
-        let quote = build_student_t_quote(STUDENT_T_FIXTURE_UPFRONT_PCT);
+        let quote = build_student_t_quote(STUDENT_T_FIXTURE_UPFRONT_FRACTION);
         let mut curve_ids = finstack_quant_core::FxHashMap::default();
         curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
         curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
@@ -899,8 +899,8 @@ mod tests {
             .amount()
             / (tranche.notional.amount() * settlement_df);
         assert!(
-            (live - STUDENT_T_FIXTURE_UPFRONT_PCT).abs() < 1e-10,
-            "update STUDENT_T_FIXTURE_UPFRONT_PCT to {live:.12}"
+            (live - STUDENT_T_FIXTURE_UPFRONT_FRACTION).abs() < 1e-10,
+            "update STUDENT_T_FIXTURE_UPFRONT_FRACTION to {live:.12}"
         );
         let full_trade_residual = pricer
             .price_tranche(&tranche, &market, base_date)

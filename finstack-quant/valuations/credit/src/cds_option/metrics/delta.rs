@@ -79,13 +79,13 @@ fn spread_black_delta(
     let surv = curves.get_hazard(&option.credit_curve_id)?;
     let ctx = ForwardCdsContext::build(option, disc.as_ref(), surv.as_ref(), &cds, as_of, sigma)?;
     let clean_forward = ctx.forward_par_spread;
-    Ok(black_delta_ratio(
+    black_delta_ratio(
         option.option_type,
         clean_forward,
         ctx.spread_strike()?,
         sigma,
         t,
-    ))
+    )
 }
 
 /// Price-strike Δ — curve-reprice hedge ratio
@@ -151,21 +151,15 @@ pub(super) fn black_delta_ratio(
     strike: f64,
     sigma: f64,
     t: f64,
-) -> f64 {
-    if forward <= 0.0 || strike <= 0.0 || sigma <= 0.0 || t <= 0.0 {
-        return 0.0;
-    }
-    if sigma * t.sqrt() <= 1e-12 {
-        return 0.0;
-    }
-    match option_type {
-        OptionType::Call => {
-            finstack_quant_models::closed_form::black_delta_call(forward, strike, sigma, t)
-        }
-        OptionType::Put => {
-            finstack_quant_models::closed_form::black_delta_put(forward, strike, sigma, t)
-        }
-    }
+) -> Result<f64> {
+    let bundle =
+        finstack_quant_models::closed_form::black76_greeks(forward, strike, sigma, t, option_type)?
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "CDS option delta is unavailable at zero volatility or expiry".into(),
+                )
+            })?;
+    Ok(bundle.get_delta())
 }
 
 /// Rebuild the CDS option hazard curve on a parallel par-spread bump,

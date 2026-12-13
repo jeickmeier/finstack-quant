@@ -48,9 +48,8 @@ fn credit_index_builder_supports_issuer_curves() {
     assert!(data.has_issuer_curves());
     assert_eq!(data.issuer_ids(), vec!["IssuerA".to_string()]);
 
-    // Test that we get the right curves - compare IDs since we can't directly compare references
     let issuer_curve = data.get_issuer_curve("IssuerA").unwrap();
-    assert_eq!(issuer_curve.id().as_str(), "IssuerA");
+    assert!(Arc::ptr_eq(issuer_curve, &issuers["IssuerA"]));
 
     assert!(data.get_issuer_curve("Unknown").is_err());
 }

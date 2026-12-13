@@ -120,9 +120,8 @@ mod gbm_barrier {
     /// variance process is (near-)deterministic and equal to the GBM variance:
     /// `HESTON_V0 = HESTON_THETA = VOL²`, `HESTON_SIGMA_V ≈ 0`, `HESTON_RHO = 0`.
     ///
-    /// `HESTON_SIGMA_V` cannot be exactly zero — `HestonParams::new` rejects a
-    /// non-positive vol-of-vol — so we use `1e-8`. The variance then wanders by
-    /// at most `O(1e-8)` per step, utterly negligible against MC noise.
+    /// A small positive vol-of-vol `1e-8` exercises the stochastic QE branch.
+    /// The deterministic time-change regression below uses literal zero.
     fn market(as_of: Date) -> MarketContext {
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -204,9 +203,6 @@ mod gbm_barrier {
             quantity: 1.0,
             currency: Currency::USD,
             day_count: DayCount::Act365F,
-            // false: no extra Gobet-Miri barrier shift. Both pricers still apply
-            // the same Brownian-bridge hit correction inside the shared payoff;
-            // keeping the flag identical is what makes the barrier cancel.
             monitoring: finstack_quant_valuations_core::instruments::Monitoring::Continuous,
             discount_curve_id: "USD-OIS".into(),
             spot_id: "SPX".into(),
@@ -217,6 +213,59 @@ mod gbm_barrier {
             scenario_pricing_overrides: Default::default(),
             attributes: Attributes::new(),
         }
+    }
+
+    #[test]
+    fn heston_continuous_barrier_with_zero_initial_variance_matches_time_changed_hit_law() {
+        use finstack_quant_core::math::special_functions::norm_cdf;
+        use finstack_quant_core::types::PayoutTiming;
+
+        let as_of = date(2025, Month::January, 1);
+        let mut option = down_and_out_call(date(2025, Month::January, 6));
+        // A put struck at the down-and-out barrier has zero surviving
+        // intrinsic. The only payment is one dollar at expiry after a hit.
+        option.option_type = OptionType::Put;
+        option.barrier = 99.0;
+        option.strike = option.barrier;
+        option.rebate = Some(Money::new(1.0, Currency::USD).unwrap());
+        option.rebate_timing = Some(PayoutTiming::AtExpiry);
+        let config = &mut option.instrument_pricing_overrides.model_config;
+        config.mc_paths = Some(16_384);
+        config.mc_antithetic = Some(true);
+        let mut market = market(as_of);
+        for (name, value) in [
+            ("SPX-DIV", RATE),
+            ("HESTON_V0", 0.0),
+            ("HESTON_KAPPA", 73.0),
+            ("HESTON_SIGMA_V", 0.0),
+        ] {
+            market = market.insert_price(name, MarketScalar::unitless(value).unwrap());
+        }
+        let registry = finstack_quant_valuations_exotics::EXOTICS.pricers();
+        let result = registry
+            .get_pricer(PricerKey::new(
+                InstrumentType::BarrierOption,
+                ModelKey::MonteCarloHeston,
+            ))
+            .unwrap()
+            .price_dyn(&option, &market, as_of)
+            .unwrap();
+
+        // With r=q, log spot has drift -1/2 per unit of variance time.
+        // Here kappa*T = 1 and I = theta*T/e. The reflection principle
+        // gives the continuous down-hit probability on this exact clock.
+        let t = 5.0 / 365.0;
+        let sd = (VOL * VOL * t / std::f64::consts::E).sqrt();
+        let a = (SPOT / option.barrier).ln();
+        let hit =
+            norm_cdf(-a / sd + 0.5 * sd).unwrap() + a.exp() * norm_cdf(-a / sd - 0.5 * sd).unwrap();
+        let expected = (-RATE * t).exp() * hit;
+        let stderr = result.measures[&MetricId::custom("mc_stderr")];
+        let actual = result.value.amount();
+        assert!(
+            (actual - expected).abs() <= 5.0 * stderr,
+            "{actual} vs {expected} ± {stderr}"
+        );
     }
 
     /// GBM barrier MC vs degenerate-Heston barrier MC must agree within the
@@ -492,81 +541,26 @@ mod sabr_beta {
     }
 }
 
-/// Geometric-average Asian option: registered MC GBM pricer vs the registered
-/// Kemna-Vorst closed-form pricer.
-///
-/// # The two registered pricers
-///
-/// The pricer registry holds two pricers for `InstrumentType::AsianOption` that
-/// both apply to a *geometric*-averaging Asian:
-///
-/// * `AsianOptionMcPricer` (`ModelKey::MonteCarloGBM`) — simulates GBM paths
-///   and evaluates a discrete geometric-average payoff.
-/// * `AsianOptionAnalyticalGeometricPricer` (`ModelKey::AsianGeometricBS`) —
-///   the Kemna-Vorst (1990) closed form: because the geometric average of
-///   jointly-lognormal prices is itself lognormal, the option is priced as a
-///   vanilla Black-Scholes option with an *adjusted* volatility and drift.
-///
-/// These are genuinely different code paths — a path-simulation engine vs an
-/// analytic Black-Scholes formula with moment-matched parameters.
-///
-/// # Why they must agree
-///
-/// Unlike the *arithmetic* Asian (whose Turnbull-Wakeman analytic is only an
-/// approximation), the *geometric* Asian closed form is **exact** for GBM: the
-/// discrete geometric average is exactly lognormal. So the MC estimate must
-/// converge to the closed-form price with no model bias — only Monte-Carlo
-/// standard error.
-///
-/// To keep the comparison exact, the fixing dates are placed at `tᵢ = i·T/n`
-/// for `i = 1..n` — precisely the equally-spaced schedule the Kemna-Vorst
-/// discrete-fixing variance/drift adjustment assumes — and the MC step density
-/// (252/yr) is an exact multiple of `n` (= 12) so every interior fixing lands
-/// cleanly on its own simulation step. (The final fixing coincides with expiry
-/// and is read one step early by the MC pricer; see *Residual* below.)
-///
-/// # What regression this guards
-///
-/// The geometric Asian closed form and the Asian MC engine are independent
-/// implementations of the same payoff. A drift in either — a wrong
-/// discrete-fixing variance adjustment in the closed form, a mis-indexed fixing
-/// step or a botched log-sum in the MC payoff — would break this equality. The
-/// MC geometric path is *not* used as a control variate for itself here (the
-/// control-variate machinery only fires for *arithmetic* averaging), so this is
-/// a genuine cross-check rather than a tautology.
-///
-/// # Tolerance
-///
-/// The geometric-Asian call payoff `DF·max(G−K, 0)` with `G` lognormal is a
-/// bounded random variable; we estimate its per-path standard deviation from
-/// the closed-form-implied lognormal distribution of `G` and form the MC
-/// standard error `σ_payoff/√N`. The parity band is `4·se` — a 4-sigma bound.
-///
-/// # Residual: the maturity-fixing time grid
-///
-/// The Asian MC pricer maps each fixing date to an integer simulation step and
-/// clamps the result to `num_steps − 1`, so the final fixing (which coincides
-/// with expiry) is read at `T·(num_steps−1)/num_steps` rather than exactly `T`.
-/// With `num_steps = 252` (one year) this shifts one of the twelve fixings by
-/// ~0.4% of the averaging window. The resulting change in `Var[ln G]` is
-/// `O(1/(n·num_steps))` — empirically far below one MC standard error — so it
-/// is absorbed many times over by the 4-sigma band and does not weaken the
-/// guardrail: a genuine pricer drift moves the price by percent-level amounts,
-/// i.e. several `se`.
+/// Compare independent Monte Carlo and analytic prices on the same twelve
+/// calendar fixings. Each date, including expiry, is an exact GBM event.
+/// The geometric payoff uses no control variate. Its sampling error follows
+/// from the exact lognormal moments on these ACT/365F dates.
 mod asian_geometric {
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+    use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::InstrumentId;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
     use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
     use finstack_quant_valuations_exotics::exotics::asian_option::AsianOption;
     use time::Month;
@@ -576,8 +570,8 @@ mod asian_geometric {
     const RATE: f64 = 0.05;
     const DIV_YIELD: f64 = 0.0;
     const VOL: f64 = 0.25;
-    /// Number of equally-spaced fixings. Twelve monthly fixings over one year.
-    const N_FIXINGS: usize = 12;
+    const N_FIXINGS: i32 = 12;
+    const PATHS: usize = 100_000;
 
     fn date(y: i32, m: Month, d: u8) -> Date {
         Date::from_calendar_date(y, m, d).expect("valid date")
@@ -618,14 +612,10 @@ mod asian_geometric {
             )
     }
 
-    /// A geometric-average Asian call with `N_FIXINGS` fixings at `i·T/n`,
-    /// `i = 1..n` — the last fixing coincides with expiry. This is exactly the
-    /// schedule the Kemna-Vorst discrete adjustment is derived for.
     fn geometric_asian_call(as_of: Date, expiry: Date) -> AsianOption {
-        // Twelve monthly fixing dates anchored at `as_of + i months`, i = 1..12,
-        // i.e. equally spaced at i*T/12 of the one-year averaging window.
-        let fixing_dates: Vec<Date> = (1..=N_FIXINGS).map(|i| add_months(as_of, i)).collect();
-
+        let fixing_dates = (1..=N_FIXINGS)
+            .map(|i| as_of.add_months(i).expect("fixing"))
+            .collect();
         AsianOption {
             id: InstrumentId::new("ASIAN-GEO-MC-ANALYTIC-PARITY"),
             underlying_ticker: "SPX".to_string(),
@@ -641,7 +631,8 @@ mod asian_geometric {
             spot_id: "SPX".into(),
             vol_surface_id: "SPX-VOL".into(),
             div_yield_id: Some("SPX-DIV".into()),
-            instrument_pricing_overrides: Default::default(),
+            instrument_pricing_overrides: InstrumentPricingOverrides::default()
+                .with_mc_paths(PATHS),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
             attributes: Attributes::new(),
@@ -649,40 +640,18 @@ mod asian_geometric {
         }
     }
 
-    /// Add `n` calendar months to a date (used to build `i·T/12` fixing dates).
-    fn add_months(d: Date, n: usize) -> Date {
-        let mut year = d.year();
-        let mut month0 = d.month() as i32 - 1 + n as i32;
-        year += month0 / 12;
-        month0 %= 12;
-        let month = Month::try_from((month0 + 1) as u8).expect("valid month");
-        Date::from_calendar_date(year, month, d.day()).expect("valid date")
-    }
-
-    /// Closed-form standard deviation of the discounted geometric-Asian call
-    /// payoff, used purely to size the MC tolerance (not to price).
-    ///
-    /// `G` is lognormal: `ln G ~ N(m, s²)` with `s² = σ²T(n+1)(2n+1)/(6n²)`
-    /// and `E[G] = F_G`. For `Y = DF·max(G−K,0)` we have
-    /// `Var[Y] = DF²·(E[(G−K)²·1_{G>K}] − E[(G−K)·1_{G>K}]²)`,
-    /// and the truncated lognormal moments have closed forms via the normal CDF.
-    fn geometric_payoff_std(t: f64, df: f64, n: usize) -> f64 {
-        let nf = n as f64;
-        let var_lng = VOL * VOL * t * (nf + 1.0) * (2.0 * nf + 1.0) / (6.0 * nf * nf);
-        let s = var_lng.sqrt();
-        // Forward of the geometric average E[G] (consistent with the
-        // Kemna-Vorst parametrization the analytical pricer uses).
-        let rate = -df.ln() / t;
-        let drift = (rate - DIV_YIELD - 0.5 * VOL * VOL) * (nf + 1.0) / (2.0 * nf)
-            + VOL * VOL * (nf + 1.0) * (2.0 * nf + 1.0) / (12.0 * nf * nf);
-        let fwd_g = SPOT * drift.exp();
-        // ln G ~ N(m, s²) with E[G] = exp(m + s²/2) = fwd_g  ⇒  m = ln(fwd_g) - s²/2.
-        let m = fwd_g.ln() - 0.5 * s * s;
-
-        let n_cdf = |x: f64| {
-            // Standard normal CDF via erfc.
-            0.5 * libm_erfc(-x / std::f64::consts::SQRT_2)
-        };
+    /// Standard deviation of DF·max(G−K,0) from the first two truncated
+    /// lognormal moments. The double sum is the covariance of the actual slots.
+    fn geometric_payoff_std(times: &[f64], df: f64) -> f64 {
+        let n = times.len() as f64;
+        let min_sum = times
+            .iter()
+            .flat_map(|a| times.iter().map(move |b| a.min(*b)))
+            .sum::<f64>();
+        let s = VOL * min_sum.sqrt() / n;
+        let m = SPOT.ln() + (RATE - DIV_YIELD - 0.5 * VOL * VOL) * times.iter().sum::<f64>() / n;
+        let fwd_g = (m + 0.5 * s * s).exp();
+        let n_cdf = |x: f64| norm_cdf(x).expect("valid normal variate");
         let d1 = (m + s * s - STRIKE.ln()) / s;
         let d2 = d1 - s;
         // E[(G-K)·1_{G>K}] = E[G]·N(d1) - K·N(d2)
@@ -695,31 +664,10 @@ mod asian_geometric {
         df * var_payoff.sqrt()
     }
 
-    /// `erfc` via the Abramowitz-Stegun 7.1.26 rational approximation
-    /// (|error| < 1.5e-7) — adequate for sizing a 4-sigma MC tolerance.
-    fn libm_erfc(x: f64) -> f64 {
-        let z = x.abs();
-        let tt = 1.0 / (1.0 + 0.5 * z);
-        let ans = tt
-            * (-z * z - 1.265_512_23
-                + tt * (1.000_023_68
-                    + tt * (0.374_091_96
-                        + tt * (0.096_784_18
-                            + tt * (-0.186_288_06
-                                + tt * (0.278_868_07
-                                    + tt * (-1.135_203_98
-                                        + tt * (1.488_515_87
-                                            + tt * (-0.822_152_23 + tt * 0.170_872_77)))))))))
-                .exp();
-        if x >= 0.0 { ans } else { 2.0 - ans }
-    }
-
-    /// Geometric-Asian MC GBM pricer must match the Kemna-Vorst closed-form
-    /// pricer within the Monte-Carlo standard error.
     #[test]
     fn geometric_asian_mc_matches_kemna_vorst_closed_form() {
         let as_of = date(2025, Month::January, 1);
-        let expiry = add_months(as_of, N_FIXINGS); // 12 months ⇒ 1 year
+        let expiry = as_of.add_months(N_FIXINGS).expect("expiry");
         let market = market(as_of);
         let option = geometric_asian_call(as_of, expiry);
 
@@ -765,10 +713,17 @@ mod asian_geometric {
             "geometric Asian closed-form PV must be finite and positive, got {analytic_pv}"
         );
 
-        // MC standard error of the closed-form-implied payoff distribution.
-        // The registered Asian MC pricer uses 100 000 paths by default.
-        let num_paths = 100_000.0_f64;
-        let se = geometric_payoff_std(t, df, N_FIXINGS) / num_paths.sqrt();
+        let times: Vec<_> = option
+            .fixing_dates
+            .iter()
+            .map(|&date| {
+                option
+                    .day_count
+                    .year_fraction(as_of, date, DayCountContext::default())
+                    .expect("fixing time")
+            })
+            .collect();
+        let se = geometric_payoff_std(&times, df) / (PATHS as f64).sqrt();
         let tol = 4.0 * se;
         let diff = (mc_pv - analytic_pv).abs();
 

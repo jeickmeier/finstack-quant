@@ -5,6 +5,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
+use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, display_to_py};
 use pyo3::prelude::*;
@@ -129,6 +130,15 @@ impl PyValuationResult {
             self.inner.value.currency(),
             self.inner.measures.len()
         )
+    }
+}
+
+#[pymethods]
+impl PyValuationResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.capture")]
+    #[getter]
+    fn capture(slf: &Bound<'_, Self>) -> Option<PyPricingCapture> {
+        PyPricingCapture::from_parent(slf, |owner| owner.get().inner.capture.as_ref())
     }
 }
 

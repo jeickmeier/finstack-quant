@@ -76,9 +76,9 @@ pub(crate) use duration_macaulay::MacaulayDurationCalculator;
 pub(crate) use duration_modified::ModifiedDurationCalculator;
 pub(crate) use dv01::{BondBucketedDv01Calculator, BondDv01Calculator};
 pub(crate) use price_yield_spread::{
-    AssetSwapMarketCalculator, AssetSwapParCalculator, BondVegaCalculator, CleanPriceCalculator,
-    DirtyPriceCalculator, EmbeddedOptionValueCalculator, GSpreadCalculator, ISpreadCalculator,
-    JapaneseSimpleYieldCalculator, OasCalculator, YtmCalculator, YtwCalculator,
+    AssetSwapMarketCalculator, AssetSwapParCalculator, CleanPriceCalculator, DirtyPriceCalculator,
+    EmbeddedOptionValueCalculator, EmbeddedOptionVegaCalculator, GSpreadCalculator,
+    ISpreadCalculator, JapaneseSimpleYieldCalculator, OasCalculator, YtmCalculator, YtwCalculator,
 };
 pub(crate) use price_yield_spread::{DiscountMarginCalculator, ZSpreadCalculator};
 pub(crate) use register::{

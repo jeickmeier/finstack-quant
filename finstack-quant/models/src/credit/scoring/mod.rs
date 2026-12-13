@@ -46,7 +46,6 @@ pub use altman::{
     AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, altman_em_score,
     altman_z_double_prime, altman_z_prime, altman_z_score,
 };
-pub(crate) use ohlson::logistic;
 pub use ohlson::{OhlsonOScoreInput, ohlson_o_score};
 pub use report::{CreditScoreReport, CreditScoreRequest, credit_score_report};
 pub use types::{ScoringResult, ScoringZone};

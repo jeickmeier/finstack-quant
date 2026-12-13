@@ -511,8 +511,8 @@ pub enum CovenantConsequence {
     },
     /// Mandatory cash sweep of excess cash flow
     CashSweep {
-        /// Percentage of cash flow to sweep
-        sweep_percentage: f64,
+        /// Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
+        sweep_fraction: f64,
     },
     /// Block distributions to equity holders
     BlockDistributions,
@@ -541,7 +541,7 @@ pub enum CovenantConsequence {
         reserve_id: Option<String>,
         /// Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
         #[serde(default = "default_one")]
-        trap_percentage: f64,
+        trap_fraction: f64,
     },
 }
 
@@ -553,15 +553,15 @@ impl CovenantConsequence {
     pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
         let valid = match self {
             Self::RateIncrease { bp_increase } => bp_increase.is_finite() && *bp_increase >= 0.0,
-            Self::CashSweep { sweep_percentage } => (0.0..=1.0).contains(sweep_percentage),
+            Self::CashSweep { sweep_fraction } => (0.0..=1.0).contains(sweep_fraction),
             Self::RequireCollateral { description } => !description.trim().is_empty(),
             Self::CashTrap {
                 reserve_id,
-                trap_percentage,
+                trap_fraction,
             } => {
-                trap_percentage.is_finite()
-                    && *trap_percentage > 0.0
-                    && *trap_percentage <= 1.0
+                trap_fraction.is_finite()
+                    && *trap_fraction > 0.0
+                    && *trap_fraction <= 1.0
                     && reserve_id.as_ref().is_none_or(|id| !id.trim().is_empty())
             }
             Self::Default
@@ -571,7 +571,7 @@ impl CovenantConsequence {
         };
         if !valid {
             return Err(finstack_quant_core::Error::Validation(
-                "consequence requires a finite non-negative rate increase, a sweep fraction in [0, 1], a trap percentage in (0, 1] with non-empty optional reserve_id, or a non-empty collateral description".into(),
+                "consequence requires a finite non-negative rate increase, a sweep fraction in [0, 1], a trap fraction in (0, 1] with non-empty optional reserve_id, or a non-empty collateral description".into(),
             ));
         }
         Ok(())

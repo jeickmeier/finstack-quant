@@ -1,5 +1,6 @@
 //! Python bindings for published SIFMA settlement dates.
 
+use crate::bindings::dataframe_utils::integer;
 use finstack_quant_core::dates::{
     SifmaSettlementClass, next_sifma_settlement, sifma_settlement_date,
 };
@@ -43,8 +44,8 @@ label_enum!(PySifmaSettlementClass, SifmaSettlementClass, "SifmaSettlementClass"
 #[pyo3(text_signature = "(month, year, settlement_class)")]
 fn py_sifma_settlement_date<'py>(
     py: Python<'py>,
-    month: u8,
-    year: i32,
+    #[pyo3(from_py_with = integer)] month: u8,
+    #[pyo3(from_py_with = integer)] year: i32,
     settlement_class: PyRef<'_, PySifmaSettlementClass>,
 ) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(

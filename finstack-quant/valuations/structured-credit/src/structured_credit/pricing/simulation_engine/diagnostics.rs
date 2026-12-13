@@ -2,10 +2,10 @@
 
 use super::state::{SimulationState, pool_composition};
 use crate::structured_credit::types::{Tranche, WaterfallDistribution};
-use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{FxHashMap, Result};
 
 /// One coverage test as the waterfall executor evaluated it in a period.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -78,6 +78,23 @@ pub enum NonWaterfallSource {
     ReserveAccountRelease,
     /// A recovery claim still pending at deal end, settled at its lagged date.
     RecoveryRelease,
+}
+
+/// Optional observations taken in the actual waterfall. Only selected
+/// scenarios collect these, and the fair-interest replay never observes them.
+pub(crate) struct WaterfallObservations {
+    /// Optional redemption decisions keyed by zero-based payment period.
+    pub(crate) calls: Option<FxHashMap<usize, CallDecision>>,
+    /// Cashflow ordinals preserve the identity of equal amounts on tied dates.
+    pub(crate) sources: Option<FxHashMap<String, FxHashMap<usize, NonWaterfallSource>>>,
+}
+
+/// The actual funding comparison used to decide whether to redeem the deal.
+pub(crate) struct CallDecision {
+    pub(crate) scheduled: bool,
+    pub(crate) accepted: bool,
+    pub(crate) proceeds: f64,
+    pub(crate) claims: f64,
 }
 
 /// Cash paid to one tranche outside the waterfall.

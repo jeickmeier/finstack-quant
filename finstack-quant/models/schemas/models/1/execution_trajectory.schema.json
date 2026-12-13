@@ -2,20 +2,20 @@
   "$id": "https://finstack_quant.dev/schemas/models/1/execution_trajectory.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Optimal execution schedule for a trade.",
+  "description": "Bucketed inventory, execution costs and variance.",
   "properties": {
     "cost_variance": {
-      "description": "Variance of the cost under the optimal trajectory.",
+      "description": "Variance of execution cost in currency squared.",
       "format": "double",
       "type": "number"
     },
     "expected_cost": {
-      "description": "Expected cost of the optimal trajectory.",
+      "description": "Expected execution cost in currency.",
       "format": "double",
       "type": "number"
     },
     "quantities": {
-      "description": "Quantity to trade in each time bucket.",
+      "description": "Signed trade quantity in each bucket.",
       "items": {
         "format": "double",
         "type": "number"
@@ -23,7 +23,7 @@
       "type": "array"
     },
     "remaining": {
-      "description": "Remaining position after each bucket.",
+      "description": "Signed inventory at each knot, ending at zero.",
       "items": {
         "format": "double",
         "type": "number"
@@ -31,7 +31,7 @@
       "type": "array"
     },
     "time_points": {
-      "description": "Time points (in trading days) for each bucket boundary.",
+      "description": "Trading-day boundaries, including origin and horizon.",
       "items": {
         "format": "double",
         "type": "number"

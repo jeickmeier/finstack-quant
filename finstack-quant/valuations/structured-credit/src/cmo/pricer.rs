@@ -208,8 +208,7 @@ pub(crate) fn build_reference_tranche_schedule(
                     0.0,
                     None,
                 )
-                .with_principal_delta(pik)
-                .with_principal_date(cf.payment_date)
+                .with_principal(pik, cf.payment_date)
                 .build()?,
             );
         }
@@ -231,8 +230,7 @@ pub(crate) fn build_reference_tranche_schedule(
             if !cash.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(cf.payment_date, None, cash, kind, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(cf.payment_date)
+                        .with_principal(cash.checked_neg(), cf.payment_date)
                         .build()?,
                 );
             }

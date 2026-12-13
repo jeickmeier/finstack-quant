@@ -116,9 +116,7 @@ impl Pricer for BondPricer {
                     simulated_paths: lsmc.pricing_simulated_paths,
                     seed: lsmc.seed,
                     time_grid: lsmc.time_grid,
-                    antithetic: lsmc.antithetic,
-                    sobol: false,
-                    brownian_bridge: false,
+                    sampling: lsmc.estimate.sampling,
                 }));
         }
         Ok(result)

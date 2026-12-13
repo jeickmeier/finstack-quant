@@ -8,6 +8,22 @@ use finstack_quant_scenarios::{
     CurveKind, OperationSpec, RateBindingSpec, ScenarioSpec, TenorMatchMode, TimeRollMode,
 };
 use finstack_quant_valuations::pricer::InstrumentType;
+
+#[test]
+fn base_correlation_bucket_coordinates_are_unique_and_bounded_even_for_zero_shocks() {
+    let operation = |bp| OperationSpec::BaseCorrBucketPts {
+        surface_id: "CDX".into(),
+        detachment_bp: Some(bp),
+        points: 0.0,
+    };
+    for valid in [vec![], vec![0, 50, 700, 10_000]] {
+        operation(valid).validate().expect("valid coordinates");
+    }
+    for invalid in [vec![-1], vec![10_001], vec![700, 700]] {
+        assert!(operation(invalid).validate().is_err());
+    }
+}
+
 #[test]
 fn scenario_validate_rejects_empty_id() {
     let scenario = ScenarioSpec {

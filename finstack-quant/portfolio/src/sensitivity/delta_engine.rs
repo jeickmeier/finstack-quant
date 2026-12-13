@@ -181,6 +181,7 @@ fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
 /// [`Error::Validation`] so the disagreement surfaces at bump construction
 /// rather than propagating a silently mis-scaled shock.
 ///
+/// Price curves use a multiplicative percent shock (`5` moves `80` to `84`).
 /// `EquitySpot`, `FxRate`, and `VolShift` reduce the additive magnitude to a
 /// fraction (`RateBp` ÷ 10 000, `Percent` ÷ 100, `Fraction` as is) before
 /// applying the multiplier / FX percent / native `BumpUnits::Fraction`
@@ -195,10 +196,6 @@ fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
 /// points, or if `Factor` units reach a spot/FX mapping. Invalid bump
 /// specifications produced by the underlying market types are also propagated.
 ///
-/// # Arguments
-///
-/// * `mapping` - Factor-to-market mapping that selects the curve, surface, or
-///   scalar to bump and its declared bump convention.
 /// # Arguments
 ///
 /// * `market` - Market context used to resolve canonical curve, scalar, and series target variants.
@@ -255,7 +252,13 @@ pub(crate) fn mapping_to_market_bumps(
                     reject_hazard_target(&target)?;
                     // The factor magnitude has declared reporting units. Correlation
                     // sources accept changes only in their native decimal fraction.
-                    let native = if matches!(target, MarketDataTarget::BaseCorrelation(_)) {
+                    let native = if matches!(target, MarketDataTarget::PriceCurve(_)) {
+                        require_units(BumpUnits::Percent)?;
+                        BumpSpec {
+                            mode: BumpMode::Multiplicative,
+                            ..spec
+                        }
+                    } else if matches!(target, MarketDataTarget::BaseCorrelation(_)) {
                         let fraction = additive_fraction()?;
                         if bump_size != 0.0 && fraction == 0.0 {
                             return Err(Error::Validation(
@@ -279,7 +282,7 @@ pub(crate) fn mapping_to_market_bumps(
             tenor_weights,
         } => {
             // Bucketed bumps are always bp-scaled per
-            // `BumpSpec::triangular_key_rate_bp`.
+            // `BumpSpec::triangular_key_rate_bucket_bp`.
             if bump_units != BumpUnits::RateBp {
                 return Err(Error::Validation(format!(
                     "MarketMapping::CurveBucketed requires RateBp bump units, got {bump_units:?}"
@@ -710,6 +713,41 @@ mod tests {
             (Currency::USD, Currency::JPY, 150.0),
         ])?;
         Ok(MarketContext::new().insert_fx(FxMatrix::new(provider, Some(Currency::USD))))
+    }
+
+    #[test]
+    fn commodity_factor_moves_price_knots_by_relative_percent() -> Result<()> {
+        use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+
+        let as_of = date!(2025 - 01 - 01);
+        let curve = PriceCurve::builder("WTI")
+            .kind(PriceCurveKind::Price)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .base_date(as_of)
+            .knots([(0.0, 80.0), (1.0, 100.0)])
+            .interp(InterpStyle::Linear)
+            .build()?;
+        let market = MarketContext::new().insert(curve)?;
+        let factor = FactorDefinition {
+            id: finstack_quant_factor::FactorId::new("commodity::wti"),
+            factor_type: finstack_quant_factor::FactorType::Commodity,
+            market_mapping: MarketMapping::CurveParallel {
+                curve_ids: vec![CurveId::new("WTI")],
+                units: BumpUnits::Percent,
+            },
+            description: None,
+        };
+        let bumps = BumpSizeConfig {
+            equity_pct: 5.0,
+            ..Default::default()
+        };
+        let (size, units) = factor_bump(&bumps, &factor)?;
+        let up = bump_factor_market(&market, &factor.market_mapping, size, units, as_of)?;
+        assert_eq!(up.get_price_curve("WTI")?.prices(), &[84.0, 105.0]);
+        let down = bump_factor_market(&market, &factor.market_mapping, -size, units, as_of)?;
+        assert_eq!(down.get_price_curve("WTI")?.prices(), &[76.0, 95.0]);
+        Ok(())
     }
 
     #[test]

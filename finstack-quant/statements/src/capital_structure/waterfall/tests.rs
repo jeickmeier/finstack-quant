@@ -89,7 +89,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -104,7 +104,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
 
     // Corrected ECF convention (per standard LPA / S&P LCD definitions):
     // scheduled amortization ranked ahead of the sweep is deducted from
-    // ECF before applying the sweep percentage.
+    // ECF before applying the sweep fraction.
     // ECF = 1,000,000 - 200,000 - 50,000 - 100,000 (sched amort) = 650,000
     // Sweep = 650,000 × 0.5 = 325,000; total principal = 100,000 + 325,000.
     let tl_result = results.flows.get("TL-1").expect("instrument exists");
@@ -544,7 +544,7 @@ fn pik_liquidity_metric_rejects_non_finite_value() {
 }
 
 #[test]
-fn test_ecf_sweep_deducts_fees_before_sweep_percentage() {
+fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
     let context = build_context(period, &[("ebitda", 1_000.0)]);
 
@@ -575,7 +575,7 @@ fn test_ecf_sweep_deducts_fees_before_sweep_percentage() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -592,7 +592,7 @@ fn test_ecf_sweep_deducts_fees_before_sweep_percentage() {
     assert_eq!(
         tl.principal_payment.amount(),
         450.0,
-        "fees paid ahead of sweep reduce ECF before the sweep percentage: (1000 - 100) * 50%"
+        "fees paid ahead of sweep reduce ECF before the sweep fraction: (1000 - 100) * 50%"
     );
 }
 
@@ -624,7 +624,7 @@ fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
             cash_measure: "ebitda".into(),
             deductions: Vec::new(),
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -694,7 +694,7 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
@@ -885,7 +885,7 @@ fn test_sweep_before_amortization_does_not_produce_negative_balance() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 1.0,
+            sweep_fraction: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -947,7 +947,7 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -1005,7 +1005,7 @@ fn a_negative_interest_claim_is_rejected() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -1369,7 +1369,7 @@ fn mandatory_and_sweep_rungs_apply_independently() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 1.0,
+            sweep_fraction: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
@@ -1446,7 +1446,7 @@ fn principal_components_sum_to_principal_payment() {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: 1.0,
+            sweep_fraction: 1.0,
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,

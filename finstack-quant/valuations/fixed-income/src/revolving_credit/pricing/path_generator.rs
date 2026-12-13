@@ -21,14 +21,18 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_models::capture::{CapturedPath, PathRecorder};
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
 use finstack_quant_models::monte_carlo::process::credit_line::{
     CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
     UtilizationParams,
 };
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
+use finstack_quant_models::monte_carlo::results::RunMetadata;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
+use finstack_quant_models::monte_carlo::traits::{
+    Discretization, ProcessMetadata, RandomStream, StochasticProcess,
+};
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
 use finstack_quant_models::rates::hw1f::FittedHullWhite;
@@ -40,45 +44,46 @@ use crate::revolving_credit::types::{
 };
 use finstack_quant_cashflows::builder::RateSpec;
 
-/// Generate 3-factor MC paths using the existing process infrastructure.
-///
-/// This function creates correlated paths for utilization, interest rates, and credit spreads
-/// by simulating the `CreditLineProcess` across the payment schedule.
+/// Effective model, market and dates for a single simulation.
+pub(super) struct ThreeFactorRun<'a> {
+    pub stoch_spec: &'a StochasticUtilizationSpec,
+    pub run: &'a RevolvingCreditMcRun,
+    pub mc_config: &'a McConfig,
+    pub facility: &'a RevolvingCredit,
+    pub market: &'a MarketContext,
+    pub payment_dates: &'a [Date],
+    pub as_of: Date,
+}
+
+/// The contractual pricing input is required on every leg. An additional
+/// refined trajectory exists only for physical IDs selected for state capture.
+pub(super) struct GeneratedPath {
+    pub contractual: ThreeFactorPathData,
+    pub selected: Option<Box<CapturedPath>>,
+}
+
+/// Generate one bounded batch of independent estimators at a time.
+/// The invoking thread receives adjacent antithetic pairs in physical ID order.
 ///
 /// # Arguments
 ///
-/// * `stoch_spec` - Stochastic specification with utilization process and MC config
-/// * `run` - Resolved estimator count, seed and antithetic flag (see
-///   [`RevolvingCreditMcRun::resolve`])
-/// * `mc_config` - Monte Carlo configuration with correlation and process details
-/// * `facility` - Revolving credit facility
-/// * `market` - Market context for curves
-/// * `payment_dates` - Observation dates on which factor state is recorded:
-///   the contractual accrual boundaries plus term-index reset dates (see
-///   `schedule_projection::build_observation_dates`), sorted ascending.
-/// * `as_of` - Valuation date; simulation starts here (not at the commitment
-///   date) with the facility's current utilization as the known t₀ state.
-///   Observation dates at or before `as_of` record the t₀ state.
-///
-/// # Variance Reduction
-///
-/// When `run.antithetic` is true, each estimator
-/// generates a pair of paths using antithetic variates (z and -z), reducing
-/// variance for smooth payoffs.
-///
-/// # Returns
-///
-/// Vector of `ThreeFactorPathData`, one per simulated path (`2 × run.num_paths`
-/// when antithetic, with each pair adjacent)
-pub(crate) fn generate_three_factor_paths(
-    stoch_spec: &StochasticUtilizationSpec,
-    run: &RevolvingCreditMcRun,
-    mc_config: &McConfig,
-    facility: &RevolvingCredit,
-    market: &MarketContext,
-    payment_dates: &[Date],
-    as_of: Date,
-) -> Result<Vec<ThreeFactorPathData>> {
+/// * `inputs` - Market, process settings, estimator count and contractual observation dates.
+/// * `recorder` - Optional diagnostic sink, populated on the calling thread.
+/// * `visit` - Consumes the batch before the following one is generated.
+pub(super) fn visit_three_factor_paths(
+    inputs: ThreeFactorRun<'_>,
+    mut recorder: Option<&mut PathRecorder>,
+    mut visit: impl FnMut(Vec<GeneratedPath>, Option<&mut PathRecorder>) -> Result<()>,
+) -> Result<()> {
+    let ThreeFactorRun {
+        stoch_spec,
+        run,
+        mc_config,
+        facility,
+        market,
+        payment_dates,
+        as_of,
+    } = inputs;
     if run.num_paths < 2 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "stochastic revolving-credit pricing requires at least 2 independent \
@@ -349,11 +354,86 @@ pub(crate) fn generate_three_factor_paths(
 
     let seed = run.seed;
     let use_antithetic = run.antithetic;
-    let mut paths = Vec::with_capacity(if use_antithetic {
-        num_paths.saturating_mul(2)
+    // Bound transient trajectories independently of the sample size. Cap
+    // batches by both estimator count and the number of dated observations.
+    let capture_states = recorder.as_ref().is_some_and(|r| r.request().states);
+    let batch_knots = if capture_states {
+        num_payment_dates.max(time_grid.times().len())
     } else {
-        num_paths
-    });
+        num_payment_dates
+    };
+    let chunk_size = (65_536 / batch_knots.max(1)).clamp(1, 256).min(num_paths);
+    if let Some(recorder) = recorder.as_deref_mut() {
+        let count = recorder.dataset_mut().num_paths_total;
+        // The two series have different origins. Include both opening points
+        // and every refined interval in the fixed-storage admission check.
+        let knots = if capture_states {
+            num_payment_dates.saturating_add(time_grid.times().len())
+        } else {
+            num_payment_dates
+        };
+        recorder
+            .request()
+            .storage_bytes(count, knots.saturating_sub(1), 3, true)?;
+        let metadata = process.metadata();
+        let dataset = recorder.dataset_mut();
+        dataset.as_of = Some(as_of);
+        dataset.parameters = metadata.parameters;
+        dataset.correlation = metadata.correlation;
+        // The credit-line step supplies the correlated shock. For fitted
+        // rates its constant placeholder is overwritten on every interval.
+        let params = &mut dataset.parameters;
+        if let (
+            Some(_),
+            Some(InterestRateProcessSpec::HullWhite1F {
+                hw1f_mean_reversion,
+                hw1f_sigma,
+                ..
+            }),
+        ) = (&fitted_model, &mc_config.interest_rate_process)
+        {
+            params.remove("rate_fixed");
+            params.insert("rate_type".into(), 1.0);
+            params.insert("rate_kappa".into(), *hw1f_mean_reversion);
+            params.insert("rate_sigma".into(), *hw1f_sigma);
+            params.insert("rate_initial".into(), initial_state[1]);
+        } else if let InterestRateSpec::DeterministicForward { times, rates } =
+            &process.get_params().interest_rate
+        {
+            params.insert("rate_time_offset".into(), rate_time_offset);
+            for (i, (&time, &rate)) in times.iter().zip(rates).enumerate() {
+                params.insert(format!("rate_time_{i}"), time);
+                params.insert(format!("rate_forward_{i}"), rate);
+            }
+        } else if matches!(
+            process.get_params().interest_rate,
+            InterestRateSpec::Floating { .. }
+        ) && let Some(InterestRateProcessSpec::HullWhite1F { theta, .. }) =
+            &mc_config.interest_rate_process
+        {
+            params.insert("rate_theta".into(), *theta);
+        }
+        if constant_credit_spread.is_some() {
+            params.insert("spread_sigma".into(), 0.0);
+        }
+        for (descriptor, unit) in dataset
+            .factors
+            .iter_mut()
+            .zip(["fraction", "decimal", "decimal"])
+        {
+            descriptor.unit = unit.into();
+        }
+        if capture_states {
+            dataset.simulation_factors.clone_from(&dataset.factors);
+        }
+        dataset.run = (num_steps > 0).then_some(RunMetadata {
+            seed: Some(seed),
+            use_parallel: cfg!(not(target_arch = "wasm32")),
+            antithetic: use_antithetic,
+            chunk_size,
+            num_steps,
+        });
+    }
 
     let work_size = disc.work_size(&process);
 
@@ -362,10 +442,11 @@ pub(crate) fn generate_three_factor_paths(
     let simulate_path = |z_path: &[f64],
                          sign: f64,
                          z_step: &mut [f64],
-                         work: &mut [f64]|
-     -> Result<ThreeFactorPathData> {
+                         work: &mut [f64],
+                         mut selected: Option<Box<CapturedPath>>|
+     -> Result<GeneratedPath> {
         let mut state = initial_state.to_vec();
-        // Only record states at observation dates, not intermediate steps.
+        // The pricing schedule observes the contractual dates only.
         let mut utilization_path = Vec::with_capacity(num_payment_dates);
         let mut short_rate_path = Vec::with_capacity(num_payment_dates);
         let mut credit_spread_path = Vec::with_capacity(num_payment_dates);
@@ -381,6 +462,11 @@ pub(crate) fn generate_three_factor_paths(
             credit_spread_path.push(state[2].max(0.0));
         }
 
+        if let Some(path) = &mut selected {
+            path.simulation_times = time_grid.times().to_vec();
+            path.simulation_states = Vec::with_capacity(3 * path.simulation_times.len());
+            path.simulation_states.extend_from_slice(&state);
+        }
         let mut centered_rate = 0.0;
         let mut log_bank = 0.0;
         let mut discounts = Vec::with_capacity(discount_dates.len());
@@ -434,15 +520,21 @@ pub(crate) fn generate_three_factor_paths(
                 short_rate_path.push(obs_rates.map_or(state[1], |rates| rates[idx]));
                 credit_spread_path.push(state[2].max(0.0));
             }
+            if let Some(path) = &mut selected {
+                path.simulation_states.extend_from_slice(&state);
+            }
         }
 
-        Ok(ThreeFactorPathData {
-            utilization_path,
-            short_rate_path,
-            credit_spread_path,
-            time_points: raw_time_points.clone(),
-            payment_dates: payment_dates.to_vec(),
-            bank_discounts: fitted_model.as_ref().map(|_| discounts),
+        Ok(GeneratedPath {
+            selected,
+            contractual: ThreeFactorPathData {
+                utilization_path,
+                short_rate_path,
+                credit_spread_path,
+                time_points: raw_time_points.clone(),
+                payment_dates: payment_dates.to_vec(),
+                bank_discounts: fitted_model.as_ref().map(|_| discounts),
+            },
         })
     };
 
@@ -454,7 +546,7 @@ pub(crate) fn generate_three_factor_paths(
     let paths_per_iteration = if use_antithetic { 2 } else { 1 };
     let num_iterations = num_paths;
 
-    let generate_iteration = |iter_idx: usize| {
+    let generate_iteration = |iter_idx: usize, sink: Option<&PathRecorder>| {
         let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
         // Step-major, one factor block per step: the same draw order as
         // filling one `num_factors` block per step.
@@ -466,29 +558,27 @@ pub(crate) fn generate_three_factor_paths(
         let mut work = vec![0.0; work_size];
         [1.0, -1.0][..paths_per_iteration]
             .iter()
-            .map(|&sign| simulate_path(&z_path, sign, &mut z_step, &mut work))
+            .enumerate()
+            .map(|(leg, &sign)| {
+                let id = iter_idx * paths_per_iteration + leg;
+                let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
+                    .then(|| Box::new(CapturedPath::new(id)));
+                simulate_path(&z_path, sign, &mut z_step, &mut work, selected)
+            })
             .collect::<Result<Vec<_>>>()
     };
 
-    #[cfg(not(target_arch = "wasm32"))]
-    let chunked: Vec<Vec<ThreeFactorPathData>> = {
-        use rayon::prelude::*;
-        (0..num_iterations)
-            .into_par_iter()
-            .map(generate_iteration)
-            .collect::<Result<_>>()?
-    };
-
-    #[cfg(target_arch = "wasm32")]
-    let chunked: Vec<Vec<ThreeFactorPathData>> = (0..num_iterations)
-        .map(generate_iteration)
-        .collect::<Result<_>>()?;
-
-    // Iteration order is preserved by `collect()`, so paths keep the
-    // serial order with each antithetic pair adjacent.
-    paths.extend(chunked.into_iter().flatten());
-
-    Ok(paths)
+    for start in (0..num_iterations).step_by(chunk_size) {
+        let end = start.saturating_add(chunk_size).min(num_iterations);
+        let chunk = finstack_quant_core::parallel::try_map_ordered(start..end, |id| {
+            generate_iteration(id, recorder.as_deref())
+        })?;
+        visit(
+            chunk.into_iter().flatten().collect(),
+            recorder.as_deref_mut(),
+        )?;
+    }
+    Ok(())
 }
 
 // Use centralized constants from parent module
@@ -896,14 +986,22 @@ mod tests {
             crate::revolving_credit::schedule_projection::build_accrual_boundary_dates(&facility)
                 .expect("dates");
 
-        let paths = generate_three_factor_paths(
-            &stochastic,
-            &run,
-            &config,
-            &facility,
-            &market,
-            &dates,
-            as_of,
+        let mut paths = Vec::new();
+        visit_three_factor_paths(
+            ThreeFactorRun {
+                stoch_spec: &stochastic,
+                run: &run,
+                mc_config: &config,
+                facility: &facility,
+                market: &market,
+                payment_dates: &dates,
+                as_of,
+            },
+            None,
+            |batch, _| {
+                paths.extend(batch.into_iter().map(|path| path.contractual));
+                Ok(())
+            },
         )
         .expect("paths");
 

@@ -4,12 +4,13 @@
 //! using Monte Carlo simulation with QE discretization. Averaging is
 //! performed on the spot component (`state[0]`) of the Heston path.
 
+use super::pricer::schedule::observed_fixings;
 use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::payoff::asian::AsianFixingHistory;
+use finstack_quant_models::monte_carlo::payoff::asian::Asian;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
     DEFAULT_HESTON_MC_PATHS, DEFAULT_HESTON_STEPS_PER_YEAR, HestonMcRequest, price_heston_mc,
@@ -18,8 +19,6 @@ use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
 use finstack_quant_valuations_core::results::ValuationResult;
-
-use finstack_quant_models::monte_carlo::payoff::asian::Asian;
 
 /// Asian option Heston Monte Carlo pricer.
 ///
@@ -50,35 +49,15 @@ impl AsianOptionHestonMcPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(Money, f64)> {
-        inst.validate_past_fixings(as_of)?;
-        let (hist_sum, hist_prod_log, hist_count) = inst.accumulated_state(as_of);
-
-        if as_of >= inst.expiry {
-            let pv =
-                super::pricer::expired_value(inst, market, hist_sum, hist_prod_log, hist_count)?;
-            return Ok((pv, 0.0));
+        if let Some(value) = super::pricer::fixed_value(inst, market, as_of)? {
+            return Ok((value, 0.0));
         }
-
-        // Time to maturity
+        let history = observed_fixings(&inst.past_fixings, as_of);
         let t = inst
             .day_count
             .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-        if t <= 0.0 {
-            let pv =
-                super::pricer::expired_value(inst, market, hist_sum, hist_prod_log, hist_count)?;
-            return Ok((pv, 0.0));
-        }
-
         let disc_curve = market.get_discount(inst.discount_curve_id.as_str())?;
         let discount_factor = disc_curve.df_between_dates(as_of, inst.expiry)?;
-        if inst.fixing_dates.iter().all(|&d| d <= as_of) {
-            let pv =
-                super::pricer::expired_value(inst, market, hist_sum, hist_prod_log, hist_count)?;
-            return Ok((
-                Money::from_model_value(pv.amount() * discount_factor, inst.currency)?,
-                0.0,
-            ));
-        }
         let r =
             finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
                 discount_factor,
@@ -118,20 +97,18 @@ impl AsianOptionHestonMcPricer {
             .fixing_dates
             .iter()
             .filter(|&&date| date > as_of)
-            .map(|&date| {
-                let time = inst
-                    .day_count
-                    .year_fraction(as_of, date, DayCountContext::default())?;
+            .zip(&fixing_steps)
+            .map(|(&date, &step)| {
+                let time = time_grid.times()[step];
                 Ok((-disc_curve.df_between_dates(as_of, date)?.ln() - r * time).exp())
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-
-        let averaging = inst.averaging_method;
 
         price_heston_mc(
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
+                settlement_date: inst.expiry,
                 model_config: &inst.instrument_pricing_overrides.model_config,
                 default_num_paths: self.num_paths,
                 spot,
@@ -142,30 +119,22 @@ impl AsianOptionHestonMcPricer {
                 time_grid,
                 drift_schedule: None,
             },
-            |_grid, _heston| {
-                if hist_count > 0 {
-                    Asian::with_history(
-                        inst.option_type,
-                        inst.strike,
-                        inst.quantity,
-                        averaging,
-                        fixing_steps,
-                        AsianFixingHistory {
-                            sum: hist_sum,
-                            log_sum: hist_prod_log,
-                            count: hist_count,
-                        },
-                    )
-                } else {
-                    Asian::new(
-                        inst.option_type,
-                        inst.strike,
-                        inst.quantity,
-                        averaging,
-                        fixing_steps,
-                    )
-                }?
-                .with_fixing_multipliers(&fixing_multipliers)
+            |grid| {
+                let dates = finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                    grid, as_of, inst.expiry,
+                    fixing_steps.iter().map(|&step| grid.times()[step])
+                        .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+                );
+                Ok(Asian::with_history(
+                    inst.option_type,
+                    inst.strike,
+                    inst.quantity,
+                    inst.averaging_method,
+                    fixing_steps,
+                    &history,
+                )?
+                .with_fixing_multipliers(&fixing_multipliers)?
+                .with_observation_dates(dates))
             },
         )
     }

@@ -35,7 +35,6 @@ from finstack_quant.statements_analytics import (
     ScenarioSet,
     SensitivityConfig,
     StatementCovenantSpec,
-    StatementScoringMapping,
     add_leveraged_tax_schedule,
     add_working_capital_schedule,
     assess_statement_covenants,
@@ -117,14 +116,14 @@ def test_slice1_revolver_liquidity_step_down_ecf_and_credit_metrics() -> None:
     tl = _floating_term_loan("TLB")
     ecf = EcfSweepSpec(
         cash_measure="ebitda",
-        sweep_percentage=0.50,
+        sweep_fraction=0.50,
         facilities={"named": ["TLB"]},
         deductions=[{"type": "paid_cash_interest"}],
         step_down={
             "metric": "leverage_metric",
             "tiers": [
-                {"max_threshold": 3.0, "sweep_percentage": 0.25},
-                {"max_threshold": 4.0, "sweep_percentage": 0.50},
+                {"max_threshold": 3.0, "sweep_fraction": 0.25},
+                {"max_threshold": 4.0, "sweep_fraction": 0.50},
             ],
         },
     )
@@ -224,7 +223,7 @@ def test_slice2_shared_addback_basket_cap_and_quality_diagnostics() -> None:
     assert norm.total_raw_adjustments == pytest.approx(40.0)
     assert norm.total_applied_adjustments == pytest.approx(25.0)
     assert norm.total_cap_haircut == pytest.approx(15.0)
-    assert norm.addbacks_pct_of_adjusted == pytest.approx(0.20)
+    assert norm.addbacks_share_of_adjusted == pytest.approx(0.20)
     assert len(norm.baskets) == 1
     assert norm.baskets[0]["is_capped"] is True
 
@@ -350,7 +349,7 @@ def test_slice4_capital_structure_upgrades_and_recovery_waterfall() -> None:
                     "valuation": {"kind": "enterprise_value", "amount": {"amount": "600000", "currency": "USD"}},
                 },
             ],
-            "admin_cost_pct": 0.05,
+            "admin_cost_fraction": 0.05,
             "market_prices_pct": {"SENIOR": 100.0, "SUB": 50.0},
         },
     )
@@ -469,7 +468,7 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
         [{"covenant_id": "max_lev", "numerator_node": "debt", "denominator_node": "ebitda"}],
     )
     assert len(cushions) == 1
-    assert cushions[0].ebitda_cushion_pct == pytest.approx(0.20)
+    assert cushions[0].ebitda_cushion_fraction == pytest.approx(0.20)
     assert cushions[0].equity_cure_required is None
 
 
@@ -478,8 +477,8 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
     sb = ModelBuilder("ltm-score").currency("USD")
     sb.periods("2025Q1..Q4", None)
     for node, val in [
-        ("assets", 1000.0),
-        ("liabilities", 600.0),
+        ("total_assets", 1000.0),
+        ("total_liabilities", 600.0),
         ("current_assets", 400.0),
         ("current_liabilities", 250.0),
     ]:
@@ -489,13 +488,6 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
     score = score_statement(
         s_res,
         "2025Q4",
-        StatementScoringMapping(
-            total_assets="assets",
-            total_liabilities="liabilities",
-            net_income="net_income",
-            current_assets="current_assets",
-            current_liabilities="current_liabilities",
-        ),
         CreditScoringModel.zmijewski(),
     )
     assert score.implied_pd > 0.0
@@ -512,12 +504,12 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
             ("2028", Money(120.0, "USD")),
         ],
     )
-    lb.value_money("closing_debt", [("2025", Money(500.0, "USD")), ("2028", Money(450.0, "USD"))])
-    lb.value_money("eligible_cash", [("2025", Money(0.0, "USD")), ("2028", Money(50.0, "USD"))])
+    lb.value_money("total_debt", [("2025", Money(500.0, "USD")), ("2028", Money(450.0, "USD"))])
+    lb.value_money("cash", [("2025", Money(0.0, "USD")), ("2028", Money(50.0, "USD"))])
     lb.value_money("dividends", [("2026", Money(50.0, "USD"))])
     lb.availability_dates("ebitda", [("2025", "2025-12-31")])
-    lb.availability_dates("closing_debt", [("2025", "2025-12-31")])
-    lb.availability_dates("eligible_cash", [("2025", "2025-12-31")])
+    lb.availability_dates("total_debt", [("2025", "2025-12-31")])
+    lb.availability_dates("cash", [("2025", "2025-12-31")])
     lbo_model = lb.build()
     req = LboRequest.from_json(
         json.dumps({
@@ -539,8 +531,6 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
             },
             "exit_valuation_date": "2028-12-31",
             "exit": {"basis": "as_observed", "node": "ebitda", "period": "2028", "multiple": "9"},
-            "exit_debt_node": "closing_debt",
-            "exit_cash_node": "eligible_cash",
             "interim_distributions_node": "dividends",
         })
     )
@@ -550,32 +540,19 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
     assert lbo_res.exit.sized_irr > 0.30
     assert lbo_res.exit.funded_irr == pytest.approx(lbo_res.exit.sized_irr)
 
-    # 3. Configurable EUR credit_assessment with exact ISO currency code text
+    # 3. EUR credit_assessment over standard taxonomy items with exact ISO currency code text
     cb = ModelBuilder("eur-credit").currency("EUR")
     cb.periods("2025Q1..Q4", None)
-    cb.value_money("adj_ebitda", [(q, Money(25_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("gross_debt", [(q, Money(400_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("cash_bal", [(q, Money(100_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("int_exp", [(q, Money(5_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("cash_int", [(q, Money(4_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("ebitda", [(q, Money(25_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("total_debt", [(q, Money(400_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("cash", [(q, Money(100_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("interest_expense", [(q, Money(5_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("cash_interest", [(q, Money(4_000.0, "EUR")) for q in QUARTERS])
     cb.value_money("capex", [(q, Money(5_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("fcf", [(q, Money(10_000.0, "EUR")) for q in QUARTERS])
-    cb.value_money("tot_liq", [(q, Money(150_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("free_cash_flow", [(q, Money(10_000.0, "EUR")) for q in QUARTERS])
+    cb.value_money("total_liquidity", [(q, Money(150_000.0, "EUR")) for q in QUARTERS])
     c_res = Evaluator().evaluate(cb.build())
-    ca = credit_assessment(
-        c_res,
-        "2025Q4",
-        {
-            "debt_node": "gross_debt",
-            "ebitda_node": "adj_ebitda",
-            "interest_expense_node": "int_exp",
-            "cash_interest_node": "cash_int",
-            "cash_node": "cash_bal",
-            "capex_node": "capex",
-            "fcf_node": "fcf",
-            "liquidity_node": "tot_liq",
-        },
-    )
+    ca = credit_assessment(c_res, "2025Q4")
     assert ca.currency == "EUR"
     assert ca.leverage_ratio == pytest.approx(4.0)
     assert ca.net_leverage == pytest.approx(3.0)
@@ -606,8 +583,8 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
             "ebit_node": "ebit",
             "interest_expense_node": "interest_expense",
             "ati_node": "ebitda",
-            "interest_limit_pct": 0.30,
-            "nol_utilization_cap_pct": 0.80,
+            "interest_limit_fraction": 0.30,
+            "nol_utilization_cap_fraction": 0.80,
             "statutory_tax_rate": 0.25,
             "opening_nol": 50.0,
         },

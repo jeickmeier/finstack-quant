@@ -144,8 +144,12 @@ from finstack_quant._wire._common import (
     MaturityConstraints as MaturityConstraints,
     MetricAggregation as MetricAggregation,
     MetricBasis as MetricBasis,
+    MetricConvention as MetricConvention,
+    MetricDenominator as MetricDenominator,
     MetricFailure as MetricFailure,
     MetricId as MetricId,
+    MetricNormalization as MetricNormalization,
+    MetricUnit as MetricUnit,
     Money as Money,
     MoveUnit as MoveUnit,
     NettingSetId as NettingSetId,
@@ -2102,6 +2106,10 @@ class PositionMetrics(TypedDict):
     """
     Producer metadata keyed by the complete factor coordinate.
     """
+    metric_conventions: NotRequired[dict[str, MetricConvention]]
+    """
+    Original quote units and economic denominators declared by the producer.
+    """
     metric_failure: NotRequired[MetricFailure | None]
     """
     Failed calculator or dependency and the requested keys withheld with it.
@@ -2397,7 +2405,7 @@ class ReplaySummaryDict(TypedDict):
     Maximum mark-to-market drawdown from peak to trough, selected on the largest
     base-currency (dollar) decline from a running high-water mark.
     """
-    max_mtm_drawdown_pct: float
+    max_mtm_drawdown_fraction: float
     """
     Maximum percentage mark-to-market drawdown, selected independently of
     [`max_mtm_drawdown`](Self::max_mtm_drawdown) as the largest `decline / peak`
@@ -2407,12 +2415,12 @@ class ReplaySummaryDict(TypedDict):
     ever existed: a percentage decline from a non-positive portfolio value
     is not meaningful.
     """
-    max_mtm_drawdown_pct_peak_date: NotRequired[DateWire | None]
+    max_mtm_drawdown_fraction_peak_date: NotRequired[DateWire | None]
     """
     Date of the peak before the maximum percentage-selected drawdown.
     `None` when no positive peak ever produced a decline.
     """
-    max_mtm_drawdown_pct_trough_date: NotRequired[DateWire | None]
+    max_mtm_drawdown_fraction_trough_date: NotRequired[DateWire | None]
     """
     Date of the trough of the maximum percentage-selected drawdown.
     `None` when no positive peak ever produced a decline.
@@ -4657,10 +4665,14 @@ __all__ = [
     "MaturityConstraints",
     "MetricAggregation",
     "MetricBasis",
+    "MetricConvention",
+    "MetricDenominator",
     "MetricExpr",
     "MetricFailure",
     "MetricId",
+    "MetricNormalization",
     "MetricSeriesEntry",
+    "MetricUnit",
     "MissingMetricPolicy",
     "Money",
     "MoveUnit",

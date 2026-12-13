@@ -140,9 +140,9 @@ impl PyExcessCollateral {
         self.inner.has_shortfall()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess_percentage")]
-    fn excess_percentage(&self) -> f64 {
-        self.inner.excess_percentage()
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess_fraction")]
+    fn excess_fraction(&self) -> f64 {
+        self.inner.excess_fraction()
     }
 }
 

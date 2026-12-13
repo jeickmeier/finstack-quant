@@ -39,11 +39,11 @@
       "type": "object"
     },
     "LmeType": {
-      "description": "Structure of a liability management exercise.\n\nEach variant reinterprets the `repurchase_price_pct` field of\n[`LmeTerms`]; see that function's documentation for the per-variant\nmeaning and admissible range.",
+      "description": "Structure of a liability management exercise, retained in the issuer result.",
       "oneOf": [
         {
           "const": "open_market_repurchase",
-          "description": "Open-market repurchase of debt below par.",
+          "description": "Open-market repurchase of debt at the stated price.",
           "type": "string"
         },
         {
@@ -58,7 +58,7 @@
         },
         {
           "const": "dropdown",
-          "description": "Transfer of collateral to an unrestricted subsidiary; no par is\nretired and remaining holders are structurally diluted.",
+          "description": "Transfer of an identified asset fraction without extinguishing debt.",
           "type": "string"
         }
       ]
@@ -66,6 +66,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/lme_analysis.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Issuer-side economics of a liability management exercise.",
   "properties": {
     "cost": {
@@ -78,10 +79,13 @@
       "format": "double",
       "type": "number"
     },
-    "discount_capture_pct": {
-      "description": "Discount captured as a fraction of par retired; zero when no par is\nretired.",
+    "discount_capture_fraction": {
+      "description": "Signed price discount per unit of retired par. Unavailable without retirement.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "leverage_impact": {
       "anyOf": [
@@ -92,7 +96,7 @@
           "type": "null"
         }
       ],
-      "description": "Gross-leverage impact, present only when a positive EBITDA is supplied."
+      "description": "Target debt over EBITDA, present only when positive EBITDA is supplied."
     },
     "lme_type": {
       "$ref": "#/$defs/LmeType",
@@ -103,8 +107,8 @@
       "format": "double",
       "type": "number"
     },
-    "remaining_holder_impact_pct": {
-      "description": "Fraction of value diverted away from non-participating holders; nonzero\nonly for a [`LmeType::Dropdown`].",
+    "remaining_holder_impact_fraction": {
+      "description": "Share of the named assets transferred on a dropdown, zero otherwise.\nThis is the exposure transferred, with no separate valuation of impairment.",
       "format": "double",
       "type": "number"
     }
@@ -114,8 +118,7 @@
     "cost",
     "notional_reduction",
     "discount_capture",
-    "discount_capture_pct",
-    "remaining_holder_impact_pct"
+    "remaining_holder_impact_fraction"
   ],
   "title": "LmeAnalysis",
   "type": "object"

@@ -1732,7 +1732,7 @@
           "description": "Bucket-specific base correlation shifts by detachment.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::BaseCorrBucketPts {\n    surface_id: \"CDX_IG\".into(),\n    detachment_bp: Some(vec![300, 700]), // 3% and 7% detachment\n    points: 0.02, // +0.02 decimal correlation\n};\n```",
           "properties": {
             "detachment_bp": {
-              "description": "Optional detachment points in basis points (e.g., 300 for 3%).",
+              "description": "Unique original-pool detachments in whole basis points from 0 through\n10,000, e.g. 700 for 7%. Each must identify an exact curve knot.\nOmitting the filter selects all knots and an empty list selects none.",
               "items": {
                 "format": "int32",
                 "type": "integer"

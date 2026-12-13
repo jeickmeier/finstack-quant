@@ -545,6 +545,16 @@ fn quantile_ratio_preserves_unrepresentable_components_and_rounding_residuals() 
 }
 
 #[test]
+fn empirical_tail_means_widen_fractional_products_before_multiplication() {
+    // The fractional part of n*p has a 76-bit numerator. Multiplying it by
+    // the 53-bit mantissa of the boundary observation exceeds u128.
+    let sorted = vec![1.75; 16_777_217];
+    let p = 1.0430812835693361e-7;
+    assert_eq!(empirical_tail_mean(&sorted, p).unwrap(), 1.75);
+    assert_eq!(empirical_upper_tail_mean(&sorted, p).unwrap(), 1.75);
+}
+
+#[test]
 fn empirical_tail_mean_preserves_fractional_mass_and_subnormal_constants() {
     let mut sorted = [2.0_f64.powi(53); 10];
     sorted[0] = 0.0;
@@ -869,6 +879,27 @@ fn online_stats_and_covariance_merge_without_weighted_mean_overflow() {
     assert!((m - 1.0e306).abs() <= 1.0e292);
     assert!(cov_a.get_mean_x().unwrap().unwrap().is_finite());
     assert!(cov_a.get_mean_y().unwrap().unwrap().is_finite());
+}
+
+#[test]
+fn mean_preserves_terms_lost_during_scaling_or_division() {
+    // Scaling by 2^-1024 can erase the residual, round it to a subnormal
+    // number, or keep it exact but lose precision on division by three.
+    for residual in [1e-20, -1e-12, 4.0, f64::from_bits(2), -f64::from_bits(1)] {
+        let expected = normalize_zero(residual / 3.0);
+        for large in [1e308, -1e308] {
+            let mut sample = [large, -large, residual];
+            for _ in 0..3 {
+                assert_eq!(
+                    mean(&sample).unwrap().unwrap().to_bits(),
+                    expected.to_bits()
+                );
+                sample.rotate_left(1);
+            }
+        }
+    }
+    assert_eq!(mean(&[f64::MAX, -f64::MAX]).unwrap(), Some(0.0));
+    assert_eq!(mean(&[f64::MAX; 3]).unwrap(), Some(f64::MAX));
 }
 
 #[test]

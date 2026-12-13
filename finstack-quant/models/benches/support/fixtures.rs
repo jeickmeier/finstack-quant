@@ -20,11 +20,11 @@ use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector:
 use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::schwartz_smith::ExactSchwartzSmith;
-use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, PathCaptureConfig};
-use finstack_quant_models::monte_carlo::payoff::asian::{
-    Asian, AveragingMethod, default_fixing_steps,
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig};
+use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
+use finstack_quant_models::monte_carlo::payoff::barrier::{
+    BarrierBridge, BarrierMonitoring, BarrierOptionPayoff,
 };
-use finstack_quant_models::monte_carlo::payoff::barrier::{BarrierMonitoring, BarrierOptionPayoff};
 use finstack_quant_models::monte_carlo::payoff::lookback::Lookback;
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
@@ -91,7 +91,7 @@ pub fn asian_call(num_steps: usize) -> Asian {
         STRIKE,
         1.0,
         AveragingMethod::Arithmetic,
-        default_fixing_steps(num_steps),
+        (1..=num_steps).collect(),
     )
     .expect("benchmark fixing schedule must be nonempty")
 }
@@ -111,7 +111,7 @@ pub fn barrier_up_out(num_steps: usize) -> BarrierOptionPayoff {
             rebate: None,
             notional: 1.0,
             maturity_step: num_steps,
-            sigma: VOL,
+            bridge: BarrierBridge::Gbm { sigma: VOL },
             time_grid: &grid,
             monitoring: BarrierMonitoring::Continuous { start_step: 0 },
         },
@@ -122,10 +122,12 @@ pub fn serial_engine(num_paths: usize, num_steps: usize) -> McEngine {
     McEngine::new(McEngineConfig {
         num_paths,
         time_grid: TimeGrid::uniform(1.0, num_steps).expect("valid engine grid"),
-        target_ci_half_width: None,
         use_parallel: false,
         chunk_size: None,
-        path_capture: PathCaptureConfig::new(),
+        seed: None,
+        settlement_date: None,
+        capture: None,
+        process_params: None,
         antithetic: false,
     })
 }
@@ -145,7 +147,9 @@ pub fn capture_engine(num_paths: usize, num_steps: usize, sample: usize) -> McEn
             .expect("valid engine")
             .parallel(false)
             .antithetic(false)
-            .path_capture(PathCaptureConfig::sample(sample, SEED)),
+            .capture(finstack_quant_models::capture::PathRequest::sample(
+                sample, SEED,
+            )),
     )
 }
 
@@ -154,15 +158,6 @@ pub fn path_dependent_pricer(num_paths: usize) -> PathDependentPricer {
         PathDependentPricerConfig::new(num_paths)
             .with_seed(SEED)
             .with_parallel(false),
-    )
-}
-
-pub fn sobol_pricer(num_paths: usize) -> PathDependentPricer {
-    PathDependentPricer::new(
-        PathDependentPricerConfig::new(num_paths)
-            .with_seed(SEED)
-            .with_parallel(false)
-            .with_sobol(true),
     )
 }
 

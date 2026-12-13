@@ -48,7 +48,7 @@ This log step samples GBM exactly at the selected times and preserves positivity
 
 The [Philox reference](/references.html#salmon-2011-philox), [Box–Muller construction](/references.html#box-muller-1958) and [Kahan summation note](/references.html#kahan-1965) explain those implementation choices. The serial/parallel reconciliation below establishes replay for this installed build, seed and inputs; it is not a promise of identical bits across every release or platform.
 
-Sobol sequences reduce integration discrepancy for suitable problems; their coordinate ordering and dimension matter. Ordinary IID sample-variance intervals do not automatically apply to a deterministic Sobol sequence. Randomized replicates require an appropriate separate error estimate. This Python workflow uses supported fixed-model pricers and captured GBM paths. It does not expose an injectable `McEngine`, `TimeGrid` or arbitrary scheme object. [Joe–Kuo](/references.html#joe-kuo-2008-sobol) is the low-discrepancy reference.
+Sobol sequences reduce integration discrepancy for suitable problems; their coordinate ordering and dimension matter. Ordinary IID sample-variance intervals do not automatically apply to a deterministic Sobol sequence. For GBM Asian options, `PathDependentPricer(sobol=profile)` takes a decimal-string seed, an explicit chronological or Brownian bridge construction, 2–16 replicates and a power of two points per replicate. The sample standard deviation of the replicate means describes the observed spread in price units. A single seed fixes all permutations, so standard error and confidence intervals are unavailable. This Python workflow uses supported fixed-model pricers and captured GBM paths. It does not expose an injectable `McEngine`, `TimeGrid` or arbitrary scheme object. [Joe–Kuo](/references.html#joe-kuo-2008-sobol) is the low-discrepancy reference.
 
 For antithetics, the independent observation is $(Y(Z)+Y(-Z))/2$. Its variance is $[\operatorname{Var}(Y)+\operatorname{Cov}(Y(Z),Y(-Z))]/2$. Negative covariance can help; positive covariance can waste the second trajectory. Compare equal physical-path budgets and compute standard error from pair means.
 
@@ -127,11 +127,12 @@ call = {
 analytical = bs_price(call)
 print(f"Analytical ATM call: {analytical:.8f}")
 
+terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 # The same contract and seed at five path counts.
 counts = [1_000, 5_000, 10_000, 50_000, 100_000]
 print("paths | mean | standard error | realized absolute error | SE * sqrt(N)")
 for n in counts:
-    est = EuropeanPricer(num_paths=n, seed=123).price_gbm(call, num_steps=1)
+    est = EuropeanPricer(num_paths=n, seed=123).price_gbm(call, terminal_grid).estimate
     print(
         f"{n:6d} | {est.mean.amount:.8f} | {est.stderr:.8f} | "
         f"{abs(est.mean.amount - analytical):.8f} | {est.stderr * math.sqrt(n):.8f}"
@@ -144,6 +145,8 @@ for n in counts:
 The last column should be roughly stable because it estimates payoff standard deviation. The realized-error column can look unusually good for one seed: the 100,000-path result is much closer than its SE alone would predict. That is luck within the sampling distribution, not evidence that future cases will achieve the same error.
 
 ### 2. Inspect paths and test the risk-neutral mean
+
+The call price below comes from `price_gbm(...).estimate`. The subsequent `simulate_paths` call runs a separate process experiment. To inspect trajectories from the valuation itself, request `capture` when pricing and read `result.capture.paths`. The estimate always uses the full run, even when you retain a small sample for display.
 
 The captured path includes the initial state, so twelve steps produce thirteen entries. The terminal-mean tolerance below is four empirical standard errors, not an exact identity. With `"antithetic": True` the path API stores each random stream followed by its mirrored partner, so `num_simulated_paths` is twice `num_paths`; the pairing is tested visibly rather than assumed.
 
@@ -172,7 +175,8 @@ call = {
     "time_to_expiry": 1.0,
     "option_type": "call",
 }
-mc_call = EuropeanPricer(num_paths=25_000, seed=42).price_gbm(call, num_steps=1)
+terminal_grid = {"type": "times", "times": [0.0, 1.0]}
+mc_call = EuropeanPricer(num_paths=25_000, seed=42).price_gbm(call, terminal_grid).estimate
 bs = bs_price(call)
 print(f"EuropeanPricer ATM call: {mc_call.mean.amount:.6f} (stderr={mc_call.stderr:.6f})")
 print(f"Black–Scholes call:      {bs:.6f}")
@@ -251,9 +255,12 @@ call = {
     "option_type": "call",
 }
 
+terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 # The same seed run serially, in parallel and serially again.
 estimates = [
-    EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel).price_gbm(call, num_steps=1)
+    EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel)
+    .price_gbm(call, terminal_grid)
+    .estimate
     for parallel in (False, True, False)
 ]
 signatures = [
@@ -318,9 +325,19 @@ print("method | estimators | simulated paths | mean | reported SE | manually cal
 results = []
 for antithetic, count, payoffs in [(True, pairs, pair_payoffs), (False, 2 * pairs, plain_payoffs)]:
     estimate = (
-        LsmcPricer(
-            num_paths=count, seed=seed, use_parallel=False, num_steps=1, antithetic=antithetic
-        )
+        LsmcPricer({
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 1},
+            "exercise_at_start": False,
+            "training_paths": 2,
+            "num_paths": count,
+            "seed": str(seed),
+            "antithetic": antithetic,
+            "use_parallel": False,
+            "basis_degree": 2,
+            "rank_tolerance": 1e-10,
+            "max_iterations": 100,
+            "currency": "USD",
+        })
         .price_american(one_date_put)
         .estimate
     )
@@ -363,20 +380,32 @@ call = {
 }
 
 # Paired estimates: every stencil point is priced on the same random numbers.
-kw = {**call, "num_paths": 40_000, "seed": "7"}
+kw = {
+    **call,
+    "num_paths": 40_000,
+    "seed": "7",
+    "currency": "USD",
+    "bump_fraction": 0.01,
+    "antithetic": True,
+    "use_parallel": False,
+}
 d_est = finite_diff_delta(kw)
 d, d_se = d_est.mean, d_est.stderr
 g_est = finite_diff_gamma(kw)
 g, g_se = g_est.mean, g_est.stderr
 
 # Independence bound: combine the stderrs of separately priced stencil points.
-h = 0.01 * call["spot"]
+h = d_est.up_width
+
 pricer = EuropeanPricer(num_paths=kw["num_paths"], seed=int(kw["seed"]))
+terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 se_up, se_mid, se_dn = (
-    pricer.price_gbm({**call, "spot": s}).stderr for s in (100.0 + h, 100.0, 100.0 - h)
+    pricer.price_gbm({**call, "spot": s}, terminal_grid).estimate.stderr
+    for s in (d_est.up_spot, d_est.initial_spot, d_est.down_spot)
 )
 d_bound = (se_up**2 + se_dn**2) ** 0.5 / (2 * h)
 g_bound = (se_up**2 + 4 * se_mid**2 + se_dn**2) ** 0.5 / h**2
+
 print(f"delta = {d:.5f}  (paired stderr={d_se:.5f}; independence bound={d_bound:.5f})")
 print(f"gamma = {g:.5f}  (paired stderr={g_se:.5f}; independence bound={g_bound:.5f})")
 
@@ -396,10 +425,11 @@ from finstack_quant.models.monte_carlo import price_heston
 
 heston = HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.30, rho=-0.70)
 market = dict(spot=100.0, strike=100.0, rate=0.05, dividend_yield=0.0, time_to_expiry=1.0)
-settings = {"num_paths": 20_000, "seed": "42"}
+grid = {"type": "uniform", "expiry": 1.0, "num_steps": 252}
+settings = {"time_grid": grid, "num_paths": 20_000, "seed": "42"}
 
-hc = price_heston(OptionContractParams(**market, option_type="call"), heston, settings)
-hp = price_heston(OptionContractParams(**market, option_type="put"), heston, settings)
+hc = price_heston(OptionContractParams(**market, option_type="call"), heston, settings).estimate
+hp = price_heston(OptionContractParams(**market, option_type="put"), heston, settings).estimate
 
 print(f"Heston call: {hc.mean} (stderr={hc.stderr:.4f})")
 print(f"Heston put:  {hp.mean} (stderr={hp.stderr:.4f})")
@@ -434,11 +464,14 @@ call = {
 }
 reference = bs_price(call)
 
+terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 # Sixteen independent seeds at each path count.
 scaling = []
 for count in (1024, 4096):
     runs = [
-        EuropeanPricer(num_paths=count, seed=seed, use_parallel=False).price_gbm(call, num_steps=1)
+        EuropeanPricer(num_paths=count, seed=seed, use_parallel=False)
+        .price_gbm(call, terminal_grid)
+        .estimate
         for seed in range(16)
     ]
     average_se = statistics.mean(run.stderr for run in runs)
@@ -480,8 +513,12 @@ outside_feller = price_heston(
         spot=100, strike=100, rate=0.05, dividend_yield=0, time_to_expiry=1, option_type="call"
     ),
     rough,
-    {"num_paths": 8192, "seed": "17"},
-)
+    {
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 252},
+        "num_paths": 8192,
+        "seed": "17",
+    },
+).estimate
 
 print(f"2*kappa*theta={2 * kappa * theta:.3f}; xi^2={xi**2:.3f}; Euler update={euler_variance:.3f}")
 print(f"Native Heston QE call={outside_feller.mean.amount:.6f}; SE={outside_feller.stderr:.6f}")

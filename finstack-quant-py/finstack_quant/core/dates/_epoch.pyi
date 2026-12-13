@@ -96,6 +96,8 @@ def date_from_epoch_days(days: int) -> datetime.date:
 
     Raises
     ------
+    TypeError
+        If *days* is boolean or lacks a valid integer index.
     ValueError
         If *days* is out of the valid date range.
 

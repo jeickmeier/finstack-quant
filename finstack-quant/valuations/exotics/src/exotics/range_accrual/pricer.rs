@@ -253,12 +253,20 @@ impl RangeAccrualMcPricer {
             .collect::<Result<Vec<_>>>()?;
         let process = GbmProcess::new(GbmParams::new(r, 0.0, sigma)?)
             .with_drift_schedule(std::sync::Arc::new(drift));
-        let mut config =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
         let time_grid = config.build_time_grid(t, &observation_times)?;
+        let dates =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                final_date,
+                observation_times.iter().copied().zip(future_dates),
+            );
 
         // Create payoff with effective bounds and historical fixing info
         let payoff = RangeAccrualPayoff::new_with_history(
@@ -270,17 +278,10 @@ impl RangeAccrualMcPricer {
             inst.terms.past_observations_in_range.unwrap_or(0),
             inst.terms.total_past_observations.unwrap_or(0),
         )?
-        .with_observation_multipliers(&observation_multipliers)?;
+        .with_observation_multipliers(&observation_multipliers)?
+        .with_observation_dates(dates);
 
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        config.seed = seed;
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(final_date);
         let result = pricer.price(
             &process,
             initial_spot,
@@ -290,7 +291,7 @@ impl RangeAccrualMcPricer {
             discount_factor,
         )?;
 
-        Ok(result.mean)
+        Ok(result.estimate.mean)
     }
 }
 
@@ -882,6 +883,44 @@ mod tests {
     }
 
     #[test]
+    fn capture_range_keeps_real_dates_and_leaves_numerical_steps_undated() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, 1, 1);
+        let inst = deterministic_range(as_of);
+        let market = market(as_of);
+        let pricer = RangeAccrualMcPricer::new();
+        let price = || pricer.price_internal(&inst, &market, as_of);
+        let reference = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(2, 9)),
+            tree: None,
+        };
+        let (value, capture) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(value, reference);
+        let data = capture.unwrap().paths.unwrap();
+        let observation = inst.terms.observation_dates[0];
+        let time = inst
+            .terms
+            .day_count
+            .year_fraction(as_of, observation, DayCountContext::default())
+            .unwrap();
+        for path in &data.paths {
+            assert_eq!(path.dates.len(), path.times.len());
+            assert!(path.dates.iter().any(Option::is_none));
+            assert_eq!(
+                path.dates.iter().flatten().copied().collect::<Vec<_>>(),
+                [as_of, observation, inst.terms.payment_date.unwrap()]
+            );
+            let step = path
+                .dates
+                .iter()
+                .position(|d| *d == Some(observation))
+                .unwrap();
+            assert_eq!(path.times[step], time);
+        }
+    }
+
+    #[test]
     fn range_mc_uses_dated_carry_and_only_discounts_at_payment() {
         let as_of = date(2025, 1, 1);
         let mut inst = deterministic_range(as_of);
@@ -1078,7 +1117,6 @@ mod tests {
                 steps_per_year: 4.0,
                 min_steps: 1,
                 use_parallel: false,
-                use_sobol: false,
                 antithetic: false,
                 ..Default::default()
             },

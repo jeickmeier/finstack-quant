@@ -1,30 +1,27 @@
 use super::super::parameters::SabrParameters;
 use super::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
-use super::fit::{initial_alpha_guess, vega_weight};
+use super::fit::initial_alpha_guess;
 use super::multi_start::{
     compute_sabr_jacobian, deterministic_sabr_starts, run_deterministic_sabr_starts,
     sabr_termination_is_acceptable, unconstrained_to_bounded,
 };
-use super::shift::SabrShift;
 use finstack_quant_core::Error;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::math::solver_multi::LmSolution;
+
 #[test]
 fn sabr_requires_distinct_optimizer_coordinates_after_displacement() {
     for (shift, strikes, quote_type) in [
+        (None, [0.01, 0.01, 0.03], VolQuoteType::BlackLognormal),
         (
-            SabrShift::None,
-            [0.01, 0.01, 0.03],
-            VolQuoteType::BlackLognormal,
-        ),
-        (
-            SabrShift::Fixed(1.0),
+            Some(1.0),
             [0.0, f64::EPSILON / 4.0, 0.02],
             VolQuoteType::ShiftedBlackLognormal,
         ),
     ] {
         let error = SabrCalibrator::new()
             .with_shift(shift)
+            .unwrap()
             .calibrate(0.02, &strikes, &[0.2; 3], 1.0, 1.0, quote_type)
             .expect_err("only two represented strikes identify this smile");
         assert!(error.to_string().contains("distinct"), "{error}");
@@ -273,18 +270,25 @@ fn sabr_jacobian_matches_transformed_residuals() {
 #[test]
 fn sabr_preparation_fit_snapshot() {
     let mut outcomes = Vec::new();
-    for beta in [0.0, 0.5, 1.0] {
-        for shifted in [false, true] {
+    for (beta, alpha, unshifted_quote, shifted_quote) in [
+        (0.0, 0.01, VolQuoteType::Normal, VolQuoteType::Normal),
+        (
+            0.5,
+            0.05,
+            VolQuoteType::BlackLognormal,
+            VolQuoteType::ShiftedBlackLognormal,
+        ),
+        (
+            1.0,
+            0.3,
+            VolQuoteType::BlackLognormal,
+            VolQuoteType::ShiftedBlackLognormal,
+        ),
+    ] {
+        for (shifted, quote_type) in [(false, unshifted_quote), (true, shifted_quote)] {
             for pinned in [false, true] {
                 let forward = if shifted { -0.01 } else { 0.02 };
                 let strikes: Vec<_> = (0..9).map(|i| forward + (i as f64 - 4.0) * 0.001).collect();
-                let alpha = if beta == 0.0 {
-                    0.01
-                } else if beta == 0.5 {
-                    0.05
-                } else {
-                    0.3
-                };
                 let source = if shifted {
                     SabrParameters::new_with_shift(alpha, beta, 0.5, -0.3, 0.03)
                 } else {
@@ -295,66 +299,34 @@ fn sabr_preparation_fit_snapshot() {
                     .iter()
                     .map(|&strike| {
                         source
-                            .implied_vol(
-                                forward,
-                                strike,
-                                2.0,
-                                if beta == 0.0 {
-                                    VolQuoteType::Normal
-                                } else if shifted {
-                                    VolQuoteType::ShiftedBlackLognormal
-                                } else {
-                                    VolQuoteType::BlackLognormal
-                                },
-                            )
+                            .implied_vol(forward, strike, 2.0, quote_type)
                             .expect("source volatility")
                     })
                     .collect();
-                let calibrator =
-                    SabrCalibrator::new()
-                        .with_atm_pinning(pinned)
-                        .with_shift(if shifted {
-                            SabrShift::Fixed(0.03)
-                        } else {
-                            SabrShift::None
-                        });
+                let calibrator = SabrCalibrator::new()
+                    .with_atm_pinning(pinned)
+                    .with_shift(shifted.then_some(0.03))
+                    .unwrap();
                 let fit = calibrator
-                    .calibrate(
-                        forward,
-                        &strikes,
-                        &vols,
-                        2.0,
-                        beta,
-                        if beta == 0.0 {
-                            VolQuoteType::Normal
-                        } else if shifted {
-                            VolQuoteType::ShiftedBlackLognormal
-                        } else {
-                            VolQuoteType::BlackLognormal
-                        },
-                    )
+                    .calibrate(forward, &strikes, &vols, 2.0, beta, quote_type)
                     .expect("fit");
                 let repeat = calibrator
-                    .calibrate(
-                        forward,
-                        &strikes,
-                        &vols,
-                        2.0,
-                        beta,
-                        if beta == 0.0 {
-                            VolQuoteType::Normal
-                        } else if shifted {
-                            VolQuoteType::ShiftedBlackLognormal
-                        } else {
-                            VolQuoteType::BlackLognormal
-                        },
-                    )
+                    .calibrate(forward, &strikes, &vols, 2.0, beta, quote_type)
                     .expect("repeat");
                 assert_eq!(
                     serde_json::to_string(&fit).expect("serialize"),
                     serde_json::to_string(&repeat).expect("serialize"),
                     "deterministic fit"
                 );
+                assert_eq!(fit.parameters.shift(), source.shift());
+                for ((&strike, &quote), &error) in strikes.iter().zip(&vols).zip(&fit.quote_errors)
+                {
+                    let repriced = fit
+                        .parameters
+                        .implied_vol(forward, strike, 2.0, quote_type)
+                        .expect("reprice original observation");
+                    assert_eq!(error, repriced - quote);
+                }
                 for (actual, expected) in [
                     (fit.parameters.alpha, source.alpha),
                     (fit.parameters.nu, source.nu),
@@ -369,32 +341,10 @@ fn sabr_preparation_fit_snapshot() {
                     let strike = forward + (i as f64 - 20.0) * 0.0003;
                     let actual = fit
                         .parameters
-                        .implied_vol(
-                            forward,
-                            strike,
-                            2.0,
-                            if beta == 0.0 {
-                                VolQuoteType::Normal
-                            } else if shifted {
-                                VolQuoteType::ShiftedBlackLognormal
-                            } else {
-                                VolQuoteType::BlackLognormal
-                            },
-                        )
+                        .implied_vol(forward, strike, 2.0, quote_type)
                         .expect("fit off grid");
                     let expected = source
-                        .implied_vol(
-                            forward,
-                            strike,
-                            2.0,
-                            if beta == 0.0 {
-                                VolQuoteType::Normal
-                            } else if shifted {
-                                VolQuoteType::ShiftedBlackLognormal
-                            } else {
-                                VolQuoteType::BlackLognormal
-                            },
-                        )
+                        .implied_vol(forward, strike, 2.0, quote_type)
                         .expect("source off grid");
                     assert!(
                         (actual - expected).abs() < 1e-8 * expected.abs().max(0.01),
@@ -552,48 +502,33 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
     assert_repeatable(&free_first, &free_second);
     assert_repeatable(&pinned_first, &pinned_second);
 
-    let residual_norm = |outcome: &SabrCalibrationOutcome, pin_atm: bool| {
-        strikes
-            .iter()
-            .zip(&market_vols)
-            .map(|(&strike, &market_vol)| {
-                let is_atm = (strike - forward).abs() / forward.abs().max(1.0e-8) < 0.001;
-                if pin_atm && is_atm {
-                    0.0
-                } else {
-                    let weight = vega_weight(
-                        forward,
-                        strike,
-                        market_vol,
-                        time_to_expiry,
-                        VolQuoteType::BlackLognormal,
-                    )
-                    .sqrt();
-                    let model_vol = outcome
-                        .parameters
-                        .implied_vol(
-                            forward,
-                            strike,
-                            time_to_expiry,
-                            VolQuoteType::BlackLognormal,
-                        )
-                        .expect("fitted volatility");
-                    weight * (model_vol - market_vol)
-                }
-            })
-            .map(|residual| residual * residual)
-            .sum::<f64>()
-            .sqrt()
-    };
-    let residual_tolerance = calibrator.tolerance().sqrt();
-    assert!(
-        residual_norm(&free_first, false) <= residual_tolerance,
-        "free-alpha winner must satisfy the configured residual tolerance"
-    );
-    assert!(
-        residual_norm(&pinned_first, true) <= residual_tolerance,
-        "ATM-pinned winner must satisfy the configured residual tolerance"
-    );
+    // Reprice every original observation, including the pinned ATM strike.
+    for outcome in [&free_first, &pinned_first] {
+        assert_eq!(outcome.quote_errors.len(), strikes.len());
+        let mut max_relative_error = 0.0_f64;
+        for ((&strike, &quote), &reported) in
+            strikes.iter().zip(&market_vols).zip(&outcome.quote_errors)
+        {
+            let model = outcome
+                .parameters
+                .implied_vol(
+                    forward,
+                    strike,
+                    time_to_expiry,
+                    VolQuoteType::BlackLognormal,
+                )
+                .expect("fitted volatility");
+            let error = model - quote;
+            assert_eq!(reported, error, "signed error at K={strike}");
+            let relative = error.abs() / quote;
+            assert!(
+                relative <= calibrator.tolerance(),
+                "relative error {relative} at K={strike}"
+            );
+            max_relative_error = max_relative_error.max(relative);
+        }
+        assert_eq!(outcome.max_relative_quote_error, max_relative_error);
+    }
 
     let atm_vol = calibrator
         .find_atm_vol(forward, &strikes, &market_vols)

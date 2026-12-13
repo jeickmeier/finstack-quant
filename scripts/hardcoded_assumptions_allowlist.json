@@ -292,26 +292,8 @@
     {
       "path": "finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs",
       "category": "binding_default",
-      "contains": "\"laguerre\" => Ok(Self::Laguerre)",
-      "reason": "Accepted LSMC basis identifier mapping; default basis is sourced from the Monte Carlo defaults registry."
-    },
-    {
-      "path": "finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs",
-      "category": "binding_default",
       "contains": "EuropeanPricer(num_paths={}, seed={}, use_parallel={})",
       "reason": "Representation formatting string; constructor defaults are sourced from the Monte Carlo defaults registry."
-    },
-    {
-      "path": "finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs",
-      "category": "binding_default",
-      "contains": "LsmcPricer(paths={}, seed={}, use_parallel={}, basis={}, basis_degree={})",
-      "reason": "Representation formatting string; constructor defaults are sourced from the Monte Carlo defaults registry."
-    },
-    {
-      "path": "finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs",
-      "category": "binding_default",
-      "contains": "Self::Laguerre => \"laguerre\"",
-      "reason": "Display identifier mapping for the selected basis, not the default basis value."
     },
     {
       "path": "finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs",
@@ -396,18 +378,6 @@
       "category": "structured_credit",
       "contains": "\"LatentTwoFactor(prepay={:.4}, credit={:.4}, corr={:.4})\",",
       "reason": "Structured-credit formula, named standard factory, or diagnostic; mutable assumptions live in structured-credit/TBA registries."
-    },
-    {
-      "path": "finstack-quant-wasm/src/api/models/monte_carlo.rs",
-      "category": "binding_default",
-      "contains": "\"laguerre\" => Box::new(LaguerreBasis::try_new(degree, strike).map_err(to_js_err)?),",
-      "reason": "Binding metadata or validation around registry-backed defaults; not a separate mutable assumption."
-    },
-    {
-      "path": "finstack-quant-wasm/src/api/models/monte_carlo.rs",
-      "category": "binding_default",
-      "contains": "\"unknown basis '{other}'; expected 'laguerre', 'polynomial', \\",
-      "reason": "Validation or diagnostic text; underlying defaults are supplied by typed inputs or registries."
     },
     {
       "path": "finstack-quant/analytics/src/multi_factor.rs",

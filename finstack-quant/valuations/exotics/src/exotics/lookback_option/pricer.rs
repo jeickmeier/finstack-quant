@@ -74,10 +74,11 @@ impl LookbackOptionMcPricer {
         let gbm_params = GbmParams::new(r, q, sigma)?;
         let process = GbmProcess::new(gbm_params);
 
-        let base_cfg =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
 
         // Continuous monitoring samples bridge extrema between grid points.
@@ -86,7 +87,7 @@ impl LookbackOptionMcPricer {
         let (time_grid, monitoring) = match &inst.monitoring {
             finstack_quant_valuations_core::instruments::Monitoring::Continuous => {
                 let num_steps =
-                    ((t * base_cfg.steps_per_year).round() as usize).max(base_cfg.min_steps);
+                    ((t * config.steps_per_year).round() as usize).max(config.min_steps);
                 (
                     finstack_quant_core::math::time_grid::TimeGrid::uniform(t, num_steps)?,
                     BarrierMonitoring::Continuous { start_step: 0 },
@@ -94,9 +95,12 @@ impl LookbackOptionMcPricer {
             }
             discrete @ finstack_quant_valuations_core::instruments::Monitoring::Discrete {
                 ..
-            } => discrete.time_grid(as_of, inst.day_count, None, t, &base_cfg)?,
+            } => discrete.time_grid(as_of, inst.day_count, None, t, &config)?,
         };
         let num_steps = time_grid.num_steps();
+        let dates =
+            inst.monitoring
+                .capture_dates(&time_grid, as_of, inst.expiry, None, &monitoring);
 
         // Time-varying drift: project each MC step with the curve-implied
         // forward drift, so the running extremum is sampled from unbiased
@@ -122,16 +126,7 @@ impl LookbackOptionMcPricer {
 
         let currency = inst.currency;
 
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        let mut config = base_cfg;
-        config.seed = seed;
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         // Seed the tracked extremum with the observed one if seasoned.
         let initial_extremum = if tracks_max(inst) {
             inst.observed_max.unwrap_or(f64::NEG_INFINITY)
@@ -147,7 +142,8 @@ impl LookbackOptionMcPricer {
                     maturity_step,
                     initial_extremum,
                 )
-                .with_monitoring(monitoring);
+                .with_monitoring(monitoring)
+                .with_observation_dates(dates);
                 let payoff = if matches!(
                     inst.monitoring,
                     finstack_quant_valuations_core::instruments::Monitoring::Continuous
@@ -179,7 +175,8 @@ impl LookbackOptionMcPricer {
                     maturity_step,
                     initial_extremum,
                 )
-                .with_monitoring(monitoring);
+                .with_monitoring(monitoring)
+                .with_observation_dates(dates);
                 let payoff = if matches!(
                     inst.monitoring,
                     finstack_quant_valuations_core::instruments::Monitoring::Continuous
@@ -199,7 +196,7 @@ impl LookbackOptionMcPricer {
             }
         };
 
-        Ok(result.mean)
+        Ok(result.estimate.mean)
     }
 }
 

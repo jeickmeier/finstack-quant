@@ -58,10 +58,11 @@ class MasterScaleGrade:
         central_pd : float
             Representative PD assigned to the band, a decimal in ``(0, 1)``.
 
-        Notes
-        -----
-        Construction does not raise; validation happens when the grade is
-        placed in a ``MasterScale``.
+        Raises
+        ------
+        ValueError
+            If a probability is nonfinite. The master scale checks bounds
+            and ordering when the grade is added.
         """
         ...
 

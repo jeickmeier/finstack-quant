@@ -41,6 +41,8 @@ class SabrParameterData:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If any value is non-finite or outside its range.
 
@@ -361,6 +363,8 @@ class VolCube:
 
         Raises
         ------
+        TypeError
+            If *exp_idx* or *tenor_idx* is boolean or lacks a valid integer index.
         ValueError
             If an index is outside the grid (checked by Rust ``VolCube``).
         """
@@ -384,6 +388,8 @@ class VolCube:
 
         Raises
         ------
+        TypeError
+            If *exp_idx* or *tenor_idx* is boolean or lacks a valid integer index.
         ValueError
             If an index is outside the grid (checked by Rust ``VolCube``).
         """

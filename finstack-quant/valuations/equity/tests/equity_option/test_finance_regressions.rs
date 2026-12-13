@@ -56,8 +56,8 @@ fn cash_dividend_theta_matches_smooth_calendar_repricing() {
                 )
                 .unwrap()
                 .unwrap();
-                let chain_rule = (base.theta
-                    - base.delta * rate * dividend_pv
+                let chain_rule = (base.get_theta()
+                    - base.get_delta() * rate * dividend_pv
                         / option.metric_pricing_overrides.theta_days_per_year())
                     * option.quantity;
                 assert!((actual - chain_rule).abs() < 1e-9);

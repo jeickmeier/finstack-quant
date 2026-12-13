@@ -653,7 +653,7 @@ pub(super) fn replay_result() -> Result<Vec<Value>> {
             "end_value": usd("1000125.50"),
             "total_mtm_pnl": usd("0"),
             "max_mtm_drawdown": usd("0"),
-            "max_mtm_drawdown_pct": 0.0,
+            "max_mtm_drawdown_fraction": 0.0,
             "max_mtm_drawdown_peak_date": "2024-01-01",
             "max_mtm_drawdown_trough_date": "2024-01-01"
         }

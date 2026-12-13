@@ -10,6 +10,7 @@
 //! the foreign operand to supply a reflected comparison.
 
 use super::config::PyFinstackConfig;
+use crate::bindings::dataframe_utils::{integer, real};
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, index_error};
 use finstack_quant_core::rating_scales::{
@@ -44,7 +45,11 @@ impl PyRatingLevel {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.__init__")]
     #[new]
     #[pyo3(text_signature = "(name, score, min_score)")]
-    fn new(name: String, score: f64, min_score: f64) -> PyResult<Self> {
+    fn new(
+        name: String,
+        #[pyo3(from_py_with = real)] score: f64,
+        #[pyo3(from_py_with = real)] min_score: f64,
+    ) -> PyResult<Self> {
         RatingLevel::new(name, score, min_score)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -112,7 +117,7 @@ impl PyScorecardScale {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.classify")]
     #[pyo3(text_signature = "($self, score)")]
-    fn classify(&self, score: f64) -> PyResult<PyRatingLevel> {
+    fn classify(&self, #[pyo3(from_py_with = real)] score: f64) -> PyResult<PyRatingLevel> {
         self.inner
             .classify(score)
             .map(|level| PyRatingLevel::from_inner(level.clone()))
@@ -129,7 +134,7 @@ impl PyScorecardScale {
         self.inner.get_ratings().len()
     }
 
-    fn __getitem__(&self, index: isize) -> PyResult<PyRatingLevel> {
+    fn __getitem__(&self, #[pyo3(from_py_with = integer)] index: isize) -> PyResult<PyRatingLevel> {
         let len = self.inner.get_ratings().len() as isize;
         let resolved = if index < 0 { index + len } else { index };
         if resolved < 0 || resolved >= len {

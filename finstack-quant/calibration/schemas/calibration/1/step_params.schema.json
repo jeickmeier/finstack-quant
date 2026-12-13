@@ -77,7 +77,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "description": "One-factor Gaussian copula.\n\nSimple and fast, but lacks tail dependence.",
           "properties": {
             "type": {
               "const": "gaussian",
@@ -113,11 +113,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nOne shared clipped-normal loading draw independent of the market factor.",
           "properties": {
             "loading_volatility": {
-              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "description": "Standard deviation of the loading before clipping.",
               "format": "double",
+              "maximum": 0.5,
+              "minimum": 0.0,
               "type": "number"
             },
             "type": {
@@ -135,13 +137,21 @@
           "additionalProperties": false,
           "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
           "properties": {
+            "sector_share": {
+              "description": "Fraction of shared variance assigned to the sector, in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
             "type": {
-              "const": "multi_factor",
+              "const": "two_factor_gaussian",
               "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "sector_share"
           ],
           "type": "object"
         }
@@ -417,6 +427,13 @@
           "type": "string"
         }
       ]
+    },
+    "OpenUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the open interval `(0, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
     },
     "OvernightProjection": {
       "additionalProperties": false,
@@ -1146,10 +1163,9 @@
         },
         "detachment_points": {
           "default": [],
-          "description": "Expected tranche detachment points as decimals in `(0, 1]` (e.g. `0.03`\nfor 3%), the same unit as `CdsTrancheQuote.detachment`. When non-empty,\nevery quote must match one point and every point must be quoted.",
+          "description": "Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.\n`0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,\nevery quote must match one point and every point must be quoted. Distinct\nfractions must also resolve to distinct percentage-point curve knots.",
           "items": {
-            "format": "double",
-            "type": "number"
+            "$ref": "#/$defs/OpenUnitIntervalF64Wire"
           },
           "type": "array"
         },
@@ -1190,7 +1206,7 @@
         },
         "notional": {
           "default": 1.0,
-          "description": "Notional used to price synthetic tranches during calibration.\n\nCalibration can be expressed in upfront % terms, so this is typically left\nas unit-notional unless you have a specific reason to change it.",
+          "description": "Positive original pool notional in the pool currency, defaulting to one.\nEach tranche receives the pool amount times its exact fractional width.",
           "format": "double",
           "type": "number"
         },

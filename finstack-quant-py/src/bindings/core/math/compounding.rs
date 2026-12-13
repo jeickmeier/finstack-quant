@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::macros::{typed_or_label, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
@@ -85,7 +86,10 @@ impl PyCompounding {
 
     #[doc = pydoc!("finstack_quant.core.math._compounding", "Compounding.periodic")]
     #[classmethod]
-    fn periodic(_cls: &Bound<'_, PyType>, periods_per_year: u32) -> PyResult<Self> {
+    fn periodic(
+        _cls: &Bound<'_, PyType>,
+        #[pyo3(from_py_with = integer)] periods_per_year: u32,
+    ) -> PyResult<Self> {
         let count = NonZeroU32::new(periods_per_year).ok_or_else(|| {
             value_error("compounding periods_per_year must be a strictly positive integer")
         })?;

@@ -2,12 +2,522 @@
 
 ## Itemized changes
 
+### Monte Carlo paths and pricing trees
+
+Pricing accepts an optional `capture` request in Rust, Python and WASM.
+Select an exact seeded sample of physical paths, export every path in
+bounded chunks, or inspect consecutive levels of the actual pricing tree.
+The result separates diagnostic failures from the price. A sample leaves
+antithetic pairing, control variates and full-run uncertainty unchanged.
+
+Breaking changes for consumers of pricing diagnostics include the following.
+
+- Read the European GBM, Asian and Heston Monte Carlo price from
+  `result.estimate` and its optional observations from `result.capture`.
+  Standalone process simulation remains available.
+- Read retained PV quantiles from the path dataset's `distribution`.
+  Likelihood-ratio pricing reports `price_distribution` for its full set
+  of independent estimator groups.
+- Replace the revolver-specific `price_with_paths` result with standard
+  valuation details and shared capture. Complete path schedules, bank
+  discounts where applicable, PV and draw cost remain available. Read
+  structured-credit path draw costs from the same outcomes view.
+
+The [pricing capture guide](../docs/PRICING_CAPTURE.md) includes request
+examples, stream completion checks and the functional equivalence checklist.
+
+### TARN maturity redemption
+
+A single-period target redemption note with its only fixing known at
+valuation now pays discounted principal at maturity even when its coupon
+falls short of the target. Previously that case returned only the coupon.
+Reaching the target on the final coupon still pays principal exactly once.
+The correction applies with and without pricing capture.
+
+### Source import and check suites: review corrections
+
+Corrections to the source mapping, the tie-outs and the pre-built check
+suites. Several change a verdict or refuse input that was accepted.
+
+**A missing core check makes a suite incomplete.** The balance sheet
+identity, the retained-earnings and cash roll-forwards (three-statement
+suite) and the leverage and coverage checks (credit suite) are core. When the
+model lacks an item of one, or the policy does not state its opening, that
+check reports `incomplete` with a warning finding, and so does the suite.
+Before, it reported `unevaluated` and a suite with one passing check passed,
+so a required LBO check gate could pass with no balance sheet. Every other
+check that cannot run is still `unevaluated` and does not change the verdict.
+
+- To migrate: give `ThreeStatementPolicy` both openings, and the model
+  `interest_expense`, `total_debt` and `ebitda`, or read `incomplete` as the
+  answer. An LBO request with `checks.required` on such a model is now
+  refused.
+
+**A derivation difference is a warning.** `tie_out.derived.<item>` lists a
+reported subtotal that differs from its derivation as a warning finding and
+no longer fails the suite. A derivation is the standard definition, not an
+identity every filer's subtotal meets. A total against its rows, a cumulative
+column against the discrete series, the balance sheet identity and the cash
+roll-forward are still errors.
+
+**Import.**
+
+- A total row and a row it lists in `total_of` can no longer map to the same
+  item. The item summed both and counted the child twice. The import refuses
+  and names both rows; map the total or its children.
+- A column entry named by `section` and `column` may also state `header`. It
+  then matches only a column with that header, so a later document with
+  another column at that position is refused and listed by
+  `SourceMapping::diff`. Before, `header` beside `column` was rejected, and a
+  bare position read whatever column was there. A bare position still does.
+- `SourceMapping::diff` lists a second column matched by a header entry that
+  dates one column as a new column, as the import refuses it. Several ignored
+  columns may share a header (`"% change"` twice in one table); before, the
+  import refused them.
+- A `total_of` child written as an object rejects an unknown field. Before,
+  `{"source": "Other", "occurence": 2}` was read as the first occurrence.
+- A mapped item the model already defines as an empty placeholder node is a
+  conflict. Only a node holding a forecast alone combines with a mapping.
+- New coverage finding `double_counted`: two rows mapped to one item hold the
+  same figures in every period, such as net income mapped from the income
+  statement and again from the cash flow statement, or one of three or more
+  rows of an item equals the sum of the others in every period (a total
+  mapped beside its lines). `FindingCode` gains the variant; schema
+  `mapping_report` follows.
+- The import also refuses a total row mapped to the item of a row beneath
+  one of its `total_of` children (a total over a subtotal over the lines).
+- Suggestions keep `to` and `from` as words, so "Due to affiliates" and "Due
+  from affiliates" no longer score as one label.
+
+**Checks and reports.**
+
+- The retained-earnings roll-forward subtracts `dividends_declared` when the
+  model has it and the cash `dividends` otherwise. The PP&E roll-forward adds
+  `ppe_additions` when the model has it and `capex` otherwise.
+- `ebitda_less_capex_coverage` divides by `cash_interest` when the model has
+  that item and by `interest_expense` otherwise, as it did before the
+  taxonomy migration.
+- `evaluate_lbo` refuses `include_waterfall_equity_distributions` unless the
+  entry date is a period's last day. A waterfall distribution is a whole
+  period's cash, and an entry inside the period would count cash paid before
+  the deal closed.
+- Removed the unused `MappingReport::missing`.
+
+**Documentation.** A scalar row is multiplied by the mapping's `scale` unless
+it states its own. Punctuation in a label or header is read as a space, not
+dropped. The import records `total_of` and compares nothing; the tie-outs do.
+Cumulative total checks are `tie_out.total.<row node>.ytd` and `.ltm`.
+
+### An LBO may close after the accounts it is priced on
+
+`evaluate_lbo` no longer requires the entry date to be the last day of the
+entry earnings period. Accounts are published after their period closes, so a
+deal priced on them closes later still; the old rule could not be met by a
+model whose figures carry their real publication date.
+
+- **Entry.** `entry.period` is an actual period whose last day is on or before
+  the entry date (`cut.as_of`), with its figures published by
+  `cut.observed_through`. No limit is set on the gap between the period close
+  and the entry date. `trailing_additive` trails to the period close, not to
+  the entry date.
+- **Exit.** Unchanged: the projected period whose last day is the exit date.
+- **Messages.** The single refusal "LBO earnings period must close on the
+  matching actual entry or projected exit date" is now two: "LBO entry
+  earnings period must be an actual period that closed on or before the entry
+  date" and "LBO exit earnings period must be a projected period that closes
+  on the exit date".
+- **Interim distributions.** A period that contains the entry date counts in
+  full, as one flow at the period's last day, so `interim_distributions_node`
+  must hold only what the sponsor receives after entry.
+- A request that entered on the period close gives the same result as before.
+  Rust, Python and WASM; the `lbo_request` and `lbo_earnings` schema
+  descriptions follow.
+- The notebook `04_statement_modeling/source_to_standard.ipynb` ends with a
+  buyout on the mapped model, closing two weeks after the accounts were
+  published.
+
+### Checks, credit assessment, scoring and the LBO exit read standard line items
+
+The per-analysis node maps are removed. The pre-built check suites, the credit
+assessment, the statistical credit scores and the LBO exit bridge read standard
+taxonomy items from the model by id, so a borrower's statements imported
+through a source mapping run with no node argument.
+
+Breaking changes (Rust, Python and WASM):
+
+- `ThreeStatementMapping` → `ThreeStatementPolicy` and `CreditMapping` →
+  `CreditPolicy`. Every `*_node` and `*_nodes` field is gone; what remains is
+  `opening_cash`, `opening_retained_earnings`, `leverage_warn`,
+  `coverage_min_warn` and `config`. A document that still carries a node key is
+  rejected as an unknown field. `ThreeStatementMapping::all_nodes` (Python
+  `all_nodes`, WASM `threeStatementMappingAllNodes`) is removed.
+- `three_statement_checks(&model, policy)`, `credit_underwriting_checks(&model,
+  policy)` and `lbo_model_checks(&model, policy, credit)` take the model.
+  Python `run_three_statement_checks(model, policy=None, results=None)` and
+  `run_credit_underwriting_checks(model, policy=None, results=None)`; WASM
+  `runThreeStatementChecks(modelJson, policyJson?, resultsJson?)` and
+  `runCreditUnderwritingChecks(modelJson, policyJson?, resultsJson?)`.
+- Every check of a suite is always listed in the report. One whose items the
+  model lacks, or whose dated opening the policy does not state, reports
+  `unevaluated` with one informational finding whose `nodes` are the missing
+  ids. It does not change the report's outcome, unless it is a core check
+  (see "Source import and check suites: review corrections"). Before, such a
+  check was left out of the report.
+- The three-statement suite reads `total_assets`, `total_liabilities`,
+  `total_equity`, `retained_earnings`, `net_income`, `dividends`, `cash`,
+  `net_change_in_cash`, `cfo`, `cfi`, `cff`, `ppe`, `depreciation`, `capex`,
+  `ppe_additions`, `intangible_additions`, `dividends_declared`,
+  `interest_expense`, `tax_expense`, `ebt`, `change_in_working_capital`,
+  `accounts_receivable`, `inventory` and `accounts_payable`. The balance sheet
+  identity compares the three totals; a model that summed component nodes
+  needs total nodes. The credit suite reads `total_debt`, `ebitda`,
+  `interest_expense`, `free_cash_flow`, `cash` and `cash_burn`.
+- The growth and non-finite checks cover every id in `STANDARD_ITEMS` that
+  the model defines, so a jump in `total_debt` or `ebitda` now draws the growth warning.
+- The interest reconciliation compares `interest_expense` with the interest
+  the model's capital structure earned in the period: interest paid in cash or
+  in kind (`cs.interest_expense.total`) plus the change in interest earned
+  and unpaid (`cs.accrued_interest.total` and `cs.interest_arrears.total`).
+  The first period is not compared when debt was outstanding before it. A
+  model with no capital structure skips the check. A custom
+  `InterestExpenseReconciliation` that names neither `cs_interest_node` nor
+  `debt_balance_nodes` did nothing before; it now makes this comparison, and
+  reports a coverage finding for a period with no capital-structure total. `debt_balance_nodes`
+  and `cs_interest_node` are removed from the suite; the
+  `InterestExpenseReconciliation` check keeps them for custom suites.
+- The working-capital check compares `change_in_working_capital` with the
+  movement in `accounts_receivable` plus `inventory` less `accounts_payable`.
+- `CreditAssessmentConfig` is removed: `credit_assessment(results, period)`
+  reads `total_debt`, `ebitda`, `interest_expense`, `cash`, `cash_interest`,
+  `capex`, `free_cash_flow` and `total_liquidity`. Schema
+  `statements_analytics/1/credit_assessment_config.schema.json` is deleted.
+- `StatementScoringMapping` is removed: `score_statement(results, period,
+  model)` and `score_statement_series(results, rows)` read `total_assets`,
+  `total_liabilities`, `working_capital`, `retained_earnings`, `ebit`,
+  `revenue`, `total_equity`, `net_income`, `current_assets` and
+  `current_liabilities`. Schema
+  `statements_analytics/1/statement_scoring_mapping.schema.json` is deleted.
+- `LboRequest.exit_debt_node` and `exit_cash_node` are removed: the exit bridge
+  reads `total_debt` and `cash` at the exit period. `exit_claims_node` and
+  `interim_distributions_node` stay, as deal terms with no standard item.
+- `LboCheckMappings` → `LboCheckPolicies`, and the LBO suite arm is
+  `{"kind": "lbo", "policies": {...}}`; `policies` may be omitted.
+- `STANDARD_ITEMS` lists every taxonomy id these consumers read; a test holds
+  it to the bundled `corporate` taxonomy.
+
+### Import a borrower's statements through a source mapping
+
+- `SourceMapping.available_on` is the date the document was published, and
+  `MappedColumn.available_on` replaces it for one period column.
+  `import_mapped` gives every figure it reads that availability date, on the
+  `.ytd` and `.ltm` sibling nodes too, so a mapped model runs an evaluation
+  with an observation cutoff without dating each node by hand. With neither date a figure is
+  not dated, as before. Python `SourceMapping.available_on`.
+- `import_mapped` sets the model's currency from `SourceMapping.currency`. A
+  model already in another currency rejects the import.
+- New notebook `04_statement_modeling/source_to_standard.ipynb`: a parsed
+  annual report through `Taxonomy.suggest`, a `SourceMapping`, the import and
+  its coverage report, the credit analysis with no node map, and
+  `SourceMapping.diff` on the next year's report.
+- New `statements::source`. `SourceTable` holds a borrower's statements as
+  reported: sections of column headers and labelled rows of cells.
+  `SourceTable::from_markdown` reads the pipe tables a document parser emits
+  and keeps every cell as text; `from_rows` takes a numeric table; `append`
+  combines sections. `SourceMapping` is the saved record of how that layout
+  maps onto a taxonomy: a short name for each section, the period of each
+  column or a reason to ignore it, and for each row a standard item, a kind
+  for a row kept unmapped, or a reason to ignore it, with an explicit scale
+  and sign, and a `scalar` unit for a row that is not money. Schemas
+  `statements/1/source_table.schema.json` and `source_mapping.schema.json`.
+- Text cells are read strictly when a mapping is applied, in the mapping's
+  `number_format`: parentheses and minus signs, currency marks, `n/a`, and a
+  lone dash that is `zero` or `missing` as the mapping's `dash` states (no
+  default). `12.3%` is `0.123`, unscaled, on a `scalar` row only. Any other
+  text rejects the import and names the cell.
+- A column is named by its header, or by position for a header that is blank
+  or repeats. Its `basis` is `period`, `ytd` or `ltm`: a cumulative column is
+  imported on the sibling node `src.<section>.<label>.ytd` or `.ltm` at the
+  period it ends on, beside the discrete series.
+- Row labels and column headers compare ignoring case, punctuation, spacing
+  and footnote marks (`taxonomy::fold_label` now drops `(1)`, `[a]`, `¹` and
+  `<sup>` marks).
+- `ModelBuilder::import_mapped(&source, &mapping)` applies one to the other.
+  Each imported row becomes a value node `src.<section>.<label>` with the borrower's
+  label and position; each mapped item becomes a formula over its rows, and
+  `coalesce(<rows>, <derivation>)` when the item is also derivable, so a
+  reported subtotal is used where it exists and the derivation fills the
+  other periods. Every column and row that holds a cell must be covered, and
+  one error lists every problem.
+- Python `statements.SourceTable` (`from_markdown`, `from_rows`,
+  `from_dataframe`, `append`), `statements.SourceMapping` and
+  `ModelBuilder.import_mapped`; WASM `statements.sourceTableFromMarkdown`,
+  `sourceTableFromRows`, `sourceTableAppend` and `ModelBuilder.importMapped`.
+- `ModelBuilder::coverage(&registry)` returns a `MappingReport` (new module
+  `statements::coverage`, schema `statements/mapping_report`): every taxonomy
+  item as `reported`, `derived`, `defined`, `no_data` or `missing`, with its
+  source rows, the periods reported and the periods its derivation fills;
+  every registry metric as `available`, `blocked` with all of its undefined
+  inputs and what each would resolve from, or `no_data` when an input holds
+  no figure in any period; the source rows kept with no standard item; and
+  the findings `negative_item` and `repeated_row`. It resolves a copy as
+  `build` does, answers where `build` fails on a metric added by name, and
+  gives a table per list. Python `ModelBuilder.coverage` returns
+  `statements.MappingReport`; WASM `ModelBuilder.coverage` returns the
+  report as a plain object of the schema-generated type.
+- `checks::taxonomy_checks(&model)` returns the tie-outs of a model imported
+  through a mapping as a `CheckSuiteSpec` of residual formula checks: a
+  reported item against its derivation (`tie_out.derived.<item>`), a total
+  row against its children (`tie_out.total.<row node>`), a year-to-date or
+  twelve-month column against the discrete series (`tie_out.ytd.<row node>`,
+  `tie_out.ltm.<row node>`), and the balance-sheet identity and cash
+  roll-forward when the model has their items. A period whose other side has
+  no value is incomplete, never a pass. Python `statements.taxonomy_checks`;
+  WASM `statements.taxonomyChecks`.
+- `SourceMapping` gains `tie_out_tolerance` (units of the document as
+  reported; one unit when absent) and, on a row, `total_of` (the rows of its
+  section it is the total of, by label or `{source, occurrence, sign}`) and
+  `no_tie_out` (the reason a mapped row's item is not compared with its
+  derivation). A `total_of` child must be an imported row of the total's
+  unit and kind. `meta["source"]` of an imported row also records its
+  tolerance in units, its `total_of` children and its `no_tie_out` reason.
+- A node the taxonomy stages at `build` records its source rows and its
+  derivation in `meta["taxonomy"]`.
+- A taxonomy derivation is no longer attached where it would read its own
+  item through the model's formulas (a model that defines `ebit` from
+  `ebitda` no longer gets `ebitda` derived from `ebit`).
+- `Taxonomy::suggest(&source)` proposes a standard item for each row of a
+  reported table: `exact` when the label names one item, `repeated` when an
+  earlier row already names it, `ranked` with up to three scored candidates
+  when it only shares words, `none` otherwise. Labels are compared as sets
+  of words after folding, abbreviation expansion and singularising. Nothing
+  is applied and no sign, scale, period or total is proposed. Python
+  `Taxonomy.suggest`; WASM `statements.taxonomySuggest`. Schema
+  `statements/1/row_suggestion.schema.json`.
+- `Taxonomy::with_aliases(&aliases)` returns the taxonomy with a firm's extra
+  labels (item id to labels) added, validated like bundled aliases. Python
+  `Taxonomy.with_aliases`; WASM `statements.taxonomyWithAliases`.
+- `SourceMapping::diff(&source)` compares a saved mapping with a table
+  without importing it and returns a `MappingDiff`: `new_rows`, `gone_rows`,
+  `new_columns`, `gone_columns`, `gone_sections`. It matches rows and columns
+  exactly as `import_mapped` does. Python `SourceMapping.diff`; WASM
+  `statements.sourceMappingDiff`. Schema
+  `statements/1/mapping_diff.schema.json`.
+- The `corporate` taxonomy gains 17 aliases for labels filings commonly use,
+  such as `net cash provided by (used in) operating activities`, `income tax
+  expense (benefit)` and `property and equipment, net`.
+
+### Standard line-item taxonomy; earnings subtotals leave `fin.*`
+
+- New `statements::taxonomy`: `Taxonomy::load("corporate")` lists 47 standard
+  line items, each with its statement, whether it is a flow or a balance, the
+  labels borrowers report it under and, where it is an accounting identity,
+  its derivation. Python `statements.Taxonomy`; WASM
+  `statements.taxonomyLoad` / `taxonomyBuiltinIds` and the `Taxonomy` type.
+  Schema `statements/1/taxonomy.schema.json`.
+- `ModelBuilder::taxonomy` sets it. `build` then adds every item the model
+  does not define whose derivation inputs exist, gives a forecast-only node
+  of an item's id the derivation as its formula, and gives an item's node
+  the rollup method of its kind. A node the model defined is never replaced.
+- **Breaking.** `gross_profit`, `operating_income`, `ebit`, `ebitda`, `ebt`
+  and `net_income` are taxonomy items, not metrics: `fin.gross_profit`,
+  `fin.operating_income`, `fin.ebit`, `fin.ebitda`, `fin.ebt` and
+  `fin.net_income` are removed with `fin_basic.json`. The formulas are
+  unchanged, except that EBITDA adds back the new combined item
+  `depreciation_amortization` (`depreciation + amortization`), so a borrower
+  that reports one D&A line can supply it directly. Read the subtotals under
+  their unqualified ids. The catalog is 28 ratios and multiples; a test
+  asserts every node they read is a `corporate` item.
+- **Breaking.** `ModelBuilder::with_builtin_metrics` is replaced by
+  `add_available_metrics(&registry)` (Python `add_available_metrics`, WASM
+  `addAvailableMetrics`). It offers a registry's metrics; `build` adds the
+  ones whose inputs the finished model has and leaves the rest out, where
+  the old method staged all of them and failed on the first missing input.
+- **Breaking.** A metric added with `add_metric_from_registry` makes its
+  inputs mandatory: `build` fails with one error naming every missing input
+  of every such metric, and, for an input the taxonomy can derive, the items
+  the model would have to define. It no longer brings an earnings subtotal
+  with it; set a taxonomy or define the subtotal.
+
+### Financial units (breaking)
+
+- Tranche strikes and base-correlation knots use percentage points. Calibration
+  quotes use decimal fractions and scenario selectors use basis points.
+  Loss statistics compare amounts before converting them to reported fractions.
+- Fractional shares, thresholds and proceeds use `fraction` or `share` names in
+  Rust, Python, WASM, tables and serialized values. Amortization fractions use
+  exact decimal strings on the wire. Liability terms depend on the transaction.
+- `clean_price` and `dirty_price` measure settlement cash. The corresponding
+  `_pct` keys quote per 100 of qualified face. Bonds expose
+  `embedded_option_vega` for a +0.01 model sigma move. Futures quote units
+  depend on the contract. See the [metric reference](../docs/INSTRUMENT_METRICS.md).
+- Statement percentage ranges require a matching, nonzero single-cell base.
+  Commodity factor shocks apply relative percentages.
+
+### Models and bindings (breaking)
+
+WASM functions use camelCase. Structured inputs keep the schema field names.
+
+#### Option pricing and volatility
+
+- Pass one `OptionMarketParams` or Python dict to `bs_price`, `bs_greeks` and
+  the barrier, lookback and quanto spot pricers. Supply `spot`,
+  `strike`, `rate`, `dividend_yield`, `volatility`, `time_to_expiry` and
+  `option_type` (`"call"` or `"put"`). Product arguments follow the market.
+  For quantos, use the domestic rate and asset volatility. Rust callers
+  use the checked `quanto_option_price` in place of `quanto_price`.
+- Rust callers use `bs_price(&market)?` for validated spot prices. The
+  spot `d1_d2` helper now requires positive volatility and time. The
+  Carr–Madan option pricing callback returns `Result<f64>`.
+- Replace the Asian spot inputs and fixing count with one `AsianPriceParams`
+  request. Use `asian_option_price(&params)?` in Rust, `asian_option_price(params)`
+  in Python and `models.asianOptionPrice(params)` in WASM. All fields are
+  required. Set `strike`, `option_type`, `averaging` (`"arithmetic"` or
+  `"geometric"`), annual decimal `volatility`, `payment_time` in years and
+  the payment discount factor `payment_df`. Supply `observed_fixings`
+  (realized levels) and `projected_fixings` (ordered `{time, forward}` rows).
+  Include at least one fixing across the two lists. Tied times count
+  separately. The per-unit price includes the payment discount. The
+  zero-count continuous geometric formula has been removed.
+- `black76_price(forward, strike, vol, expiry, is_call)` returns an
+  undiscounted premium. Apply discounting once outside the function.
+  Replace `black_shifted_vega` with `black_shifted_greeks(...).vega` per unit
+  volatility. Check for an absent Greek bundle at zero volatility or expiry.
+- Replace `bs_implied_vol`, `implied_vol_black` and `implied_vol_bachelier`
+  with `models.implied_vol(model, price, controls)`. The model's `kind` selects
+  a discounted `black_scholes` premium or an undiscounted `black76`,
+  `shifted_black` or `bachelier` premium. Supply `max_vol`, `vol_tol`,
+  `max_iterations`, `price_abs_tol` and `price_rel_tol`. For
+  `option_calculation`, pass these controls in `solve` and read `result.vol`.
+- `heston_price(contract, heston)` takes `OptionContractParams` and
+  `HestonParams`. Heston sets its integration controls and reports convergence
+  failures. Set `price_abs_tol` and `price_rel_tol` in
+  `model_config.rough_heston_fourier` for rough Heston. COS pricers require
+  `config` with `initial_terms`, `initial_l` and `price_abs_tol`.
+- Specify the SABR quote convention and the displacement for shifted Black.
+  Replace `strike_from_delta` with
+  `strike_from_atm_delta(delta, is_call, delta_rel_tol)` at ATM volatility.
+  `convert_atm_volatility` requires both premium tolerances.
+- `check_surface(surface, config)` requires one positive forward per expiry
+  for forward-dependent checks. A volatility cap alone needs no forwards.
+  Inspect `report.status` for `incomplete` when adjacent expiries lack a
+  common forward-moneyness interval. Local-volatility diagnostics require
+  `wing_policy` of `"strict"` or `"flat"`. Use `LocalVolSurface.calibrate`
+  for simulation.
+
+#### Monte Carlo and early exercise
+
+- Pass a grid from zero to expiry in model years to
+  `EuropeanPricer.price_gbm(market, time_grid)` and in the required settings
+  for `price_heston(contract, heston, settings)`. Heston and rough Heston
+  paths take only spot in `initial_state` and derive variance from `v0`.
+- `PathDependentPricer.price_asian` and `price_with_lrm_greeks` take
+  `(market, settings)` plus optional currency. Set `time_grid`, `averaging`,
+  `fixings` (grid `step` and `multiplier`) and `history` (use `[]` if empty).
+  The `sobol` profile replaces the sampling switches. Specify the seed,
+  construction, 2–16 replicates and a power of two points per replicate.
+- `MoneyEstimate.num_paths` counts observations, including each antithetic
+  pair or Sobol replicate once. Read `num_simulated_paths` for actual work.
+  Deterministic and Sobol prices have no standard error or confidence
+  interval. Relative standard error is unavailable at a zero mean.
+- `finite_diff_delta` and `finite_diff_gamma` take `GbmEuropeanFdSpec` with
+  market fields, `currency`, `num_paths`, `seed`, `antithetic`, `use_parallel`
+  and `bump_fraction` in (0, 1). Drop `num_steps` and `bump_size`.
+  `FiniteDiffEstimate` reports the actual bump nodes and widths.
+- Replace Rust `LsmcEngine` with `LsmcPricer::new(settings)`. In Python use
+  `LsmcPricer(settings)`. All `LsmcSettings` fields are required, including
+  `time_grid`, `exercise_at_start`, `training_paths`, `num_paths` and the
+  polynomial fit controls. `price_american(market)` values the fitted policy
+  on separate streams. In `price_american_unbiased(market, pricing_start)`,
+  a disjoint starting stream index replaces `pricing_seed`. Rust can reuse
+  a policy via `fit_exercise_policy` and `ExercisePolicy::price`.
+- If present, `MonteCarloResult.run` requires `use_parallel`, `antithetic`,
+  `chunk_size` and `num_steps`. Sobol replay also requires the profile seed.
+  Restored paths must preserve the observed grid, any early termination
+  and the sampling design. Sample deviations and standard errors must agree on the
+  number of independent groups.
+  Rust `apply_control_variate` returns a `Result` and rejects inconsistent
+  moments or fewer than two observations.
+- Rust `McEngine::price` takes `McPricingInputs`. Set
+  `McEngineConfig::capture` to retain observations.
+  `simulate_path_fractional` takes `FractionalPath`. Pass a `TimeGrid`
+  to `PathDependentPricer::price` in place of `price_with_grid`. Use
+  `AutocallableParams`, `BarrierOptionParams` and `CliquetCallParams` for the
+  corresponding payoff constructors. Pass realized levels as a slice to
+  `Asian::with_history` and future fixing steps in nondecreasing order.
+  Set the Asian payoff direction, finite strike, signed quantity and
+  averaging method at construction. These terms are now immutable.
+
+#### Credit and factor risk
+
+- Invalid stochastic credit inputs and correlation failures propagate as
+  errors. Replace `CopulaSpec.multi_factor` with
+  `CopulaSpec.two_factor_gaussian(sector_share)` and supply both shocks.
+  Merton losses relative to a benchmark are unavailable without that benchmark.
+- Choose `StructuredCredit.enable_stochastic("per_name")` to simulate individual
+  defaults or `enable_stochastic("conditional_fraction")` to apply conditional
+  default probabilities as fractions. WASM uses `enableStochastic`.
+- For portfolio loss simulations with systematic stochastic recovery, set
+  `PortfolioLossConfig.recovery_factor_index` to the zero-based index of the
+  unscaled common Gaussian factor, including for Student-t. Omit the index
+  for fixed or independent recovery.
+- Replace `ToggleExerciseModel.optimal` with `equity_comparison(params)`.
+  Use `compare_equity(state)` to inspect both amounts. Ties pay cash.
+  `ExchangeOffer` compares `holdout_pv` with `replacement_claims_pv`,
+  `tender_cash_pv` and `equity_pv` for one position, date and currency.
+  Specify `minimum_gain` and read `pv_gain` and `clears_hurdle`.
+- Use `PikMode::split`, `PikMode::toggle` and `PikSchedule::stepped` to
+  validate coupon terms and step order. Rust `PikSchedule::mode_at` returns
+  a `Result`. The WASM factories are `pikModeSplit`, `pikModeToggle` and
+  `pikScheduleStepped`. Dated Merton bond simulations and discounting now
+  share an ACT/365F grid with exact coupon events. Coupon accrual retains
+  its contractual day count. This can change seeded path results.
+- Python `CreditCalibrator.from_dataframe` aligns dated generic spreads to
+  the exact panel dates and rejects missing, extra or duplicate dates.
+  Undated vectors follow panel order.
+- For position risk and stress attribution, provide unique nonblank IDs and
+  `confidence` in (0.5, 1). Budgets require `utilization_threshold`. Use
+  `tail_mass` and each scenario's `weight` for stress averages. Scenarios
+  tied at the boundary share the remaining mass equally.
+- `FactorCovarianceForecast.covariance_at`, `idiosyncratic_vol` and
+  `factor_model_at` require a finite nonnegative year fraction across Rust,
+  Python and WASM. Pass `1.0` for one year or `10.0 / 252.0` for ten trading
+  days on a 252-day basis. The credit hierarchy now requires `horizon_years`.
+  Its covariance covers that horizon, and portfolio risk scales annual
+  issuer variance by the same fraction.
+- Use the WASM factories `creditState`, `collateralPiece`,
+  `factorCovarianceMatrix`, `sviParamsNew` and `localVolSurfaceNew` to run
+  Rust validation when constructing those values.
+
+#### Liquidity and rates
+
+- Supply `TradeParams(quantity, horizon_days, daily_volatility, reference_price)`
+  with signed units and an arrival price per unit. Execution requires
+  explicit impact coefficients. Zero-VaR liquidity ratios are unavailable.
+- Spread stress takes `lvar_bangia(var, position_value, stressed_spread)`.
+  The last argument is a full relative spread. Execution and VaR results are
+  read-only. Zero trades have no basis-point cost. Liquidation returns a tagged
+  horizon, and tiers require four explicit cutoffs.
+- Diebold–Li fitting requires six observations and full rank. Handle missing
+  values in `r_squared` and `r_squared_avg` for undefined fits. Rust
+  `hw1f_term_caplet_price_from_dfs_with_model` takes `TermCapletPeriod`.
+- Rust `HullWhiteTree::bond_price` and rollback callbacks propagate invalid
+  nodes, curve failures and unresolved discount factors as errors.
+- Rust `hw1f_caplet_forward_rate_normal_vol`, `ThetaStepper::time_levels` and
+  `McsStepper::time_levels` return `Result`. PDE time grids reject repeated
+  knots and storage requests above 512,000,000 bytes.
+- Yield PCA requires the complete ordered spectrum on restoration. A truncated
+  view reports shares of full variance. `components_for_threshold` requires a
+  finite fraction in [0, 1]. The largest absolute loading is positive, with
+  ties resolved by tenor order. Scenario generation rejects shocks on
+  unresolved axes and nonfinite results.
+
 ### One declaration per metric key for position sizing
 
-- How a standard metric scales with a holding is declared once per key, in
-  Rust `MetricId::basis`, instead of on each instrument's registration. Two
-  registrations keep an explicit override: spot equity `delta` is a factor
-  quantity, and CDS option `theta` is position-only.
+- Rust `MetricId::basis` declares how a standard metric scales with a holding.
+  Spot equity `delta` is a factor quantity and CDS option `theta` is
+  position-only. The five cash producers of `expected_loss` scale with
+  holdings and stay separate because their loss horizons and bases differ.
+  The Merton bond's `expected_loss` remains a fraction of benchmark PV.
 - Rust `MetricRegistry::register_aggregate_metric` is replaced by
   `register_metric_as`, which takes the overriding aggregation as an option;
   `register_metric` now applies the key's declaration.
@@ -98,16 +608,16 @@
   at most `18446744073709551615`), as Statements seeds already were. A seed
   written as a JSON number is rejected. A seed spans the full 64-bit range,
   and a JSON number above 2^53 is rounded by JavaScript's `JSON.parse`, so a
-  rounded seed replayed a different simulation. Seed values and every
-  simulated result are unchanged; only the quoting moved. The fields:
+  rounded seed replayed a different simulation. Affected fields include
   `MonteCarloValuationDetails.seed`, `RunMetadata.seed`,
-  `PathSimulationSpec.seed`, `PathSamplingMethod` seeds, `GbmEuropeanFdSpec`,
-  `HestonMcSettings`, `Hw1fMcConfig`, `PortfolioLossConfig`,
-  `CommodityMcParams`, `MertonMcCalibrationSpec`, `OasConfig` and
-  `CovenantForecastConfig.random_seed`. The schema type is `SeedWire`; Rust
-  fields stay `u64` behind `finstack_quant_core::wire::{seed, optional_seed}`.
+  `PathSimulationSpec.seed`, `PathRequest.seed`, `GbmEuropeanFdSpec`,
+  `HestonMcSettings`, `LsmcSettings`, `SobolProfile`, `Hw1fMcConfig`,
+  `PortfolioLossConfig`, `CommodityMcParams`, `MertonMcCalibrationSpec`,
+  `OasConfig` and `CovenantForecastConfig.random_seed`. The schema type is
+  `SeedWire`. Rust fields stay `u64` behind
+  `finstack_quant_core::wire::{seed, optional_seed}`.
 - Python typed arguments and getters keep `int` seeds. Dictionaries and JSON
-  text that go to a wire type take the string: `{"num_paths": 4096, "seed": "7"}`.
+  text for wire types use a string such as `"seed": "7"`.
 - WASM returns no `bigint`. Every result is plain JSON data that
   `JSON.stringify` and `JSON.parse` carry exactly; the seed getters of
   `EuropeanPricer`, `PathDependentPricer` and `LsmcPricer` return the decimal
@@ -386,8 +896,9 @@
 - **Breaking.** Set the original tranche balance with `TrancheBuilder.balance`
   in Python and WASM. Read revolving-credit schedules through
   `raw_cashflow_schedule` in Python or `rawCashflowSchedule` in WASM. In Rust,
-  full path pricing is `RevolvingCredit::price_with_paths` and equity-tranche
-  returns are `StructuredCredit::equity_metrics`.
+  request all physical paths with `PricingOptions::with_capture` and
+  `PathRequest::all()`. Read equity-tranche returns from
+  `StructuredCredit::equity_metrics`.
 
 ### Scenarios: one template discovery API
 
@@ -550,7 +1061,7 @@ reconciliation with the required sponsor cash and any funding gap, an exit
 bridge with a signed residual and sponsor proceeds floored at zero, and a
 sized and a funded MOIC. The 0.11 evaluator of the same name is removed from
 Rust, Python and WASM, with `LboConfig`, `LboTranche`, the old `LboResult`
-and the `lbo_config` schema. `LboCheckMappings` stays.
+and the `lbo_config` schema. `LboCheckMappings` is now `LboCheckPolicies`.
 
 `evaluate_lbo`, `LboResult` and the schema id `lbo_result` keep their 0.11
 names with a different shape. An old call fails; it is never valued. Python
@@ -565,8 +1076,8 @@ Request fields, 0.11 `LboConfig` → `LboRequest`:
 - `exit_multiple`, `exit_metric_node`, `exit_period` → `exit: {multiple, node, period, basis}`
 - `transaction_fees` (number) → `funding.transaction_fees` (money)
 - `sources: [{name, amount}]` → `funding.debt: [{name, cash_proceeds, opening_face}]`
-- `exit_net_debt_node` → `exit_debt_node` and `exit_cash_node`; net debt is debt less cash. `exit_claims_node` is optional
-- `check_mappings` → `checks: {suite: {kind: "lbo", mappings}, required}`
+- `exit_net_debt_node` is removed: the exit reads the standard items `total_debt` and `cash`, and net debt is debt less cash. `exit_claims_node` is optional
+- `check_mappings` → `checks: {suite: {kind: "lbo", policies}, required}`
 
 Inputs the old config did not have, which a caller must now supply:
 
@@ -574,7 +1085,7 @@ Inputs the old config did not have, which a caller must now supply:
 - `funding.date` (equal to `cut.as_of`), `funding.acquisition` and `funding.closing_credits`. `{"kind": "cash_free_debt_free"}` with zero credits gives the old uses, enterprise value plus fees
 - `basis` on each earnings read. `as_observed` reads the one period, as the old evaluator did
 - optionally `funding.sponsor_commitment`. Without it the result sizes the deal and reports no funded return
-- a model with a source snapshot, an actual entry period that ends on the entry date, a projected exit period that ends on the exit date, and an availability date on or before the entry date for every observed value
+- a model with a source snapshot, an actual entry period that closed on or before the entry date, a projected exit period that ends on the exit date, and an availability date on or before the entry date for every observed value
 
 Result fields, 0.11 `LboResult` → `LboResult`:
 
@@ -593,11 +1104,13 @@ Result fields, 0.11 `LboResult` → `LboResult`:
 
 The request can run the LBO model check suite. `checks.suite` is a tagged
 choice: `{"kind": "spec", "spec": {<CheckSuiteSpec>}}` for an explicit suite,
-or `{"kind": "lbo", "mappings": {"three_statement": .., "credit": ..}}` for
+or `{"kind": "lbo", "policies": {"three_statement": .., "credit": ..}}` for
 the three-statement and credit checks that the 0.11 `check_mappings` ran.
 `required` gates either: a required suite that does not pass is an error. On
-a model with the same values, the check report is the one the 0.11 evaluator
-gave. `LboCheckSuite` is the new Rust type.
+a model that holds every standard item the checks read, the check report is
+the one the 0.11 evaluator gave; a model that lacks one lists that check as
+unevaluated or incomplete, where 0.11 named the node through
+`check_mappings`. `LboCheckSuite` is the new Rust type.
 
 Python `LboRequest` and `LboResult` have `to_json()`, `from_json(text)` and
 pickle support, and `to_json()` writes the object WASM `evaluateLbo` returns.
@@ -729,7 +1242,6 @@ unchanged. Old → new:
 - Parameters with no typed class (336 instrument-builder setters, the pricing-override setters, `ForecastSpec(params=)`, `ScorecardMetric(thresholds=)`, `metric_pricing_overrides`, `transform_panel(spec=)`, `attribute_return_contribution(spec=)`, the comps `subject`, `peer_set` and `dimensions` arguments, the check-suite mappings and specs, and 115 other parameters) → pass the dict; for JSON text, `json.loads(text)`. A string there is a value: where the target is an enum it is still the label (`amortization("bullet")`), and where the target is a structure it raises `ValueError: invalid <name>: invalid type: string ...`
 - `calibrate(envelope_json)`, `dry_run` and `validate_calibration` → `CalibrationEnvelope.from_json(envelope_json)` or the envelope dict; a string raises `TypeError`
 - `FactorModel.from_config(config_json)` → `FactorModel.from_config(FactorModelConfig.from_json(config_json))`
-- `FactorCovarianceForecast.covariance_at('{"n_steps": 4}')`, and the same on `idiosyncratic_vol` and `factor_model_at` → `VolHorizon.n_steps(4)`, `VolHorizon.years(y)`, or `VolHorizon.parse(text)` for a stored descriptor. The labels `"one_step"` and `"unconditional"` are unchanged
 - A JSON array string or a dict where a list of rows is expected (`with_assets`, `hedge_swaps`, CDS index `constituents`, `relative_value_report(universe=)`) is refused: pass the list
 - Covenant `metrics` take a `dict[str, float]` or a pandas Series (`CovenantEngine.evaluate`, `evaluate_and_track`); JSON text raises `TypeError`
 - Reporting tear sheets (`statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `scenario_tearsheet`, `attribution_tearsheet`) and `statements_common.json_or_dict` / `parse_statement` take the typed result or its dict; JSON text raises `TypeError` (load it with the class's `from_json` or `json.loads`). `instrument_tearsheet(definition=)` takes the definition dict; a string there is no longer parsed
@@ -835,10 +1347,8 @@ not `"3M"`; a date a `datetime.date` or an ISO string, not a
 or dict, not JSON text. The params hook now also encodes `decimal.Decimal`
 and the schedule enums (`BusinessDayConvention`, `StubKind`, `RollRule`,
 `FloatingLegCompounding`, `OvernightIndexConstraintApplication`,
-`FeeAccrualBasis`) as their wire forms. Every
-`to_json()` built from the same inputs is unchanged. Rust defaults added:
-`LiquidityProfile.spread_volatility_kind` (`relative`) and `observation_days`
-(20), `CdsTrancheParams.realized_loss` (0.0); `RecoveryClaim` gains
+`FeeAccrualBasis`) as their wire forms. Rust supplies 0.0 for an omitted
+`CdsTrancheParams.realized_loss`. `RecoveryClaim` gains
 `deny_unknown_fields`; new `CdsTrancheParams::validate`. The statements
 classes follow the same rule: Rust `StagingConfig` and `QualitativeFlags`
 default every omitted field (`StagingConfig::default()`, all flags off) and
@@ -860,19 +1370,18 @@ floats) instead of a serde parse error.
 
 ### Models: `LiquidityProfile`, `RecoveryClaim` and the scoring inputs read their Rust struct
 
-- Python `LiquidityProfile("ACME", 100.0, 99.95, 100.05, 1e6, 500.0, 0.0)` → `LiquidityProfile(instrument_id="ACME", mid=100.0, bid=99.95, ask=100.05, avg_daily_volume=1e6, avg_trade_size=500.0, spread_volatility=0.0)`
+- Python `LiquidityProfile(instrument_id="ACME", bid=99.95, ask=100.05, avg_daily_volume=1e6, observation_days=20, spread_volatility=None)` derives the midpoint and distinguishes unavailable spread data from measured zero.
 - Python `RecoveryClaim("SEN", "secured", 1, 100.0, 0.0, 0.0, 0.0)` → `RecoveryClaim(id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0)`
 - Python `AltmanZScoreInput`, `AltmanZPrimeInput`, `AltmanZDoublePrimeInput`, `OhlsonOScoreInput`, `ZmijewskiInput`: calls unchanged (already keyword-only); a missing ratio now raises `ValueError` instead of `TypeError`
-- Python `MertonModel.new_with_dynamics`, `hw1f_cap_floor_price` and WASM `hw1fCapFloorPrice`: unchanged (seven inputs)
+- Python `MertonModel` accepts the chosen `AssetDynamics` through the optional `dynamics` argument.
 
 ### Statements: `NodeSpec` is keyword-only
 
 - Python `NodeSpec("revenue", NodeType.value(), values=[("2025Q1", 1.0)], rollup="sum")` → `NodeSpec(node_id="revenue", node_type=NodeType.value(), values={"2025Q1": 1.0}, rollup="sum")`: `values` is the wire mapping (period id → float or `Money`), not a list of pairs or a `pd.Series`; the Rust fields `availability_dates`, `value_type` and `meta` are keywords too
 
-### Statements analytics: the mapping, filter, ECL and real-estate data classes are keyword-only
+### Statements analytics: the check policy, filter, ECL and real-estate data classes are keyword-only
 
-- Python `ThreeStatementMapping("cash", "re", "ni", ["assets"], ["liabilities"], ["equity"])` → `ThreeStatementMapping(cash_node="cash", retained_earnings_node="re", net_income_node="ni", assets_nodes=["assets"], liabilities_nodes=["liabilities"], equity_nodes=["equity"])`
-- Python `CreditMapping("total_debt", "ebitda", "interest_expense")` → `CreditMapping(debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense")`
+- Python `ThreeStatementMapping` and `CreditMapping` are replaced by `ThreeStatementPolicy` and `CreditPolicy`, which are keyword-only and name no node: `ThreeStatementPolicy(opening_cash=..., opening_retained_earnings=..., config=...)`, `CreditPolicy(leverage_warn=..., coverage_min_warn=..., config=...)`
 - Python `PeerFilter(...)`, `QualitativeFlags(...)`, `PropertyTemplateNodes(...)`: keyword calls unchanged; positional calls and unknown keywords are rejected; `PropertyTemplateNodes(rent_roll=None)` is rejected (omit it for the default)
 - Python `StagingConfig(...)`: keyword calls unchanged, except `None` for a field other than `pd_delta_relative` (`StagingConfig(pd_delta_absolute=None)`) is rejected: omit the keyword for the Rust default
 - `StagingConfig` JSON (Rust `from_json`, Python `from_json`, WASM `classifyStage`): an omitted field now takes `StagingConfig::default()`. For `pd_delta_relative` that changes the meaning of an omitted key from "relative SICR trigger disabled" to the documented default `2.0`; pass `"pd_delta_relative": null` to disable it
@@ -1034,76 +1543,11 @@ name to its quote IDs. Pass the plan and flat market inputs to
 `CalibrationEnvelope(plan, market_data, prior_market=None)`.
 
 `CdsQuote.upfront(params)` and WASM `cdsQuoteUpfront(params)` use the published
-`CdsUpfrontParams` shape with a convention, pillar, coupon, signed upfront
-fraction, upfront basis and recovery rate. `CdsTrancheQuote(params)` also
+`CdsUpfrontParams` shape with a convention, pillar, coupon, signed
+`upfront_fraction`, upfront basis and recovery rate. `CdsTrancheQuote(params)` also
 uses its published wire shape, including `convention: {currency, doc_clause}`.
 `CalibrationEnvelopeError` inherits from `FinstackError` and carries structured
 calibration diagnostics.
-
-### Models: option pricers take one market object in Rust, Python and WASM
-
-The option market inputs travel as one object. Rust `closed_form::bs_greeks`
-takes `(&OptionMarketParams, theta_days_per_year)`. Zero volatility or expiry
-makes Black–Scholes and forward-model Greek bundles unavailable. A price request
-still returns intrinsic value under the applicable discount convention.
-
-`barrier_option_price`, `asian_option_price`, `lookback_option_price`,
-`quanto_option_price`, `quanto_price`, `geometric_asian_price` and
-`arithmetic_asian_tw_price` take `&OptionMarketParams` plus their product
-inputs (for the quanto, `rate` is the domestic rate and `volatility` the asset
-volatility); `geometric_asian_price_times` and
-`arithmetic_asian_tw_price_times` take the new `AsianFixingSchedule`
-(expiry, discount factor, fixing times). `OptionMarketParams`,
-`OptionContractParams`, `GbmEuropeanFdSpec` and `HestonMcSettings` have
-published JSON schemas.
-
-Python passes them as a dict or JSON text, WASM as the schema-typed object or
-JSON text. The `market` keys are `spot, strike, rate, dividend_yield,
-volatility, time_to_expiry, option_type` (`"call"`/`"put"`, replacing `is_call`);
-the finite-difference Greek `spec` takes the same keys plus optional
-`num_paths, seed, num_steps, bump_size, currency`. Black–Scholes COS uses
-`OptionMarketParams`. Variance Gamma and Merton COS share
-`OptionContractParams` and take model dynamics separately. All three COS entry points require `config` with `initial_terms`, `initial_l`
-and `price_abs_tol`. Rough Heston Fourier pricing requires absolute premium and
-relative time-value tolerances in `model_config.rough_heston_fourier`. Heston and rough Heston simulations take only opening
-spot in `initial_state`; both derive opening variance from `v0`. Heston
-pricing uses `OptionContractParams` and separate `HestonParams` with
-`v0, kappa, theta, vol_of_vol, rho`. A non-finite number inside one of these objects is rejected
-when the object is read (Python `ValueError`, WASM `TypeError`). Prices are
-unchanged. Old → new (WASM: the camelCase twin with the same arguments):
-
-- `bs_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, theta_days_per_year)` → `bs_greeks(market, theta_days_per_year)`
-- `barrier_option_price(spot, strike, barrier, rate, div_yield, vol, expiry, direction, knock, is_call)` → `barrier_option_price(market, barrier, direction, knock)`
-- `asian_option_price(spot, strike, rate, div_yield, vol, expiry, num_fixings, averaging, is_call)` → `asian_option_price(market, num_fixings, averaging)`
-- `lookback_option_price(spot, strike, rate, div_yield, vol, expiry, extremum, strike_type, is_call)` → `lookback_option_price(market, extremum, strike_type)`
-- `quanto_option_price(spot, strike, expiry, rate_domestic, rate_foreign, div_yield, vol_asset, vol_fx, correlation, is_call)` → `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
-- `heston_price(spot, strike, expiry, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, is_call)` → `heston_price(contract, heston, settings)`
-- `bs_cos_price(spot, strike, rate, div_yield, vol, expiry, is_call, n_terms)` → `bs_cos_price(market, config)`
-- `vg_cos_price(spot, strike, rate, div_yield, sigma, theta, nu, expiry, is_call, n_terms)` → `vg_cos_price(contract, sigma, theta, nu, config)`
-- `merton_jump_cos_price(spot, strike, rate, div_yield, sigma, mu_jump, sigma_jump, lambda_, expiry, is_call, n_terms)` → `merton_jump_cos_price(contract, sigma, mu_jump, sigma_jump, lambda_, config)` (WASM `lambda`)
-- `monte_carlo.price_heston(spot, strike, rate, div_yield, kappa, theta, vol_of_vol, rho, v0, expiry, is_call, num_paths, seed, num_steps, currency)` → `price_heston(contract, heston, settings)` (`settings`: optional `num_paths`, `seed`, `num_steps`, `currency`)
-- `monte_carlo.finite_diff_delta` / `finite_diff_gamma(spot, strike, rate, div_yield, vol, expiry, is_call, num_paths, seed, num_steps, bump_size, currency)` → `finite_diff_delta(spec)` / `finite_diff_gamma(spec)`
-- `EuropeanPricer.price_gbm`, `PathDependentPricer.price_asian` and `price_with_lrm_greeks(spot, strike, rate, div_yield, vol, expiry, is_call, num_steps, currency)` → `(market, num_steps, currency)`
-- `LsmcPricer.price_american(spot, …, is_call, currency, num_steps, basis, basis_degree)` → `price_american(market, currency, num_steps, basis, basis_degree)`
-- `LsmcPricer.price_american_unbiased(spot, …, is_call, pricing_seed, currency, num_steps, basis, basis_degree)` → `price_american_unbiased(market, pricing_seed, currency, num_steps, basis, basis_degree)`
-
-### Models: Monte Carlo, payoff and Hull-White caplet entry points take one inputs struct
-
-Rust functions with more than seven inputs now take a struct. `McEngine::price`
-and `price_with_capture` take `engine::McPricingInputs`;
-`engine::simulate_path_fractional` takes `engine::FractionalPath`;
-`LsmcEngine::{price, fit_exercise_policy, price_with_policy, price_unbiased}`
-take `pricer::lsmc::LsmcInputs`; `pricer::heston::price_heston` takes
-`OptionContractParams`, `HestonParams` and optional `HestonMcSettings`; `EuropeanPricer::price_gbm` and
-`PathDependentPricer::{price_asian, price_with_lrm_greeks}` take
-`OptionMarketParams`; `EuropeanPricer::price`, `PathDependentPricer::price` and
-`price_with_lrm_greeks_from_payoff` take a `TimeGrid` (the latter reads its
-score parameters from the process). `PathDependentPricer::price_with_grid` is
-gone (use `price`). `AutocallablePayoff::new`, `BarrierOptionPayoff::new` and
-`CliquetCallPayoff::new` take `AutocallableParams`, `BarrierOptionParams` and
-`CliquetCallParams`; `Asian::with_history` takes `AsianFixingHistory`;
-`hw1f_term_caplet_price_from_dfs_with_model` takes `TermCapletPeriod`. Prices
-are unchanged and Python and WASM signatures do not change.
 
 ### Valuations: field-unit tables move to `results`; the registry catalog to its own file
 
@@ -2125,9 +2569,9 @@ STATEMENTS-CONTRACTS-010, -011 and -012. **Breaking.**
 - **Openings.** `cash_reconciliation` and `retained_earnings_reconciliation`
   need `opening_balance: {"date", "value"}` dated at the first period start,
   and reconcile every period including the first (they used to start in the
-  second). `ThreeStatementMapping` takes `opening_cash` and
-  `opening_retained_earnings`; without them the suite leaves that
-  roll-forward out.
+  second). `ThreeStatementPolicy` takes `opening_cash` and
+  `opening_retained_earnings`; without them that roll-forward, and the
+  suite, is incomplete.
 - **Cash adjustments.** `cash_reconciliation.adjustment_nodes` lists signed
   FX and cash-scope adjustments.
 - **Rejected as configuration errors.** An unknown node, an account listed
@@ -2481,7 +2925,7 @@ Breaking, with no compatibility path (STATEMENTS-CAPITAL-007).
   replaced by `mandatory_prepayment` and `voluntary_prepayment`, each
   `{"amount": <formula>, "facilities": ...}`. `facilities` is required:
   `"all_eligible"` or `{"named": ["TL-A", ...]}`.
-- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_percentage,
+- `EcfSweepSpec` is `{cash_measure, deductions, credits, sweep_fraction,
   facilities}`. `ebitda_node`, `taxes_node`, `capex_node`,
   `working_capital_node`, `cash_interest_node` and `target_instrument_id` are
   removed. A deduction or credit is `{"type": "input", "expression": ...}`,

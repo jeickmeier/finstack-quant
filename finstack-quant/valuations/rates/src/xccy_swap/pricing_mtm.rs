@@ -289,8 +289,7 @@ fn project_mtm_cashflows(
             constant_leg.notional.currency(),
         )?;
         CashFlowParams::new(start_c, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(start_c)
+            .with_principal(cash.checked_neg(), start_c)
             .build()?
     });
     let cf_initial_amount = initial_principal_sign(resetting_leg.side) * n_r_initial;
@@ -300,8 +299,7 @@ fn project_mtm_cashflows(
         // CORE-CONVENTIONS-015 #4, #5).
         let cash = Money::from_model_value(cf_initial_amount, resetting_leg.notional.currency())?;
         CashFlowParams::new(start_r, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(start_r)
+            .with_principal(cash.checked_neg(), start_r)
             .build()?
     });
 
@@ -435,8 +433,7 @@ fn project_mtm_cashflows(
                     let cash =
                         Money::from_model_value(rebal_amount, resetting_leg.notional.currency())?;
                     CashFlowParams::new(reset_date_j, None, cash, CFKind::Notional, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(reset_date_j)
+                        .with_principal(cash.checked_neg(), reset_date_j)
                         .build()?
                 });
             }
@@ -453,8 +450,7 @@ fn project_mtm_cashflows(
             constant_leg.notional.currency(),
         )?;
         CashFlowParams::new(end_c, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(end_c)
+            .with_principal(cash.checked_neg(), end_c)
             .build()?
     });
     let cf_final_amount = resetting_leg.side.sign() * n_r_prev;
@@ -462,8 +458,7 @@ fn project_mtm_cashflows(
         // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
         let cash = Money::from_model_value(cf_final_amount, resetting_leg.notional.currency())?;
         CashFlowParams::new(end_r, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(end_r)
+            .with_principal(cash.checked_neg(), end_r)
             .build()?
     });
 

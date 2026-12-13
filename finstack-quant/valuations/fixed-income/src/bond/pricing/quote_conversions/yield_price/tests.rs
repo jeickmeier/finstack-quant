@@ -690,8 +690,10 @@ fn terminal_exercise_replaces_contractual_redemption() {
             {
                 let cash = Money::from((-100_i64, Currency::USD));
                 CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                    .with_principal_date(issue)
+                    .with_principal(
+                        finstack_quant_core::money::Money::zero(cash.currency()),
+                        issue,
+                    )
                     .build()
                     .expect("valid cashflow")
             },
@@ -718,8 +720,7 @@ fn terminal_exercise_replaces_contractual_redemption() {
             {
                 let cash = Money::from((100_i64, Currency::USD));
                 CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(maturity)
+                    .with_principal(cash.checked_neg(), maturity)
                     .build()
                     .expect("valid cashflow")
             },

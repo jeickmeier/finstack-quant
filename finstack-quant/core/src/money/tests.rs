@@ -69,6 +69,34 @@ fn grouped_format_handles_negative_values() {
 }
 
 #[test]
+fn format_preserves_decimal_extremes_at_max_precision() {
+    use rust_decimal::Decimal;
+
+    let opts = FormatOpts::new(Some(FormatOpts::MAX_DECIMALS), None, Some(","), None)
+        .expect("maximum display precision");
+    assert_eq!(
+        Money::from_decimal(Decimal::MIN, Currency::USD).format_with(opts),
+        "USD -79,228,162,514,264,337,593,543,950,335.0000000000000000000000000000"
+    );
+    assert_eq!(
+        Money::from_decimal(Decimal::MAX, Currency::USD).format_with(opts),
+        "USD 79,228,162,514,264,337,593,543,950,335.0000000000000000000000000000"
+    );
+    let plain = FormatOpts {
+        group: None,
+        ..opts
+    };
+    assert_eq!(
+        Money::from_decimal(Decimal::MIN, Currency::USD).format_with(plain),
+        "USD -79228162514264337593543950335.0000000000000000000000000000"
+    );
+    assert_eq!(
+        Money::from_decimal(Decimal::MAX / Decimal::TEN, Currency::USD).format_with(plain),
+        "USD 7922816251426433759354395033.5000000000000000000000000000"
+    );
+}
+
+#[test]
 fn new_rejects_non_finite_amounts() {
     assert!(Money::new(f64::NAN, Currency::USD).is_err());
 }

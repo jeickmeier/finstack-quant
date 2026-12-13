@@ -35,9 +35,12 @@
       "type": "number"
     },
     "clean_price_pct": {
-      "description": "Model clean settlement price as a percentage of the tranche's CURRENT\nbalance.",
+      "description": "Model clean settlement price as a percentage of the tranche's CURRENT\nbalance, unavailable when there is no positive face.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "cs01": {
       "description": "Credit-spread DV01 — currency change for a +1 bp z-spread shock. Negative\nfor a long tranche (wider spreads reduce PV).",
@@ -49,9 +52,12 @@
       "description": "ISO-4217 code of the currency `pv`, `accrued` and `cs01` are denominated in."
     },
     "dirty_price_pct": {
-      "description": "Model dirty settlement price (clean plus accrued) as a percentage of\nthe tranche's CURRENT balance.",
+      "description": "Model dirty settlement price (clean plus accrued) as a percentage of\nthe tranche's CURRENT balance, unavailable without positive face.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "dm_bp": {
       "description": "Discount margin to maturity at `target_price_pct` (basis points): the\nconstant spread over the deal discount curve that reprices the\nfloater's projected cashflows; `None` for fixed-rate tranches.",
@@ -108,9 +114,12 @@
       "type": "number"
     },
     "target_price_pct": {
-      "description": "Price the yield, z-spread and CS01 were solved against (% of current\nbalance) — the supplied market price, else the deal's quote override,\nelse the model price.",
+      "description": "Price the yield, z-spread and CS01 were solved against (% of current\nbalance) — the supplied market price, else the deal's quote override,\nelse the model price. Unavailable when no solve was performed.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "tranche_id": {
       "description": "Identifier of the tranche.",
@@ -155,8 +164,6 @@
     "tranche_id",
     "currency",
     "pv",
-    "clean_price_pct",
-    "dirty_price_pct",
     "accrued",
     "factor",
     "wal",
@@ -165,8 +172,7 @@
     "spread_duration",
     "spread_convexity",
     "effective_duration",
-    "effective_convexity",
-    "target_price_pct"
+    "effective_convexity"
   ],
   "title": "TrancheMetrics",
   "type": "object"

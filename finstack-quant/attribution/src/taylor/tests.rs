@@ -774,7 +774,7 @@ impl Instrument for MockInstrument {
                     let surface = market.get_surface(surface_id)?;
                     total += finstack_quant_models::volatility::get_surface_vol_clamped(
                         &surface, *expiry, *strike,
-                    );
+                    )?;
                 }
                 Ok(Money::new(scale * total, Currency::USD).expect("valid money fixture"))
             }

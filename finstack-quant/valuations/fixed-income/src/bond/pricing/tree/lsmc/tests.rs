@@ -929,7 +929,9 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
     spec.schedule.payment_lag_days = 2;
     bond.cashflow_spec = CashflowSpec::amortizing(
         bond.cashflow_spec,
-        AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.25 },
+        AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(25, 2),
+        },
     );
     let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     let effective = time::macros::date!(2025 - 04 - 15);
@@ -984,15 +986,13 @@ fn explicit_principal_delta_preserves_movements_paid_on_redemption_date() {
         0.0,
         None,
     )
-    .with_principal_delta(Money::from((25_i64, Currency::USD)))
-    .with_principal_date(effective)
+    .with_principal(Money::from((25_i64, Currency::USD)), effective)
     .build()
     .expect("valid cashflow");
     let redemption = {
         let cash = Money::from((125_i64, Currency::USD));
         CashFlowParams::new(payment, None, cash, CFKind::Notional, 0.0, None)
-            .with_principal_delta(cash.checked_neg())
-            .with_principal_date(payment)
+            .with_principal(cash.checked_neg(), payment)
             .build()
             .expect("valid cashflow")
     };
@@ -1302,6 +1302,195 @@ fn stochastic_option_ordering_is_reproducible_with_exact_stage_counts() {
     assert_eq!(call_result.training_simulated_paths, 256);
     assert_eq!(call_result.pricing_simulated_paths, 256);
     assert_eq!(put_result.training_paths, 128);
+}
+
+#[test]
+fn captured_bond_redemption_distinguishes_proceeds_from_exercise_rights() {
+    use finstack_quant_models::capture::CapturedPath;
+    for (call, put, kind, proceeds, alternative) in [
+        (None, None, "redemption", 100.0, None),
+        (Some(110.), None, "redemption", 100.0, Some(110.)),
+        (None, Some(95.), "redemption", 100.0, Some(95.)),
+        (Some(110.), Some(95.), "redemption", 100.0, None),
+        (Some(110.), Some(111.), "put", 111.0, Some(111.)),
+        (Some(110.), Some(112.), "call", 110.0, Some(110.)),
+    ] {
+        let record = PathRecord {
+            snapshots: vec![DecisionSnapshot {
+                step: 1,
+                features: [0.; FEATURE_COUNT],
+                current_cash: 5.,
+                hold_redemption: 100.,
+                call,
+                put,
+                friction: 1.,
+                a_to_next: 0.,
+                b_to_next: 0.,
+            }],
+        };
+        let mut decisions = Vec::new();
+        let value = value_with_policy(&record, &[None], Some(&mut decisions)).unwrap();
+        assert_eq!(value, proceeds + 5.);
+        assert_eq!(value, value_with_policy(&record, &[None], None).unwrap());
+        let mut path = CapturedPath::new(0);
+        decisions[0].record_events(&mut path, 1., value);
+        let action = path.events.last().unwrap();
+        assert_eq!(action.kind, kind);
+        assert_eq!(action.value, Some(value));
+        assert_eq!(action.continuation, Some(100.));
+        assert_eq!(action.exercise, alternative);
+        let right = |kind: &str| path.events.iter().find(|event| event.kind == kind);
+        assert_eq!(right("put_alternative").and_then(|e| e.exercise), put);
+        let issuer = right("call_threshold");
+        assert_eq!(issuer.and_then(|e| e.exercise), call);
+        assert_eq!(issuer.and_then(|e| e.value), call.map(|price| price + 1.));
+        assert_eq!(
+            issuer.and_then(|e| e.continuation),
+            call.map(|_| put.map_or(100., |price| price.max(100.)))
+        );
+    }
+}
+
+fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath) {
+    let mut total = 0.;
+    let mut recovery = 0.;
+    for flow in &path.cashflows {
+        let pv = flow.amount.amount() * flow.discount_factor.expect("applied discount");
+        total += pv;
+        if flow.component == "expected_recovery" {
+            assert_eq!(flow.payment_date, None);
+            assert_eq!(flow.payment_time, None);
+            recovery += pv;
+        }
+    }
+    assert!(recovery > 0.);
+    assert!((path.outcomes["recovery_pv"] - recovery).abs() < 1e-10);
+    assert!((total - path.pv).abs() < 1e-10, "{total} != {}", path.pv);
+}
+
+#[test]
+fn captured_bond_pricing_legs_follow_the_frozen_policy_only() {
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, TreeWindow, with_capture};
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let mut bond = stochastic_test_bond(as_of, time::macros::date!(2025 - 04 - 01));
+    let exercise = time::macros::date!(2025 - 02 - 15);
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: exercise,
+            end: exercise,
+            price_pct_of_par: 80.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    let market = stochastic_test_market(as_of);
+    let tree = stochastic_test_tree(90);
+    let config = BondLsmcConfig {
+        paths: 128,
+        antithetic: true,
+        seed: 0x5eed_cafe,
+        oas_bp: 17.0,
+        target_ci_half_width: None,
+    };
+    let price = || price_fixture(&tree, &bond, &market, as_of, &config);
+    let expected = price().expect("base");
+    let request = CaptureRequest {
+        paths: Some(PathRequest::sample(5, 314).with_payoffs()),
+        tree: Some(TreeWindow::default()),
+    };
+    let (actual, capture) = with_capture(Some(&request), price).expect("captured");
+    assert_eq!(actual.estimate.mean, expected.estimate.mean);
+    assert_eq!(actual.estimate.stderr, expected.estimate.stderr);
+    let capture = capture.expect("requested");
+    assert_eq!(capture.error, None);
+    let topology = capture.tree.expect("lattice");
+    assert_eq!(topology.total_steps, 90);
+    assert_eq!(topology.nodes.len(), 55);
+    assert_eq!(topology.edges.len(), 120);
+    assert!(
+        topology
+            .nodes
+            .iter()
+            .all(|n| n.value.is_none() && n.decision.is_none())
+    );
+    let data = capture.paths.expect("held-out paths");
+    assert_eq!(data.parameters["recovery_rate"], 0.4);
+    assert_eq!(data.num_paths_total, actual.pricing_simulated_paths);
+    assert_eq!(data.paths.len(), 5);
+    for path in &data.paths {
+        assert_captured_bond_pv(path);
+        assert_eq!(path.partner, Some(path.path_id ^ 1));
+        let event = path.events.last().expect("exercise");
+        assert_eq!(event.kind, "call");
+        assert_eq!(event.step, 45);
+        assert_eq!(path.termination_step, Some(45));
+        assert_eq!(path.dates[45], Some(exercise));
+        assert_eq!(path.times.len(), 46);
+        assert_eq!(path.times[45], event.time);
+        assert_eq!(
+            path.cashflows
+                .last()
+                .expect("exercise proceeds")
+                .payment_date,
+            Some(exercise)
+        );
+        assert_eq!(path.payoffs.last().copied().flatten(), path.settlement);
+    }
+}
+
+#[test]
+fn captured_bond_coupon_and_redemption_stay_separate_on_the_same_date() {
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let maturity = time::macros::date!(2026 - 01 - 15);
+    let market = stochastic_test_market(as_of);
+    let tree = stochastic_test_tree(365);
+    let config = BondLsmcConfig {
+        paths: 8,
+        antithetic: false,
+        seed: 902,
+        oas_bp: 0.0,
+        target_ci_half_width: None,
+    };
+    let request = CaptureRequest {
+        paths: Some(PathRequest {
+            states: false,
+            ..PathRequest::all()
+        }),
+        tree: None,
+    };
+    let mut floater = term_pik_test_bond(as_of, maturity);
+    if let CashflowSpec::Floating(spec) = &mut floater.cashflow_spec {
+        spec.coupon_type = CouponType::Cash;
+        spec.schedule.calendar_id = "weekends_only".into();
+        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+    }
+    for (bond, kind) in [
+        (floater, "floating"),
+        (stochastic_test_bond(as_of, maturity), "fixed"),
+    ] {
+        let price = || price_fixture(&tree, &bond, &market, as_of, &config);
+        let expected = price().expect("base price");
+        let (actual, capture) = with_capture(Some(&request), price).expect("captured");
+        assert_eq!(actual.estimate.mean, expected.estimate.mean);
+        let paths = capture
+            .expect("capture requested")
+            .paths
+            .expect("full exports");
+        assert!(paths.is_complete());
+        for path in paths.paths {
+            assert_captured_bond_pv(&path);
+            assert_eq!(path.events.last().unwrap().exercise, None);
+            assert!(path.states.is_empty());
+            let due: Vec<_> = path
+                .cashflows
+                .iter()
+                .filter(|flow| flow.payment_date == Some(maturity))
+                .map(|flow| flow.component.as_str())
+                .collect();
+            assert_eq!(due, [kind, "redemption"]);
+        }
+    }
 }
 
 #[test]
@@ -1790,10 +1979,12 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         .collect();
     template.decision_steps = vec![0, 2, 4];
     template.static_cash[2].push(CashEvent {
+        kind: CFKind::Fixed,
         amount_at_step: 15.0,
         event_minus_step: 0.0,
     });
     template.static_cash[4].push(CashEvent {
+        kind: CFKind::Fixed,
         amount_at_step: 4.0,
         event_minus_step: 0.0,
     });
@@ -1900,8 +2091,8 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         &[100.0, 100.0],
     )
     .expect("boundary policy");
-    let full_value =
-        value_with_policy(&full, &[None, Some(policy.clone()), None]).expect("full replay value");
+    let full_value = value_with_policy(&full, &[None, Some(policy.clone()), None], None)
+        .expect("full replay value");
     let mut blocked_value = terminal.current_cash
         + terminal.exercise_value(terminal.hold_redemption, terminal.hold_redemption);
     let boundary_continuation =
@@ -2005,7 +2196,7 @@ fn same_day_terminal_claim_has_no_next_day_credit_or_rate_exposure() {
             },
         ],
     };
-    let value = value_with_policy(&path, &[None, None]).expect("same-day terminal value");
+    let value = value_with_policy(&path, &[None, None], None).expect("same-day terminal value");
     assert_eq!(value, 105.0);
 
     let terminal = &path.snapshots[0];
@@ -2047,6 +2238,7 @@ fn replay_terms_tables_preserve_replay_bits() {
         .collect();
     template.decision_steps = vec![0, 2, 4];
     template.static_cash[2].push(CashEvent {
+        kind: CFKind::Fixed,
         amount_at_step: 15.0,
         event_minus_step: 0.0,
     });

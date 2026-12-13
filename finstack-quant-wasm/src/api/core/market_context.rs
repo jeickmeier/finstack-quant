@@ -197,13 +197,13 @@ impl JsMarketContext {
     /// * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
     ///   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
     ///   prefix) and the forward-curve id under which the projection derived
-    ///   from `curve` is published; `null` or omitted removes the curve's
+    ///   from `curve` is published; `null` removes the curve's
     ///   projection and its derived forward curve. Unknown keys are rejected.
     ///
     /// @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
-    /// @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` or omitted removes the projection and its derived forward curve. Unknown keys are rejected.
+    /// @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the projection and its derived forward curve. Unknown keys are rejected.
     /// @returns This context, updated in place, so calls can be chained.
-    /// @throws `TypeError` (kind `invalid_type`) if `projection` is not a plain object or JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
+    /// @throws `TypeError` (kind `invalid_type`) if projection is omitted or is neither null, a plain object nor a JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
     /// @example
     /// ```typescript
     /// import init, { core } from "finstack-quant-wasm";
@@ -219,14 +219,13 @@ impl JsMarketContext {
     pub fn insert_discount_with_projection(
         &mut self,
         curve: &JsDiscountCurve,
-        #[wasm_bindgen(unchecked_optional_param_type = "OvernightProjection | string | null")]
-        projection: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "OvernightProjection | string | null")]
+        projection: JsValue,
     ) -> Result<(), JsValue> {
-        let projection = match projection {
-            Some(value) if !value.is_null() && !value.is_undefined() => {
-                Some(from_js_json(&value, "projection")?)
-            }
-            _ => None,
+        let projection = if projection.is_null() {
+            None
+        } else {
+            Some(from_js_json(&projection, "projection")?)
         };
         self.context_mut()
             .insert_discount_with_projection(Arc::clone(&curve.inner), projection)

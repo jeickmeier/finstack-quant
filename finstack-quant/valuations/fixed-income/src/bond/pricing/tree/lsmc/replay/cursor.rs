@@ -53,6 +53,7 @@ impl ReplayCursor {
             floating.push(state);
         }
         Ok(Self {
+            floating_cash: None,
             outstanding: template.initial_outstanding,
             cumulative_distribution_cash: template.historical_distribution_cash,
             cumulative_distribution_target_pv: template.historical_distribution_target_pv,
@@ -74,6 +75,7 @@ impl ReplayCursor {
             *slot = live.state.clone();
         }
         Ok(Self {
+            floating_cash: None,
             outstanding: checkpoint.outstanding,
             cumulative_distribution_cash: checkpoint.cumulative_distribution_cash,
             cumulative_distribution_target_pv: checkpoint.cumulative_distribution_target_pv,
@@ -190,6 +192,9 @@ impl ReplayCursor {
             let settlement = self.floating_settlement(template, path, coupon_id)?;
             let coupon = &template.floating[coupon_id];
             let cash_coupon = settlement.cash_amount;
+            if let Some(payments) = self.floating_cash.as_mut() {
+                payments.push(cash_coupon);
+            }
             current_cash += cash_coupon;
             reference_cash += cash_coupon;
             self.cumulative_distribution_cash += cash_coupon.max(0.0);

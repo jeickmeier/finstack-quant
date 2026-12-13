@@ -1,0 +1,317 @@
+use super::asian::{Asian, AveragingMethod};
+use super::cliquet::{CliquetCallParams, CliquetCallPayoff, CliquetPayoffType};
+use super::lookback::{FloatingStrikeLookback, Lookback};
+use super::range_accrual::RangeAccrualPayoff;
+use super::vanilla::{Digital, European};
+use crate::capture::{CapturedPath, PathRequest};
+use crate::monte_carlo::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
+use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
+use crate::monte_carlo::traits::{PathState, Payoff, state_keys};
+use crate::types::OptionType;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::time_grid::TimeGrid;
+
+fn replay(mut payoff: impl Payoff) -> CapturedPath {
+    let mut path = CapturedPath::new(0);
+    let request = crate::capture::PathRequest::all();
+    let budget = std::sync::atomic::AtomicUsize::new(8192);
+    let mut writer =
+        crate::monte_carlo::traits::PayoffCapture::new(&mut path, &request, &budget, Some(0.97));
+    for (step, spot) in [100.0, 140.0, 80.0].into_iter().enumerate() {
+        let mut node = PathState::new(step, step as f64 * 0.5);
+        node.set(state_keys::SPOT, spot);
+        payoff.on_event(&mut node).unwrap();
+        payoff.capture(&node, Currency::USD, &mut writer).unwrap();
+    }
+    let amount = payoff.value(Currency::USD).unwrap();
+    payoff
+        .capture_settlement(2, 1.0, amount, &mut writer)
+        .unwrap();
+    assert_eq!(path.cashflows[0].discount_factor, Some(0.97));
+    assert_eq!(path.cashflows.len(), 1);
+    assert_eq!(path.cashflows[0].amount, amount);
+    path
+}
+
+#[test]
+fn capture_preserves_tied_fixings_and_origin_observations() {
+    let asian = Asian::new(
+        OptionType::Call,
+        100.0,
+        1.0,
+        AveragingMethod::Arithmetic,
+        vec![0, 1, 1],
+    )
+    .unwrap()
+    .with_fixing_multipliers(&[1.0, 1.0, 0.5])
+    .unwrap();
+    let path = replay(asian);
+    assert_eq!(
+        path.events
+            .iter()
+            .map(|e| (e.step, e.value))
+            .collect::<Vec<_>>(),
+        [(0, Some(100.0)), (1, Some(140.0)), (1, Some(70.0))]
+    );
+    let range = RangeAccrualPayoff::new(vec![0.5, 0.5], 50.0, 100.0, 0.02, 1000.0)
+        .unwrap()
+        .with_observation_multipliers(&[1.0, 0.5])
+        .unwrap();
+    let path = replay(range);
+    assert_eq!(path.events[0].kind, "out_of_range");
+    assert_eq!(path.events[1].kind, "in_range");
+    assert_eq!(path.cashflows[0].amount.amount(), 10.0);
+}
+
+#[test]
+fn capture_records_exercise_extrema_and_capped_returns() {
+    let put = replay(European::new(OptionType::Put, 90.0, 1.0, 2));
+    assert_eq!(put.events[0].kind, "exercise");
+    let digital = replay(Digital::call(80.0, 5.0, 2));
+    assert_eq!(digital.events[0].kind, "digital_miss");
+    assert_eq!(digital.cashflows[0].amount.amount(), 0.0);
+    let fixed = replay(Lookback::new(OptionType::Call, 100.0, 1.0, 2));
+    assert_eq!(fixed.events[2].value, Some(140.0));
+    let floating = replay(FloatingStrikeLookback::new(OptionType::Call, 1.0, 2));
+    assert_eq!(floating.events[2].value, Some(80.0));
+    let cliquet = replay(
+        CliquetCallPayoff::new(CliquetCallParams {
+            reset_dates: vec![0.5, 1.0],
+            local_cap: 0.1,
+            local_floor: 0.0,
+            global_cap: 0.3,
+            global_floor: 0.0,
+            notional: 1000.0,
+            initial_spot: 100.0,
+            payoff_type: CliquetPayoffType::Additive,
+        })
+        .unwrap(),
+    );
+    assert_eq!(cliquet.events[0].value, Some(0.1));
+    assert_eq!(cliquet.events[1].value, Some(0.0));
+}
+
+#[test]
+fn captured_asian_events_and_cashflows_are_the_ones_priced() {
+    let process = GbmProcess::new(GbmParams::new(0.01, 0.0, 0.2).unwrap());
+    let payoff = Asian::new(
+        OptionType::Call,
+        100.0,
+        1.0,
+        AveragingMethod::Arithmetic,
+        vec![0, 1, 2],
+    )
+    .unwrap();
+    let payment_date = time::macros::date!(2027 - 04 - 02);
+    let price = |capture| {
+        PathDependentPricer::new(PathDependentPricerConfig {
+            num_paths: 16,
+            seed: 42,
+            antithetic: true,
+            use_parallel: false,
+            capture,
+            ..Default::default()
+        })
+        .with_settlement_date(payment_date)
+        .price(
+            &process,
+            100.0,
+            TimeGrid::uniform(1.0, 2).unwrap(),
+            &payoff,
+            Currency::USD,
+            0.97,
+        )
+        .unwrap()
+    };
+    let plain = price(None);
+    let captured = price(Some(PathRequest::sample(3, 42).with_payoffs()));
+    assert_eq!(plain.estimate.mean, captured.estimate.mean);
+    assert_eq!(plain.estimate.stderr, captured.estimate.stderr);
+    let paths = captured.capture.unwrap().paths.unwrap().paths;
+    assert_eq!(paths.len(), 3);
+    for p in paths {
+        assert_eq!(p.events.len(), 3);
+        for (step, e) in p.events.iter().enumerate() {
+            assert_eq!(e.value, Some(p.states[step]));
+        }
+        assert_eq!(p.cashflows.len(), 1);
+        assert_eq!(p.cashflows[0].payment_date, Some(payment_date));
+        assert_eq!(p.cashflows[0].discount_factor, Some(0.97));
+        assert_eq!(Some(p.cashflows[0].amount.amount()), p.settlement);
+        assert_eq!(p.payoffs[2], p.settlement);
+        assert_eq!(p.pv, p.settlement.unwrap() * 0.97);
+    }
+}
+
+#[test]
+fn capture_pair_keeps_the_target_at_final_fixing_before_payment() {
+    let process = GbmProcess::new(GbmParams::new(0.01, 0.0, 0.20).unwrap());
+    let dates = vec![
+        Some(time::macros::date!(2026 - 01 - 02)),
+        None,
+        Some(time::macros::date!(2026 - 07 - 02)),
+        None,
+        Some(time::macros::date!(2027 - 01 - 02)),
+    ];
+    let payoff = Asian::new(
+        OptionType::Call,
+        100.0,
+        2.0,
+        AveragingMethod::Arithmetic,
+        vec![0, 2],
+    )
+    .unwrap()
+    .with_observation_dates(dates.clone());
+    let pricer = PathDependentPricer::new(PathDependentPricerConfig {
+        num_paths: 16,
+        seed: 42,
+        antithetic: false,
+        use_parallel: false,
+        capture: Some(PathRequest::all().with_payoffs()),
+        ..Default::default()
+    });
+    let grid = TimeGrid::uniform(1.0, 4).unwrap();
+    let target = pricer
+        .price(&process, 100.0, grid.clone(), &payoff, Currency::USD, 0.97)
+        .unwrap();
+    let (_, pair) = pricer
+        .price_asian_pair(&process, 100.0, grid, &payoff, Currency::USD, 0.97)
+        .unwrap();
+    let targets = target.capture.unwrap().paths.unwrap();
+    let paired = pair.unwrap().paths.unwrap();
+    assert_eq!(paired.paths.len(), 16);
+    for (p, expected) in paired.paths.iter().zip(&targets.paths) {
+        assert_eq!(p.dates, dates);
+        assert_eq!(p.payoffs, expected.payoffs);
+        assert_eq!(
+            p.payoffs,
+            [None, None, p.settlement, p.settlement, p.settlement]
+        );
+        assert!(p.control.is_some());
+    }
+}
+
+#[test]
+fn capture_autocall_knock_in_and_final_observation_follow_each_physical_leg() {
+    use super::autocallable::{AutocallableParams, AutocallablePayoff, FinalPayoffType};
+    use time::macros::date;
+    let process = GbmProcess::new(GbmParams::new(0.01, 0.0, 0.25).unwrap());
+    let dates = vec![
+        Some(date!(2026 - 01 - 02)),
+        None,
+        Some(date!(2026 - 07 - 02)),
+        None,
+        Some(date!(2027 - 01 - 02)),
+    ];
+    let payoff = AutocallablePayoff::new(AutocallableParams {
+        observation_dates: vec![0.5, 1.0],
+        autocall_barriers: vec![1.0, 2.0],
+        coupon_barriers: vec![0.01, 0.01],
+        coupons: vec![0.02, 0.03],
+        memory_coupons: false,
+        final_barrier: 1.0,
+        final_payoff_type: FinalPayoffType::KnockInPut { strike_ratio: 1.0 },
+        cap_level: 1.0,
+        notional: 100_000.0,
+        initial_spot: 100.0,
+        payment_df_ratios: vec![0.99 / 0.95, 1.0],
+    })
+    .unwrap()
+    .with_payment_schedule(
+        vec![(date!(2026 - 07 - 06), 0.99), (date!(2027 - 01 - 06), 0.95)],
+        date!(2027 - 01 - 06),
+        vec![(date!(2026 - 01 - 03), 0.01, 0.999)],
+    )
+    .unwrap()
+    .with_observation_dates(dates.clone());
+    let price = |prior_min, capture| {
+        let seeded = payoff
+            .clone()
+            .with_seasoned_state(prior_min, 0., 0.01 * 0.999 / 0.95);
+        PathDependentPricer::new(PathDependentPricerConfig {
+            num_paths: 16,
+            seed: 42,
+            antithetic: true,
+            use_parallel: false,
+            capture,
+            ..Default::default()
+        })
+        .price(
+            &process,
+            100.0,
+            TimeGrid::uniform(1.0, 4).unwrap(),
+            &seeded,
+            Currency::USD,
+            0.95,
+        )
+        .unwrap()
+    };
+    let request = Some(PathRequest::all().with_payoffs());
+    let actual = price(f64::INFINITY, request);
+    assert_eq!(actual.estimate, price(f64::INFINITY, None).estimate);
+    let data = actual.capture.unwrap().paths.unwrap();
+    assert!(data.paths.iter().any(|p| p.termination_step == Some(2)));
+    assert!(data.paths.iter().any(|p| p.termination_step.is_none()));
+    for p in data.paths {
+        let end = p.termination_step.unwrap_or(4);
+        assert_eq!(p.times.len(), end + 1);
+        assert_eq!(p.dates, dates[..=end]);
+        assert_eq!(p.payoffs.len(), end + 1);
+        assert_eq!(p.payoffs[end], p.settlement);
+        assert!(p.payoffs[..end].iter().all(Option::is_none));
+        let pv = p
+            .cashflows
+            .iter()
+            .map(|f| f.amount.amount() * f.discount_factor.unwrap())
+            .sum::<f64>();
+        assert!((pv - p.pv).abs() < 1e-8);
+        let breaches = p
+            .events
+            .iter()
+            .filter(|e| e.kind == "knock_in")
+            .collect::<Vec<_>>();
+        if end == 2 {
+            assert!(breaches.is_empty());
+            assert_eq!(p.events.last().unwrap().kind, "autocall");
+        } else {
+            assert_eq!(breaches.len(), 1);
+            assert_eq!(breaches[0].step, 2);
+        }
+    }
+    for p in price(80., request).capture.unwrap().paths.unwrap().paths {
+        assert_eq!(p.events[0].kind, "previous_knock_in");
+        assert_eq!(p.events[0].value, Some(80.0));
+        assert_eq!(p.events[0].step, 0);
+        assert!(p.events.iter().all(|e| e.kind != "knock_in"));
+    }
+}
+
+#[test]
+fn capture_budget_checks_selected_rows_before_growing_buffers() {
+    use crate::capture::PricingEvent;
+    use crate::monte_carlo::traits::PayoffCapture;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut path = CapturedPath::new(0);
+    let mut request = PathRequest::all();
+    let budget = AtomicUsize::new(size_of::<PricingEvent>() + "fixing".len());
+    request.events = false;
+    PayoffCapture::new(&mut path, &request, &budget, None)
+        .event("fixing", PricingEvent::default())
+        .unwrap();
+    assert_eq!(path.events.capacity(), 0);
+    request.events = true;
+    let mut writer = PayoffCapture::new(&mut path, &request, &budget, None);
+    writer.event("fixing", PricingEvent::default()).unwrap();
+    assert_eq!(budget.load(Ordering::Relaxed), 0);
+    assert!(writer.event("fixing", PricingEvent::default()).is_err());
+    assert_eq!(path.events.capacity(), 1);
+    assert_eq!(path.events.len(), 1);
+    let mut writer = PayoffCapture::new(&mut path, &request, &budget, None);
+    let payment = finstack_quant_core::money::Money::zero(Currency::USD);
+    assert!(super::record_settlement(&mut writer, 0, 0., None, payment, "coupon").is_err());
+    assert_eq!(path.cashflows.capacity(), 0);
+    request.cashflows = false;
+    let mut writer = PayoffCapture::new(&mut path, &request, &budget, None);
+    super::record_settlement(&mut writer, 0, 0., None, payment, "coupon").unwrap();
+    assert_eq!(path.cashflows.capacity(), 0);
+}

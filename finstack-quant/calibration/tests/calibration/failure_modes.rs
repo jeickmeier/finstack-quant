@@ -320,7 +320,7 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
         attachment: 0.07,
         detachment: 0.03,
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
-        upfront_pct: -0.02,
+        upfront_fraction: -0.02,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,
@@ -380,7 +380,7 @@ fn base_correlation_preflight_requires_credit_index_data() {
         attachment: 0.0,
         detachment: 0.03,
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
-        upfront_pct: -0.02,
+        upfront_fraction: -0.02,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,
@@ -472,7 +472,7 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
         attachment: 0.15,
         detachment: 0.10, // invalid: detachment < attachment
         maturity: Date::from_calendar_date(2030, Month::June, 20).expect("maturity"),
-        upfront_pct: -0.02,
+        upfront_fraction: -0.02,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,

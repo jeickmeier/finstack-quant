@@ -135,7 +135,7 @@ py_getters!(PyParameterSpec("ParameterSpec", module = "finstack_quant.statements
         SensitivityTarget::ForecastPath { .. } | SensitivityTarget::CurveParallelBp { .. } => None,
     };
     base_value -> f64 = s.inner.base_value;
-    perturbations -> Vec<f64> = s.inner.perturbations.clone();
+    perturbations -> Vec<f64> = s.inner.perturbations().collect();
     parameter_key -> String = s.inner.parameter_key();
 });
 

@@ -25,7 +25,6 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::engine::PathCaptureMode;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
@@ -174,12 +173,12 @@ fn capture_range(
 ) {
     record::capture(case, || {
         let mc = (model == ModelKey::MonteCarloGBM).then(|| {
-            let mut config = merged_path_config(
+            let config = merged_path_config(
                 &PathDependentPricerConfig::default(),
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )
             .expect("capture range accrual configuration");
-            config.seed = inst.instrument_pricing_overrides.model_config.mc_seed(&inst.id);
             let final_date = inst.terms.payment_date.unwrap_or_else(|| {
                 *inst.terms.observation_dates.last().expect("observation schedule")
             });
@@ -203,28 +202,17 @@ fn capture_range(
             let grid = config
                 .build_time_grid(horizon, &observation_times)
                 .expect("capture range accrual grid");
-            let capture_mode = match &config.path_capture.capture_mode {
-                PathCaptureMode::All => serde_json::json!({"mode": "all"}),
-                PathCaptureMode::Sample { count, seed } => {
-                    serde_json::json!({"mode": "sample", "count": count, "seed": seed})
-                }
-            };
             serde_json::json!({
                 "config": {
                     "num_paths": config.num_paths,
                     "seed": config.seed,
                     "use_parallel": config.use_parallel,
                     "chunk_size": config.chunk_size,
-                    "path_capture": {
-                        "enabled": config.path_capture.enabled,
-                        "capture_mode": capture_mode,
-                        "capture_payoffs": config.path_capture.capture_payoffs,
-                    },
+                    "capture": config.capture,
                     "steps_per_year": config.steps_per_year,
                     "min_steps": config.min_steps,
-                    "use_sobol": config.use_sobol,
+                    "sobol": config.sobol,
                     "antithetic": config.antithetic,
-                    "use_brownian_bridge": config.use_brownian_bridge,
                 },
                 "seed": config.seed,
                 "independent_estimators": config.num_paths,

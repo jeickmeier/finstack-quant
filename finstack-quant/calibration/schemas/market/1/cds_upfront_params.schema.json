@@ -148,7 +148,7 @@
       },
       "recovery_rate": 0.4,
       "upfront_basis": "clean",
-      "upfront_pct": 0.01
+      "upfront_fraction": 0.01
     }
   ],
   "properties": {
@@ -182,7 +182,7 @@
       "$ref": "#/$defs/CdsUpfrontBasis",
       "description": "Whether the amount is a clean quote or actual cash at settlement."
     },
-    "upfront_pct": {
+    "upfront_fraction": {
       "description": "Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.",
       "format": "double",
       "type": "number"
@@ -194,7 +194,7 @@
     "convention",
     "pillar",
     "coupon_bp",
-    "upfront_pct",
+    "upfront_fraction",
     "upfront_basis",
     "recovery_rate"
   ],

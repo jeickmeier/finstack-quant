@@ -15,7 +15,7 @@
         },
         {
           "const": "trailing_additive",
-          "description": "Sum twelve contiguous months of additive statement earnings.",
+          "description": "Sum twelve contiguous months of additive statement earnings ending\nat the close of the selected period, not at the entry date.",
           "type": "string"
         }
       ]
@@ -52,7 +52,7 @@
     },
     "period": {
       "$ref": "#/$defs/PeriodId",
-      "description": "Existing statement period containing the closing observation."
+      "description": "Statement period the earnings are read from. At entry, an actual\nperiod whose last day is on or before the entry date: the deal may\nclose any time after the accounts it is priced on, and no limit is\nset on that gap. At exit, the projected period whose last day is the\nexit date."
     }
   },
   "required": [

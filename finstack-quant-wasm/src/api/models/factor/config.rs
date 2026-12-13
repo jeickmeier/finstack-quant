@@ -4,13 +4,30 @@
 //! `FactorModelConfig` cross the boundary as plain objects, so their Rust
 //! methods are free functions here.
 
-use crate::utils::input::{from_js_json, js_string};
+use crate::utils::input::{from_js_json, js_square_matrix, js_string, js_string_seq};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_factor::{FactorCovarianceMatrix, FactorId, FactorModelConfig};
 use wasm_bindgen::prelude::*;
 
+/// Build a checked covariance matrix and infer its dimension from the factor IDs.
+/// @param factorIds - Unique factor identifiers in row and column order.
+/// @param data - Covariance over a common horizon in canonical bump units as nested square rows or flat row-major entries in factor order. Credit calibration uses one year and a forecast covers the requested year fraction.
+/// @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data.
+/// @throws TypeError for malformed arrays and FinstackError for invalid dimensions, duplicate IDs, nonfinite entries, asymmetry or failure of positive semidefiniteness.
+#[wasm_bindgen(js_name = factorCovarianceMatrix, unchecked_return_type = "FactorCovarianceMatrix")]
+pub fn factor_covariance_matrix(
+    #[wasm_bindgen(js_name = "factorIds", unchecked_param_type = "string[]")] factor_ids: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] data: JsValue,
+) -> Result<JsValue, JsValue> {
+    let ids = js_string_seq(&factor_ids, "factorIds")?;
+    let data = js_square_matrix(&data, ids.len(), "data")?;
+    let ids = ids.into_iter().map(FactorId::new).collect();
+    let matrix = FactorCovarianceMatrix::new(ids, data).map_err(to_js_err)?;
+    to_js_value(&matrix)
+}
+
 /// Variance of one factor in a factor covariance matrix.
-/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @param factorId - Factor whose diagonal variance is requested; an unknown identifier returns 0.
 /// @returns The factor's variance.
 ///
@@ -28,7 +45,7 @@ pub fn factor_variance(
 }
 
 /// Covariance between two factors in a factor covariance matrix.
-/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @param lhs - First factor identifier; an unknown identifier returns 0.
 /// @param rhs - Second factor identifier; an unknown identifier returns 0.
 /// @returns The covariance of the two factors.
@@ -51,7 +68,7 @@ pub fn factor_covariance(
 }
 
 /// Correlation between two factors in a factor covariance matrix.
-/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @param lhs - First factor identifier; an unknown identifier or a non-positive variance returns 0.
 /// @param rhs - Second factor identifier; an unknown identifier or a non-positive variance returns 0.
 /// @returns The correlation of the two factors, from -1 through 1.
@@ -74,7 +91,7 @@ pub fn factor_correlation(
 }
 
 /// Factor covariance matrix as one row per factor (the twin of Python `to_numpy`).
-/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, row-major `data`).
+/// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @returns An array of `number[]` rows, `nFactors` by `nFactors`, in `factor_ids` order.
 ///
 /// # Errors

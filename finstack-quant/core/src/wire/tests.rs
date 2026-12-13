@@ -572,6 +572,22 @@ impl<T: Serialize> std::fmt::Display for Labelled<T> {
 }
 
 #[test]
+fn label_destinations_preserve_utf8_and_formatter_options() {
+    struct Number;
+
+    impl Serialize for Number {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_str(&42)
+        }
+    }
+
+    assert_eq!(serde_label(&Number).expect("owned label"), "42");
+    assert_eq!(format!("{:04}", Labelled(Number)), "0042");
+    assert_eq!(serde_label(&'🦀').expect("four-byte char"), "🦀");
+    assert_eq!(format!("{:>4}", Labelled('🦀')), "🦀");
+}
+
+#[test]
 fn write_serde_label_formats_string_forms_and_rejects_others() {
     use std::fmt::Write;
 

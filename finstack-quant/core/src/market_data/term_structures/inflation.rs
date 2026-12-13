@@ -87,10 +87,6 @@ pub struct InflationCurve {
     day_count: DayCount,
     /// Optional resolved holiday calendar (required for `Bus/252`).
     calendar: Option<CurveCalendar>,
-    /// Strictly ascending knot times starting at `0.0` with length `>= 2`.
-    knots: Box<[f64]>,
-    /// Finite, strictly positive projected CPI levels corresponding to `knots`.
-    cpi_levels: Box<[f64]>,
     /// Scalar interpolator built from `knots` and `cpi_levels`.
     interp: Interp,
 }
@@ -365,27 +361,27 @@ impl InflationCurve {
     /// Origin CPI level `I₀` at `t = 0.0`.
     #[inline]
     pub fn base_cpi(&self) -> f64 {
-        self.cpi_levels[0]
+        self.cpi_levels()[0]
     }
 
     /// Knot times in years from [`base_date`](Self::base_date), starting at `0.0`.
     #[inline]
     pub fn knots(&self) -> &[f64] {
-        &self.knots
+        self.interp.knots()
     }
 
     /// Projected CPI index levels at each knot.
     #[inline]
     pub fn cpi_levels(&self) -> &[f64] {
-        &self.cpi_levels
+        self.interp.values()
     }
 
     /// Iterator over paired `(time_years, cpi_level)` pillars stored on this curve.
     pub fn knot_points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.knots
+        self.knots()
             .iter()
             .copied()
-            .zip(self.cpi_levels.iter().copied())
+            .zip(self.cpi_levels().iter().copied())
     }
 
     /// Scalar interpolation style used between pillars.
@@ -404,14 +400,14 @@ impl InflationCurve {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.knots.len()
+        self.knots().len()
     }
 
     /// Returns `true` if the curve stores no knot points.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.knots.is_empty()
+        self.knots().is_empty()
     }
 
     fn metadata_builder(&self, id: impl Into<CurveId>) -> InflationCurveBuilder {
@@ -604,7 +600,7 @@ impl InflationCurveBuilder {
 
         let knots = kvec.into_boxed_slice();
         let cpi_levels = cvec.into_boxed_slice();
-        let interp = style.build_enum(knots.clone(), cpi_levels.clone(), extrapolation)?;
+        let interp = style.build_enum(knots, cpi_levels, extrapolation)?;
 
         if let Some(series) = &self.series {
             series.validate()?;
@@ -615,8 +611,6 @@ impl InflationCurveBuilder {
             base_date,
             day_count,
             calendar,
-            knots,
-            cpi_levels,
             interp,
         })
     }
@@ -779,7 +773,7 @@ impl Bumpable for InflationCurve {
             && (prev_bucket.is_some_and(|prev| prev < 0.0)
                 || target_bucket <= 0.0
                 || !self
-                    .knots
+                    .knots()
                     .get(1..)
                     .is_some_and(|pos| pos.iter().any(|&k| exact_f64_eq(k, target_bucket))))
         {
@@ -790,10 +784,10 @@ impl Bumpable for InflationCurve {
         }
 
         let base_cpi = self.base_cpi();
-        let mut bumped_points = Vec::with_capacity(self.knots.len());
-        bumped_points.push((self.knots[0], base_cpi));
+        let mut bumped_points = Vec::with_capacity(self.knots().len());
+        bumped_points.push((self.knots()[0], base_cpi));
 
-        for (&t, &cpi) in self.knots[1..].iter().zip(self.cpi_levels[1..].iter()) {
+        for (&t, &cpi) in self.knots()[1..].iter().zip(self.cpi_levels()[1..].iter()) {
             let weight = spec.bump_type.weight(t);
             let bumped =
                 bump_pillar_cpi(&self.id, t, cpi, base_cpi, shift, is_multiplicative, weight)?;
@@ -979,12 +973,22 @@ mod tests {
         // Origin, unknown, and zero/negative factor bumps are rejected
         assert!(
             curve
-                .apply_bump(BumpSpec::triangular_key_rate_first_bp(0.0, 1.0, 10.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    None,
+                    0.0,
+                    Some(1.0),
+                    10.0
+                ))
                 .is_err()
         );
         assert!(
             curve
-                .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 2.5, 5.0, 10.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    Some(1.0),
+                    2.5,
+                    Some(5.0),
+                    10.0
+                ))
                 .is_err()
         );
         assert!(

@@ -322,7 +322,7 @@ impl Pricer for BermudanSwaptionLmmPricer {
         let exercise_times = swaption.exercise_times(as_of)?;
         if exercise_times.is_empty() {
             let mut result = settled_result(swaption, as_of);
-            apply_exercise_today(swaption, market, as_of, &mut result)?;
+            apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
             return Ok(result);
         }
 
@@ -372,13 +372,13 @@ impl Pricer for BermudanSwaptionLmmPricer {
         )?;
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
-        if estimate.stderr > 0.0 {
+        if let Some(stderr) = estimate.stderr {
             result.measures.insert(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                estimate.stderr,
+                stderr,
             );
         }
-        apply_exercise_today(swaption, market, as_of, &mut result)?;
+        apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
     }
 }

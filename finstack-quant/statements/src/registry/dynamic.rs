@@ -66,7 +66,7 @@ impl Registry {
     ///
     /// # fn main() -> finstack_quant_statements::Result<()> {
     /// let registry = Registry::with_builtins()?;
-    /// assert!(registry.has("fin.gross_profit"));
+    /// assert!(registry.has("fin.net_debt"));
     /// # Ok(())
     /// # }
     /// ```
@@ -96,7 +96,7 @@ impl Registry {
     /// let mut registry = Registry::new();
     /// registry.load_builtins()?;
     ///
-    /// assert!(registry.has("fin.gross_profit"));
+    /// assert!(registry.has("fin.net_debt"));
     /// assert!(registry.has("fin.gross_margin"));
     /// # Ok(())
     /// # }
@@ -290,9 +290,10 @@ impl Registry {
     /// let mut registry = Registry::new();
     /// registry.load_builtins()?;
     ///
-    /// let metric = registry.get("fin.gross_margin")?;
-    /// assert_eq!(metric.definition.formula, "ratio(gross_profit, revenue)");
-    /// assert_eq!(metric.qualified_formula, "ratio(fin.gross_profit, revenue)");
+    /// let metric = registry.get("fin.net_debt_to_ebitda")?;
+    /// assert_eq!(metric.definition.formula, "ratio(net_debt, ttm(ebitda))");
+    /// // `net_debt` is a metric and is qualified; `ebitda` is a model node.
+    /// assert_eq!(metric.qualified_formula, "ratio(fin.net_debt, ttm(ebitda))");
     /// # Ok(())
     /// # }
     /// ```
@@ -580,16 +581,16 @@ mod tests {
     #[test]
     fn builtins_bind_to_existing_metrics_only_in_their_own_registry() {
         let mut registry = Registry::new();
-        load(&mut registry, "fin", &[("revenue", "100")]).unwrap();
+        load(&mut registry, "fin", &[("total_debt", "100")]).unwrap();
         registry.load_builtins().unwrap();
-        let gross_profit = registry.get("fin.gross_profit").unwrap();
-        assert_eq!(gross_profit.dependencies, ["fin.revenue"]);
+        let net_debt = registry.get("fin.net_debt").unwrap();
+        assert_eq!(net_debt.dependencies, ["fin.total_debt"]);
 
         let builtins = Registry::with_builtins().unwrap();
-        assert!(!builtins.has("fin.revenue"));
+        assert!(!builtins.has("fin.total_debt"));
         assert!(
             builtins
-                .get("fin.gross_profit")
+                .get("fin.net_debt")
                 .unwrap()
                 .dependencies
                 .is_empty()

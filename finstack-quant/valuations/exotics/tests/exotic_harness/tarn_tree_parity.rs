@@ -201,7 +201,9 @@ fn tree_floating_note_pv(
             let q = tree.state_price(fix_step, node);
             // [start, end]-tenor simple forward from the tree's analytic
             // HW1F bond price, reconstructed at the in-advance fixing node.
-            let p = tree.bond_price(fix_step, node, t_end, discount_curve);
+            let p = tree
+                .bond_price(fix_step, node, t_end, discount_curve)
+                .expect("tenor bond");
             let fwd = (1.0 / p - 1.0) / accrual;
             let coupon = (fixed_rate - fwd).max(tarn.coupon_floor) * accrual;
             q_sum += q;

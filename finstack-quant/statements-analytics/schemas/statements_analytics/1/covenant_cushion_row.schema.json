@@ -861,7 +861,7 @@
         "amount": "25",
         "currency": "USD"
       },
-      "ebitda_cushion_pct": 0.25,
+      "ebitda_cushion_fraction": 0.25,
       "equity_cure_required": {
         "amount": "0",
         "currency": "USD"
@@ -910,7 +910,7 @@
       ],
       "description": "Signed monetary EBITDA cushion before breach (negative when in breach),\nderived from the bound component nodes in their currency."
     },
-    "ebitda_cushion_pct": {
+    "ebitda_cushion_fraction": {
       "description": "Percentage drop in EBITDA before breaching as a decimal (`0.25` means\nEBITDA can fall 25% before breach; negative means EBITDA must rise to\ncure). Computed as `1 - actual / threshold` for max-leverage tests and\n`1 - threshold / actual` for min-coverage/DSCR tests.",
       "format": "double",
       "type": [

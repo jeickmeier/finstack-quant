@@ -130,6 +130,10 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
     sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
     let deterministic_prepay =
         StochasticPrepaySpec::Deterministic(sc.credit_model.prepayment_spec.clone());
+    sc.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::gaussian_copula(
         base_cdr,
         correlation,
@@ -138,6 +142,23 @@ fn clo_deal(n_assets: usize, base_cdr: f64, correlation: f64) -> StructuredCredi
     sc.credit_model.correlation_structure =
         Some(CorrelationStructure::flat(correlation, 0.0).expect("valid correlation"));
     sc
+}
+
+#[test]
+fn restored_deal_checks_copula_probabilities_even_with_a_correlation_override() {
+    let deal = clo_deal(2, 0.02, 0.25);
+    let wire = serde_json::to_value(deal).expect("deal");
+    for field in ["base_cdr", "correlation"] {
+        for value in [-0.1, 0.0, 1.0, 1.1] {
+            let mut candidate = wire.clone();
+            candidate["stochastic_default_spec"][field] = value.into();
+            assert_eq!(
+                serde_json::from_value::<StructuredCredit>(candidate).is_ok(),
+                (0.0..=1.0).contains(&value),
+                "{field} = {value}"
+            );
+        }
+    }
 }
 
 fn tranche_pv(result: &StochasticPricingResult, id: &str) -> f64 {
@@ -157,6 +178,7 @@ fn price(sc: &StructuredCredit, num_paths: usize) -> StochasticPricingResult {
             num_paths,
             antithetic: false,
         },
+        None,
     )
     .expect("stochastic pricing")
 }
@@ -218,7 +240,7 @@ fn concentration_changes_loss_dispersion() {
 fn concentrated_pool_per_name_tranche_pv_differs_from_lhp() {
     let deal = clo_deal(40, 0.05, 0.25);
     let per_name = price_with_granularity(&deal, 8_000, PoolGranularity::PerName);
-    let lhp = price_with_granularity(&deal, 8_000, PoolGranularity::LargeHomogeneous);
+    let lhp = price_with_granularity(&deal, 8_000, PoolGranularity::ConditionalFraction);
 
     let mezz_gap = (tranche_pv(&per_name, "MEZZ") - tranche_pv(&lhp, "MEZZ")).abs();
     let eq_gap = (tranche_pv(&per_name, "EQ") - tranche_pv(&lhp, "EQ")).abs();
@@ -241,7 +263,7 @@ fn concentrated_pool_per_name_tranche_pv_differs_from_lhp() {
 fn large_granular_pool_per_name_matches_lhp() {
     let deal = clo_deal(600, 0.03, 0.20);
     let per_name = price_with_granularity(&deal, 2_000, PoolGranularity::PerName);
-    let lhp = price_with_granularity(&deal, 2_000, PoolGranularity::LargeHomogeneous);
+    let lhp = price_with_granularity(&deal, 2_000, PoolGranularity::ConditionalFraction);
 
     for id in ["SR", "MEZZ", "EQ"] {
         let pn = tranche_pv(&per_name, id);
@@ -272,12 +294,12 @@ fn lhp_dispersion_is_independent_of_name_count() {
     let concentrated = price_with_granularity(
         &clo_deal(40, 0.05, 0.25),
         6_000,
-        PoolGranularity::LargeHomogeneous,
+        PoolGranularity::ConditionalFraction,
     );
     let granular = price_with_granularity(
         &clo_deal(600, 0.05, 0.25),
         6_000,
-        PoolGranularity::LargeHomogeneous,
+        PoolGranularity::ConditionalFraction,
     );
     assert!(
         (concentrated.unexpected_loss.amount() - granular.unexpected_loss.amount()).abs() < 1.0,

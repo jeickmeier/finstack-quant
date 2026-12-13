@@ -41,10 +41,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPositionRiskRequest>()?;
     m.add_class::<PyPositionRiskSource>()?;
     m.add_class::<PyPositionRiskReport>()?;
-    m.add(
-        "DEFAULT_UTILIZATION_THRESHOLD",
-        finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD,
-    )?;
 
     m.add_function(wrap_pyfunction!(position_risk_report, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_risk_budget, m)?)?;

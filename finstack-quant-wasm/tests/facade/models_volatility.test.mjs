@@ -322,20 +322,32 @@ test('canonical volatility state constructors preserve named parameters and opti
   );
 });
 
-// MODB-019: twin of Python implied_vol_bachelier / implied_vol_black.
-test('implied vol solvers invert Bachelier and undiscounted Black prices', () => {
-  const { impliedVolBachelier, impliedVolBlack } = facade.models.volatility;
-  for (const [forward, strike, isCall] of [
-    [0.03, 0.025, true],
-    [-0.002, -0.001, true],
-    [-0.002, -0.001, false],
-  ]) {
-    const price = facade.models.bachelierPrice(forward, strike, 0.006, 1, isCall);
-    assert.ok(Math.abs(impliedVolBachelier(price, forward, strike, 1, isCall) - 0.006) < 1e-12);
+test('normal implied volatility supports negative forwards', () => {
+  const controls = {
+    max_vol: 5,
+    vol_tol: 1e-14,
+    max_iterations: 150,
+    price_abs_tol: 0,
+    price_rel_tol: 1e-9,
+  };
+  for (const isCall of [true, false]) {
+    const model = {
+      kind: 'bachelier',
+      forward: -0.002,
+      strike: -0.001,
+      expiry: 1,
+      is_call: isCall,
+    };
+    const price = facade.models.bachelierPrice(model.forward, model.strike, 0.006, 1, isCall);
+    assert.ok(Math.abs(facade.models.impliedVol(model, price, controls) - 0.006) < 1e-12);
   }
-  const price = facade.models.black76Price(100, 105, 1, 0.25, 1, true);
-  assert.ok(Math.abs(impliedVolBlack(price, 100, 105, 1, true) - 0.25) < 1e-12);
-  assert.throws(() => impliedVolBlack(0.001, -0.002, -0.001, 1, true), { kind: 'validation' });
+  const { convertAtmVolatility } = facade.models.volatility;
+  const small = { shifted_lognormal: { shift: 1e-13 } };
+  const large = { shifted_lognormal: { shift: 2e-13 } };
+  const converted = convertAtmVolatility(0.2, small, large, 0, 1, 1e-12, 1e-9);
+  assert.ok(converted > 0.099 && converted < 0.101);
+  assert.equal(convertAtmVolatility(0, small, large, 0, 1, 1e-12, 1e-9), 0);
+  assert.throws(() => convertAtmVolatility(0.2, small, small, 0, Infinity, 1e-12, 1e-9));
 });
 
 // MODB-020: twin of the Python SABR typed-surface additions.
@@ -365,8 +377,8 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
   assert.equal(SabrParameters.shiftedLognormal(0.2, 0.3, -0.2, 0.02).shift, 0.02);
 
   const smile = new SabrSmile(SabrParameters.equityDefault(), 100, 1, 'black_lognormal');
-  assert.ok(smile.strikeFromDelta(0.25, true) > 100);
-  assert.ok(smile.strikeFromDelta(0.25, false) < 100);
+  assert.ok(smile.strikeFromAtmDelta(0.25, true, 1e-10) > 100);
+  assert.ok(smile.strikeFromAtmDelta(0.25, false, 1e-10) < 100);
   const strikes = [80, 90, 100, 110, 120];
   assert.equal(smile.validateNoArbitrage(strikes, 1e-8).status, 'passed');
   assert.throws(() => smile.validateNoArbitrage([120, 100, 80], 0), { kind: 'validation' });
@@ -385,7 +397,7 @@ test('SABR parameters, smile and calibrator expose the Rust members', () => {
 
   const defaults = new SabrCalibrator();
   assert.equal(defaults.shift, null);
-  assert.equal(defaults.withShift('auto').shift, 'auto');
+  assert.equal(defaults.withShift(0).shift, 0);
   const calibrator = defaults
     .withTolerance(1e-8)
     .withMaxIterations(77)
@@ -416,4 +428,40 @@ test('mixed-beta SABR interpolation preserves the two observed endpoint quotes',
   } finally {
     cube.free();
   }
+});
+
+test('stored quotes only blend matching displacements', () => {
+  const vol = facade.models.volatility;
+  const nodes = [0.02, 0.04, 0.04, 0.04].map((shift) => ({
+    alpha: 0.2,
+    beta: 1,
+    rho: 0,
+    nu: 0,
+    shift,
+  }));
+  const cube = new facade.core.VolCube('SHIFT', [1, 3], [5, 10], nodes, Array(4).fill(0.03));
+  const strikes = [0.02, 0.03, 0.04];
+  const surface = vol.materializeCubeTenorSlice(cube, 5, strikes, 'lognormal', 'vol');
+  const slice = vol.materializeCubeExpirySlice(cube, 1, strikes, 'lognormal');
+  for (const lookup of [vol.getSurfaceVol, vol.getSurfaceVolClamped]) {
+    assert.ok(Math.abs(lookup(surface, 1, 0.03) - 0.2) < 1e-14);
+    assert.throws(() => lookup(surface, 2, 0.03), /different displacements/);
+  }
+  for (const lookup of [vol.getCubeExpirySliceVol, vol.getCubeExpirySliceVolClamped]) {
+    assert.ok(Math.abs(lookup(slice, 10, 0.03) - 0.2) < 1e-14);
+    assert.throws(() => lookup(slice, 7.5, 0.03), /different displacements/);
+  }
+  slice.free();
+  surface.free();
+  cube.free();
+});
+
+test('normal ATM delta strikes respect the SABR backbone', () => {
+  const { SabrParameters, SabrSmile } = facade.models.volatility;
+  const additive = new SabrSmile(new SabrParameters(0.01, 0, 0.3, -0.1), -0.001, 1, 'normal');
+  const positive = new SabrSmile(new SabrParameters(0.5, 1, 0, 0), 0.01, 1, 'normal');
+  assert.ok(additive.strikeFromAtmDelta(0.99, true, 1e-10) < 0);
+  assert.throws(() => positive.strikeFromAtmDelta(0.99, true, 1e-10), /backbone/);
+  additive.free();
+  positive.free();
 });

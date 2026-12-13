@@ -30,6 +30,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use finstack_quant_cashflows::builder::PrincipalEventSpec;
+use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
@@ -134,7 +136,7 @@ pub enum ProceedsSource {
 /// Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
 /// When `de_minimis_threshold` is configured, only the net excess strictly
 /// above the basket is swept:
-/// `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+/// `sweep = (eligible - threshold).max(0) * sweep_fraction`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProceedsSweepRule {
@@ -142,7 +144,7 @@ pub struct ProceedsSweepRule {
     pub source: ProceedsSource,
     /// Fraction of eligible excess net proceeds swept to mandatory prepayment,
     /// as a decimal in `[0, 1]` (for example `1.0` for 100%).
-    pub sweep_percentage: f64,
+    pub sweep_fraction: f64,
     /// Optional de-minimis threshold basket in the facility or waterfall
     /// currency; only eligible proceeds strictly exceeding this threshold are
     /// swept.
@@ -170,17 +172,17 @@ impl ProceedsSweepRule {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `sweep_percentage` is outside `[0, 1]`
+    /// Returns a validation error when `sweep_fraction` is outside `[0, 1]`
     /// or non-finite, or `de_minimis_threshold` is negative or in another
     /// currency.
     pub fn validate(
         &self,
         expected_currency: Option<finstack_quant_core::currency::Currency>,
     ) -> finstack_quant_core::Result<()> {
-        if !self.sweep_percentage.is_finite() || !(0.0..=1.0).contains(&self.sweep_percentage) {
+        if !self.sweep_fraction.is_finite() || !(0.0..=1.0).contains(&self.sweep_fraction) {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "ProceedsSweepRule({:?}): sweep_percentage must be finite in [0, 1], got {}",
-                self.source, self.sweep_percentage
+                "ProceedsSweepRule({:?}): sweep_fraction must be finite in [0, 1], got {}",
+                self.source, self.sweep_fraction
             )));
         }
         if let Some(threshold) = self.de_minimis_threshold {
@@ -259,7 +261,7 @@ impl ProceedsSweepRule {
         };
         let eligible = (net_proceeds.amount() - reinvested_amt).max(0.0);
         let excess = (eligible - threshold_amt).max(0.0);
-        let sweep = excess * self.sweep_percentage;
+        let sweep = excess * self.sweep_fraction;
         Money::new(sweep, ccy)
     }
 
@@ -344,6 +346,31 @@ pub struct PrincipalPosting {
     /// Signed change in outstanding principal, in the loan currency:
     /// negative for a repayment, positive for a capitalization.
     pub delta: Money,
+}
+
+impl PrincipalPosting {
+    /// Classification of the zero-cash balance change. An external
+    /// capitalization increases principal without booking coupon PIK again.
+    #[must_use]
+    pub fn get_kind(&self) -> CFKind {
+        if self.delta.amount_decimal() > Decimal::ZERO {
+            CFKind::Notional
+        } else {
+            CFKind::PrePayment
+        }
+    }
+
+    pub(crate) fn principal_event(&self) -> PrincipalEventSpec {
+        PrincipalEventSpec {
+            settlement_cash: Some(Money::zero(self.delta.currency())),
+            ..PrincipalEventSpec::new(
+                self.effective_date,
+                self.effective_date,
+                self.delta,
+                self.get_kind(),
+            )
+        }
+    }
 }
 
 /// A scheduled draw `{date, amount}` on a committed facility.

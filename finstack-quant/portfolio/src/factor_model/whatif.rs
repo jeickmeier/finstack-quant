@@ -851,6 +851,7 @@ mod tests {
             factors,
             covariance,
             matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+                horizon_years: 1.0,
                 dependency_filter: Default::default(),
                 hierarchy: CreditHierarchySpec {
                     levels: vec![HierarchyDimension::Rating],

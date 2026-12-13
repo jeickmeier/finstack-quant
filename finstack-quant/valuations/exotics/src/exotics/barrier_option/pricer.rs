@@ -6,7 +6,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::payoff::barrier::BarrierOptionParams;
+use finstack_quant_models::monte_carlo::payoff::barrier::{BarrierBridge, BarrierOptionParams};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
@@ -118,44 +118,47 @@ pub(crate) fn knocked_in_vanilla_value(
     if inst.observed_barrier_breached != Some(true) {
         return Ok(None);
     }
-    let unit = finstack_quant_models::closed_form::bs_price_unchecked(
-        inputs.spot,
-        inst.strike,
-        inputs.r_eff()?,
-        inputs.q,
-        inputs.sigma,
-        inputs.t,
-        inst.option_type,
-    );
-    let unit = finstack_quant_models::closed_form::checked_closed_form_value(
-        unit,
-        "barrier knocked-in vanilla price",
+    let unit = finstack_quant_models::closed_form::bs_price(
+        &finstack_quant_models::types::OptionMarketParams {
+            spot: inputs.spot,
+            strike: inst.strike,
+            rate: inputs.r_eff()?,
+            dividend_yield: inputs.q,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t,
+            option_type: inst.option_type,
+        },
     )?;
     Money::from_model_value(unit * inst.quantity, inst.currency).map(Some)
 }
 
-/// Monte Carlo barrier payoff on `time_grid`: per-unit rebate, bridge
-/// volatility `sigma`, and at-hit rebate compounding at the flat rate `r`
-/// when the contract pays its rebate at the hit time.
+/// Preserve the total cash rebate and use the specified bridge variance law.
+/// For at-hit payments, compound from the sampled passage to expiry using
+/// the same continuous rate as the engine's settlement discount.
 pub(crate) fn barrier_payoff(
     inst: &BarrierOption,
-    sigma: f64,
+    as_of: Date,
+    bridge: BarrierBridge,
     time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     monitoring: finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring,
     r: f64,
 ) -> BarrierOptionPayoff {
+    let dates = inst
+        .monitoring
+        .capture_dates(time_grid, as_of, inst.expiry, None, &monitoring);
     let payoff = BarrierOptionPayoff::new(BarrierOptionParams {
         strike: inst.strike,
         barrier: inst.barrier,
         barrier_type: inst.barrier_type,
         option_type: inst.option_type,
-        rebate: inst.rebate.map(|m| m.amount() / inst.quantity),
+        rebate: inst.rebate,
         notional: inst.quantity,
         maturity_step: time_grid.num_steps(),
-        sigma,
+        bridge,
         time_grid,
         monitoring,
-    });
+    })
+    .with_observation_dates(dates);
     if wants_at_hit_rebate(inst) {
         payoff.with_rebate_at_hit(r)
     } else {
@@ -205,28 +208,27 @@ impl BarrierOptionMcPricer {
         let process = GbmProcess::new(gbm_params)
             .with_drift_schedule(std::sync::Arc::new(barrier_drift(inst, curves, as_of, q)?));
 
-        let mut config =
+        let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
         let (time_grid, monitoring) =
             inst.monitoring
                 .time_grid(as_of, inst.day_count, None, t_vol, &config)?;
         // Payoff on the vol surface time basis used for the barrier adjustment.
-        let payoff = barrier_payoff(inst, sigma, &time_grid, monitoring, r);
-
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        config.seed = seed;
+        let payoff = barrier_payoff(
+            inst,
+            as_of,
+            BarrierBridge::Gbm { sigma },
+            &time_grid,
+            monitoring,
+            r,
+        );
 
         // Price using path-dependent pricer (using vol surface time basis for simulation)
-        let pricer = PathDependentPricer::new(config);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         let result = pricer.price(
             &process,
             spot,
@@ -236,7 +238,7 @@ impl BarrierOptionMcPricer {
             discount_factor,
         )?;
 
-        Ok(result.mean)
+        Ok(result.estimate.mean)
     }
 }
 
@@ -778,6 +780,53 @@ mod tests {
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
             attributes: Attributes::new(),
+        }
+    }
+
+    #[test]
+    fn capture_barrier_labels_only_the_mapped_civil_dates_under_gbm_and_heston() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, 1, 1);
+        let expiry = date(2026, 1, 1);
+        let observation = date(2025, 6, 5);
+        let mut inst = down_and_out_call(expiry, 100.0, 70.0);
+        inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+            observation_dates: vec![observation, expiry],
+        };
+        inst.instrument_pricing_overrides.model_config.mc_paths = Some(8);
+        let mut market = market(as_of, 100.0, 0.2, 0.03, 0.0);
+        for (id, value) in [
+            ("HESTON_KAPPA", 1.0),
+            ("HESTON_THETA", 0.04),
+            ("HESTON_SIGMA_V", 0.2),
+            ("HESTON_RHO", -0.5),
+            ("HESTON_V0", 0.04),
+        ] {
+            market = market.insert_price(id, MarketScalar::unitless(value).unwrap());
+        }
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(2, 11)),
+            tree: None,
+        };
+        let gbm = BarrierOptionMcPricer::new();
+        let heston = super::super::heston_mc_pricer::BarrierOptionHestonMcPricer::new();
+        for pricer in [&gbm as &dyn Pricer, &heston] {
+            let price = || pricer.price_dyn(&inst, &market, as_of);
+            let reference = price().unwrap();
+            let (observed, captured) = with_capture(Some(&request), price).unwrap();
+            assert_eq!(observed.value, reference.value);
+            let data = captured.unwrap().paths.unwrap();
+            assert_eq!(data.factors[0].unit, "spot_quote");
+            if data.model == "Heston" {
+                assert_eq!(data.factors[1].unit, "annual_variance");
+            }
+            for path in &data.paths {
+                assert!(path.dates.iter().any(Option::is_none));
+                assert_eq!(
+                    path.dates.iter().flatten().copied().collect::<Vec<_>>(),
+                    [as_of, observation, expiry]
+                );
+            }
         }
     }
 

@@ -32,7 +32,7 @@ fn merton_distance_to_default_matches_native() {
     let dd_wasm = wasm_merton()
         .distance_to_default(JsValue::from(1.0))
         .expect("dd");
-    let dd_native = native_merton().distance_to_default(1.0);
+    let dd_native = native_merton().distance_to_default(1.0).expect("distance");
     assert!(
         (dd_wasm - dd_native).abs() < 1e-12,
         "WASM dd ({dd_wasm}) must match native ({dd_native})"
@@ -109,37 +109,17 @@ fn endogenous_hazard_matches_native() {
 }
 
 #[wasm_bindgen_test]
-fn toggle_exercise_optimal_keeps_a_reasonable_path_count() {
-    let model = JsToggleExerciseModel::optimal(
-        JsValue::from(10_000),
-        JsValue::from(0.25),
-        JsValue::from(0.04),
-        JsValue::from(5.0),
-    )
-    .expect("model");
+fn toggle_equity_comparison_keeps_exact_replay_identity() {
+    let controls = r#"{"paths":10000,"steps":2,"asset_vol":0.25,"horizon":5,"risk_free_rate":0.04,"seed":"18446744073709551615","stream":"9007199254740993","work_budget":20000}"#;
+    let model =
+        JsToggleExerciseModel::equity_comparison(JsValue::from_str(controls)).expect("model");
     let json = model.to_json().expect("json");
     let parsed: ToggleExerciseModel =
         serde_json::from_str(&json).expect("payload must deserialize");
-    match parsed {
-        ToggleExerciseModel::OptimalExercise(o) => assert_eq!(o.nested_paths, 10_000),
-        other => panic!("expected OptimalExercise, got {other:?}"),
-    }
-}
-
-#[wasm_bindgen_test]
-fn toggle_exercise_optimal_rejects_an_unsafe_path_count() {
-    // A `nestedPaths` above Number.MAX_SAFE_INTEGER would round silently when
-    // marshaled as an f64; the binding must reject it instead.
-    let result = JsToggleExerciseModel::optimal(
-        JsValue::from(9_007_199_254_740_993.0_f64),
-        JsValue::from(0.25),
-        JsValue::from(0.04),
-        JsValue::from(5.0),
-    );
-    assert!(
-        result.is_err(),
-        "nestedPaths above 2^53-1 must be rejected, not silently rounded"
-    );
+    assert!(matches!(parsed, ToggleExerciseModel::EquityComparison(_)));
+    assert!(json.contains("18446744073709551615") && json.contains("9007199254740993"));
+    let oversized = controls.replace("10000", "9007199254740993");
+    assert!(JsToggleExerciseModel::equity_comparison(JsValue::from_str(&oversized)).is_err());
 }
 
 #[wasm_bindgen_test]

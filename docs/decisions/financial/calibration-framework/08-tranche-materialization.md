@@ -114,7 +114,7 @@ The build context notional is a pool-scale amount. Construction converts it to t
 
 ## Algorithm and conventions
 
-Validate attachment/detachment and quote fields; resolve CDS registry conventions and spot. Set `N_tranche = N_context × (detachment − attachment)`. Inputs attachment/detachment are fractions; `CdsTrancheParams` receives percentages by multiplying both by 100. Upfront, when nonzero, is `N_tranche × upfront_pct` at spot; zero upfront is represented by absence. Coupon is bp, realized loss is initialized to zero, and the side is Pay premium/receive protection.
+Validate attachment/detachment and quote fields; resolve CDS registry conventions and spot. Set `N_tranche = N_context × (detachment − attachment)`. Inputs attachment/detachment are fractions; `CdsTrancheParams` receives percentages by multiplying both by 100. Upfront, when nonzero, is `N_tranche × upfront_fraction` at spot; zero upfront is represented by absence. Coupon is bp, realized loss is initialized to zero, and the side is Pay premium/receive protection.
 
 CdsImm mode anchors effective date at the quarterly CDS accrual start and maturity at the next standard quarterly date (preserving an already-standard date). None mode uses spot effective date and maturity adjusted using the registry calendar/BDC. Other roll rules fail. Schedule frequency/day count/calendar/BDC can override the registry; stub remains registry-supplied, EOM false, payment lag zero and accrual-date adjustment false. Build with explicit discount/credit IDs, then assign effective date and upfront.
 

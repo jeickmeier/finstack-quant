@@ -135,7 +135,7 @@ title = "Monte Carlo II: Path Dependence and Early Exercise"
 path = "2/2.7-monte-carlo-ii-path-dependence-and-early-exercise.mdx"
 requires = ["2.6", "2.3"]
 fixtures = ["base"]
-labs = ["07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb", "02_pricing/instruments/exotic_rates.ipynb"]
+labs = ["07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb", "07_advanced_quant/monte_carlo/pricing_capture.ipynb", "02_pricing/instruments/exotic_rates.ipynb"]
 examples = []
 
 [[lesson]]

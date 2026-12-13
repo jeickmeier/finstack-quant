@@ -1,23 +1,28 @@
 # Built-in metric registry (`fin.*`)
 
-JSON metric definitions for the `finstack-quant-statements` registry. These five
+JSON metric definitions for the `finstack-quant-statements` registry. These four
 files are `include_str!`-embedded at compile time (by the crate-private
 `registry::builtins` module), so `Registry::with_builtins()` /
-`Registry::load_builtins()` / `ModelBuilder::with_builtin_metrics()` work in
+`Registry::load_builtins()` work in
 packaged binaries and WASM builds with no runtime `data/metrics` directory.
 
 ## Files
 
 | File | Metrics |
 |------|---------|
-| `fin_basic.json` | `gross_profit`, `operating_income`, `ebitda`, `ebit`, `ebt`, `net_income` |
 | `fin_credit.json` | `net_debt`, `net_debt_to_ebitda`, `cash_interest_coverage`, `ebitda_less_capex_coverage`, `fixed_charge_coverage`, `fcf_to_debt`, `ffo_to_debt`, `fcf_conversion`, `dso`, `dio`, `dpo`, `cash_conversion_cycle` |
 | `fin_margins.json` | `gross_margin`, `operating_margin`, `ebitda_margin`, `net_margin`, `cogs_as_pct_revenue`, `opex_as_pct_revenue` |
 | `fin_returns.json` | `roe`, `roa`, `roic`, `roce` |
 | `fin_leverage.json` | `debt_to_equity`, `debt_to_assets`, `equity_multiplier`, `debt_to_ebitda`, `interest_coverage`, `debt_service_coverage` |
 
-All five declare `"namespace": "fin"` and `"schema_version": 1`, so every metric
-lands under a qualified id such as `fin.ebitda`.
+All four declare `"namespace": "fin"` and `"schema_version": 1`, so every metric
+lands under a qualified id such as `fin.debt_to_ebitda`.
+
+The catalog holds ratios and multiples only. The line items they read
+(`revenue`, `ebitda`, `total_debt`, ...) are items of the standard taxonomy in
+[`../taxonomy`](../taxonomy/README.md), including the earnings subtotals
+`gross_profit`, `operating_income`, `ebit`, `ebitda`, `ebt` and `net_income`.
+A test asserts that every input a bundled metric reads is a `corporate` item.
 
 ## File format
 
@@ -62,8 +67,9 @@ balance.
 Identifiers inside a formula are written unqualified, or as an exact qualified
 id to reach another namespace. Bindings are pinned when the document is
 registered: a reference to a metric **in the same namespace** is stored in its
-qualified form (so `ratio(ebitda, revenue)` becomes
-`ratio(fin.ebitda, revenue)` when `ebitda` is a sibling metric). Anything that
+qualified form (so `ratio(net_debt, ttm(ebitda))` becomes
+`ratio(fin.net_debt, ttm(ebitda))`: `net_debt` is a sibling metric, `ebitda` is
+a model node). Anything that
 matches no metric stays as written and must resolve to a model node. A metric
 registered later does not change an earlier metric's bindings.
 
@@ -83,7 +89,8 @@ fn load() -> finstack_quant_statements::Result<Registry> {
 and a deserialized `MetricRegistry` respectively. Loads are atomic: a registry
 whose definitions fail validation leaves the existing catalog untouched. Add
 individual metrics to a model with
-`ModelBuilder::add_metric_from_registry("fin.ebitda", &registry)`.
+`ModelBuilder::add_metric_from_registry("fin.debt_to_ebitda", &registry)`, or
+offer the whole catalog with `ModelBuilder::add_available_metrics(&registry)`.
 
 ## Conventions the bundled metrics assume
 
@@ -91,15 +98,17 @@ individual metrics to a model with
 
 `cogs` and `opex` are the reported costs, with their depreciation and
 amortization included. `depreciation` and `amortization` are the D&A included
-in those two lines, and EBITDA adds them back once:
+in those two lines, and EBITDA adds them back once. The `corporate` taxonomy
+derives the earnings subtotals a model does not report:
 
 ```text
-fin.gross_profit     = revenue - cogs
-fin.operating_income = fin.gross_profit - opex
-fin.ebit             = fin.operating_income
-fin.ebitda           = fin.ebit + depreciation + amortization
-fin.ebt              = fin.ebit - interest_expense
-fin.net_income       = fin.ebt - tax_expense
+gross_profit              = revenue - cogs
+operating_income          = gross_profit - opex
+ebit                      = operating_income
+depreciation_amortization = depreciation + amortization
+ebitda                    = ebit + depreciation_amortization
+ebt                       = ebit - interest_expense
+net_income                = ebt - tax_expense
 ```
 
 Expense charges are positive; a credit or reversal keeps its negative sign.
@@ -180,8 +189,8 @@ average of the opening balance (the prior period's close) and the closing
 balance: `ratio(earnings, (lag(balance, 1) + balance) / 2)`. The first period
 of a model has no opening balance and is unavailable, as is a period whose
 average balance is zero or negative; a loss stays negative. ROE and ROA read
-`fin.net_income` (after statement `tax_expense`) and ROCE and ROIC read
-`fin.ebit`, so no return carries its own earnings expression.
+the `net_income` item (after statement `tax_expense`) and ROCE and ROIC read
+the `ebit` item, so no return carries its own earnings expression.
 
 ROIC needs two inputs of its own. `operating_tax` is the operating tax expense
 before financing effects, separate from statement `tax_expense`; a credit is
@@ -191,12 +200,14 @@ and excluding excess cash and nonoperating assets. Rolling up recomputes each
 return from the coarser period's earnings and its own opening and closing
 balances, so declare `period_end` on the balances.
 
-More generally, `with_builtin_metrics()` inserts every `fin.*` metric as a
-`Calculated` node without creating placeholder nodes for the line items they
-reference. `build()` resolves every reference, so missing inputs (`opex`,
-`depreciation`, `total_debt`, …) fail it with an unknown-identifier error.
-Load selectively with
-`add_metric_from_registry` if you only model part of the chart.
+### Which metrics a model gets
+
+`add_available_metrics(&registry)` offers the whole catalog. `build()` adds
+each metric whose inputs the finished model has, counting the items its
+taxonomy derives, and leaves the rest out; nothing is a placeholder.
+`add_metric_from_registry(id, &registry)` makes one metric mandatory: `build()`
+fails, naming every missing input (`opex`, `depreciation`, `total_debt`, …),
+when the model cannot compute it.
 
 ### Thresholds
 
@@ -209,8 +220,8 @@ covenant terms or custom metrics.
 1. Use your own namespace (`"namespace": "custom"`). A model node whose id equals
    a qualified metric id shadows that metric, so keeping namespaces distinct
    avoids silent overrides.
-2. Reference registry metrics by qualified id in model formulas: `fin.ebitda`,
-   not `ebitda`.
+2. Reference registry metrics by qualified id in model formulas:
+   `fin.net_debt`, not `net_debt`. Taxonomy items are unqualified: `ebitda`.
 3. Document how your line items are classified, especially where D&A sits.
 4. State whether a ratio is TTM or single-period.
 

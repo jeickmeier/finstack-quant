@@ -15,6 +15,7 @@ struct SabrFixture {
     schema: String,
     metadata: Metadata,
     kind: String,
+    quote_type: VolQuoteType,
     alpha: f64,
     beta: f64,
     nu: f64,
@@ -147,13 +148,7 @@ fn run_fixture(fixture: &SabrFixture) -> Result<Vec<String>, String> {
                 fixture.forward,
                 strike.strike,
                 fixture.time_to_expiry,
-                if fixture.beta == 0.0 {
-                    VolQuoteType::Normal
-                } else if fixture.shift.is_some() {
-                    VolQuoteType::ShiftedBlackLognormal
-                } else {
-                    VolQuoteType::BlackLognormal
-                },
+                fixture.quote_type,
             )
             .map_err(|error| format!("price strike '{}': {error}", strike.key))?;
         let expected = fixture.expected[&strike.key];
@@ -206,6 +201,7 @@ fn sabr_fixture_schema_and_provenance_parse_under_models() {
     assert_eq!(fixture.metadata.name, "beta_half_smile");
     assert_eq!(fixture.strikes.len(), 5);
     assert!(fixture.shift.is_none());
+    assert_eq!(fixture.quote_type, VolQuoteType::BlackLognormal);
     assert!(!fixture.metadata.description.is_empty());
     assert!(!fixture.metadata.valuation_date.is_empty());
     assert_eq!(fixture.metadata.source, "formula");

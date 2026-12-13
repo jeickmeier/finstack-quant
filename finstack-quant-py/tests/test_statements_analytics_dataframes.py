@@ -40,7 +40,7 @@ VARIANCE_COLUMNS = [
     "baseline",
     "comparison",
     "abs_var",
-    "pct_var",
+    "variance_fraction",
 ]
 
 
@@ -93,7 +93,7 @@ def test_variance_report_to_dataframe_row_per_metric_period() -> None:
             "baseline": 100.0,
             "comparison": 110.0,
             "abs_var": 10.0,
-            "pct_var": 0.1,
+            "variance_fraction": 0.1,
         },
         {
             "period": "2025Q2",
@@ -101,7 +101,7 @@ def test_variance_report_to_dataframe_row_per_metric_period() -> None:
             "baseline": 200.0,
             "comparison": 180.0,
             "abs_var": -20.0,
-            "pct_var": -0.1,
+            "variance_fraction": -0.1,
         },
     ]
     report = _variance_report(rows)
@@ -112,11 +112,11 @@ def test_variance_report_to_dataframe_row_per_metric_period() -> None:
     assert len(df) == len(report.rows) == 2
     assert list(df["period"]) == ["2025Q1", "2025Q2"]
     assert df.iloc[0]["abs_var"] == 10.0
-    assert df.iloc[1]["pct_var"] == pytest.approx(-0.1)
+    assert df.iloc[1]["variance_fraction"] == pytest.approx(-0.1)
 
 
-def test_variance_report_to_dataframe_keeps_pct_var_column_when_all_null() -> None:
-    """``pct_var`` is skipped by the Rust serde when ``None``.
+def test_variance_report_to_dataframe_keeps_variance_fraction_column_when_all_null() -> None:
+    """``variance_fraction`` is skipped by the Rust serde when ``None``.
 
     The binding emits it explicitly, so the column must survive a report where
     every baseline was effectively zero.
@@ -131,8 +131,8 @@ def test_variance_report_to_dataframe_keeps_pct_var_column_when_all_null() -> No
         }
     ]
     df = _variance_report(rows).to_pandas()
-    assert "pct_var" in df.columns
-    assert df["pct_var"].isna().all()
+    assert "variance_fraction" in df.columns
+    assert df["variance_fraction"].isna().all()
 
 
 # BridgeChart

@@ -185,7 +185,7 @@
           ]
         },
         "yield_pct": {
-          "description": "Yield to worst / yield to maturity.",
+          "description": "Yield to worst or yield to maturity in percent (`5.0` means 5%).",
           "format": "double",
           "type": [
             "number",

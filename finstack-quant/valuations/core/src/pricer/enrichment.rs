@@ -59,6 +59,12 @@ pub(super) fn enrich(
     // returned result does not carry it.
     let pricer_seed = base_result.metric_seed.take();
 
+    // Keep the producer convention with each normalized output through
+    // serialization, including pricer-published measures in a partial result.
+    let finish = |mut result: ValuationResult| {
+        stamp_metric_conventions(&mut result, instrument, metric_registry.as_deref());
+        result
+    };
     let retain = retain_base_on_metric_failure && !metrics.is_empty();
     if metrics.is_empty()
         || matches!(
@@ -66,7 +72,7 @@ pub(super) fn enrich(
             Some(crate::results::ValuationDetails::Composite(_))
         )
     {
-        return Ok(base_result);
+        return Ok(finish(base_result));
     }
     let market = shared_market.unwrap_or_else(|| Arc::new(market.clone()));
 
@@ -130,9 +136,34 @@ pub(super) fn enrich(
         compute(native(), metrics, pricer_seed)
     };
     match batch.and_then(|measures| attach_metric_measures(&mut base_result, measures)) {
-        Ok(()) => Ok(base_result),
-        Err(error) if retain => Ok(withheld_batch(base_result, metrics, error, err_ctx())),
+        Ok(()) => Ok(finish(base_result)),
+        Err(error) if retain => Ok(finish(withheld_batch(
+            base_result,
+            metrics,
+            error,
+            err_ctx(),
+        ))),
         Err(error) => Err(PricingError::from_core(error, err_ctx())),
+    }
+}
+
+pub(super) fn stamp_metric_conventions(
+    result: &mut ValuationResult,
+    instrument: &dyn Instrument,
+    metric_registry: Option<&crate::metrics::MetricRegistry>,
+) {
+    if result.measures.is_empty() {
+        return;
+    }
+    let registry = metric_registry.unwrap_or_else(|| instrument.family().metrics());
+    let kind = instrument.key();
+    for key in result.measures.keys() {
+        let convention = registry
+            .declared_convention(key, kind)
+            .unwrap_or_else(|| key.convention_for(kind));
+        if convention.normalization.is_some() {
+            result.metric_conventions.insert(key.clone(), convention);
+        }
     }
 }
 

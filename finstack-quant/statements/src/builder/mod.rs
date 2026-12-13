@@ -1,8 +1,11 @@
 //! Fluent builder API for financial models.
 
+mod coverage;
+mod mapped;
 mod mixed;
 mod model_builder;
 mod nodes;
+mod resolve;
 #[cfg(test)]
 mod tests;
 mod validation;

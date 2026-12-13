@@ -75,7 +75,7 @@ class CreditFactorModel(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or fails structural validation.
+            If the JSON is malformed, a credit horizon is not one year, or the model fails structural validation.
 
         Examples
         --------
@@ -587,9 +587,9 @@ class CreditCalibrator:
     def from_dataframe(
         spreads: pd.DataFrame | pl.DataFrame | Any,
         tags: Mapping[str, Mapping[str, str]] | pd.DataFrame | pl.DataFrame | Any,
-        generic: pd.Series | pl.Series | Sequence[float] | npt.NDArray[np.float64] | Any,
+        generic: pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Sequence[float] | npt.NDArray[np.float64] | Any,
         generic_spec: Mapping[str, str],
-        spread_durations: Mapping[str, float] | pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Any | None = None,
+        spread_durations: Mapping[str, float] | pd.Series | pd.DataFrame | pl.DataFrame | Any | None = None,
         config: CreditCalibrationConfig | None = None,
         *,
         date_col: str | None = None,
@@ -615,16 +615,17 @@ class CreditCalibrator:
             table of hierarchy dimension columns (``"rating"``, ``"region"``,
             ...) keyed by the pandas index or an ``"issuer"``/``"issuer_id"``
             column (or the first column).
-        generic : pd.Series | pl.Series | Sequence[float] | numpy.ndarray | Any
-            Generic (PC) factor values aligned with ``spreads`` rows, in
-            decimal units (accepts sequences, NumPy arrays, ``pandas.Series``,
-            ``polars.Series``, or single-column tables). A Series' ``name`` is
-            not used.
+        generic : pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Sequence[float] | numpy.ndarray | Any
+            Decimal spreads in a vector or a table with one value column.
+            Dated Series and tables are reordered to the exact panel dates.
+            Duplicate, missing or extra dates raise ``ValueError``. Sequences,
+            NumPy arrays, Polars Series, undated tables and pandas objects
+            with a default RangeIndex use panel row order.
         generic_spec : Mapping[str, str]
-            ``GenericFactorSpec`` dict
+            ``GenericFactorSpec`` mapping
             ``{"name": ..., "series_id": ...}`` identifying the generic series;
             persisted verbatim into the model artifact.
-        spread_durations : Mapping[str, float] | pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Any | None
+        spread_durations : Mapping[str, float] | pd.Series | pd.DataFrame | pl.DataFrame | Any | None
             ``{issuer: years}`` mapping, ``pandas.Series`` indexed by issuer,
             or two-column Polars/pandas/Arrow table of ``(issuer, duration)``;
             required when ``bucket_weighting="dts"``.
@@ -647,6 +648,11 @@ class CreditCalibrator:
             If the panel is empty, ``generic_spec`` is not a valid
             ``GenericFactorSpec``, the frames are misaligned, or calibration
             rejects the inputs.
+        TypeError
+            If a table or vector has an unsupported type, a duration input lacks
+            issuer keys or a required mapping is missing.
+        KeyError
+            If the requested observation date column is absent from the spread panel.
 
         Examples
         --------
@@ -821,6 +827,10 @@ class LevelsAtDate(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If the index is Boolean or does not implement the integer index protocol.
+        OverflowError
+            If the index is negative or exceeds the platform index size.
         ValueError
             If ``level_index`` is out of range.
         """
@@ -1120,6 +1130,10 @@ class PeriodDecomposition(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If the index is Boolean or does not implement the integer index protocol.
+        OverflowError
+            If the index is negative or exceeds the platform index size.
         ValueError
             If ``level_index`` is out of range.
         """
@@ -1289,14 +1303,13 @@ class FactorCovarianceForecast:
     """
     Factor covariance and idiosyncratic vol forecasts from a credit factor model.
 
-    Every method takes a ``horizon`` that is either a :class:`VolHorizon` or
-    the label ``"one_step"``. Build a step or
-    year horizon with :meth:`VolHorizon.n_steps` or :meth:`VolHorizon.years`;
-    a string is not read as JSON text.
+    Each forecast takes a finite nonnegative year fraction. Use 1.0 for
+    annual covariance and 10 / 252 for ten business days on a 252-day basis.
+    Both Sample and EWMA use a flat variance rate.
 
     Examples
     --------
-    >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast, VolHorizon
+    >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast
     >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
     >>> inputs = {
     ...     "history_panel": {"dates": ["2024-01-01", "2024-02-01"], "spreads": {"A": [0.010, 0.0101]}},
@@ -1308,7 +1321,7 @@ class FactorCovarianceForecast:
     ... }
     >>> model = CreditCalibrator(config).calibrate(inputs)
     >>> forecast = FactorCovarianceForecast(model)
-    >>> forecast.covariance_at(VolHorizon.one_step()).factor_ids
+    >>> forecast.covariance_at(1.0).factor_ids
     ['credit::generic']
     """
 
@@ -1327,16 +1340,14 @@ class FactorCovarianceForecast:
         """
         ...
 
-    def covariance_at(self, horizon: str | VolHorizon) -> FactorCovarianceMatrix:
+    def covariance_at(self, years: float) -> FactorCovarianceMatrix:
         """
         Return a typed factor covariance matrix at a forecast horizon.
 
         Parameters
         ----------
-        horizon : str | VolHorizon
-            :class:`VolHorizon`, or the label ``"one_step"``. Any other
-            string raises; load a JSON
-            descriptor with :meth:`VolHorizon.parse`.
+        years : float
+            Finite nonnegative year fraction applied to annual variance.
 
         Returns
         -------
@@ -1347,11 +1358,13 @@ class FactorCovarianceForecast:
         Raises
         ------
         ValueError
-            If ``horizon`` is invalid or the model data is inconsistent.
+            If the horizon or model data is invalid or scaled covariance is nonfinite.
+        TypeError
+            If ``years`` is Boolean or nonnumeric.
         """
         ...
 
-    def idiosyncratic_vol(self, issuer_id: str, horizon: str | VolHorizon) -> float:
+    def idiosyncratic_vol(self, issuer_id: str, years: float) -> float:
         """
         Return idiosyncratic volatility for an issuer at a horizon.
 
@@ -1359,8 +1372,8 @@ class FactorCovarianceForecast:
         ----------
         issuer_id : str
             Issuer identifier present in the model artifact.
-        horizon : str | VolHorizon
-            :class:`VolHorizon` or horizon label (see :meth:`covariance_at`).
+        years : float
+            Finite nonnegative year fraction applied to annual variance.
 
         Returns
         -------
@@ -1371,13 +1384,15 @@ class FactorCovarianceForecast:
         Raises
         ------
         ValueError
-            If the issuer or horizon is unknown.
+            If the issuer is unknown or the horizon or residual variance is invalid.
+        TypeError
+            If ``years`` is Boolean or nonnumeric.
         """
         ...
 
     def factor_model_at(
         self,
-        horizon: str | VolHorizon,
+        years: float,
         risk_measure: RiskMeasure | str | Mapping[str, Any] | None = None,
     ) -> FactorModelConfig:
         """
@@ -1385,8 +1400,8 @@ class FactorCovarianceForecast:
 
         Parameters
         ----------
-        horizon : str | VolHorizon
-            :class:`VolHorizon` or horizon label (see :meth:`covariance_at`).
+        years : float
+            Finite nonnegative year fraction applied to annual variance.
         risk_measure : str | Mapping[str, Any] | None
             ``"variance"`` (default), ``"volatility"``, or a dict such as
             ``{"var": {"confidence": 0.99}}`` /
@@ -1396,13 +1411,17 @@ class FactorCovarianceForecast:
         Returns
         -------
         FactorModelConfig
-            Configuration with the horizon covariance and requested measure.
+            Configuration with scaled covariance and the requested measure.
+            Annual issuer volatilities are retained. Portfolio risk uses
+            ``horizon_years`` to scale their variances once.
 
         Raises
         ------
         ValueError
-            If the horizon or risk measure is invalid (confidence outside
-            ``(0.5, 1)``) or the covariance cannot be built.
+            If the horizon, measure, calibration or resulting configuration is
+            invalid, including missing or inconsistent issuer variance.
+        TypeError
+            If ``years`` is Boolean or nonnumeric.
 
         Examples
         --------
@@ -1417,7 +1436,7 @@ class FactorCovarianceForecast:
         ...     "idiosyncratic_overrides": {},
         ... }
         >>> model = CreditCalibrator(config).calibrate(inputs)
-        >>> FactorCovarianceForecast(model).factor_model_at("one_step", {"var": {"confidence": 0.99}}).risk_measure
+        >>> FactorCovarianceForecast(model).factor_model_at(1.0, {"var": {"confidence": 0.99}}).risk_measure
         RiskMeasure.var(confidence=0.99)
         """
         ...
@@ -1528,201 +1547,11 @@ def decompose_period(
     """
     ...
 
-class VolHorizon(_FactoryOnly):
-    """
-    Forecast horizon used to scale calibrated ``Sample`` and ``Ewma`` vol estimates.
-
-    Instances compare equal by variant and value, and pickle through their
-    descriptor string.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.factor.credit import VolHorizon
-    >>> VolHorizon.n_steps(5).n
-    5
-    """
-
-    @classmethod
-    def one_step(cls) -> VolHorizon:
-        """
-        Use the calibrated one-step forecast horizon.
-
-        Returns
-        -------
-        VolHorizon
-            One-calibrated-period forecast horizon.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.factor.credit import VolHorizon
-        >>> VolHorizon.one_step().kind
-        'one_step'
-        """
-        ...
-
-    @classmethod
-    def n_steps(cls, n: int) -> VolHorizon:
-        """
-        Scale the forecast to a fixed number of discrete steps.
-
-        Parameters
-        ----------
-        n : int
-            Positive number of calibrated sampling periods to forecast ahead.
-
-        Returns
-        -------
-        VolHorizon
-            Discrete forecast horizon spanning ``n`` calibrated periods.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.factor.credit import VolHorizon
-        >>> VolHorizon.n_steps(5).n
-        5
-        """
-        ...
-
-    @classmethod
-    def years(cls, years: float) -> VolHorizon:
-        """
-        Scale the forecast to a year fraction.
-
-        Parameters
-        ----------
-        years : float
-            Positive forecast horizon in years, converted using the calibrated
-            model's observation frequency.
-
-        Returns
-        -------
-        VolHorizon
-            Forecast horizon spanning the supplied fractional number of years.
-
-        Raises
-        ------
-        ValueError
-            If ``years`` is non-finite or negative.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.factor.credit import VolHorizon
-        >>> VolHorizon.years(2.5).years_value
-        2.5
-        """
-        ...
-
-    @classmethod
-    def parse(cls, s: str) -> VolHorizon:
-        """
-        Parse a horizon string accepted by the Rust factor model.
-
-        Parameters
-        ----------
-        s : str
-            Horizon expression such as ``"one_step"``, a step count, or a
-            year-based form accepted by the model.
-
-        Returns
-        -------
-        VolHorizon
-            Horizon variant represented by the keyword or JSON descriptor in ``s``.
-
-        Raises
-        ------
-        ValueError
-            If ``s`` is not a horizon descriptor accepted by ``VolHorizon``.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.factor.credit import VolHorizon
-        >>> VolHorizon.parse('{"n_steps":5}').n
-        5
-        """
-        ...
-
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """
-        Serialize through its descriptor string for Python pickling.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            Reducer tuple ``(parse, (descriptor,))`` for :mod:`pickle`.
-        """
-        ...
-
-    @property
-    def kind(self) -> str:
-        """
-        Discriminator for the volatility-horizon variant.
-
-        Returns
-        -------
-        str
-            Discriminator for the volatility-horizon variant.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def n(self) -> int | None:
-        """
-        Step count for ``n_steps`` horizons.
-
-        Returns
-        -------
-        int | None
-            Step count for ``n_steps`` horizons.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def years_value(self) -> float | None:
-        """
-        Year fraction for ``years`` horizons.
-
-        Returns
-        -------
-        float | None
-            Year fraction for ``years`` horizons.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    def __eq__(self, other: object) -> bool: ...
-    def __repr__(self) -> str:
-        """Return a concise debug representation.
-        Returns
-        -------
-        str
-        """
-        ...
-
 __all__ = [
     "CreditFactorModel",
     "CreditCalibrator",
     "LevelsAtDate",
     "PeriodDecomposition",
-    "VolHorizon",
     "FactorCovarianceForecast",
     "decompose_levels",
     "decompose_period",

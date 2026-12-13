@@ -46,52 +46,142 @@ pub fn independent_estimator_stats(
     Ok(stats)
 }
 
-/// Numeric Monte Carlo estimate for discounted path values.
-///
-/// All fields are unitless `f64` values in the same numeric unit as the
-/// simulated discounted payoff. Pricing APIs usually wrap the mean and
-/// confidence interval in [`finstack_quant_core::money::Money`] after choosing a
-/// currency.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Estimate {
-    /// Mean of the discounted path values.
-    pub mean: f64,
-    /// Standard error of the discounted mean.
-    pub stderr: f64,
-    /// 95% confidence interval for the discounted mean.
-    pub ci_95: (f64, f64),
-    /// Number of independent path estimators contributing to the estimate.
+finstack_quant_core::wire_fields! {
+    /// Numeric Monte Carlo estimate for discounted path values.
     ///
-    /// With variance reduction disabled (`antithetic = false`), this equals the
-    /// number of simulated sample paths. With antithetic variates enabled each
-    /// estimator is the mean of an antithetic pair, so
-    /// `num_simulated_paths == 2 * num_paths`. The engine records both so
-    /// downstream consumers can distinguish statistical sample size from
-    /// simulation work.
-    pub num_paths: usize,
-    /// Total number of simulated sample paths driving the estimator.
-    ///
-    /// Equal to `num_paths` without variance reduction. When
-    /// [`crate::monte_carlo::engine::McEngineConfig::antithetic`] is enabled this is twice
-    /// `num_paths` because each estimator averages an antithetic pair of
-    /// paths.
-    pub num_simulated_paths: usize,
-    /// Optional sample standard deviation of discounted path values.
-    pub std_dev: Option<f64>,
-    /// Optional median of captured discounted path values.
-    pub median: Option<f64>,
-    /// Optional 25th percentile of captured discounted path values.
-    pub percentile_25: Option<f64>,
-    /// Optional 75th percentile of captured discounted path values.
-    pub percentile_75: Option<f64>,
-    /// Optional minimum of captured discounted path values.
-    pub min: Option<f64>,
-    /// Optional maximum of captured discounted path values.
-    pub max: Option<f64>,
+    /// All fields are unitless `f64` values in the same numeric unit as the
+    /// simulated discounted payoff. Pricing APIs usually wrap the mean and
+    /// confidence interval in [`finstack_quant_core::money::Money`] after choosing a
+    /// currency.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct Estimate {
+        /// Mean of the discounted path values.
+        pub mean: f64,
+        /// Standard error of the discounted mean.
+        pub stderr: f64,
+        /// 95% confidence interval for the discounted mean.
+        pub ci_95: (f64, f64),
+        /// Number of independent path estimators contributing to the estimate.
+        ///
+        /// With variance reduction disabled (`antithetic = false`), this equals the
+        /// number of simulated sample paths. With antithetic variates enabled each
+        /// estimator is the mean of an antithetic pair, so
+        /// `num_simulated_paths == 2 * num_paths`. The engine records both so
+        /// downstream consumers can distinguish statistical sample size from
+        /// simulation work.
+        pub num_paths: usize,
+        /// Total number of simulated sample paths driving the estimator.
+        ///
+        /// Equal to `num_paths` without variance reduction. When
+        /// [`crate::monte_carlo::engine::McEngineConfig::antithetic`] is enabled this is twice
+        /// `num_paths` because each estimator averages an antithetic pair of
+        /// paths.
+        pub num_simulated_paths: usize,
+        /// Optional sample standard deviation of independent discounted estimates
+        /// (pair averages when antithetic sampling is enabled).
+        pub std_dev: Option<f64>,
+    }
+
+    #[serde(remote = "Estimate", deny_unknown_fields)]
+    struct EstimateWire;
+}
+
+/// Test endpoint resolution after rounding in the actual storage type.
+pub(super) fn interval_is_resolved<T: PartialOrd>(mean: T, stderr: f64, (lo, hi): (T, T)) -> bool {
+    if stderr == 0.0 {
+        lo == mean && hi == mean
+    } else {
+        stderr.is_finite() && stderr > 0.0 && lo < mean && mean < hi
+    }
+}
+
+/// OnlineStats takes the square root after dividing the scaled variance by
+/// the group count. Rebuilding from rounded SD rounds sqrt(N), the quotient
+/// and potentially a subnormal. A constant sample still requires exact zero.
+pub(super) fn standard_error_matches(groups: usize, sd: f64, se: f64) -> bool {
+    if groups < 2 || !sd.is_finite() || !se.is_finite() || sd < 0.0 || se < 0.0 || se > sd {
+        return false;
+    }
+    if sd == 0.0 || se == 0.0 {
+        return sd == 0.0 && se == 0.0;
+    }
+    let root = (groups as f64).sqrt();
+    let expected = sd / root;
+    if expected.is_normal() {
+        return expected.to_bits().abs_diff(se.to_bits()) <= 4;
+    }
+    // Compare in units of the smallest subnormal, before rounding the
+    // quotient. Both stored inputs may have rounded by half a unit.
+    let unit = f64::from_bits(1);
+    let scaled = (sd / unit) / root;
+    let rounding = 0.5 + 0.5 / root + 4.0 * f64::EPSILON * scaled;
+    (scaled - se / unit).abs() <= rounding
+}
+
+/// Verify uncertainty against the spread of the independent estimator groups.
+pub(super) fn validate_spread(
+    num_paths: usize,
+    std_dev: Option<f64>,
+    stderr: Option<f64>,
+) -> finstack_quant_core::Result<()> {
+    if let Some(sd) = std_dev
+        && stderr.is_none_or(|se| !standard_error_matches(num_paths, sd, se))
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "inconsistent Monte Carlo standard error, sample deviation or independent group count"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+impl Serialize for Estimate {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        EstimateWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Estimate {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let estimate = EstimateWire::deserialize(deserializer)?;
+        estimate.validate().map_err(serde::de::Error::custom)?;
+        Ok(estimate)
+    }
+}
+
+/// Checked dimensionless standard error relative to a nonzero mean.
+pub(crate) fn relative_stderr(mean: f64, stderr: f64) -> Option<f64> {
+    if !mean.is_finite() || mean == 0.0 || !stderr.is_finite() || stderr < 0.0 {
+        return None;
+    }
+    let ratio = stderr / mean.abs();
+    (ratio.is_finite() && (ratio != 0.0 || stderr == 0.0)).then_some(ratio)
 }
 
 impl Estimate {
+    pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.num_paths < 2
+            || (self.num_simulated_paths != self.num_paths
+                && self.num_paths.checked_mul(2) != Some(self.num_simulated_paths))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo estimates require at least two observations and one or two paths per observation".into(),
+            ));
+        }
+        if !self.mean.is_finite()
+            || !self.ci_95.0.is_finite()
+            || !self.ci_95.1.is_finite()
+            || !interval_is_resolved(self.mean, self.stderr, self.ci_95)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo 95% interval must strictly bracket the mean for positive standard error and equal it for zero standard error".into(),
+            ));
+        }
+        validate_spread(self.num_paths, self.std_dev, Some(self.stderr))
+    }
+
     /// Create a new estimate from aggregate simulation statistics.
     ///
     /// # Arguments
@@ -99,11 +189,11 @@ impl Estimate {
     /// * `mean` - Discounted sample mean.
     /// * `stderr` - Standard error of the discounted mean.
     /// * `ci_95` - Lower and upper bounds of the 95% confidence interval.
-    /// * `num_paths` - Number of simulated paths used to compute the estimate.
+    /// * `num_paths` - Independent estimator count, counting an antithetic pair once.
     ///
     /// # Returns
     ///
-    /// An estimate without optional distribution diagnostics populated.
+    /// An estimate with the standard deviation left unspecified.
     pub fn new(mean: f64, stderr: f64, ci_95: (f64, f64), num_paths: usize) -> Self {
         Self {
             mean,
@@ -112,11 +202,6 @@ impl Estimate {
             num_paths,
             num_simulated_paths: num_paths,
             std_dev: None,
-            median: None,
-            percentile_25: None,
-            percentile_75: None,
-            min: None,
-            max: None,
         }
     }
 
@@ -135,34 +220,28 @@ impl Estimate {
     ///
     /// # Returns
     ///
-    /// An estimate with `std_dev` set and no captured-path diagnostics. With
-    /// fewer than two observations the standard error and interval are `NaN`.
+    /// An estimate with `std_dev` set.
     ///
     /// # Errors
     ///
-    /// Propagates accumulator errors when internal summary statistics are not
-    /// finite or interval endpoints overflow.
+    /// Rejects fewer than two groups, non-finite moments, or a positive
+    /// uncertainty whose interval loses either endpoint to rounding.
     pub fn from_stats(
         stats: &finstack_quant_core::math::stats::OnlineStats,
     ) -> finstack_quant_core::Result<Self> {
-        let mean_opt = stats.get_mean()?;
-        let mean = mean_opt.unwrap_or(f64::NAN);
-        let stderr = stats.get_stderr()?.unwrap_or(f64::NAN);
-        let ci_95 = match (mean_opt, stats.get_ci_half_width(0.05)?) {
-            (Some(m), Some(h)) => {
-                let lo = m - h;
-                let hi = m + h;
-                if !lo.is_finite() || !hi.is_finite() {
-                    return Err(finstack_quant_core::Error::Internal(
-                        "Monte Carlo 95% confidence interval bounds overflowed".into(),
-                    ));
-                }
-                (lo, hi)
-            }
-            _ => (f64::NAN, f64::NAN),
+        let insufficient = || {
+            finstack_quant_core::Error::Validation(
+                "Monte Carlo uncertainty requires at least two independent estimators".into(),
+            )
         };
-        let std_dev = stats.get_std_dev()?.unwrap_or(f64::NAN);
-        Ok(Self::new(mean, stderr, ci_95, stats.get_count()).with_std_dev(std_dev))
+        let mean = stats.get_mean()?.ok_or_else(insufficient)?;
+        let stderr = stats.get_stderr()?.ok_or_else(insufficient)?;
+        let h = stats.get_ci_half_width(0.05)?.ok_or_else(insufficient)?;
+        let std_dev = stats.get_std_dev()?.ok_or_else(insufficient)?;
+        let estimate =
+            Self::new(mean, stderr, (mean - h, mean + h), stats.get_count()).with_std_dev(std_dev);
+        estimate.validate()?;
+        Ok(estimate)
     }
 
     /// Record the total number of simulated sample paths.
@@ -179,41 +258,23 @@ impl Estimate {
         self
     }
 
-    /// Attach the sample standard deviation of discounted path values.
+    /// Attach the sample standard deviation across independent estimator groups.
+    ///
+    /// # Arguments
+    ///
+    /// * `std_dev` - Nonnegative sample spread in discounted payoff units.
+    ///   Dividing it by the square root of the group count must recover the
+    ///   stored standard error within floating-point roundoff.
     pub fn with_std_dev(mut self, std_dev: f64) -> Self {
         self.std_dev = Some(std_dev);
         self
     }
 
-    /// Attach the median of captured discounted path values.
-    pub fn with_median(mut self, median: f64) -> Self {
-        self.median = Some(median);
-        self
-    }
-
-    /// Attach the 25th and 75th percentiles of captured discounted path values.
-    pub fn with_percentiles(mut self, p25: f64, p75: f64) -> Self {
-        self.percentile_25 = Some(p25);
-        self.percentile_75 = Some(p75);
-        self
-    }
-
-    /// Attach the minimum and maximum of captured discounted path values.
-    pub fn with_range(mut self, min: f64, max: f64) -> Self {
-        self.min = Some(min);
-        self.max = Some(max);
-        self
-    }
-
     /// Return `stderr / abs(mean)`.
     ///
-    /// Returns `f64::INFINITY` when the estimate is numerically close to zero.
-    pub fn relative_stderr(&self) -> f64 {
-        if self.mean.abs() < 1e-10 {
-            f64::INFINITY
-        } else {
-            self.stderr.abs() / self.mean.abs()
-        }
+    /// Returns None for zero means or unrepresentable ratios.
+    pub fn relative_stderr(&self) -> Option<f64> {
+        relative_stderr(self.mean, self.stderr)
     }
 }
 
@@ -258,6 +319,73 @@ mod tests {
     }
 
     #[test]
+    fn positive_sampling_error_cannot_round_to_a_point_interval() {
+        let mut sample = [1.0_f64; 100];
+        let constant = independent_estimator_stats(&sample, false).unwrap();
+        let exact = Estimate::from_stats(&constant).unwrap();
+        assert_eq!(exact.stderr, 0.0);
+        assert_eq!(exact.ci_95, (1.0, 1.0));
+
+        sample[99] = 1.0_f64.next_up();
+        let varying = independent_estimator_stats(&sample, false).unwrap();
+        assert!(varying.get_stderr().unwrap().unwrap() > 0.0);
+        assert!(Estimate::from_stats(&varying).is_err());
+
+        let mut wire = serde_json::to_value(exact).unwrap();
+        wire["stderr"] = serde_json::json!(1e-18);
+        assert!(serde_json::from_value::<Estimate>(wire).is_err());
+    }
+
+    #[test]
+    fn sample_spread_matches_independent_groups_even_with_paired_paths() {
+        let estimate = Estimate::new(0.0, 1.0, (-2.0, 2.0), 4)
+            .with_num_simulated_paths(8)
+            .with_std_dev(2.0);
+        let wire = serde_json::to_value(&estimate).unwrap();
+        assert!(serde_json::from_value::<Estimate>(wire.clone()).is_ok());
+        for sd in [0.0, 8.0_f64.sqrt(), 2.1] {
+            let mut invalid = wire.clone();
+            invalid["std_dev"] = serde_json::json!(sd);
+            assert!(serde_json::from_value::<Estimate>(invalid).is_err());
+            assert!(serde_json::to_value(estimate.clone().with_std_dev(sd)).is_err());
+        }
+        // ULP-based tolerance must not conflate zero and positive uncertainty.
+        let tiny = f64::from_bits(1);
+        let tiny_se = Estimate::new(0.0, tiny, (-tiny, tiny), 4);
+        assert!(tiny_se.clone().with_std_dev(tiny * 2.0).validate().is_ok());
+        assert!(tiny_se.with_std_dev(0.0).validate().is_err());
+        // A blanket four-ulp allowance would accept SE four times larger
+        // than the sample SD, or a positive SE when it must round to zero.
+        for (groups, se) in [(4, 4.0 * tiny), (100, tiny)] {
+            let invalid =
+                Estimate::new(0.0, se, (-10.0 * tiny, 10.0 * tiny), groups).with_std_dev(tiny);
+            assert!(serde_json::to_string(&invalid).is_err());
+            let mut wire = serde_json::to_value(&estimate).unwrap();
+            wire["num_paths"] = groups.into();
+            wire["num_simulated_paths"] = groups.into();
+            wire["std_dev"] = tiny.into();
+            wire["stderr"] = se.into();
+            assert!(serde_json::from_value::<Estimate>(wire).is_err());
+        }
+    }
+
+    #[test]
+    fn numeric_wire_rejects_impossible_counts_and_diagnostics() {
+        let base = Estimate::new(0.0, 1.0, (-2.0, 2.0), 4).with_num_simulated_paths(8);
+        let wire = serde_json::to_value(&base).unwrap();
+        assert!(serde_json::from_value::<Estimate>(wire.clone()).is_ok());
+        for field in ["num_paths", "num_simulated_paths"] {
+            let mut bad = wire.clone();
+            bad[field] = serde_json::json!(1);
+            assert!(serde_json::from_value::<Estimate>(bad).is_err());
+        }
+        assert!(serde_json::to_value(base.with_std_dev(f64::NAN)).is_err());
+        let mut obsolete = wire;
+        obsolete["median"] = serde_json::json!(1.0);
+        assert!(serde_json::from_value::<Estimate>(obsolete).is_err());
+    }
+
+    #[test]
     fn test_estimate_creation() {
         let est = Estimate::new(100.0, 1.0, (98.0, 102.0), 10000);
         assert_eq!(est.mean, 100.0);
@@ -269,7 +397,17 @@ mod tests {
     #[test]
     fn test_relative_stderr() {
         let est = Estimate::new(100.0, 1.0, (98.0, 102.0), 10000);
-        assert_eq!(est.relative_stderr(), 0.01); // 1%
+        assert_eq!(est.relative_stderr(), Some(0.01));
+        for (mean, stderr, expected) in [
+            (0.0, 0.0, None),
+            (-1e-12, 5e-13, Some(0.5)),
+            (f64::MIN_POSITIVE, 10.0, None),
+        ] {
+            assert_eq!(
+                Estimate::new(mean, stderr, (mean, mean), 2).relative_stderr(),
+                expected
+            );
+        }
     }
 
     // MoneyEstimate tests moved with pricing module

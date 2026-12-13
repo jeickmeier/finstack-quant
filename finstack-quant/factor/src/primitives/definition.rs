@@ -14,7 +14,8 @@ pub enum MarketMapping {
     CurveParallel {
         /// Curves bumped by the factor.
         curve_ids: Vec<CurveId>,
-        /// Units used for the bump magnitude.
+        /// Rate and credit factors use additive basis points. Commodity price
+        /// curves use relative percent (`5` moves a price of `80` to `84`).
         units: BumpUnits,
     },
     /// Bucketed curve shift with tenor weights.
@@ -42,7 +43,8 @@ pub enum MarketMapping {
     VolShift {
         /// Volatility surfaces moved by the factor.
         vol_surface_ids: Vec<String>,
-        /// Units used for the bump magnitude.
+        /// Volatility factors use `Percent` as absolute percentage points
+        /// (`1` shifts decimal volatility from `0.20` to `0.21`).
         units: BumpUnits,
     },
 }

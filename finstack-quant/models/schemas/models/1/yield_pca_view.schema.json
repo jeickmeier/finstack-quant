@@ -64,12 +64,18 @@
         "type": "number"
       },
       "type": "array"
+    },
+    "total_variance": {
+      "description": "Variance of the complete decomposition, including omitted components.",
+      "format": "double",
+      "type": "number"
     }
   },
   "required": [
     "loadings",
     "scores",
     "eigenvalues",
+    "total_variance",
     "explained_variance_ratio",
     "cumulative_variance",
     "mean_change",

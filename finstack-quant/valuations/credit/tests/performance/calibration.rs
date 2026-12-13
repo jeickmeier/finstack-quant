@@ -73,8 +73,8 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
             .windows(2)
             .all(|pair| pair[0].accrual_end <= pair[1].accrual_end)
     );
-    let effective = pricer.calculate_effective_structure(tranche);
-    let width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
+    let effective = tranche.erosion().expect("valid tranche geometry");
+    let width = effective.interval.width();
     assert!(width > 0.0 && effective.pool_factor > 0.0);
     // Each EL or WD is a difference of two capped pool expectations, then
     // scaled from pool notional to the original tranche notional. The frozen
@@ -234,8 +234,8 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs) -> Value {
         "pool_factor": effective.pool_factor,
         "original_tranche_width": width,
         "coupon_decimal": coupon,
-        "prior_el": pricer.calculate_prior_tranche_loss(tranche),
-        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche),
+        "prior_el": effective.prior_loss,
+        "prior_wd": effective.prior_wd,
         "periods": records,
     })
 }

@@ -319,12 +319,10 @@ mod tests {
             CashFlowParams::new(date, None, amount, kind, 0.5, None)
         } else if kind.is_cash_settlement() {
             CashFlowParams::new(date, None, amount, kind, 0.5, None)
-                .with_principal_delta(amount.checked_neg())
-                .with_principal_date(date)
+                .with_principal(amount.checked_neg(), date)
         } else {
             CashFlowParams::new(date, None, Money::zero(amount.currency()), kind, 0.5, None)
-                .with_principal_delta(amount)
-                .with_principal_date(date)
+                .with_principal(amount, date)
         };
         params.build().expect("valid cashflow")
     }

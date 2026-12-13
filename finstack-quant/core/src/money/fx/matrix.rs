@@ -3,23 +3,16 @@
 use lru::LruCache;
 use std::cell::Cell;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::{FxHashMap, recover_lock};
+use crate::recover_lock;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     recover_lock(mutex.lock())
 }
 
-fn read_lock<T>(rwlock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
-    recover_lock(rwlock.read())
-}
-
-fn write_lock<T>(rwlock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
-    recover_lock(rwlock.write())
-}
-
+use super::store::QuoteStore;
 // Non-cryptographic keys (currency pairs, query keys) use the workspace-standard
 // FxHash rather than std's SipHash for ~2x faster lookups on the FX hot path.
 use crate::currency::Currency;
@@ -74,29 +67,14 @@ fn is_not_found(error: &crate::Error) -> bool {
 /// explicit and pinned quote lookups scale concurrently across threads.
 pub struct FxMatrix {
     provider: Arc<dyn FxProvider>,
-    /// Explicit, pair-global quotes inserted by callers or restored from
-    /// serialized state. These are authoritative constant rates (e.g. pegged
-    /// currencies), so the store is a plain `FxHashMap` that **never evicts** — a
-    /// seeded peg must never be silently dropped under cache pressure and then
-    /// re-derived from the provider (which would be a silent mispricing).
-    quotes: RwLock<FxHashMap<CurrencyPair, f64>>,
+    store: QuoteStore,
     /// Query-sensitive quotes observed from providers or triangulation. This is
     /// the only genuinely bounded cache (governed by `config.cache_capacity`).
     observed_quotes: Mutex<
         LruCache<FxQuery, ObservedQuote, std::hash::BuildHasherDefault<rustc_hash::FxHasher>>,
     >,
-    /// Authoritative date/policy-scoped quotes pinned via [`FxMatrix::set_quote_on`].
-    /// Unlike `observed_quotes`, this map never evicts, so a pinned fixing is
-    /// never silently replaced by the provider under cache pressure.
-    pinned_quotes: RwLock<FxHashMap<FxQuery, f64>>,
-    has_quotes: AtomicBool,
-    has_pinned: AtomicBool,
     has_observed: AtomicBool,
     config: FxConfig,
-    quote_revision: AtomicU64,
-    /// Serializes writers so the revision-exhaustion check and the advance
-    /// cover one mutation at a time.
-    writer: Mutex<()>,
 }
 
 impl FxMatrix {
@@ -182,15 +160,10 @@ impl FxMatrix {
         observed_quotes.resize(capacity);
         Self {
             provider,
-            quotes: RwLock::new(FxHashMap::default()),
+            store: QuoteStore::default(),
             observed_quotes: Mutex::new(observed_quotes),
-            pinned_quotes: RwLock::new(FxHashMap::default()),
-            has_quotes: AtomicBool::new(false),
-            has_pinned: AtomicBool::new(false),
             has_observed: AtomicBool::new(false),
             config,
-            quote_revision: AtomicU64::new(0),
-            writer: Mutex::new(()),
         }
     }
 
@@ -275,13 +248,13 @@ impl FxMatrix {
             });
         }
         for _ in 0..MAX_STATE_ATTEMPTS {
-            let mat_rev = self.quote_revision.load(Ordering::Acquire);
+            let mat_rev = self.store.revision();
             // Authoritative matrix stores outrank the provider and never depend
             // on provider revision; checking them first avoids virtual
             // `provider.get_revision()` calls on direct/reciprocal/pinned hits.
-            match self.read_authoritative_rate(query) {
+            match self.store.rate(query) {
                 Ok(Some(rate)) => {
-                    if self.quote_revision.load(Ordering::Acquire) == mat_rev {
+                    if self.store.revision() == mat_rev {
                         return Ok(FxRateResult {
                             rate,
                             triangulated: false,
@@ -290,7 +263,7 @@ impl FxMatrix {
                     continue;
                 }
                 Err(err) => {
-                    if self.quote_revision.load(Ordering::Acquire) == mat_rev {
+                    if self.store.revision() == mat_rev {
                         return Err(err);
                     }
                     continue;
@@ -306,9 +279,7 @@ impl FxMatrix {
             if let Some(obs_rev) = obs_rev
                 && let Some(observed) = self.read_observed(query, obs_rev)
             {
-                if self.quote_revision.load(Ordering::Acquire) == mat_rev
-                    && self.provider.get_revision() == prov_rev
-                {
+                if self.store.revision() == mat_rev && self.provider.get_revision() == prov_rev {
                     return Ok(FxRateResult {
                         rate: observed.rate,
                         triangulated: observed.triangulated,
@@ -318,9 +289,7 @@ impl FxMatrix {
             }
 
             let result = self.resolve_from_provider_or_pivot(query, obs_rev);
-            if self.quote_revision.load(Ordering::Acquire) == mat_rev
-                && self.provider.get_revision() == prov_rev
-            {
+            if self.store.revision() == mat_rev && self.provider.get_revision() == prov_rev {
                 return result;
             }
         }
@@ -388,16 +357,9 @@ impl FxMatrix {
         policy: FxConversionPolicy,
         rate: f64,
     ) -> crate::Result<()> {
-        let rate = validate_stored_quote(from, to, rate)?;
-        self.insert_pinned_quote(
-            FxQuery {
-                from,
-                to,
-                on,
-                policy,
-            },
-            rate,
-        )
+        self.store.pin(FxQuery::new(from, to, on, policy), rate)?;
+        self.invalidate_observed_quotes();
+        Ok(())
     }
 
     /// Seed multiple quotes at once.
@@ -421,25 +383,7 @@ impl FxMatrix {
     /// quote and none of the batch is applied. Separate calls may replace an
     /// existing quote.
     pub fn set_quotes(&self, quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
-        reject_repeated_pairs(quotes)?;
-        let writer = lock(&self.writer);
-        self.ensure_revision_available()?;
-        let mut map = write_lock(&self.quotes);
-        for &(from, to, rate) in quotes {
-            map.insert(
-                CurrencyPair {
-                    base: from,
-                    quote: to,
-                },
-                rate,
-            );
-        }
-        if !map.is_empty() {
-            self.has_quotes.store(true, Ordering::Release);
-        }
-        self.quote_revision.fetch_add(1, Ordering::AcqRel);
-        drop(map);
-        drop(writer);
+        self.store.set_quotes(quotes)?;
         self.invalidate_observed_quotes();
         Ok(())
     }
@@ -500,15 +444,10 @@ impl FxMatrix {
                     .into(),
             ));
         };
-        let mut quote_vec: Vec<(Currency, Currency, f64)> = read_lock(&self.quotes)
-            .iter()
-            .map(|(pair, &rate)| (pair.base, pair.quote, rate))
-            .collect();
-        let mut pinned_vec: Vec<_> = read_lock(&self.pinned_quotes)
-            .iter()
-            .map(|(key, &rate)| (key.from, key.to, key.on, key.policy, rate))
-            .collect();
-
+        let FxProviderSnapshot {
+            quotes: mut quote_vec,
+            pinned_quotes: mut pinned_vec,
+        } = self.store.snapshot();
         // Deterministic snapshots: sort by ordered key, not by map order.
         quote_vec.sort_by_key(|quote| (quote.0, quote.1));
         provider_quotes.sort_by_key(|quote| (quote.0, quote.1));
@@ -634,8 +573,7 @@ impl FxMatrix {
         // present, resolve both legs under a single read lock.
         let mut first_opt = None;
         let mut second_opt = None;
-        if !self.has_pinned.load(Ordering::Acquire) && self.has_quotes.load(Ordering::Acquire) {
-            let quotes = read_lock(&self.quotes);
+        if let Some(quotes) = self.store.global_only() {
             first_opt = directional_rate(
                 |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
                 from,
@@ -695,17 +633,6 @@ impl FxMatrix {
         self.has_observed.store(false, Ordering::Release);
     }
 
-    /// Fail before a mutation when no fresh revision remains to publish it.
-    /// Callers hold the writer lock, so the check and the advance pair up.
-    fn ensure_revision_available(&self) -> crate::Result<()> {
-        if self.quote_revision.load(Ordering::Acquire) == u64::MAX {
-            return Err(crate::Error::Validation(
-                "FX matrix revision exhausted; build a new matrix".into(),
-            ));
-        }
-        Ok(())
-    }
-
     /// Return the current matrix and provider quote revisions for reuse checks.
     ///
     /// Compare only within the same matrix allocation. An unversioned provider
@@ -721,10 +648,7 @@ impl FxMatrix {
     }
 
     fn state_revision(&self) -> (u64, Option<u64>) {
-        (
-            self.quote_revision.load(Ordering::Acquire),
-            self.provider.get_revision(),
-        )
+        (self.store.revision(), self.provider.get_revision())
     }
 
     /// Record a provider or pivot-derived answer for its exact ordered query.
@@ -758,42 +682,13 @@ impl FxMatrix {
         Ok(rate)
     }
 
-    /// Insert an authoritative, non-evicting pinned quote (via `set_quote_on`).
-    /// The rate is validated by the caller.
-    fn insert_pinned_quote(&self, key: FxQuery, rate: f64) -> crate::Result<()> {
-        {
-            let _writer = lock(&self.writer);
-            self.ensure_revision_available()?;
-            let mut pinned = write_lock(&self.pinned_quotes);
-            pinned.insert(key, rate);
-            self.has_pinned.store(true, Ordering::Release);
-            self.quote_revision.fetch_add(1, Ordering::AcqRel);
-        }
-        self.invalidate_observed_quotes();
-        Ok(())
-    }
-
     /// Insert a batch of pinned quotes atomically: every quote is validated
     /// and no ordered `(from, to, on, policy)` key may repeat before any write.
     fn insert_pinned_batch(
         &self,
         quotes: &[(Currency, Currency, Date, FxConversionPolicy, f64)],
     ) -> crate::Result<()> {
-        let batch: FxHashMap<FxQuery, f64> =
-            super::provider::validate_pinned_batch(quotes, "pinned FX quotes repeat")?
-                .into_iter()
-                .map(|((from, to, on, policy), rate)| (FxQuery::new(from, to, on, policy), rate))
-                .collect();
-        {
-            let _writer = lock(&self.writer);
-            self.ensure_revision_available()?;
-            let mut pinned = write_lock(&self.pinned_quotes);
-            pinned.extend(batch);
-            if !pinned.is_empty() {
-                self.has_pinned.store(true, Ordering::Release);
-            }
-            self.quote_revision.fetch_add(1, Ordering::AcqRel);
-        }
+        self.store.set_pinned(quotes, "pinned FX quotes repeat")?;
         self.invalidate_observed_quotes();
         Ok(())
     }
@@ -813,7 +708,7 @@ impl FxMatrix {
         if query.from == query.to {
             return Ok(1.0);
         }
-        if let Some(rate) = self.read_authoritative_rate(query)? {
+        if let Some(rate) = self.store.rate(query)? {
             return Ok(rate);
         }
         if let Some(rev) = revision
@@ -850,38 +745,6 @@ impl FxMatrix {
         self.insert_observed_quote(query, rate, false, revision)
     }
 
-    /// Check authoritative matrix stores (exact date/policy pin, then
-    /// pair-global quote), skipping empty stores lock-free.
-    fn read_authoritative_rate(&self, query: FxQuery) -> crate::Result<Option<f64>> {
-        let FxQuery {
-            from,
-            to,
-            on,
-            policy,
-        } = query;
-        if self.has_pinned.load(Ordering::Acquire) {
-            let pinned = read_lock(&self.pinned_quotes);
-            if let Some(rate) = directional_rate(
-                |a, b| pinned.get(&FxQuery::new(a, b, on, policy)).copied(),
-                from,
-                to,
-            )? {
-                return Ok(Some(rate));
-            }
-        }
-        if self.has_quotes.load(Ordering::Acquire) {
-            let quotes = read_lock(&self.quotes);
-            if let Some(rate) = directional_rate(
-                |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
-                from,
-                to,
-            )? {
-                return Ok(Some(rate));
-            }
-        }
-        Ok(None)
-    }
-
     /// Read the observation stored for this exact ordered query at `revision`,
     /// discarding a stale entry.
     fn read_observed(
@@ -900,20 +763,6 @@ impl FxMatrix {
         }
         Some(observed)
     }
-}
-
-/// Validate a batch of global quotes and reject a repeated ordered pair.
-pub(super) fn reject_repeated_pairs(quotes: &[(Currency, Currency, f64)]) -> crate::Result<()> {
-    let mut seen = crate::FxHashSet::default();
-    for &(from, to, rate) in quotes {
-        validate_stored_quote(from, to, rate)?;
-        if !seen.insert((from, to)) {
-            return Err(crate::Error::Validation(format!(
-                "FX quote batch repeats {from}->{to}"
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// One date/policy-scoped quote: `(from, to, on, policy, rate)`.
@@ -1174,10 +1023,55 @@ mod revision_tests {
     use crate::money::fx::SimpleFxProvider;
 
     #[test]
+    fn independent_quote_revisions_and_snapshot_precedence() {
+        let provider = Arc::new(SimpleFxProvider::new());
+        let matrix = FxMatrix::new(Arc::<SimpleFxProvider>::clone(&provider), None);
+        let from = Currency::EUR;
+        let to = Currency::USD;
+        let on = Date::from_ordinal_date(2025, 1).unwrap();
+        let policy = FxConversionPolicy::CashflowDate;
+        let query = FxQuery::new(from, to, on, policy);
+        provider.set_quotes(&[(from, to, 1.1)]).unwrap();
+        provider
+            .set_snapshot_pinned_quotes(&[(from, to, on, policy, 1.2)])
+            .unwrap();
+        assert_eq!(matrix.rate(query).unwrap().rate, 1.2);
+        matrix.set_quotes(&[(from, to, 1.3)]).unwrap();
+        assert_eq!(matrix.rate(query).unwrap().rate, 1.3);
+        matrix.set_quote_on(from, to, on, policy, 1.4).unwrap();
+        provider.set_quotes(&[(from, to, 1.5)]).unwrap();
+        assert_eq!(matrix.get_quote_revision(), Some((2, 3)));
+        let state = matrix.get_serializable_state().unwrap();
+        assert!(
+            matrix
+                .set_quotes(&[(from, to, 1.6), (from, to, 1.7)])
+                .is_err()
+        );
+        assert_eq!(matrix.get_quote_revision(), Some((2, 3)));
+        assert_eq!(
+            serde_json::to_value(matrix.get_serializable_state().unwrap()).unwrap(),
+            serde_json::to_value(&state).unwrap()
+        );
+        let restored = FxMatrix::from_state(&state).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.get_serializable_state().unwrap()).unwrap(),
+            serde_json::to_value(&state).unwrap()
+        );
+        assert_eq!(restored.rate(query).unwrap().rate, 1.4);
+        assert_eq!(
+            restored
+                .rate(FxQuery::new(to, from, on, policy))
+                .unwrap()
+                .rate,
+            1. / 1.4
+        );
+    }
+
+    #[test]
     fn exhausted_matrix_revision_fails_before_mutation() {
         let on = Date::from_ordinal_date(2025, 1).expect("date");
         let matrix = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
-        matrix.quote_revision.store(u64::MAX, Ordering::Release);
+        matrix.store.exhaust_revision();
         assert!(
             matrix
                 .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
@@ -1194,9 +1088,9 @@ mod revision_tests {
                 )
                 .is_err()
         );
-        assert!(read_lock(&matrix.quotes).is_empty());
-        assert!(read_lock(&matrix.pinned_quotes).is_empty());
-        assert_eq!(matrix.quote_revision.load(Ordering::Acquire), u64::MAX);
+        assert!(matrix.store.snapshot().quotes.is_empty());
+        assert!(matrix.store.snapshot().pinned_quotes.is_empty());
+        assert_eq!(matrix.store.revision(), u64::MAX);
     }
 
     #[test]
@@ -1216,7 +1110,7 @@ mod revision_tests {
             matrix
                 .set_quote_on(key.from, key.to, on, key.policy, 1.1)
                 .expect("pinned");
-            let before = matrix.quote_revision.load(Ordering::Acquire);
+            let before = matrix.store.revision();
             // Hold reclamation closed while the writer publishes its quote.
             // The authoritative store remains readable during this interval.
             let observed = lock(&matrix.observed_quotes);
@@ -1235,13 +1129,16 @@ mod revision_tests {
                 });
                 loop {
                     let published = match mutation {
-                        "single" | "batch" => {
-                            read_lock(&matrix.quotes).get(&CurrencyPair {
-                                base: key.from,
-                                quote: key.to,
-                            }) == Some(&1.2)
-                        }
-                        "pinned" => read_lock(&matrix.pinned_quotes).get(&key) == Some(&1.2),
+                        "single" | "batch" => matrix
+                            .store
+                            .snapshot()
+                            .quotes
+                            .contains(&(key.from, key.to, 1.2)),
+                        "pinned" => matrix
+                            .store
+                            .snapshot()
+                            .pinned_quotes
+                            .contains(&(key.from, key.to, key.on, key.policy, 1.2)),
                         _ => unreachable!(),
                     };
                     if published {
@@ -1249,7 +1146,7 @@ mod revision_tests {
                     }
                     std::thread::yield_now();
                 }
-                let published_revision = matrix.quote_revision.load(Ordering::Acquire);
+                let published_revision = matrix.store.revision();
                 // Release before asserting so a failing test cannot strand the writer.
                 drop(observed);
                 writer.join().expect("writer");

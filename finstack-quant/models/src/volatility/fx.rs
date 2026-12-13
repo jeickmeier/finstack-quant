@@ -373,15 +373,19 @@ mod tests {
     use finstack_quant_core::money::fx::CurrencyPair;
 
     fn sample_surface() -> FxDeltaVolSurface {
-        FxDeltaVolSurface::builder(
-            "EURUSD-VOL",
-            CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+        FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-VOL".into(),
+                pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+                expiries: vec![0.5, 1.0],
+                atm_vols: vec![0.10, 0.11],
+                rr_25d: vec![0.01, 0.015],
+                bf_25d: vec![0.002, 0.003],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            },
         )
-        .expiries(&[0.5, 1.0])
-        .atm_vols(&[0.10, 0.11])
-        .rr_25d(&[0.01, 0.015])
-        .bf_25d(&[0.002, 0.003])
-        .build()
         .unwrap()
     }
 
@@ -396,16 +400,19 @@ mod tests {
             DayCountContextState::default(),
         )
         .unwrap();
-        let surface = FxDeltaVolSurface::builder(
-            "EURUSD-VOL",
-            CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+        let surface = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-VOL".into(),
+                pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
+                expiries: vec![0.5, 1.0],
+                atm_vols: vec![0.10, 0.11],
+                rr_25d: vec![0.01, 0.015],
+                bf_25d: vec![0.002, 0.003],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(clock.clone()),
+            },
         )
-        .expiry_clock(clock.clone())
-        .expiries(&[0.5, 1.0])
-        .atm_vols(&[0.10, 0.11])
-        .rr_25d(&[0.01, 0.015])
-        .bf_25d(&[0.002, 0.003])
-        .build()
         .unwrap();
         let materialized =
             materialize_fx_delta_surface(&surface, &[1.10, 1.12], VolInterpolationMode::Vol)

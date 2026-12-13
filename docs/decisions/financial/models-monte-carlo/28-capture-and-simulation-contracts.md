@@ -1,7 +1,8 @@
 # MODELS-MONTE-CARLO-28: Captured-path diagnostics and public process/scheme dispatch
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing capture, estimates and raw Rust/Python/WASM simulation observed. Exact capture, diagnostic isolation, model-owned dispatch and checked restoration are pending.
+- Capture amendment, 2026-12-12. The shared pricing contract covers physical legs, typed product cashflows and bounded full export in Rust, Python and WASM.
+- Implementation status: [Pricing capture and equivalence checks](../../../PRICING_CAPTURE.md) map the capture contract to its owners. Raw model selection and financial qualification remain separate.
 - Validation status: Source, selected tests, primary references and independent selection, storage, grid, quantile and cashflow examples reviewed. Runtime, host and financial qualification are pending.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
@@ -10,13 +11,18 @@
 
 1. **Keep capture explicit and separate from inference.** Select
    off, all, or a fixed count with an explicit capture seed on
-   a capture-capable Rust pricing route. The population is the
+   a capture-capable pricing route. The population is the
    entire declared fixed run, with zero-based physical trajectory
-   IDs. Unpaired Philox uses its pricing group IDs. Qualified
-   randomized Sobol uses replicate-major IDs `r*M+j` for
-   `R*M` physical paths. Pricing capture with antithetics fails.
-   Specialized estimators retain their accepted capture boundaries.
-   Price and uncertainty use the owning full-run observations.
+   IDs. Unpaired Philox uses its pricing group IDs. A paired
+   run with `G` groups has `N=2G` trajectories. Group `g` owns
+   primary ID `2g` and reflected ID `2g+1`. A sample may contain
+   just one leg of a pair. Record both its group and partner ID.
+   Sobol uses replicate-major IDs `r*M+j` for `R*M` physical
+   points, preserving each replicate and point index. Observe
+   the actual owner grid, draw schedule and payoff decisions in
+   the base valuation. A separate simulation with the same seed
+   cannot substitute for those observations. Price and uncertainty
+   use the owning full-run observations.
    Remove generic width stopping and any subset-based stopping
    or convergence inference.
    [Accepted engine](01-engine-and-estimation.md#accepted-decision-for-checked-monte-carlo-execution-and-estimation),
@@ -24,7 +30,9 @@
 
 2. **Retain exactly the selected count.** For population `N`,
    fixed-size capture admits `1 <= k <= min(N,100000)`.
-   All requires `N <= 100000`. Rank IDs before simulation by the
+   An in-memory all-path result requires `N <= 100000`.
+   Streaming an all-path result permits the full population
+   admitted by its pricing owner. For a sample, rank IDs before simulation by the
    existing integer score and then by ID. Use unsigned 64-bit
    wrapping arithmetic and logical shifts. With
    `m=0x9e3779b97f4a7c15`, start with
@@ -53,6 +61,17 @@
    failure during a valid run is reported separately from
    the price, with no incomplete dataset published.
 
+   For full export, install a synchronous chunk consumer around
+   the pricing call and select all paths. Bound live export storage,
+   including worker and merge buffers and each individual record.
+   Deliver complete paths in ascending original ID order. Preserve
+   the population size, selection and global start of each chunk.
+   Return the delivered count separately from in-memory data.
+   An export succeeds only after both pricing and delivery succeed
+   and the count matches the request. Consumers must discard staged
+   chunks if either fails. Never shrink the population, change
+   pricing chunk boundaries or rerun pricing to fill an export.
+
 4. **Use one event loop and complete-only settlement.** Use
    the same draws, actual knots, path and payoff resets,
    callbacks, cash-emission lifetime, errors and reduction
@@ -65,7 +84,12 @@
    diagnostics, literal zero and diagnostic computation
    failure. Do not call final payoff evaluation at origin
    or at an incomplete node to produce a snapshot. Keep
-   capture state and errors outside payoff-owned state.
+   capture state and errors outside payoff-owned state. Preserve
+   exercise, barrier and redemption events at their model times
+   where defined. A sampled bridge hit may precede its receiving
+   grid time. Keep LSMC training diagnostics separate from the
+   held-out paths. For a control variate, retain the target and
+   control PV from the same pricing leg.
    [Accepted terminal and Asian payoff](17-vanilla-and-asian.md#accepted-decision-for-checked-terminal-and-asian-payoffs),
    [accepted lookback diagnostics](19-lookback-monitoring.md#accepted-decision-for-checked-monte-carlo-lookback-extrema).
 
@@ -80,7 +104,9 @@
    independently of capture. Keep any economic cash
    state with the payoff. Generic capture applies no
    implicit discount, time conversion, sorting by payment,
-   netting or inferred investment cash. Keep mark-to-market
+   netting or inferred investment cash. Where a product supplies
+   a typed path schedule, preserve the full schedule and its
+   metadata alongside the cashflow projection. Keep mark-to-market
    in noncash diagnostics. Remove automatic periodic IRR
    and amount-only return extraction. An owner can compute
    XIRR only from its own complete qualified dated stream,
@@ -95,7 +121,11 @@
    unavailable subset statistics. Label the subset population,
    actual count, currency and sampling policy. Keep the values
    in the diagnostics, without substituting them for full-run
-   estimates, population risk or QMC replicate spread.
+   estimates, population risk or QMC replicate spread. The
+   likelihood-ratio price distribution uses the full set of
+   independent group values, including pair means. It has a
+   different population from a retained physical-leg distribution.
+   Chunk quartiles cannot be averaged into whole-run quartiles.
    [Accepted statistics](../core-numerics/sample-statistics.md#accepted-decision-checked-sums-moments-quantiles-and-mean-uncertainty),
    [Hyndman and Fan](../../../REFERENCES.md#hyndman-fan-1996-quantiles).
 
@@ -179,47 +209,51 @@
     or obsolete wire state.
 
 12. **Reconcile actual callers and qualify the contracts.**
-    Keep generic capture and callbacks Rust-only. Reconcile
-    the existing Python/WASM raw simulation, shared result
-    accessors, schemas, declarations, facade, parity and
-    examples. Revolving-credit path cashflows and other
-    separately generated product diagnostics keep their
-    own contracts. Verify exact selection, resource
+    Rust owns simulation, pricing, path selection and event
+    decisions. Python and WASM expose the same request and
+    result data and may consume ordered export chunks.
+    Keep standalone simulation available independently.
+    Use a single capture contract across the registry and direct
+    pricers, with each product responsible for the meaning of
+    its factors, events, monetary outcomes and schedules.
+    Verify exact selection, resource
     boundaries, diagnostic transparency and failure
     behavior, timed export, seed and shape restoration,
     exact knots, model admission, origin-only execution
     and native/host parity. Qualify model transition moments
     and product convergence on independent references.
 
-## Observed behavior and limitations
+## Capture and standalone simulation
 
-The [capture selector](../../../../finstack-quant/models/src/monte_carlo/engine/path_capture.rs)
-uses a probability threshold, so actual count can exceed
-the requested count or nominal limit. The
-[capture loop](../../../../finstack-quant/models/src/monte_carlo/engine/simulation.rs)
-drains cashflows differently from the plain path, calls
-final payoff for optional intermediate snapshots and infers
-periodic IRR from amount-only components. The
-[subset statistics](../../../../finstack-quant/models/src/monte_carlo/captured_path_stats.rs)
-attach min, max and quantiles to the estimate.
-[Money result](../../../../finstack-quant/models/src/monte_carlo/results.rs)
-relative standard error uses a small-mean threshold and
-an infinity sentinel.
+The [shared contract](../../../../finstack-quant/models/src/capture/mod.rs)
+separates retained paths, streamed path count, lattice data and a
+diagnostic failure. The [event loop](../../../../finstack-quant/models/src/monte_carlo/engine/simulation.rs)
+owns settlement timing. [DistributionSummary](../../../../finstack-quant/models/src/capture/distribution.rs)
+identifies the population used for the five-number summary.
+The [raw dispatcher](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs)
+returns the requested process states independently of any contract.
+Its process and scheme admission rules remain independent of the
+capture policy. A complete export means every physical path on the
+owner's reported grid. It cannot add states the model never evaluated.
 
-The [raw dispatcher](../../../../finstack-quant/models/src/monte_carlo/simulate.rs)
-has model defaults and generic scheme overrides, reconstructs
-output times from steps and inherits execution choices.
-[Path metadata](../../../../finstack-quant/models/src/monte_carlo/paths.rs)
-validates square correlation shape and name counts.
-Current result restoration does not establish full layout
-or replay identity.
+Each pricing scope owns its observations and any synchronous export.
+A nested independent valuation cannot deliver to the caller's consumer.
+When exercise settles the price before simulation, retain the aggregate
+decision and count zero physical pricing legs. For randomized Sobol the
+replicate identifies the estimator group. Record each point's identity
+within that replicate. Keep contractual observations separate from a
+finer simulation grid when the product uses both. Preserve the actual
+discount applied to each payment, including payments between model knots.
+Validate datasets on serialization and restoration, and reconcile known
+population counts with the enclosing result.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
-| Ten paths, capture count three, capture seed 17 | Pinned ranking retains sorted IDs `[2,3,5]`. The old threshold retains only two. |
-| One million paths, requested capture count 100,000, capture seed 42 | The old threshold retains 100,093. The pinned ranking retains exactly 100,000, subject to retained bytes. |
+| Ten paths, capture count three, capture seed 17 | Pinned ranking retains sorted IDs `[2,3,5]`. With pairing these belong to groups `[1,1,2]`. |
+| One million paths, requested capture count 100,000, capture seed 42 | The pinned ranking retains exactly 100,000, subject to retained bytes. |
+| 50,001 paired groups, all paths | There are 100,002 physical legs. Stream every ID from 0 through 100,001. The in-memory all-path budget is insufficient. |
 | Full PVs `[0,10,20,30,40]`, captured PVs `[10,40]` | Price mean remains `20`. Subset min, Q25, median, Q75 and max are `10,17.5,25,32.5,40`. |
 | Adjacent knots `0.2,0.9` | Publishing the stored receiving knot gives `0.9`. Reconstructing it as `t+(next-t)` gives `0.8999999999999999`. |
 | 100,000 antithetic base groups, two coordinates, 159 stored knots | Raw output has 200,000 trajectories and uses `63,600,477` values under the storage check. With 160 knots it uses `64,000,480` and fails. |

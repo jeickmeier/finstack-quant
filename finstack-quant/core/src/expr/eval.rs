@@ -275,9 +275,9 @@ impl CompiledExpr {
         if arena_entries == 0 {
             Self::eval_ops_into(plan, &inputs, &mut [], &mut result)?;
         } else if arena_entries <= 256 {
-            Self::eval_ops_stack_256(plan, &inputs, arena_entries, &mut result)?;
+            Self::eval_ops_stack::<256>(plan, &inputs, arena_entries, &mut result)?;
         } else if arena_entries <= 1024 {
-            Self::eval_ops_stack_1024(plan, &inputs, arena_entries, &mut result)?;
+            Self::eval_ops_stack::<1024>(plan, &inputs, arena_entries, &mut result)?;
         } else {
             let mut arena = allocate_vec(arena_entries, 0.0)?;
             Self::eval_ops_into(plan, &inputs, &mut arena, &mut result)?;
@@ -287,24 +287,13 @@ impl CompiledExpr {
     }
 
     #[inline(never)]
-    fn eval_ops_stack_256(
+    fn eval_ops_stack<const N: usize>(
         plan: &ExecutionPlan,
         inputs: &EvalInputs<'_>,
         arena_entries: usize,
         result: &mut [f64],
     ) -> crate::Result<()> {
-        let mut buf = [0.0_f64; 256];
-        Self::eval_ops_into(plan, inputs, &mut buf[..arena_entries], result)
-    }
-
-    #[inline(never)]
-    fn eval_ops_stack_1024(
-        plan: &ExecutionPlan,
-        inputs: &EvalInputs<'_>,
-        arena_entries: usize,
-        result: &mut [f64],
-    ) -> crate::Result<()> {
-        let mut buf = [0.0_f64; 1024];
+        let mut buf = [0.0_f64; N];
         Self::eval_ops_into(plan, inputs, &mut buf[..arena_entries], result)
     }
 

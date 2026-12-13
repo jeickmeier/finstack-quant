@@ -254,6 +254,52 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
 }
 
 #[test]
+fn calibrated_seven_percent_knot_is_addressable_at_700bp() {
+    use finstack_quant_calibration::api::{engine::calibrate, validate::parse_envelope};
+
+    let envelope = parse_envelope(include_str!(
+        "../../../calibration/examples/market_bootstrap/05_cdx_base_correlation.json"
+    ))
+    .expect("CDX calibration envelope");
+    let result = calibrate(&envelope).expect("calibrate from fractional tranche quotes");
+    let mut market =
+        MarketContext::try_from(result.result.final_market).expect("calibrated market");
+    let id = "CDX-NA-IG-46_CORR";
+    let original = market.get_base_correlation(id).expect("fitted curve");
+    assert_eq!(original.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
+    let mut expected = original.correlations().to_vec();
+    expected[1] += 0.005;
+    let scenario = ScenarioSpec {
+        id: "fitted_knot".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::BaseCorrBucketPts {
+            surface_id: id.into(),
+            detachment_bp: Some(vec![700]),
+            points: 0.005,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: time::macros::date!(2026 - 05 - 08),
+    };
+    ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .expect("700 bp shock");
+    let curve = market.get_base_correlation(id).expect("bumped curve");
+    assert_eq!(curve.correlations(), expected);
+    let index = market
+        .get_credit_index("CDX-NA-IG-46")
+        .expect("rebound index");
+    assert_eq!(index.base_correlation_curve().correlations(), expected);
+}
+
+#[test]
 fn test_basecorr_bucket_filtering() {
     // Create base correlation curve
     let basecorr = BaseCorrelationCurve::builder("CDX_IG")

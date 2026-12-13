@@ -50,17 +50,7 @@ pub(super) fn safe_log_ratio(y0: f64, y1: f64) -> crate::Result<f64> {
     if exact_f64_eq(y0, y1) {
         return Ok(0.0);
     }
-    let rel = (y1 - y0) / y0;
-    let dl = if rel.is_finite() && rel.abs() < 0.5 {
-        rel.ln_1p()
-    } else {
-        let ratio = y1 / y0;
-        if ratio.is_finite() && ratio > 0.0 {
-            ratio.ln()
-        } else {
-            y1.ln() - y0.ln()
-        }
-    };
+    let dl = crate::math::log_ratio::stable_positive_log_ratio(y1, y0)?;
     if !dl.is_finite() || dl == 0.0 {
         return Err(crate::Error::Validation(format!(
             "log-ratio between distinct positive values ({y0}, {y1}) overflowed or collapsed to zero"
@@ -139,4 +129,15 @@ pub(super) fn discrete_forwards(
         forwards.push(fwd);
     }
     Ok((widths, forwards))
+}
+
+#[test]
+fn regression_extreme_log_midpoint() {
+    let a = 1.5 * 2_f64.powi(537);
+    let b = 2_f64.powi(-537);
+    for (x, y) in [(a, b), (b, a)] {
+        let midpoint = eval_scaled_exp(x, safe_log_ratio(x, y).unwrap() / 2., "midpoint").unwrap();
+        assert!((midpoint - 1.5_f64.sqrt()).abs() < 1e-13);
+    }
+    assert!(safe_log_ratio(1., 1. + f64::EPSILON).unwrap() > 0.);
 }

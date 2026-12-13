@@ -279,20 +279,16 @@ pub struct ModelConfig {
     /// Optional absolute target for the Monte Carlo confidence-interval
     /// half-width in instrument currency.
     ///
-    /// Engines that support adaptive sampling may stop before `mc_paths` after
-    /// their minimum sample count when this positive finite target is reached.
-    /// The rates-credit bond engine always consumes its fixed estimator budget
-    /// and validates this target against the final 95% confidence interval.
+    /// The Heston, piecewise GBM and rates-credit bond engines consume
+    /// their full budgets. They reject the completed estimate if its
+    /// 95% confidence interval exceeds this positive finite half-width.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mc_target_ci_half_width: Option<f64>,
     /// Pool-granularity policy for structured-credit copula default models.
     ///
-    /// When set, overrides the default
-    /// [`PoolGranularity::PerName`]
-    /// finite-pool simulation. Pass
-    /// `PoolGranularity::LargeHomogeneous` to opt into the closed-form LHP
-    /// fast-path for genuinely granular pools. Ignored by non-copula default
-    /// models and by non-structured-credit instruments.
+    /// Required for copula defaults. `PerName` realizes finite-pool indicators
+    /// and `ConditionalFraction` applies each name's conditional probability.
+    /// Ignored for other default models.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structured_credit_pool_granularity: Option<PoolGranularity>,
 }

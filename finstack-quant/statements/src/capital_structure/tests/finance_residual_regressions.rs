@@ -1,8 +1,9 @@
 //! Financial regressions for residual coupon and principal-date reconstruction.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
-use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, CouponType, PrincipalEventSpec, RateSpec,
+};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, PeriodId, StubKind, Tenor};
@@ -44,7 +45,9 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
     loan.calendar_id = Some("weekends_only".into());
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(issue)
         .knots([(0.0, 1.0), (2.0, 0.9)])
@@ -123,7 +126,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                         crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
                     ],
                     credits: Vec::new(),
-                    sweep_percentage: 0.5,
+                    sweep_fraction: 0.5,
                     facilities: crate::capital_structure::FacilitySelection::Named(vec![
                         INSTRUMENT.into(),
                     ]),
@@ -206,13 +209,10 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(usd(100.0), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
-            .add_principal_event(
-                economic,
-                payment,
-                usd(-10.0),
-                Some(usd(10.0)),
-                CFKind::Amortization,
-            );
+            .add_principal_event(PrincipalEventSpec {
+                settlement_cash: Some(usd(10.0)),
+                ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
+            });
         let instrument = ScheduleInstrument::new(builder.build(None).expect("schedule"));
         let (_, closing, funding) = calculate_period_flows(
             &instrument,
@@ -263,7 +263,9 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
         loan.stub = StubKind::ShortFront;
         loan.business_day_convention = BusinessDayConvention::Following;
         loan.calendar_id = Some("weekends_only".into());
-        loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+        loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+            fraction: Decimal::new(1, 1),
+        };
         let schedule = loan
             .raw_cashflow_schedule(&market, as_of)
             .expect("loan cashflows");
@@ -471,6 +473,47 @@ fn semiannual_loan(coupon_type: CouponType) -> TermLoan {
     loan.amortization = AmortizationSpec::None;
     loan.coupon_type = coupon_type;
     loan
+}
+
+#[test]
+fn external_capitalization_moves_to_close_without_booking_another_coupon() {
+    use crate::capital_structure::residual_schedule::rebuild_from_adjustments;
+    use crate::capital_structure::{SuppliedSchedule, calculate_period_flows};
+    use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
+        LoanScheduleAdjustments, PrincipalPosting,
+    };
+
+    let loan = semiannual_loan(CouponType::Cash);
+    let market = MarketContext::new();
+    let periods = finstack_quant_core::dates::build_periods("2025Q1..2025Q2", None)
+        .expect("valid periods")
+        .into_periods();
+    let schedule = rebuild_from_adjustments(
+        &loan,
+        &market,
+        loan.issue_date,
+        &LoanScheduleAdjustments {
+            postings: &[PrincipalPosting {
+                effective_date: date!(2025 - 04 - 01),
+                delta: usd(5.0),
+            }],
+            ..Default::default()
+        },
+    )
+    .expect("principal posting");
+    let (flows, closing, _) = calculate_period_flows(
+        &loan,
+        &periods[0],
+        usd(0.0),
+        &market,
+        loan.issue_date,
+        Some(SuppliedSchedule::holder(&schedule)),
+    )
+    .expect("first quarter");
+    assert_eq!(closing, usd(105.0));
+    assert_eq!(flows.funding_proceeds, Some(usd(100.0)));
+    assert_eq!(flows.interest_expense_pik, usd(0.0));
+    assert_close(flows.accrued_interest.amount(), 2.5);
 }
 
 fn prepay_then_equity(amount: &str) -> WaterfallSpec {
@@ -807,7 +850,9 @@ fn arrears_and_a_later_sweep_repay_the_face_once() {
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
     loan.calendar_id = Some("weekends_only".into());
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     // No cash in the second quarter, when the 30 June installment falls due;
     // a sweep of 20 in the third.
     let result = evaluate_2025_with(
@@ -1169,7 +1214,7 @@ fn a_lagged_sweep_is_paid_when_due_and_its_arrears_are_carried() {
             cash_measure: "request".into(),
             deductions: Vec::new(),
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: Some(45),
             step_down: None,
@@ -1268,7 +1313,9 @@ fn the_cash_and_debt_bridge_reconciles_across_periods() {
     loan.issue_date = date!(2024 - 12 - 31);
     loan.maturity = date!(2025 - 12 - 31);
     loan.rate = RateSpec::Fixed { rate: 0.10 };
-    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 };
+    loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(1, 1),
+    };
     let evaluate = || {
         evaluate_2025_with(
             "2025Q1..2025Q4",

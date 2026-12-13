@@ -430,12 +430,12 @@ builder.source_snapshot("training-borrower-2025-close")
 
 builder.value_money("ebitda", [("2025", usd(100)), ("2028", usd(120))])
 builder.availability_dates("ebitda", [("2025", ENTRY_DATE)])
-builder.value_money("eligible_cash", [("2028", usd(40))])
+builder.value_money("cash", [("2028", usd(40))])
 builder.value("term_amortization", [("2025", 0.0), ("2026", 30.0), ("2027", 30.0), ("2028", 20.0)])
 
 add_roll_forward(builder, "term", [], ["term_amortization"], 420.0)
 add_roll_forward(builder, "junior", [], [], 100.0)
-builder.as_money("closing_debt", "term_end + junior_end")
+builder.as_money("total_debt", "term_end + junior_end")
 
 snapshot = builder.build()
 builder = ModelBuilder.from_spec(snapshot)
@@ -492,8 +492,6 @@ def price_buyout(entry_multiple="8", exit_multiple="9", sponsor_commitment=None)
             exit=LboEarnings(
                 node="ebitda", period="2028", multiple=exit_multiple, basis="as_observed"
             ),
-            exit_debt_node="closing_debt",
-            exit_cash_node="eligible_cash",
         ),
     )
 ```

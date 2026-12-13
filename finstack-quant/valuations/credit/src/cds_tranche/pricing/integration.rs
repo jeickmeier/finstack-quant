@@ -104,8 +104,7 @@ impl CdsTranchePricer {
     /// is separate from this quadrature budget.
     pub(super) fn integrate_factors(
         &self,
-        thresholds: &[f64],
-        probabilities: &[f64],
+        marginals: &[finstack_quant_models::correlation::PreparedMarginal],
         correlation: f64,
         f: &dyn Fn(&[f64]) -> Result<f64>,
     ) -> Result<f64> {
@@ -113,14 +112,14 @@ impl CdsTranchePricer {
         match self.copula_spec {
             CopulaSpec::Gaussian => integrate_normal(&|z| f(&[z]), tolerance * 0.5),
             CopulaSpec::StudentT { .. } => self
-                .integrate_student_t(thresholds, probabilities, correlation, &|state| {
-                    Ok((f(state)?, 0.0))
-                })
+                .integrate_student_t(marginals, correlation, &|state| Ok((f(state)?, 0.0)))
                 .map(|pair| pair.0),
-            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::MultiFactor => integrate_normal(
-                &|second| integrate_normal(&|z| f(&[z, second]), tolerance / 8.0),
-                tolerance / 8.0,
-            ),
+            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::TwoFactorGaussian { .. } => {
+                integrate_normal(
+                    &|second| integrate_normal(&|z| f(&[z, second]), tolerance / 8.0),
+                    tolerance / 8.0,
+                )
+            }
         }
     }
 
@@ -131,8 +130,7 @@ impl CdsTranchePricer {
     /// retain their established separate nested integrals.
     pub(super) fn integrate_factors_pair(
         &self,
-        thresholds: &[f64],
-        probabilities: &[f64],
+        marginals: &[finstack_quant_models::correlation::PreparedMarginal],
         correlation: f64,
         f: &FactorPairIntegrand<'_>,
     ) -> Result<(f64, f64)> {
@@ -140,14 +138,12 @@ impl CdsTranchePricer {
             CopulaSpec::Gaussian => {
                 integrate_normal_pair(&|z| f(&[z]), INTEGRATION_TOLERANCE * 0.5)
             }
-            CopulaSpec::StudentT { .. } => {
-                self.integrate_student_t(thresholds, probabilities, correlation, f)
-            }
-            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::MultiFactor => Ok((
-                self.integrate_factors(thresholds, probabilities, correlation, &|factors| {
+            CopulaSpec::StudentT { .. } => self.integrate_student_t(marginals, correlation, f),
+            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::TwoFactorGaussian { .. } => Ok((
+                self.integrate_factors(marginals, correlation, &|factors| {
                     f(factors).map(|pair| pair.0)
                 })?,
-                self.integrate_factors(thresholds, probabilities, correlation, &|factors| {
+                self.integrate_factors(marginals, correlation, &|factors| {
                     f(factors).map(|pair| pair.1)
                 })?,
             )),
@@ -166,7 +162,7 @@ mod tests {
         let pricer = CdsTranchePricer::new();
         for swapped in [false, true] {
             let (first, second) = pricer
-                .integrate_factors_pair(&[], &[], 0.3, &|factors| {
+                .integrate_factors_pair(&[], 0.3, &|factors| {
                     let square = factors[0] * factors[0];
                     Ok(if swapped {
                         (square, 1.0)
@@ -188,7 +184,7 @@ mod tests {
         let expected = amplitude * (1.0 - norm_cdf(boundary).expect("valid normal variate"));
         for swapped in [false, true] {
             let (first, second) = pricer
-                .integrate_factors_pair(&[], &[], 0.3, &|factors| {
+                .integrate_factors_pair(&[], 0.3, &|factors| {
                     let small = if factors[0] >= boundary {
                         amplitude
                     } else {
@@ -212,7 +208,7 @@ mod tests {
         let pricer = CdsTranchePricer::new();
         let paired_calls = Cell::new(0);
         let paired = pricer
-            .integrate_factors_pair(&[], &[], 0.3, &|factors| {
+            .integrate_factors_pair(&[], 0.3, &|factors| {
                 paired_calls.set(paired_calls.get() + 1);
                 let value = factors[0] * factors[0];
                 Ok((value, value))
@@ -221,7 +217,7 @@ mod tests {
         let scalar_calls = Cell::new(0);
         for component in [paired.0, paired.1] {
             let scalar = pricer
-                .integrate_factors(&[], &[], 0.3, &|factors| {
+                .integrate_factors(&[], 0.3, &|factors| {
                     scalar_calls.set(scalar_calls.get() + 1);
                     Ok(factors[0] * factors[0])
                 })
@@ -234,7 +230,7 @@ mod tests {
     #[test]
     fn gaussian_pair_preserves_first_callback_error() {
         let calls = Cell::new(0);
-        let result = CdsTranchePricer::new().integrate_factors_pair(&[], &[], 0.3, &|_| {
+        let result = CdsTranchePricer::new().integrate_factors_pair(&[], 0.3, &|_| {
             let call = calls.get();
             calls.set(call + 1);
             Err(Error::Validation(if call == 0 {
@@ -254,7 +250,7 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for pair in [(value, 1.0), (1.0, value)] {
                 let result =
-                    CdsTranchePricer::new().integrate_factors_pair(&[], &[], 0.3, &|_| Ok(pair));
+                    CdsTranchePricer::new().integrate_factors_pair(&[], 0.3, &|_| Ok(pair));
                 assert!(
                     matches!(result, Err(Error::Validation(message)) if message.starts_with("non-finite tranche integrand"))
                 );
@@ -268,19 +264,19 @@ mod tests {
             CopulaSpec::RandomFactorLoading {
                 loading_volatility: 0.2,
             },
-            CopulaSpec::MultiFactor,
+            CopulaSpec::TwoFactorGaussian { sector_share: 0.4 },
         ] {
             let pricer = CdsTranchePricer::with_copula(spec).expect("copula");
             let pair = pricer
-                .integrate_factors_pair(&[], &[], 0.3, &|factors| {
+                .integrate_factors_pair(&[], 0.3, &|factors| {
                     Ok((factors[0].sin(), factors[1].cos()))
                 })
                 .expect("pair");
             let first = pricer
-                .integrate_factors(&[], &[], 0.3, &|factors| Ok(factors[0].sin()))
+                .integrate_factors(&[], 0.3, &|factors| Ok(factors[0].sin()))
                 .expect("first scalar");
             let second = pricer
-                .integrate_factors(&[], &[], 0.3, &|factors| Ok(factors[1].cos()))
+                .integrate_factors(&[], 0.3, &|factors| Ok(factors[1].cos()))
                 .expect("second scalar");
             assert_eq!(pair.0.to_bits(), first.to_bits());
             assert_eq!(pair.1.to_bits(), second.to_bits());
@@ -291,7 +287,7 @@ mod tests {
     fn production_credit_audit_non_finite_integrands_fail() {
         assert!(
             CdsTranchePricer::new()
-                .integrate_factors(&[], &[], 0.3, &|_| Ok(f64::NAN))
+                .integrate_factors(&[], 0.3, &|_| Ok(f64::NAN))
                 .is_err()
         );
     }
@@ -306,11 +302,11 @@ mod tests {
             CopulaSpec::RandomFactorLoading {
                 loading_volatility: 0.2,
             },
-            CopulaSpec::MultiFactor,
+            CopulaSpec::TwoFactorGaussian { sector_share: 0.4 },
         ] {
             let pricer = CdsTranchePricer::with_copula(spec.clone()).expect("copula");
             let mass = pricer
-                .integrate_factors(&[], &[], 0.3, &|_| Ok(1.0))
+                .integrate_factors(&[], 0.3, &|_| Ok(1.0))
                 .expect("mass");
             assert!((mass - 1.0).abs() < 1e-8, "{spec:?}: mass={mass}");
         }
@@ -322,7 +318,7 @@ mod tests {
             .expect("copula");
         let evals = std::cell::Cell::new(0usize);
         let mass = pricer
-            .integrate_factors(&[], &[], 0.3, &|_| {
+            .integrate_factors(&[], 0.3, &|_| {
                 evals.set(evals.get() + 1);
                 Ok(1.0)
             })
@@ -340,16 +336,16 @@ mod tests {
         let pricer = CdsTranchePricer::with_copula(CopulaSpec::student_t(6.0).expect("valid df"))
             .expect("copula");
         let (first, second) = pricer
-            .integrate_factors_pair(&[], &[], 0.3, &|factors| {
+            .integrate_factors_pair(&[], 0.3, &|factors| {
                 let z = factors[0];
                 Ok((z * z, 1.0))
             })
             .expect("pair");
         let scalar_first = pricer
-            .integrate_factors(&[], &[], 0.3, &|factors| Ok(factors[0] * factors[0]))
+            .integrate_factors(&[], 0.3, &|factors| Ok(factors[0] * factors[0]))
             .expect("first");
         let scalar_second = pricer
-            .integrate_factors(&[], &[], 0.3, &|_| Ok(1.0))
+            .integrate_factors(&[], 0.3, &|_| Ok(1.0))
             .expect("second");
         assert!((first - scalar_first).abs() < 1e-12);
         assert!((second - scalar_second).abs() < 1e-12);

@@ -2107,7 +2107,7 @@ fn with_bumped_rate_rejects_invalid_bumps() {
                     bad
                 )
                 .is_err(),
-            "bump_pct {bad} must be rejected"
+            "bump_fraction {bad} must be rejected"
         );
     }
 }

@@ -152,13 +152,15 @@
       "series": 42,
       "settlement_date": "2025-01-20",
       "upfront_basis": "actual_cash",
-      "upfront_pct": 0.0425
+      "upfront_fraction": 0.0425
     }
   ],
   "properties": {
     "attachment": {
-      "description": "Attachment point (decimal, e.g. 0.03).",
+      "description": "Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
       "type": "number"
     },
     "convention": {
@@ -178,8 +180,10 @@
       "type": "array"
     },
     "detachment": {
-      "description": "Detachment point (decimal, e.g. 0.07).",
+      "description": "Original-pool detachment as a decimal fraction above attachment and at most 1,\ne.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
       "type": "number"
     },
     "fit_tolerance": {
@@ -221,9 +225,11 @@
       "$ref": "#/$defs/CdsUpfrontBasis",
       "description": "Whether the signed upfront is clean or actual buyer settlement cash."
     },
-    "upfront_pct": {
+    "upfront_fraction": {
       "description": "Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": -1.0,
       "type": "number"
     }
   },
@@ -235,7 +241,7 @@
     "attachment",
     "detachment",
     "maturity",
-    "upfront_pct",
+    "upfront_fraction",
     "fit_tolerance",
     "upfront_basis",
     "settlement_date",

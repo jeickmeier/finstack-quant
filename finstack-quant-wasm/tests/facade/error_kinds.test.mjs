@@ -164,70 +164,29 @@ test('nearest correlation that does not converge is a computation failure', () =
   );
 });
 
-test('COS separates invalid inputs from a degenerate range', () => {
+test('COS separates invalid inputs, intrinsic settlement and unresolved variance', () => {
+  const market = {
+    spot: 100,
+    strike: 100,
+    rate: 0.05,
+    dividend_yield: 0,
+    time_to_expiry: 1,
+    option_type: 'call',
+    volatility: 0.2,
+  };
+  const controls = { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 };
   assert.throws(
-    () =>
-      models.bsCosPrice(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          time_to_expiry: 1,
-          option_type: 'call',
-          volatility: 0.2,
-        },
-        { initial_terms: 0, initial_l: 10, price_abs_tol: 1e-8 }
-      ),
+    () => models.bsCosPrice(market, { ...controls, initial_terms: 0 }),
     kind('validation', /initial_terms/)
   );
   assert.throws(
-    () =>
-      models.bsCosPrice(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          time_to_expiry: 1,
-          option_type: 'call',
-          volatility: -0.2,
-        },
-        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
-      ),
+    () => models.bsCosPrice({ ...market, volatility: -0.2 }, controls),
     kind('validation')
   );
-  assert.equal(
-    models.bsCosPrice(
-      {
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0,
-        time_to_expiry: 0,
-        option_type: 'call',
-        volatility: 0.2,
-      },
-      { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
-    ),
-    0
-  );
-  // An underflowing stochastic variance is a computation failure.
+  assert.equal(models.bsCosPrice({ ...market, time_to_expiry: 0 }, controls), 0);
   assert.throws(
-    () =>
-      models.bsCosPrice(
-        {
-          spot: 100,
-          strike: 100,
-          rate: 0.05,
-          dividend_yield: 0,
-          time_to_expiry: 5e-324,
-          option_type: 'call',
-          volatility: 0.2,
-        },
-        { initial_terms: 128, initial_l: 10, price_abs_tol: 1e-8 }
-      ),
-    kind('computation', /unrepresentable/)
+    () => models.bsCosPrice({ ...market, time_to_expiry: Number.MIN_VALUE }, controls),
+    kind('computation', /COS diffusion variance is unresolved/)
   );
 });
 

@@ -4,8 +4,8 @@
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase,
     FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
-    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, RollRule, ScheduleParams,
-    build_periods, build_single_period, contractual_accrual, evaluate_fee_tiers,
+    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec, RollRule,
+    ScheduleParams, build_periods, build_single_period, contractual_accrual, evaluate_fee_tiers,
     icma_coupon_period, period_accrual,
 };
 use finstack_quant_core::cashflow::CFKind;
@@ -36,9 +36,19 @@ fn tier2_builder_deferred_error_stickiness_and_atomicity() {
     // 1. Positive Amortization delta -> sticky first error even after valid principal() & another bad call!
     let mut b1 = CashFlowSchedule::builder();
     let _ = b1
-        .add_principal_event(issue, issue, usd_i(100), None, CFKind::Amortization)
+        .add_principal_event(PrincipalEventSpec::new(
+            issue,
+            issue,
+            usd_i(100),
+            CFKind::Amortization,
+        ))
         .principal(usd_i(1000), issue, mat)
-        .add_principal_event(issue, issue, usd_i(-50), None, CFKind::Notional);
+        .add_principal_event(PrincipalEventSpec::new(
+            issue,
+            issue,
+            usd_i(-50),
+            CFKind::Notional,
+        ));
     let e1_first = b1.build(None).expect_err("sticky first error");
     let e1_second = b1.build(None).expect_err("repeatable error on &self");
     assert_eq!(e1_first.to_string(), e1_second.to_string());
@@ -49,17 +59,19 @@ fn tier2_builder_deferred_error_stickiness_and_atomicity() {
 
     // 2. Negative Notional delta, currency mismatch cash, unsorted float_margin_steps, duplicate payment_split_program.
     let mut b2 = CashFlowSchedule::builder();
-    let _ = b2.add_principal_event(issue, issue, usd_i(-100), None, CFKind::Notional);
-    assert_validation_err_contains(b2.build(None), "delta >= 0");
-
-    let mut b3 = CashFlowSchedule::builder();
-    let _ = b3.add_principal_event(
+    let _ = b2.add_principal_event(PrincipalEventSpec::new(
         issue,
         issue,
         usd_i(-100),
-        Some(money_dec(dec!(100), Currency::EUR)),
-        CFKind::Amortization,
-    );
+        CFKind::Notional,
+    ));
+    assert_validation_err_contains(b2.build(None), "delta >= 0");
+
+    let mut b3 = CashFlowSchedule::builder();
+    let _ = b3.add_principal_event(PrincipalEventSpec {
+        settlement_cash: Some(money_dec(dec!(100), Currency::EUR)),
+        ..PrincipalEventSpec::new(issue, issue, usd_i(-100), CFKind::Amortization)
+    });
     assert_currency_mismatch(b3.build(None), Currency::USD, Currency::EUR);
 
     let mut b4 = CashFlowSchedule::builder();
@@ -207,7 +219,12 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
     let mut b_post_red = CashFlowSchedule::builder();
     let _ = b_post_red
         .principal(usd_i(1000), issue, sat_mat)
-        .add_principal_event(sat_mat, sat_mat, usd_i(-100), None, CFKind::PrePayment)
+        .add_principal_event(PrincipalEventSpec::new(
+            sat_mat,
+            sat_mat,
+            usd_i(-100),
+            CFKind::PrePayment,
+        ))
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
@@ -499,13 +516,12 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
     let mut b_zero = CashFlowSchedule::builder();
     let _ = b_zero
         .principal(usd_i(100_000), issue, mat)
-        .add_principal_event(
+        .add_principal_event(PrincipalEventSpec::new(
             d(2025, Month::October, 1),
             d(2025, Month::October, 1),
             usd_i(60_000),
-            None,
             CFKind::Notional,
-        )
+        ))
         .amortization(AmortizationSpec::LevelPayment {
             start: None,
             end: None,

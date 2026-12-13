@@ -25,7 +25,7 @@ class EcfSweepSpec:
     automatically::
 
         ECF     = cash_measure - sum(deductions) + sum(credits)
-        request = sweep_percentage * ECF   when ECF is positive, otherwise zero
+        request = sweep_fraction * ECF   when ECF is positive, otherwise zero
 
     The request is paid at par from the cash the earlier priorities left, up to
     the eligible principal net of reserves. It is sized, paid and applied to
@@ -37,10 +37,10 @@ class EcfSweepSpec:
     >>> sweep = EcfSweepSpec(
     ...     cash_measure="ebitda",
     ...     deductions=[{"type": "input", "expression": "capex"}, {"type": "paid_cash_interest"}],
-    ...     sweep_percentage=0.5,
+    ...     sweep_fraction=0.5,
     ...     facilities="all_eligible",
     ... )
-    >>> (sweep.cash_measure, sweep.sweep_percentage, sweep.facilities)
+    >>> (sweep.cash_measure, sweep.sweep_fraction, sweep.facilities)
     ('ebitda', 0.5, 'all_eligible')
 
     """
@@ -49,7 +49,7 @@ class EcfSweepSpec:
         self,
         *,
         cash_measure: str,
-        sweep_percentage: float,
+        sweep_fraction: float,
         facilities: str | Mapping[str, list[str]],
         deductions: list[Mapping[str, str]] = ...,
         credits: list[Mapping[str, str]] = ...,
@@ -67,7 +67,7 @@ class EcfSweepSpec:
         cash_measure : str
             Node or formula of the agreement's cash measure before deductions,
             signed, in the waterfall currency.
-        sweep_percentage : float
+        sweep_fraction : float
             Fraction of positive ECF requested, a decimal in ``[0, 1]`` (0.5
             is 50%).
         facilities : str or Mapping[str, list[str]]
@@ -93,10 +93,10 @@ class EcfSweepSpec:
             carrying, an unpaid amount.
         step_down : EcfStepDownSpec | None, default None
             Optional leverage-based ECF sweep step-down grid
-            (``{"metric": ..., "tiers": [{"max_threshold": ..., "sweep_percentage": ...}]}``
+            (``{"metric": ..., "tiers": [{"max_threshold": ..., "sweep_fraction": ...}]}``
             or DAG-safe live pre-sweep leverage via
             ``{"pre_sweep_leverage": {"denominator": ..., "deduct_cash": ...}, "tiers": [...]}``).
-            When set, overrides ``sweep_percentage`` whenever the evaluated metric
+            When set, overrides ``sweep_fraction`` whenever the evaluated metric
             falls at or below a tier's ``max_threshold``.
 
         Raises
@@ -131,8 +131,8 @@ class EcfSweepSpec:
         Examples
         --------
         >>> from finstack_quant.statements import EcfSweepSpec
-        >>> sweep = EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
-        >>> EcfSweepSpec.from_json(sweep.to_json()).sweep_percentage
+        >>> sweep = EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
+        >>> EcfSweepSpec.from_json(sweep.to_json()).sweep_fraction
         0.5
 
         """
@@ -147,7 +147,7 @@ class EcfSweepSpec:
         Raises
         ------
         ValueError
-            If ``sweep_percentage`` is outside ``[0.0, 1.0]`` or not finite.
+            If ``sweep_fraction`` is outside ``[0.0, 1.0]`` or not finite.
         """
         ...
 
@@ -255,7 +255,7 @@ class EcfSweepSpec:
         ...
 
     @property
-    def sweep_percentage(self) -> float:
+    def sweep_fraction(self) -> float:
         """
         Fraction of excess cash flow swept to debt paydown.
 
@@ -275,13 +275,13 @@ class EcfSweepSpec:
     @property
     def step_down(self) -> dict[str, Any] | None:
         """
-        Optional leverage-based step-down grid overriding ``sweep_percentage``.
+        Optional leverage-based step-down grid overriding ``sweep_fraction``.
 
         Returns
         -------
         dict[str, Any] | None
             Serialized ``EcfStepDownSpec`` (``metric`` and ordered
-            ``tiers``), or ``None`` when a flat ``sweep_percentage`` applies.
+            ``tiers``), or ``None`` when a flat ``sweep_fraction`` applies.
 
         Raises
         ------

@@ -7,7 +7,7 @@
 
 use crate::error::{Error, Result};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+use finstack_quant_core::cashflow::{CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -86,7 +86,7 @@ pub(crate) fn rebuild_from_adjustments(
             .enumerate()
             .position(|(index, flow)| {
                 !moved[index]
-                    && flow.get_kind() == CFKind::PrePayment
+                    && flow.get_kind() == posting.get_kind()
                     && flow.get_date() == posting.effective_date
                     && flow.get_amount() == zero
                     && flow.get_principal_delta() == Some(posting.delta)
@@ -100,9 +100,8 @@ pub(crate) fn rebuild_from_adjustments(
                     posting.effective_date
                 ))
             })?;
-        flows[index] = CashFlowParams::new(close, None, zero, CFKind::PrePayment, 0.0, None)
-            .with_principal_delta(posting.delta)
-            .with_principal_date(close)
+        flows[index] = CashFlowParams::new(close, None, zero, posting.get_kind(), 0.0, None)
+            .with_principal(posting.delta, close)
             .build()?;
         moved[index] = true;
     }

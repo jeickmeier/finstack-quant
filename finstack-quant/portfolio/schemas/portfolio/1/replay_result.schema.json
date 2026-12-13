@@ -1880,6 +1880,7 @@
       "type": "object"
     },
     "ReplaySummary": {
+      "additionalProperties": false,
       "description": "Aggregate statistics across the full replay.",
       "properties": {
         "end_date": {
@@ -1894,12 +1895,12 @@
           "$ref": "#/$defs/Money",
           "description": "Maximum mark-to-market drawdown from peak to trough, selected on the largest\nbase-currency (dollar) decline from a running high-water mark."
         },
-        "max_mtm_drawdown_pct": {
+        "max_mtm_drawdown_fraction": {
           "description": "Maximum percentage mark-to-market drawdown, selected independently of\n[`max_mtm_drawdown`](Self::max_mtm_drawdown) as the largest `decline / peak`\nratio over positive peaks. The dollar-largest and percentage-largest\ndrawdowns can come from different peak/trough pairs (a small early\npeak can host the deepest relative loss). `0.0` when no positive peak\never existed: a percentage decline from a non-positive portfolio value\nis not meaningful.",
           "format": "double",
           "type": "number"
         },
-        "max_mtm_drawdown_pct_peak_date": {
+        "max_mtm_drawdown_fraction_peak_date": {
           "anyOf": [
             {
               "$ref": "#/$defs/DateWire"
@@ -1910,7 +1911,7 @@
           ],
           "description": "Date of the peak before the maximum percentage-selected drawdown.\n`None` when no positive peak ever produced a decline."
         },
-        "max_mtm_drawdown_pct_trough_date": {
+        "max_mtm_drawdown_fraction_trough_date": {
           "anyOf": [
             {
               "$ref": "#/$defs/DateWire"
@@ -1956,7 +1957,7 @@
         "end_value",
         "total_mtm_pnl",
         "max_mtm_drawdown",
-        "max_mtm_drawdown_pct",
+        "max_mtm_drawdown_fraction",
         "max_mtm_drawdown_peak_date",
         "max_mtm_drawdown_trough_date"
       ],
@@ -2379,7 +2380,7 @@
           "amount": "0",
           "currency": "USD"
         },
-        "max_mtm_drawdown_pct": 0.0,
+        "max_mtm_drawdown_fraction": 0.0,
         "max_mtm_drawdown_peak_date": "2024-01-01",
         "max_mtm_drawdown_trough_date": "2024-01-01",
         "num_steps": 1,

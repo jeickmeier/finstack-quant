@@ -30,7 +30,7 @@ impl<'a> RedemptionBasis<'a> {
     /// # Arguments
     ///
     /// * `schedule` - The bond's full cashflow schedule.
-    /// * `accrual_config` - Coupon frequency and first ex-dividend settlement rule
+    /// * `accrual_config` - First ex-dividend settlement rule
     ///   applied to the original cash coupon at exercise dates.
     pub(crate) fn new(
         schedule: &'a CashFlowSchedule,

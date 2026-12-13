@@ -82,9 +82,9 @@ pub fn capital_structure_summary_table(
 /// secondary prices are provided.
 /// @param results - Evaluated `StatementResult` (object or JSON) containing `cs_cashflows` and configured EBITDA/cash nodes.
 /// @param model - `FinancialModelSpec` (object or JSON) defining the capital structure, payment classes, and period plan.
-/// @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_pct`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
+/// @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
 /// @returns `RecoveryWaterfallReport` plain object with sized `claims` and per-case APR recovery `cases`.
-/// @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_pct` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
+/// @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
 #[wasm_bindgen(
     js_name = recoveryWaterfall,
     unchecked_return_type = "generated.statements_analytics.RecoveryWaterfallReport"
@@ -110,7 +110,7 @@ pub fn recovery_waterfall(
 ///
 /// Twin of Python `RecoveryWaterfallReport.to_arrow` / `to_pandas`.
 /// @param report - `RecoveryWaterfallReport` plain object or JSON string returned by `recoveryWaterfall`.
-/// @returns `TableEnvelope` with columns `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`, `recovery_pct`, `shortfall`, `is_fulcrum`, `attachment_multiple`, `detachment_multiple`, and `equity_cushion_before_impairment`.
+/// @returns `TableEnvelope` with columns `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`, `recovery_fraction`, `shortfall`, `is_fulcrum`, `attachment_multiple`, `detachment_multiple`, and `equity_cushion_before_impairment`.
 /// @throws Error with kind `validation` if `report` does not match the `RecoveryWaterfallReport` schema.
 #[wasm_bindgen(js_name = recoveryWaterfallTable, unchecked_return_type = "TableEnvelope")]
 pub fn recovery_waterfall_table(

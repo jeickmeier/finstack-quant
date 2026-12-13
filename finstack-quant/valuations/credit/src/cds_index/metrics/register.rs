@@ -18,7 +18,7 @@ pub(crate) fn register_cds_index_metrics(
             (BucketedCs01, super::cs01::CdsIndexBucketedCs01Calculator),
             (ProtectionLegPv, super::simple::ProtectionLegPvCalculator),
             (PremiumLegPv, super::simple::PremiumLegPvCalculator),
-            (ExpectedLoss, super::expected_loss::ExpectedLossCalculator),
+            (ExpectedLoss, super::expected_loss::ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
             (Dv01, super::dv01::CdsIndexDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsIndexDv01Calculator(true)),

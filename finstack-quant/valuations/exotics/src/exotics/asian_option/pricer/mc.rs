@@ -1,25 +1,21 @@
 //! Monte Carlo GBM pricer for Asian options with geometric control-variate
 //! variance reduction.
 
-use super::analytic::seasoned_geometric_asian_control;
-use super::inputs::{
-    asian_drift_and_fixing_multipliers, expired_value, map_fixings_to_exact_steps,
-    prepare_exact_asian_schedule,
-};
+use super::inputs::{fixed_value, gbm_schedule, live_inputs};
+use super::schedule::observed_fixings;
 use crate::exotics::asian_option::types::AsianOption;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::closed_form::asian_option_price;
 use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
-use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AsianFixingHistory};
+use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
-use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
@@ -290,106 +286,41 @@ impl AsianOptionMcPricer {
         as_of: Date,
         capture_seed: bool,
     ) -> finstack_quant_core::Result<(Money, Option<AsianMcSeed>)> {
-        inst.validate_past_fixings(as_of)?;
-        // Day counts reject reversed dates; expired contracts use their
-        // realized payoff without reading live market inputs.
-        let t = if as_of >= inst.expiry {
-            0.0
-        } else {
-            inst.day_count
-                .year_fraction(as_of, inst.expiry, DayCountContext::default())?
-        };
-
-        let (hist_sum, hist_prod_log, hist_count) = inst.accumulated_state(as_of);
-
-        if t <= 0.0 {
-            return Ok((
-                expired_value(inst, curves, hist_sum, hist_prod_log, hist_count)?,
-                None,
-            ));
+        if let Some(value) = fixed_value(inst, curves, as_of)? {
+            return Ok((value, None));
         }
+        let (bs, mut params) = live_inputs(inst, curves, as_of)?;
+        let (fixing_grid, drift, fixing_multipliers) =
+            gbm_schedule(&bs, &params.projected_fixings)?;
+        let future_fixing_times: Vec<f64> =
+            params.projected_fixings.iter().map(|f| f.time).collect();
+        let hist_count = params.observed_fixings.len();
+        let hist_sum: f64 = params.observed_fixings.iter().sum();
+        let hist_all_positive = params
+            .observed_fixings
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0);
+        let hist_prod_log: f64 = if hist_all_positive {
+            params.observed_fixings.iter().map(|v| v.ln()).sum()
+        } else {
+            0.0
+        };
+        let drift_schedule = std::sync::Arc::new(drift);
+        let process = GbmProcess::new(GbmParams::new(bs.r_eff()?, bs.q, bs.sigma)?)
+            .with_drift_schedule(std::sync::Arc::clone(&drift_schedule));
 
-        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-        let discount_factor = disc_curve.df_between_dates(as_of, inst.expiry)?;
-        // Keep drift consistent with date-based discounting: exp(-r * t) == DF(as_of, maturity).
-        // A non-positive/non-finite df means a corrupted curve; error rather
-        // than silently pricing at a zero rate.
-        let r =
-            finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-                discount_factor,
-                t,
-                "AsianOption discount curve",
-            )?;
-
-        let spot_scalar = curves.get_price(&inst.spot_id)?;
-        let spot =
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                spot_scalar,
-                inst.currency,
-            )?;
-        finstack_quant_core::validation::validate_f64_positive(
-            spot,
-            "spot price for asian mc pricer",
-        )?;
-
-        let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-            curves,
-            inst.div_yield_id.as_ref(),
-        )?;
-
-        // Get volatility (override → surface)
-        let sigma =
-            finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at(
-                &inst.instrument_pricing_overrides.market_quotes,
-                curves,
-                inst.vol_surface_id.as_str(),
-                t,
-                inst.strike,
-            )?;
-
-        let gbm_params = GbmParams::new(r, q, sigma)?;
-        let process = GbmProcess::new(gbm_params);
-
-        let base_cfg =
+        let mut config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
-
-        // Exact GBM with a carry schedule knotted at the contractual fixing
-        // dates has exact transitions over arbitrary step lengths, so stepping
-        // directly across `[0, future_fixing_times..., expiry]` reproduces the
-        // exact joint fixing distribution without unobserved daily sub-steps.
-        let (fixing_grid, future_fixing_times, drift, fixing_multipliers) = if let Some(sched) =
-            prepare_exact_asian_schedule(inst, disc_curve.as_ref(), as_of, t, q)?
-        {
-            (
-                sched.fixing_grid,
-                sched.future_fixing_times,
-                sched.drift,
-                sched.fixing_multipliers,
-            )
-        } else {
-            let grid = map_fixings_to_exact_steps(&inst.fixing_dates, inst.day_count, as_of, t)?;
-            let ft = grid.future_times();
-            let (d, m) = asian_drift_and_fixing_multipliers(inst, curves, as_of, q)?;
-            (grid, ft, d, m)
-        };
-        let drift_schedule = std::sync::Arc::new(drift);
-        let process = process.with_drift_schedule(std::sync::Arc::clone(&drift_schedule));
-
-        let averaging = inst.averaging_method;
-
-        // Derive deterministic seed from instrument ID and scenario
-
-        let seed = inst
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&inst.id);
-
-        let mut config = base_cfg.clone();
-        config.seed = seed;
         config.use_parallel = config.use_parallel && config.num_paths >= 1024;
+        let base_cfg = config.clone();
+
+        let spot = bs.spot;
+        let discount_factor = bs.df;
+        let sigma = bs.sigma;
 
         let mut cached_paths: Option<std::sync::Arc<CachedMcPaths>> = None;
         let mut seed_step_weights: Option<Vec<(usize, f64, f64)>> = None;
@@ -397,21 +328,21 @@ impl AsianOptionMcPricer {
         let mut seed_step_dt_sqrt_drift: Option<Vec<(f64, f64, f64)>> = None;
 
         // If arithmetic averaging, apply geometric-Asian control variate for variance reduction
-        let result_money = if matches!(
-            inst.averaging_method,
-            finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Arithmetic
-        ) {
+        let result_money = if matches!(inst.averaging_method, AveragingMethod::Arithmetic) {
             let total_fixings = hist_count + fixing_grid.fixing_steps.len();
-            if !config.use_sobol
+            if config.sobol.is_none()
                 && !config.antithetic
-                && !config.path_capture.enabled
+                && config.capture.is_none()
                 && !config.use_parallel
-                && config.num_paths > 0
+                && finstack_quant_models::capture::path_request().is_none()
+                && !finstack_quant_models::capture::streaming()
+                && hist_all_positive
+                && config.num_paths >= 128
                 && total_fixings > 0
                 && fixing_multipliers.iter().all(|m| m.is_finite() && *m > 0.0)
                 && config.validate().is_ok()
                 && discount_factor.is_finite()
-                && discount_factor >= 0.0
+                && discount_factor > 0.0
             {
                 use finstack_quant_models::types::OptionType;
 
@@ -643,24 +574,8 @@ impl AsianOptionMcPricer {
                 }
 
                 let (mean_x, mean_y, var_x, var_y, cov_xy) = cov.moments();
-                let control_analytical = inst.quantity
-                    * seasoned_geometric_asian_control(
-                        &OptionMarketParams {
-                            spot,
-                            strike: inst.strike,
-                            rate: r,
-                            volatility: sigma,
-                            time_to_expiry: t,
-                            dividend_yield: q,
-                            option_type: inst.option_type,
-                        },
-                        discount_factor,
-                        hist_prod_log,
-                        hist_count,
-                        &future_fixing_times,
-                        Some(drift_schedule.as_ref()),
-                        Some(&fixing_multipliers),
-                    )?;
+                params.averaging = AveragingMethod::Geometric;
+                let control_analytical = inst.quantity * asian_option_price(&params)?;
                 let adj = apply_control_variate(
                     mean_x,
                     var_x,
@@ -669,7 +584,7 @@ impl AsianOptionMcPricer {
                     cov_xy,
                     control_analytical,
                     config.num_paths,
-                );
+                )?;
                 let mean_money = MoneyEstimate::from_estimate(adj, inst.currency)?.mean;
                 if should_cache {
                     cached_paths = Some(std::sync::Arc::new(CachedMcPaths {
@@ -684,102 +599,93 @@ impl AsianOptionMcPricer {
                 }
                 mean_money
             } else {
-                let future_fixing_times = fixing_grid.future_times();
-                let pricer = PathDependentPricer::new(config);
-                let arith_payoff = Asian::with_history(
+                let payoff = Asian::with_history(
                     inst.option_type,
                     inst.strike,
                     inst.quantity,
-                    finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Arithmetic,
+                    AveragingMethod::Arithmetic,
                     fixing_grid.fixing_steps.clone(),
-                    AsianFixingHistory {
-                        sum: hist_sum,
-                        log_sum: hist_prod_log,
-                        count: hist_count,
-                    },
+                    &params.observed_fixings,
                 )?
-                .with_fixing_multipliers(&fixing_multipliers)?;
-                let moments = pricer.price_asian_pair(
+                .with_fixing_multipliers(&fixing_multipliers)?
+                .with_observation_dates(
+                    finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                        &fixing_grid.time_grid,
+                        as_of,
+                        inst.expiry,
+                        params
+                            .projected_fixings
+                            .iter()
+                            .map(|f| f.time)
+                            .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+                    ),
+                );
+                let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
+                params.averaging = AveragingMethod::Geometric;
+                let control = inst.quantity * asian_option_price(&params)?;
+                let (moments, _) = pricer.price_asian_pair(
                     &process,
-                    spot,
+                    bs.spot,
                     fixing_grid.time_grid.clone(),
-                    &arith_payoff,
+                    &payoff,
                     inst.currency,
-                    discount_factor,
+                    bs.df,
                 )?;
-
                 let n = moments.get_count();
-                let (mean_x, mean_y) = (
-                    moments.get_mean_x()?.unwrap_or(0.0),
-                    moments.get_mean_y()?.unwrap_or(0.0),
-                );
-                let (var_x, var_y) = (
-                    moments.get_variance_x()?.unwrap_or(0.0),
-                    moments.get_variance_y()?.unwrap_or(0.0),
-                );
-                let cov_xy = moments.get_covariance()?.unwrap_or(0.0);
+                let missing = || {
+                    finstack_quant_core::Error::Validation(
+                        "Asian control variate requires at least two paired observations".into(),
+                    )
+                };
+                let mean_x = moments.get_mean_x()?.ok_or_else(missing)?;
+                let mean_y = moments.get_mean_y()?.ok_or_else(missing)?;
+                let var_x = moments.get_variance_x()?.ok_or_else(missing)?;
+                let var_y = moments.get_variance_y()?.ok_or_else(missing)?;
+                let cov_xy = moments.get_covariance()?.ok_or_else(missing)?;
 
-                let control_analytical = inst.quantity
-                    * seasoned_geometric_asian_control(
-                        &OptionMarketParams {
-                            spot,
-                            strike: inst.strike,
-                            rate: r,
-                            volatility: sigma,
-                            time_to_expiry: t,
-                            dividend_yield: q,
-                            option_type: inst.option_type,
-                        },
-                        discount_factor,
-                        hist_prod_log,
-                        hist_count,
-                        &future_fixing_times,
-                        Some(drift_schedule.as_ref()),
-                        Some(&fixing_multipliers),
-                    )?;
-                let adj = apply_control_variate(
-                    mean_x,
-                    var_x,
-                    mean_y,
-                    var_y,
-                    cov_xy,
-                    control_analytical,
-                    n,
-                );
+                let adj = apply_control_variate(mean_x, var_x, mean_y, var_y, cov_xy, control, n)?;
                 MoneyEstimate::from_estimate(adj, inst.currency)?.mean
             }
         } else {
-            let pricer = PathDependentPricer::new(config);
             let payoff = Asian::with_history(
                 inst.option_type,
                 inst.strike,
                 inst.quantity,
-                averaging,
+                inst.averaging_method,
                 fixing_grid.fixing_steps.clone(),
-                AsianFixingHistory {
-                    sum: hist_sum,
-                    log_sum: hist_prod_log,
-                    count: hist_count,
-                },
+                &params.observed_fixings,
             )?
-            .with_fixing_multipliers(&fixing_multipliers)?;
+            .with_fixing_multipliers(&fixing_multipliers)?
+            .with_observation_dates(
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                    &fixing_grid.time_grid,
+                    as_of,
+                    inst.expiry,
+                    params
+                        .projected_fixings
+                        .iter()
+                        .map(|f| f.time)
+                        .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+                ),
+            );
+            let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
             pricer
                 .price(
                     &process,
-                    spot,
+                    bs.spot,
                     fixing_grid.time_grid.clone(),
                     &payoff,
                     inst.currency,
-                    discount_factor,
+                    bs.df,
                 )?
+                .estimate
                 .mean
         };
 
         let mc_seed = if capture_seed
-            && matches!(
-                inst.averaging_method,
-                finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Arithmetic
-            ) {
+            && matches!(inst.averaging_method, AveragingMethod::Arithmetic)
+            && hist_all_positive
+        {
             let future_count = fixing_grid.fixing_steps.len();
             let drift_plus_mult_log_sum =
                 neumaier_sum(future_fixing_times.iter().enumerate().map(|(index, &t_i)| {
@@ -794,10 +700,10 @@ impl AsianOptionMcPricer {
             let sum_t = neumaier_sum(future_fixing_times.iter().copied())?;
             let t_last = future_fixing_times.iter().copied().fold(0.0_f64, f64::max);
             Some(AsianMcSeed {
-                t,
+                t: bs.t,
                 discount_factor,
                 spot,
-                q,
+                q: bs.q,
                 sigma,
                 schedule: std::sync::Arc::new(AsianSeedSchedule {
                     fixing_grid,
@@ -892,7 +798,6 @@ pub(crate) fn compute_mc_fd_greeks(
     use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
-    use finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
 
@@ -919,48 +824,31 @@ pub(crate) fn compute_mc_fd_greeks(
             owned_base_cfg = finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &PathDependentPricerConfig::default(),
                 &inst.instrument_pricing_overrides,
+                &inst.id,
             )?;
             &owned_base_cfg
         }
     };
-    if base_cfg.use_sobol || base_cfg.antithetic || base_cfg.path_capture.enabled {
+    if base_cfg.sobol.is_some() || base_cfg.antithetic || base_cfg.capture.is_some() {
         return Ok(None);
     }
     base_cfg.validate()?;
 
-    let (t, discount_factor, spot, q) = match seed {
+    let mut owned_live = None;
+    let (t, discount_factor, spot, _q) = match seed {
         Some(s) => (s.t, s.discount_factor, s.spot, s.q),
         None => {
-            let t = inst
-                .day_count
-                .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-            if t <= 0.0 {
+            let (bs, params) = live_inputs(inst, curves, as_of)?;
+            let _ = bs.r_eff()?;
+            if !bs.df.is_finite() || bs.df <= 0.0 || bs.t <= 0.0 {
                 return Ok(None);
             }
-            let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-            let discount_factor = disc_curve.df_between_dates(as_of, inst.expiry)?;
-            let _r = finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-                discount_factor,
-                t,
-                "AsianOption discount curve",
-            )?;
-            if !discount_factor.is_finite() || discount_factor < 0.0 {
-                return Ok(None);
-            }
-            let spot_scalar = curves.get_price(&inst.spot_id)?;
-            let spot = scalar_price_amount(spot_scalar, inst.currency)?;
-            finstack_quant_core::validation::validate_f64_positive(
-                spot,
-                "spot price for asian fd greeks",
-            )?;
-            let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-                curves,
-                inst.div_yield_id.as_ref(),
-            )?;
-            (t, discount_factor, spot, q)
+            let tup = (bs.t, bs.df, bs.spot, bs.q);
+            owned_live = Some((bs, params));
+            tup
         }
     };
-    if t <= 0.0 || !discount_factor.is_finite() || discount_factor < 0.0 {
+    if t <= 0.0 || !discount_factor.is_finite() || discount_factor <= 0.0 {
         return Ok(None);
     }
 
@@ -996,15 +884,16 @@ pub(crate) fn compute_mc_fd_greeks(
         }
         let sig = match seed {
             Some(s) => s.sigma,
-            None => {
-                finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at(
+            None => match &owned_live {
+                Some((bs, _)) => bs.sigma,
+                None => finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at(
                     &inst.instrument_pricing_overrides.market_quotes,
                     curves,
                     inst.vol_surface_id.as_str(),
                     t,
                     inst.strike,
-                )?
-            }
+                )?,
+            },
         };
         (sig, mv)
     };
@@ -1034,7 +923,13 @@ pub(crate) fn compute_mc_fd_greeks(
     let spot_ratios = [1.0, spot_up / spot, spot_down / spot];
     let spot_log_ratios = [0.0, spot_ratios[1].ln(), spot_ratios[2].ln()];
 
-    let (hist_sum, hist_prod_log, hist_count) = inst.accumulated_state(as_of);
+    let observed = observed_fixings(&inst.past_fixings, as_of);
+    if !observed.iter().all(|v| v.is_finite() && *v > 0.0) {
+        return Ok(None);
+    }
+    let hist_count = observed.len();
+    let hist_sum: f64 = observed.iter().sum();
+    let hist_prod_log: f64 = observed.iter().map(|v| v.ln()).sum();
     let (owned_grid, owned_ft, owned_drift, owned_mults);
     let (fixing_grid, future_fixing_times, drift, fixing_multipliers) = match seed {
         Some(s) => (
@@ -1044,22 +939,20 @@ pub(crate) fn compute_mc_fd_greeks(
             s.schedule.fixing_multipliers.as_slice(),
         ),
         None => {
-            let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-            if let Some(sched) =
-                prepare_exact_asian_schedule(inst, disc_curve.as_ref(), as_of, t, q)?
-            {
-                owned_grid = sched.fixing_grid;
-                owned_ft = sched.future_fixing_times;
-                owned_drift = sched.drift;
-                owned_mults = sched.fixing_multipliers;
-            } else {
-                owned_grid =
-                    map_fixings_to_exact_steps(&inst.fixing_dates, inst.day_count, as_of, t)?;
-                owned_ft = owned_grid.future_times();
-                let (d, m) = asian_drift_and_fixing_multipliers(inst, curves, as_of, q)?;
-                owned_drift = d;
-                owned_mults = m;
-            }
+            let (bs, params) = owned_live.ok_or_else(|| {
+                finstack_quant_core::Error::Internal(
+                    "Asian FD greeks missing live inputs when unseeded".into(),
+                )
+            })?;
+            let (g, d, m) = gbm_schedule(&bs, &params.projected_fixings)?;
+            owned_grid = g;
+            owned_ft = params
+                .projected_fixings
+                .iter()
+                .map(|f| f.time)
+                .collect::<Vec<_>>();
+            owned_drift = d;
+            owned_mults = m;
             (
                 &owned_grid,
                 owned_ft.as_slice(),
@@ -1070,7 +963,7 @@ pub(crate) fn compute_mc_fd_greeks(
     };
     let future_count = fixing_grid.fixing_steps.len();
     let total_fixings = hist_count + future_count;
-    if total_fixings == 0 {
+    if total_fixings == 0 || future_count == 0 {
         return Ok(None);
     }
     let total_fixings_f64 = total_fixings as f64;
@@ -1519,26 +1412,22 @@ pub(crate) fn compute_mc_fd_greeks(
                 let fwd_x = geo_pow_j * (ratio * mean_log_drift + 0.5 * var_x_geo).exp();
                 if !fwd_x.is_finite() || fwd_x <= 0.0 || var_x_geo <= 0.0 || t_last <= 0.0 {
                     let geo_avg_all = ((hist_prod_log + log_sum_j) * inv_total_fixings).exp();
-                    crate::exotics::asian_option::types::average_intrinsic(
-                        inst.option_type,
-                        geo_avg_all,
-                        inst.strike,
-                    ) * discount_factor
+                    inst.option_type.intrinsic(geo_avg_all, inst.strike) * discount_factor
                 } else {
-                    finstack_quant_models::closed_form::black76_price(
-                        fwd_x,
-                        inst.strike,
-                        discount_factor,
-                        var_x_geo.sqrt(),
-                        1.0,
-                        inst.option_type,
-                    )?
-                    .max(0.0)
+                    discount_factor
+                        * finstack_quant_models::closed_form::black76_price(
+                            fwd_x,
+                            inst.strike,
+                            var_x_geo.sqrt(),
+                            1.0,
+                            inst.option_type,
+                        )?
+                        .max(0.0)
                 }
             };
             let control_analytical = inst.quantity * control_unit;
             let adj =
-                apply_control_variate(mean_x, var_x, mean_y, var_y, cov_xy, control_analytical, n);
+                apply_control_variate(mean_x, var_x, mean_y, var_y, cov_xy, control_analytical, n)?;
             let pv = MoneyEstimate::from_estimate(adj, inst.currency)?
                 .mean
                 .amount();

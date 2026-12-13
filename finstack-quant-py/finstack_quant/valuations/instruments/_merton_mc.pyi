@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.models.capture import PricingCapture
+
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
@@ -424,10 +426,32 @@ class MertonMcConfig:
         MertonMcConfig
             Updated configuration (fluent).
 
+        Notes
+        -----
+        This method does not raise for a typed schedule.
+        """
+        ...
+
+    def benchmark_pik_schedule(self, schedule: PikSchedule) -> MertonMcConfig:
+        """
+        Elect the no-default benchmark for toggle coupon dates.
+
+        Parameters
+        ----------
+        schedule : PikSchedule
+            Choose cash or PIK uniformly or in strictly increasing steps
+            beginning at model year zero. Fixed coupons keep their own terms.
+
+        Returns
+        -------
+        MertonMcConfig
+            A copy with the benchmark set. Simulation elections are unchanged.
+
         Raises
         ------
         ValueError
-            If ``r`` is non-finite or outside ``[0, 1]``.
+            If the schedule contains a split or toggle, starts after or
+            before zero, or has unordered or non-finite times.
         """
         ...
 
@@ -583,8 +607,8 @@ class MertonMcConfig:
         Set term-structure discount factors for cashflow discounting.
 
         Cashflows are then discounted by log-linear interpolation of these
-        factors instead of the flat ``discount_rate``; the flat rate still
-        drives the risk-neutral asset drift. The ``merton_mc`` pricing model
+        factors. The Merton model's own risk-free rate drives the
+        risk-neutral asset drift. The ``merton_mc`` pricing model
         fills them from the discount curve when they are not set.
 
         Parameters
@@ -773,6 +797,22 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
+    def capture(self) -> PricingCapture | None:
+        """Inspect asset, debt and default-barrier trajectories.
+
+        Returns
+        -------
+        PricingCapture | None
+            Selected paths with dirty PVs in bond currency, or None when disabled.
+            The quoted clean and dirty prices on the result are percentages of par.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def clean_price_pct(self) -> float:
         """
         Clean price as a percentage of par.
@@ -808,17 +848,18 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
-    def expected_loss(self) -> float:
+    def expected_loss(self) -> float | None:
         """
         Expected loss as a fraction of PIK-aware risk-free PV.
 
         Returns
         -------
-        float
+        float or None
             ``1 - mean_mc_pv / risk_free_pv``, so ``0.03`` is a 3% credit
             haircut. The benchmark PV accretes notional under the configured
             PIK schedule, and the value turns negative when the simulated PV
-            exceeds that benchmark.
+            exceeds that benchmark. Returns ``None`` without a positive
+            no-default PV or explicit benchmark elections for toggle dates.
 
         Notes
         -----
@@ -827,16 +868,16 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
-    def unexpected_loss(self) -> float:
+    def path_pv_dispersion_fraction(self) -> float:
         """
-        Unexpected loss (std dev of path PVs / notional).
+        Sample dispersion of individual path present values relative to face.
 
         Returns
         -------
         float
-            Dispersion of the loss distribution as a fraction of par, not a
-            percentage: ``0.05`` here is comparable to 5 points on
-            :attr:`clean_price_pct`.
+            Sample standard deviation across all physical legs divided by
+            initial face. A value of ``0.05`` means 5% of face. Each member
+            of an antithetic pair contributes a separate observation.
 
         Notes
         -----
@@ -845,16 +886,17 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
-    def expected_shortfall_95(self) -> float:
+    def expected_shortfall_95(self) -> float | None:
         """
-        Expected shortfall at the 95% confidence level.
+        Mean signed benchmark loss over exactly the worst 5% of path mass.
 
         Returns
         -------
-        float
-            Mean of the worst 5% of path PVs, expressed as a percentage of par
-            like :attr:`clean_price_pct`. It is a price level rather than a
-            loss, so lower is worse and it never exceeds the clean price.
+        float or None
+            Average ``(benchmark_pv - path_pv) / initial_face`` on the
+            worst physical legs, weighting the boundary leg fractionally.
+            Negative values denote gains. Returns ``None`` without a positive
+            no-default PV or explicit benchmark elections for toggle dates.
 
         Notes
         -----
@@ -882,17 +924,18 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
-    def effective_spread_bp(self) -> float:
+    def effective_spread_bp(self) -> float | None:
         """
         Effective spread in basis points versus risk-free PV.
 
         Returns
         -------
-        float
+        float or None
             Constant continuous spread ``s`` solving ``risk_free_pv`` with each
             discount factor scaled by ``exp(-s * t)`` equal to the mean
             simulated PV. Solved on whichever discount basis priced the bond,
-            so curve shape stays out of the spread.
+            so curve shape stays out of the spread. Returns ``None`` when
+            the no-default benchmark is unavailable.
 
         Notes
         -----
@@ -936,6 +979,21 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
+    def num_simulated_paths(self) -> int:
+        """Read the number of physical trajectories priced.
+
+        Returns
+        -------
+        int
+            Full population before capture sampling, counting both legs of each antithetic pair.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
     def standard_error(self) -> float:
         """
         Standard error of the clean price (percentage of par).
@@ -963,9 +1021,9 @@ class MertonMcResult(_FactoryOnly):
         -------
         ArrowTable
             Columns ``clean_price_pct``, ``dirty_price_pct``, ``expected_loss``,
-            ``unexpected_loss``, ``expected_shortfall_95``,
+            ``path_pv_dispersion_fraction``, ``expected_shortfall_95``,
             ``average_pik_fraction``, ``effective_spread_bp``, ``num_paths``,
-            ``standard_error``, ``default_rate``, ``avg_default_time``,
+            ``num_simulated_paths``, ``standard_error``, ``default_rate``, ``avg_default_time``,
             ``avg_terminal_notional``, ``avg_recovery_rate`` and
             ``pik_exercise_rate``.
 
@@ -984,9 +1042,9 @@ class MertonMcResult(_FactoryOnly):
         -------
         pd.DataFrame
             Columns ``clean_price_pct``, ``dirty_price_pct``, ``expected_loss``,
-            ``unexpected_loss``, ``expected_shortfall_95``,
+            ``path_pv_dispersion_fraction``, ``expected_shortfall_95``,
             ``average_pik_fraction``, ``effective_spread_bp``, ``num_paths``,
-            ``standard_error``, ``default_rate``, ``avg_default_time``,
+            ``num_simulated_paths``, ``standard_error``, ``default_rate``, ``avg_default_time``,
             ``avg_terminal_notional``, ``avg_recovery_rate`` and
             ``pik_exercise_rate``.
 
@@ -1248,7 +1306,7 @@ class PikMode(_FactoryOnly):
         -------
         PikMode
             Cash mode, the default a schedule falls back to before its first
-            step and whenever a toggle model is missing.
+            step.
 
         Notes
         -----
@@ -1300,13 +1358,14 @@ class PikMode(_FactoryOnly):
         Returns
         -------
         PikMode
-            Split PIK mode. The two fractions must be non-negative and sum to
-            one; the engine rejects anything else when the bond is priced, not
-            when this mode is built.
+            Split PIK mode with the stated fractions.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If either fraction is outside [0, 1] or the sum differs from one by more than 1e-10.
+        TypeError
+            If a fraction is Boolean or not a real number.
 
         Examples
         --------
@@ -1317,26 +1376,34 @@ class PikMode(_FactoryOnly):
         ...
 
     @staticmethod
-    def toggle() -> PikMode:
-        """
-        Defer to the toggle exercise model on the config.
+    def toggle(cash_rate: float, pik_rate: float) -> PikMode:
+        """Authorize cash and PIK alternatives for an exercise rule.
+
+        Parameters
+        ----------
+        cash_rate : float
+            Nonnegative annual decimal rate if paid in cash.
+        pik_rate : float
+            Nonnegative annual decimal rate if added to principal.
 
         Returns
         -------
         PikMode
-            Toggle mode, which decides cash versus PIK per path from
-            ``MertonMcConfig.toggle_model``. Without that model set the coupon
-            silently falls back to cash.
+            The two rates replace the scheduled coupon rate at toggle dates.
+            The Merton configuration requires an explicit exercise rule.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If either rate is negative or non-finite.
+        TypeError
+            If a rate is Boolean or not a real number.
 
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import PikMode
-        >>> PikMode.toggle().to_json()
-        '"toggle"'
+        >>> PikMode.toggle(0.08, 0.1).to_json()
+        '{"toggle":{"cash_rate":0.08,"pik_rate":0.1}}'
         """
         ...
 
@@ -1468,7 +1535,9 @@ class PikSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``steps`` cannot be parsed or fails validation at pricing time.
+            If step times are non-finite or fail to increase strictly.
+        TypeError
+            If an entry is malformed or a time is Boolean or not a real number.
 
         Examples
         --------
@@ -1491,11 +1560,14 @@ class PikSchedule(_FactoryOnly):
         Returns
         -------
         PikMode
-            Active mode at ``t``.
+            Active mode at the requested time, with cash before the first step.
 
-        Notes
-        -----
-        This method does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the query time is non-finite.
+        TypeError
+            If the query time is Boolean or not a real number.
         """
         ...
 

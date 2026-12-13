@@ -1627,7 +1627,7 @@
     "dv01": -333.0,
     "yield_dv01": -333.0,
     "embedded_option_value": -19800.0,
-    "vega": -0.06
+    "embedded_option_vega": -600.0
   },
   "tolerances": {
     "clean_price": {
@@ -1686,9 +1686,9 @@
       "abs": 10.0,
       "tolerance_reason": "Bloomberg option value is source-backed and displayed to 0.01 price points (50 on 1MM face). Finstack is -19500.82 versus -19800: the callable leg reprices the market, and the option-free leg is 105.341 versus the 105.382 implied by Bloomberg's 8.815% option-free yield."
     },
-    "vega": {
-      "abs": 0.02,
-      "tolerance_reason": "Bloomberg OAS screen displays vega to 0.01; residual gap reflects the same BDT model differences that drive the embedded option value gap."
+    "embedded_option_vega": {
+      "abs": 200.0,
+      "tolerance_reason": "Bloomberg OAS displays -0.06 per 100 face per +0.01 BDT sigma. Scale the screen value and 0.02 point tolerance by 1,000,000 / 100 to report native cash; residual gap reflects the same BDT model differences that drive the embedded option value gap."
     }
   }
 }

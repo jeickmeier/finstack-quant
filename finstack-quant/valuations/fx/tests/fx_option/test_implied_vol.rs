@@ -293,20 +293,17 @@ fn test_implied_vol_long_dated_option() {
 }
 
 #[test]
-fn test_implied_vol_expired_option_returns_zero() {
-    // Arrange: Expired option
+fn implied_vol_rejects_expiry_even_at_intrinsic_value() {
     let expiry = date!(2024 - 01 - 01);
-    let as_of = expiry;
     let call = build_call_option(expiry, expiry, 1.20, 1_000_000.0);
     let params = MarketParams::atm();
-    let market = build_market_context(as_of, params);
-
-    // Act
-    let target_price = 10_000.0; // Arbitrary
-    let implied_vol = call.implied_vol(&market, as_of, target_price).unwrap();
-
-    // Assert: Should return 0 for expired
-    assert_eq!(implied_vol, 0.0, "Expired option IV should be 0");
+    let market = build_market_context(expiry, params);
+    for target in [0.0, 10_000.0] {
+        let error = call.implied_vol(&market, expiry, target).unwrap_err();
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(message) if message.contains("expiry"))
+        );
+    }
 }
 
 #[test]

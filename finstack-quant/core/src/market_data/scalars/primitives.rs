@@ -87,7 +87,7 @@ pub enum SeriesExtrapolation {
 impl std::fmt::Display for SeriesExtrapolation {
     /// Writes the serde label (`flat` or `error`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -103,7 +103,7 @@ impl std::str::FromStr for SeriesExtrapolation {
 impl std::fmt::Display for SeriesInterpolation {
     /// Writes the serde label (`step` or `linear`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 
@@ -1004,7 +1004,12 @@ mod tests {
         assert!(
             MarketScalar::unitless(1.0)
                 .expect("finite")
-                .apply_bump(BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, 1.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    Some(0.0),
+                    1.0,
+                    Some(2.0),
+                    1.0
+                ))
                 .is_err()
         );
     }

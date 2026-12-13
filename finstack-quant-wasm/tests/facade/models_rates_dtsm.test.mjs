@@ -14,6 +14,80 @@ if (!existsSync(wasmPath)) {
 const facade = await import('../../index.js');
 await facade.default({ module_or_path: readFileSync(wasmPath) });
 
+test('constant tenors have null scores and PCA restores only a valid decomposition', () => {
+  const { DieboldLi, YieldPanel, YieldPca } = facade.models.rates.dtsm;
+  const row = [0.01, 0.02, 0.02, 0.01];
+  const panel = new YieldPanel([1, 2, 4, 8], [row, row]);
+  const model = new DieboldLi(Math.LN2);
+  const fitted = model.extractFactors(panel);
+  assert.deepEqual(fitted.factors.r_squared, [null, null, null, null]);
+  assert.equal(fitted.factors.r_squared_avg, null);
+  const history = JSON.parse(fitted.toJson());
+  const restored = DieboldLi.fromJson(history);
+  assert.equal(restored.factors.r_squared_avg, null);
+  history.factors.r_squared.fill(1);
+  history.factors.r_squared_avg = 1;
+  assert.throws(() => DieboldLi.fromJson(history), /constant/);
+  delete history.factors.r_squared_avg;
+  assert.throws(() => DieboldLi.fromJson(history), /r_squared_avg/);
+  const pca = YieldPca.fitYieldChanges([
+    [0.001, 0],
+    [0, 0.002],
+    [-0.001, 0],
+  ]);
+  const saved = JSON.parse(pca.toJson());
+  const prefix = pca.truncated(1);
+  assert.equal(prefix.total_variance, pca.eigenvalues[0] + pca.eigenvalues[1]);
+  assert.equal(prefix.explained_variance_ratio[0], pca.varianceExplained[0]);
+  assert.ok(prefix.cumulative_variance[0] < 1);
+  assert.equal('eigenvalues' in saved, false);
+  saved.loadings[0][0] = 2;
+  assert.throws(() => YieldPca.fromJson(saved), /orthonormal/);
+  for (const handle of [fitted, model, panel, pca, restored]) handle.free();
+});
+
+test('PCA orients the largest tenor loading positively and checks small score directions', () => {
+  const { YieldPca } = facade.models.rates.dtsm;
+  const pca = YieldPca.fitYieldChanges([
+    [0.001, -0.002],
+    [-0.001, 0.002],
+    [0, 0],
+  ]);
+  const [first, second] = pca.scenario([1]);
+  assert.ok(Math.abs(first + 0.001) < 1e-16);
+  assert.ok(Math.abs(second - 0.002) < 1e-16);
+  const saved = JSON.parse(pca.toJson());
+  saved.scores[0].splice(3, 3, 1e-17, -1e-17, 0);
+  assert.throws(() => YieldPca.fromJson(saved), /uncorrelated/);
+  pca.free();
+});
+
+test('small correlated scores and nonfinite PCA yields cannot escape validation', () => {
+  const { YieldPca } = facade.models.rates.dtsm;
+  const state = {
+    tenors: [1, 2, 3],
+    loadings: [[1, 0, 0, 0, 1, 0, 0, 0, 1], 3, 3],
+    scores: [[1, -1, 0, 0, 0, 0, 1e-8, -1e-8, 0, 0, 5e-9, -5e-9], 4, 3],
+    mean_change: [[0, 0, 0], 3, null],
+  };
+  assert.throws(() => YieldPca.fromJson(state), /uncorrelated/);
+  const pca = YieldPca.fitYieldChanges([
+    [-2, 0],
+    [2, 0],
+  ]);
+  const computation = (e) => e.kind === 'computation';
+  assert.equal(pca.componentsForThreshold(0), 0);
+  for (const threshold of [-1, 1.1, NaN, Infinity]) {
+    assert.throws(
+      () => pca.componentsForThreshold(threshold),
+      (e) => e.kind === 'validation'
+    );
+  }
+  assert.throws(() => pca.scenario([1e308]), computation);
+  assert.throws(() => pca.applyScenario([1e308, 0], [4e307]), computation);
+  pca.free();
+});
+
 test('DTSM is exposed only under models.rates.dtsm', () => {
   assert.equal('nelsonSiegelYields' in facade.core, false);
   assert.equal(typeof facade.models.rates.dtsm.nelsonSiegelYields, 'function');
@@ -38,4 +112,40 @@ test('nelsonSiegelYields takes factors as one [level, slope, curvature] array li
     () => nelsonSiegelYields(0.7308, 0.03, [1, 5, 10]),
     (err) => err.kind === 'invalid_type'
   );
+});
+
+test('VAR needs six dates, distinguishes intercept from mean and admits singular innovations', () => {
+  const { DieboldLi, YieldPanel, nelsonSiegelYields } = facade.models.rates.dtsm;
+  const tenors = [1, 2, 5, 10];
+  const factors = [
+    [1, 0, 1],
+    [0, 1, 1],
+    [1, 1, -1],
+    [0, -1, 1],
+    [-1, -1, -1],
+    [0, 0, -1],
+  ];
+  const yields = factors.map((row) => Array.from(nelsonSiegelYields(0.7308, row, tenors)));
+  const unfitted = new DieboldLi();
+  const short = new YieldPanel(tenors, yields.slice(0, 5));
+  const extracted = unfitted.extractFactors(short);
+  const tooShort = (err) => err.kind === 'validation' && /at least 6/.test(err.message);
+  assert.throws(() => extracted.fitVar(), tooShort);
+  assert.throws(() => unfitted.fit(short), tooShort);
+  const panel = new YieldPanel(tenors, yields);
+  const model = unfitted.fit(panel);
+  const mean = Array.from(model.longRunMean);
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12);
+  const intercept = Array.from(model.intercept);
+  const forecast = model.forecast(1);
+  for (let i = 0; i < 3; i++) {
+    close(intercept[i], [0.1, 0, -0.4][i]);
+    close(mean[i], intercept[i] + model.phi[i].reduce((sum, x, j) => sum + x * mean[j], 0));
+    close(forecast.factors[i], [0, -0.5, 0][i]);
+    close(model.qCov[0][i], [0.4, 1, 0.4][i]);
+  }
+  const snapshot = JSON.parse(model.toJson());
+  snapshot.dynamics.phi = [[1, 0, 0, 0, 0.5, 0, 0, 0, 0.5], 3, 3];
+  assert.throws(() => DieboldLi.fromJson(snapshot), /strictly stable/);
+  for (const handle of [model, panel, extracted, short, unfitted]) handle.free();
 });

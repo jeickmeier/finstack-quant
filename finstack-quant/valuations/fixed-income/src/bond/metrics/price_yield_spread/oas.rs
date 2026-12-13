@@ -146,14 +146,16 @@ pub(crate) fn oas_decimal_from_quote_overrides(
     };
     #[cfg(test)]
     OAS_SOLVES.with(|calls| calls.set(calls.get() + 1));
-    let oas_bp = BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
-        objective,
-        0.0,
-        -10_000.0,
-        20_000.0,
-        OAS_INITIAL_BRACKET_BP,
-        20,
-    )?;
+    let oas_bp = finstack_quant_models::capture::without_capture(|| {
+        BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
+            objective,
+            0.0,
+            -10_000.0,
+            20_000.0,
+            OAS_INITIAL_BRACKET_BP,
+            20,
+        )
+    })?;
     let oas_decimal = oas_bp / 10_000.0;
 
     if let Some(target) = final_ci_target {

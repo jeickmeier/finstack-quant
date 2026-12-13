@@ -8,6 +8,7 @@ use crate::results::ValuationResult;
 use finstack_quant_core::Error;
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_models::capture::{PathRequest, path_request};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -114,7 +115,12 @@ impl Pricer for FixedJsonBondPricer {
         as_of: Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        let invocation = self.calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(
+            path_request(),
+            (invocation == 0).then(|| PathRequest::sample(2, u64::MAX)),
+            "only the base pricer may observe the request"
+        );
         Ok(ValuationResult::stamped(
             bond.id(),
             as_of,
@@ -844,6 +850,171 @@ fn price_instrument_from_json_prices_bond() {
     )
     .expect("price");
     assert_eq!(result.instrument_id, "TEST-BOND");
+    assert!(result.capture.is_none());
+    assert!(
+        serde_json::to_value(&result)
+            .expect("price JSON")
+            .get("capture")
+            .is_none()
+    );
+}
+
+#[test]
+fn tree_capture_is_request_local_and_survives_metrics_and_explain() {
+    let mut fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/production_convertible.json"
+    ))
+    .expect("convertible fixture");
+    fixture["instrument"]["instrument"]["spec"]["scenario_pricing_overrides"] =
+        json!({"scenario_price_shock_decimal": -0.25});
+    let market: MarketContext = serde_json::from_value(fixture["market"].clone()).expect("market");
+    let date = fixture["as_of"].as_str().expect("date");
+    let parsed = parse_boxed_instrument_from_json(&fixture["instrument"].to_string(), None, None)
+        .expect("prepared convertible");
+    let extras: PriceExtras = serde_json::from_value(json!({
+        "capture": {"tree": {"levels": 2}},
+        "explain": true
+    }))
+    .expect("tree request");
+    let options = extras.into_pricing_options(Default::default());
+    let metrics = ["delta".to_owned()];
+    let captured = price_instrument(&parsed, &market, date, "default", &metrics, options.clone())
+        .expect("capture and risk");
+    let plain = price_instrument(
+        &parsed,
+        &market,
+        date,
+        "default",
+        &metrics,
+        Default::default(),
+    )
+    .expect("reuse prepared handle");
+    assert_eq!(captured.value, plain.value);
+    assert_eq!(captured.measures, plain.measures);
+    assert!(captured.explanation.is_some());
+    assert!(plain.capture.is_none());
+    let typed = parsed
+        .as_instrument()
+        .price_with_metrics(&market, captured.as_of, &[], options)
+        .expect("typed valuation");
+    let wire = serde_json::to_value(&captured).expect("serialize capture");
+    let tree = &wire["capture"]["tree"];
+    assert_eq!(tree["start_step"], 0);
+    assert_eq!(tree["end_step"], 1);
+    assert_eq!(tree["nodes"].as_array().expect("nodes").len(), 3);
+    assert_eq!(wire["provenance"]["scenario_price_shock_decimal"], -0.25);
+    let root = tree["root_value"].as_f64().expect("unshocked root");
+    assert!((root * 0.75 - captured.value.amount()).abs() < 1e-9);
+    assert_eq!(
+        wire["capture"],
+        serde_json::to_value(typed.capture).expect("typed capture")
+    );
+    let restored: ValuationResult = serde_json::from_value(wire).expect("restore capture");
+    assert!(restored.capture.is_some());
+}
+
+#[test]
+fn nested_scalar_prices_cannot_publish_to_an_ambient_capture() {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/production_convertible.json"
+    ))
+    .expect("convertible fixture");
+    let market: MarketContext = serde_json::from_value(fixture["market"].clone()).expect("market");
+    let date = fixture["as_of"].as_str().expect("date");
+    let parsed = parse_boxed_instrument_from_json(&fixture["instrument"].to_string(), None, None)
+        .expect("prepared convertible");
+    let request = CaptureRequest {
+        tree: Some(TreeWindow::default()),
+        paths: None,
+    };
+    let (_, capture) = with_capture(Some(&request), || {
+        let metrics = price_metric_values(
+            &parsed,
+            &market,
+            date,
+            "default",
+            &["delta".to_owned()],
+            Default::default(),
+        )?;
+        assert!(matches!(metrics[0], Ok(Some(_))));
+        let greeks = standard_option_greeks(&parsed, &market, date, "default", Default::default())?;
+        assert!(greeks.iter().any(|(name, _)| *name == "delta"));
+        price_instrument(&parsed, &market, date, "default", &[], Default::default())
+    })
+    .expect("nested pricing");
+    let capture = capture.expect("base observation");
+    assert!(capture.error.is_none());
+    assert_eq!(capture.tree.unwrap().model, "defaultable_equity");
+}
+
+#[test]
+fn path_capture_uses_the_registered_model_and_prepared_pricing_overrides() {
+    let extras: PriceExtras = serde_json::from_value(json!({
+        "instrument_pricing_overrides": {"model_config": {
+            "mc_paths": 64, "mc_seed_scenario": "capture-route"
+        }},
+        "capture": {"paths": {"mode": "sample", "count": 3, "seed": "7"}}
+    }))
+    .expect("request");
+    let parsed = parse_boxed_instrument_from_json(
+        include_str!("../../../tests/instruments/json_examples/autocallable.json"),
+        None,
+        extras.instrument_pricing_overrides.as_ref(),
+    )
+    .expect("autocallable");
+    let market: MarketContext = serde_json::from_str(include_str!(
+        "../../../tests/instruments/pricing-market.json"
+    ))
+    .expect("market");
+    let price = |options| {
+        price_instrument(
+            &parsed,
+            &market,
+            "2023-12-28",
+            "monte_carlo_gbm",
+            &[],
+            options,
+        )
+        .expect("registered GBM")
+    };
+    let plain = price(Default::default());
+    let sampled = price(extras.into_pricing_options(Default::default()));
+    assert_eq!(sampled.value, plain.value);
+    assert_eq!(sampled.measures, plain.measures);
+    assert!(plain.capture.is_none());
+    let restored: ValuationResult =
+        serde_json::from_value(serde_json::to_value(sampled).expect("serialize price"))
+            .expect("restore paths");
+    let paths = restored.capture.expect("capture").paths.expect("sample");
+    assert_eq!(paths.request, PathRequest::sample(3, 7));
+    assert_eq!(paths.paths.len(), 3);
+    assert_eq!(paths.num_paths_total, 128);
+    assert!(paths.paths.iter().all(|path| !path.states.is_empty()));
+}
+
+#[test]
+fn unavailable_capture_keeps_the_price_and_scalar_apis_reject_capture() {
+    let parsed = parse_boxed_instrument_from_json(&bond_instrument_json(), None, None)
+        .expect("prepared fixed bond");
+    let market = market_context();
+    let extras: PriceExtras =
+        serde_json::from_value(json!({"capture": {"tree": {}}})).expect("tree defaults");
+    let options = extras.into_pricing_options(Default::default());
+    let date = "2024-01-01";
+    let model = "discounting";
+    let failed = price_instrument(&parsed, &market, date, model, &[], options.clone())
+        .expect("available price");
+    let plain = price_instrument(&parsed, &market, date, model, &[], Default::default())
+        .expect("ordinary price");
+    assert_eq!(failed.value, plain.value);
+    let capture = failed.capture.expect("diagnostic about unavailable tree");
+    assert!(capture.error.is_some());
+    assert!(capture.tree.is_none() && capture.paths.is_none());
+    let greek = standard_option_greeks(&parsed, &market, date, model, options.clone());
+    assert!(matches!(greek, Err(Error::Validation(_))));
+    let values = price_metric_values(&parsed, &market, date, model, &[], options);
+    assert!(matches!(values, Err(Error::Validation(_))));
 }
 
 #[test]
@@ -867,15 +1038,40 @@ fn json_pricing_preserves_custom_registry_for_base_and_metric_repricing() {
         )
         .expect("unique custom metric");
 
+    let options = crate::instruments::PricingOptions::default()
+        .with_registry(Arc::new(pricers))
+        .with_metric_registry(Arc::new(metrics));
+    for capture in [
+        json!({}),
+        json!({"paths": {"mode": "sample", "count": 2}}),
+        json!({"tree": {"levels": 0}}),
+    ] {
+        let extras: PriceExtras = serde_json::from_value(json!({"capture": capture}))
+            .expect("well-formed but invalid request");
+        let error = price_instrument(
+            &parsed,
+            &MarketContext::new(),
+            "2024-01-01",
+            "discounting",
+            &[],
+            extras.into_pricing_options(options.clone()),
+        )
+        .expect_err("reject invalid capture before pricing");
+        assert!(matches!(error, Error::Validation(_)));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    let extras: PriceExtras = serde_json::from_value(json!({
+        "capture": {"paths": {"mode": "sample", "count": 2, "seed": "18446744073709551615"}}
+    }))
+    .expect("full width selection seed");
     let result = price_instrument(
         &parsed,
         &MarketContext::new(),
         "2024-01-01",
         "discounting",
         &[metric_id.to_string()],
-        crate::instruments::PricingOptions::default()
-            .with_registry(Arc::new(pricers))
-            .with_metric_registry(Arc::new(metrics)),
+        extras.into_pricing_options(options),
     )
     .expect("custom JSON registry must drive base and nested repricing");
 
@@ -1034,7 +1230,10 @@ fn price_instrument_returns_requested_present_metrics() {
         &market_context(),
         "2024-01-01",
         "discounting",
-        &["dirty_price".to_string(), "vega".to_string()],
+        &[
+            "dirty_price".to_string(),
+            "embedded_option_vega".to_string(),
+        ],
         None,
     )
     .expect("metrics");
@@ -1042,5 +1241,5 @@ fn price_instrument_returns_requested_present_metrics() {
         .get_metric("dirty_price")
         .expect("requested metric is present");
     assert!(dirty_price.is_finite());
-    assert_eq!(result.get_metric("vega"), Some(0.0));
+    assert_eq!(result.get_metric("embedded_option_vega"), Some(0.0));
 }

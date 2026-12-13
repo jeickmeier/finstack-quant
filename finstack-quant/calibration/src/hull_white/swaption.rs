@@ -1,7 +1,11 @@
 use crate::CalibrationReport;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_models::closed_form::{
+    bachelier_greeks, bachelier_price, black76_greeks, black76_price,
+};
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
+use finstack_quant_models::types::OptionType;
 use std::collections::BTreeMap;
 
 use super::quotes::validate_swaption_quote;
@@ -144,9 +148,9 @@ pub(crate) fn calibrate_hull_white_to_swaptions_with_fn(
             q.expiry,
             q.volatility,
             q.is_normal_vol,
-        );
+        )?;
         let raw_vega =
-            swaption_atm_vega(annuity, fwd_rate, q.expiry, q.volatility, q.is_normal_vol);
+            swaption_atm_vega(annuity, fwd_rate, q.expiry, q.volatility, q.is_normal_vol)?;
         let label = format!("{}Yx{}Y", q.expiry, q.tenor);
         let vega = require_quote_vega(raw_vega, SWAPTION_VEGA_FLOOR, &label)?;
         let payoff = match schedule {
@@ -255,13 +259,24 @@ pub(crate) fn calibrate_hull_white_to_swaptions_with_fn(
 ///
 /// Used as the per-quote weight in the vega-weighted price residual; see
 /// the module-level note in `calibrate_hull_white_to_swaptions_with_fn`.
-fn swaption_atm_vega(annuity: f64, fwd_rate: f64, expiry: f64, vol: f64, is_normal: bool) -> f64 {
-    if is_normal {
-        annuity
-            * finstack_quant_models::closed_form::bachelier_vega(fwd_rate, fwd_rate, vol, expiry)
+fn swaption_atm_vega(
+    annuity: f64,
+    fwd_rate: f64,
+    expiry: f64,
+    vol: f64,
+    is_normal: bool,
+) -> finstack_quant_core::Result<f64> {
+    let greeks = if is_normal {
+        bachelier_greeks(fwd_rate, fwd_rate, vol, expiry, OptionType::Call)
     } else {
-        annuity * finstack_quant_models::closed_form::black_vega(fwd_rate, fwd_rate, vol, expiry)
-    }
+        black76_greeks(fwd_rate, fwd_rate, vol, expiry, OptionType::Call)
+    }?
+    .ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "Hull-White swaption quote vega is unavailable".into(),
+        )
+    })?;
+    Ok(annuity * greeks.get_vega())
 }
 
 /// Compute annuity and par forward swap rate from a contractual [`SwaptionSchedule`].
@@ -418,15 +433,19 @@ pub(super) fn compute_swaption_market_price(
     expiry: f64,
     vol: f64,
     is_normal: bool,
-) -> f64 {
-    if is_normal {
-        // Bachelier: ATM payer price ≈ annuity × σ_n × √T × √(2/π) ≈ annuity × bachelier_call
-        annuity
-            * finstack_quant_models::closed_form::bachelier_call(fwd_rate, fwd_rate, vol, expiry)
+) -> finstack_quant_core::Result<f64> {
+    let unit_price = if is_normal {
+        bachelier_price(fwd_rate, fwd_rate, vol, expiry, OptionType::Call)
     } else {
-        // Black-76: annuity × black_call(F, F, σ, T)
-        annuity * finstack_quant_models::closed_form::black_call(fwd_rate, fwd_rate, vol, expiry)
+        black76_price(fwd_rate, fwd_rate, vol, expiry, OptionType::Call)
+    }?;
+    let price = annuity * unit_price;
+    if !price.is_finite() || annuity <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Invalid Hull-White swaption market price".into(),
+        ));
     }
+    Ok(price)
 }
 
 /// Price a European payer swaption under HW1F using Jamshidian decomposition.
@@ -650,7 +669,7 @@ pub(super) fn hw1f_swaption_price_prepared(
         ));
     }
     let mut swaption_price = 0.0;
-    let start_bond_vol = hw_bond_vol(kappa, sigma, 0.0, t0, swap_start_time);
+    let start_bond_vol = hw_bond_vol(kappa, sigma, 0.0, t0, swap_start_time)?;
 
     for (&(t_i, amount), &(b, ln_a)) in cashflows.iter().zip(&coefficients) {
         let strike = (ln_a - ln_a_start - (b - b_start) * r_star).exp();
@@ -660,7 +679,7 @@ pub(super) fn hw1f_swaption_price_prepared(
                 "Hull-White payment discount factor at {t_i} must be positive and finite"
             )));
         }
-        let sigma_p = (hw_bond_vol(kappa, sigma, 0.0, t0, t_i) - start_bond_vol).abs();
+        let sigma_p = (hw_bond_vol(kappa, sigma, 0.0, t0, t_i)? - start_bond_vol).abs();
 
         if sigma_p < 1e-15 {
             // Degenerate: intrinsic value. `< 0.0` is false for NaN so NaN

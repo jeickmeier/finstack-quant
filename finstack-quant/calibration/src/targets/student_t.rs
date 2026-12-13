@@ -167,12 +167,6 @@ impl StudentTTarget {
                 "whole-index tranche cannot identify Student-t degrees of freedom".into(),
             ));
         }
-        let tranche_width = detachment - attachment;
-        if !tranche_width.is_finite() || tranche_width <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Student-t calibration tranche width must be positive; attachment={attachment}, detachment={detachment}"
-            )));
-        }
         let mut curve_ids = finstack_quant_core::FxHashMap::default();
         curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
         curve_ids.insert("credit".to_string(), index_id);
@@ -409,7 +403,7 @@ mod tests {
             .expect("credit-index dependencies")
     }
 
-    fn fixture_quote(upfront_pct: f64) -> CdsTrancheQuote {
+    fn fixture_quote(upfront_fraction: f64) -> CdsTrancheQuote {
         CdsTrancheQuote {
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
@@ -422,7 +416,7 @@ mod tests {
             attachment: 0.03,
             detachment: 0.07,
             maturity: Date::from_calendar_date(2025, Month::June, 20).expect("maturity"),
-            upfront_pct,
+            upfront_fraction,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
                 currency: Currency::USD,
@@ -438,16 +432,12 @@ mod tests {
         ]);
         build_cds_tranche_instrument(
             quote,
-            &BuildCtx::new(
-                base_date,
-                1.0 / (quote.detachment - quote.attachment),
-                curve_ids,
-            ),
+            &BuildCtx::new(base_date, params().notional, curve_ids),
             &CdsTrancheBuildOverrides::for_regime(
                 finstack_quant_valuations_credit::CdsDateRegime::Standard,
             ),
         )
-        .expect("quote-built unit-notional tranche")
+        .expect("quote-built tranche")
     }
 
     fn pricer(df: f64) -> CdsTranchePricer {
@@ -470,7 +460,7 @@ mod tests {
             .price_tranche(&tranche, market, base_date)
             .expect("no-upfront price")
             .amount();
-        quote.upfront_pct = model_pv / (tranche.notional.amount() * settlement_df);
+        quote.upfront_fraction = model_pv / (tranche.notional.amount() * settlement_df);
         quote
     }
 
@@ -594,10 +584,12 @@ mod tests {
                 params.df_bounds = (20.0, upper);
                 params.initial_df = initial;
                 StudentTTarget::validate_params(&params).expect("valid narrow parameter domain");
+                let trade = quoted_tranche(&quote, base_date);
                 let initial_residual = pricer(initial)
-                    .price_tranche(&quoted_tranche(&quote, base_date), &market, base_date)
+                    .price_tranche(&trade, &market, base_date)
                     .expect("initial full-trade price")
-                    .amount();
+                    .amount()
+                    / trade.notional.amount();
                 assert!(initial_residual.abs() > 1e-3, "the scan must run");
                 let envelope = student_t_envelope(params, &market, quote.clone());
                 let error = crate::api::engine::calibrate(&envelope)
@@ -641,7 +633,7 @@ mod tests {
             .expect("no-upfront price")
             .amount();
         assert!(
-            (no_upfront_pv - quote.upfront_pct).abs() > 1e-5,
+            (no_upfront_pv / no_upfront.notional.amount() - quote.upfront_fraction).abs() > 1e-5,
             "the fixture must distinguish today's PV from cash due at settlement"
         );
         let (fit, report) = StudentTTarget::solve(
@@ -660,7 +652,7 @@ mod tests {
             .price_tranche(&quoted_tranche(&quote, base_date), &market, base_date)
             .expect("full quote-built trade price")
             .amount();
-        assert!(full_trade_pv.abs() < 1e-12);
+        assert!(full_trade_pv.abs() / no_upfront.notional.amount() < 1e-12);
         // The ordinary instrument price must consume exactly the fitted law and flat basis.
         let settings = params();
         let mut fitted_market = market.clone();
@@ -684,7 +676,16 @@ mod tests {
             base_date,
         )
         .expect("ordinary fitted PV");
-        assert!(published_pv.amount().abs() < 1e-10);
+        assert!(published_pv.amount().abs() / trade.notional.amount() < 1e-10);
+        let mut different = trade.clone();
+        different.detach_pct = trade.detach_pct.next_up();
+        let mismatch = finstack_quant_valuations_core::instruments::Instrument::value(
+            &different,
+            &fitted_market,
+            base_date,
+        )
+        .expect_err("an adjacent strike is a different fitted tranche");
+        assert!(mismatch.to_string().contains("bound to a different"));
         assert!(
             finstack_quant_valuations_core::instruments::Instrument::value(
                 &trade, &market, base_date
@@ -716,7 +717,7 @@ mod tests {
         let gaussian = CdsTranchePricer::new()
             .price_tranche(&trade, &market, base_date)
             .expect("Gaussian comparison");
-        assert!((gaussian.amount() - published_pv.amount()).abs() > 1e-4);
+        assert!((gaussian.amount() - published_pv.amount()).abs() / trade.notional.amount() > 1e-4);
         trade.index_version += 1;
         assert!(
             finstack_quant_valuations_core::instruments::Instrument::value(
@@ -748,10 +749,12 @@ mod tests {
             (df - params.initial_df).abs() > 0.1,
             "the root search must run"
         );
+        let trade = quoted_tranche(&quote, base_date);
         let residual = pricer(df)
-            .price_tranche(&quoted_tranche(&quote, base_date), &market, base_date)
+            .price_tranche(&trade, &market, base_date)
             .expect("returned-parameter repricing")
-            .amount();
+            .amount()
+            / trade.notional.amount();
         assert!(residual.abs() <= 1e-3);
         assert!((report.max_residual - residual.abs()).abs() < 1e-12);
     }

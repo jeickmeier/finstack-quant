@@ -62,7 +62,8 @@ def run_sensitivity(
     ValueError
         If the configuration is malformed, optional context inputs are only partly
         supplied, a ``curve_parallel_bp`` shock lacks ``market``, parameters
-        duplicate or contain non-finite values, or evaluation fails.
+        duplicate or contain non-finite values, a percentage range's base
+        differs from the evaluated forecast cell, or evaluation fails.
     KeyError
         If model evaluation cannot find required market data or a formula reference.
 
@@ -461,8 +462,8 @@ class ForecastMetrics(_FactoryOnly):
         """
         Serialize to canonical JSON.
 
-        A non-finite metric (``mape`` when no actual is non-zero) is written
-        as ``"nan"``, ``"inf"`` or ``"-inf"`` so the document round-trips.
+        MAPE and sMAPE are percentage numbers (``5.0`` means 5%). Each is
+        ``null`` when no observation contributes to its denominator.
 
         Returns
         -------

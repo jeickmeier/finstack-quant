@@ -1572,3 +1572,80 @@ fn provider_mutation_reprices_internal_composite_fx_but_only_retranslates_cash()
         assert_eq!(calls.pv_only_calls.load(Ordering::SeqCst), 0);
     }
 }
+
+#[test]
+fn fixing_cutoff_change_invalidates_reused_positions() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::{
+        scalars::{ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation},
+        term_structures::ForwardCurve,
+    };
+    use finstack_quant_portfolio::valuation::RequestedMetrics;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+
+    let as_of = Date::from_ordinal_date(2025, 6).unwrap();
+    let through = Date::from_ordinal_date(2025, 7).unwrap();
+    let mut frn = Bond::example_floating().unwrap();
+    frn.id = "FRN".into();
+    frn.issue_date = as_of;
+    frn.maturity = Date::from_ordinal_date(2030, 6).unwrap();
+    if let CashflowSpec::Floating(spec) = &mut frn.cashflow_spec {
+        spec.rate_spec.reset_lag_days = 0;
+    }
+    let book = Portfolio::builder("FRN")
+        .base_currency(Currency::USD)
+        .entity(Entity::new("E"))
+        .as_of(as_of)
+        .position(
+            Position::new("FRN", "E", "FRN", Arc::new(frn), 1.0, PositionUnit::Units).unwrap(),
+        )
+        .build()
+        .unwrap();
+    let mut opening = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+        .unwrap()
+        .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.045, DayCount::Act365F).unwrap())
+        .unwrap();
+    let series = ScalarTimeSeries::new(
+        "obs",
+        vec![(as_of, 0.08)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    opening.insert_fixing("USD-SOFR-3M", series).unwrap();
+    let target = opening.clone().with_fixings_known_through(through);
+    let cfg = FinstackConfig::default();
+    let options = PortfolioValuationOptions {
+        strict_risk: true,
+        metrics: RequestedMetrics::Only(vec![]),
+    };
+
+    for (before, after) in [(&opening, &target), (&target, &opening)] {
+        let prior = value_portfolio(&book, before, &cfg, &options).unwrap();
+        let full = value_portfolio(&book, after, &cfg, &options).unwrap();
+        assert_ne!(prior.total_base_currency, full.total_base_currency);
+        let unchanged = revalue_affected(&book, before, &cfg, &options, &prior, &[]).unwrap();
+        assert!(Arc::ptr_eq(
+            prior
+                .get_position_value("FRN")
+                .unwrap()
+                .valuation_result
+                .as_ref()
+                .unwrap(),
+            unchanged
+                .get_position_value("FRN")
+                .unwrap()
+                .valuation_result
+                .as_ref()
+                .unwrap()
+        ));
+        let hints = [MarketFactorKey::Series("FIXING:USD-SOFR-3M".into())];
+        for changed in [hints.as_slice(), &[]] {
+            let selective =
+                revalue_affected(&book, after, &cfg, &options, &prior, changed).unwrap();
+            assert_eq!(selective.total_base_currency, full.total_base_currency);
+        }
+    }
+}

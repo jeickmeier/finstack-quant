@@ -3,7 +3,6 @@
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{FxHashMap, Result};
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 
 /// Method used for position-level VaR/ES decomposition.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -111,77 +110,122 @@ pub struct PositionEsContribution {
 
 // Aggregate result
 
-/// Complete position-level risk decomposition of a portfolio.
-///
-/// Contains VaR and ES decompositions for every position, along with
-/// portfolio-level totals. All values are in the portfolio's base currency.
-///
-/// # Euler Decomposition Property
-///
-/// Under the parametric (normal) assumption:
-/// ```text
-/// sum(component_var_i) == portfolio_var  (exact)
-/// sum(component_es_i)  == portfolio_es   (exact)
-/// ```
-///
-/// Under historical simulation, the Euler property holds approximately.
-///
-/// # References
-///
-/// - Tasche (2008): Capital allocation with Euler's method. `docs/REFERENCES.md#tasche-2008-capital-allocation`
-/// - Meucci (2005): Risk and Asset Allocation. `docs/REFERENCES.md#meucci-risk-and-asset-allocation`
-/// - Litterman (1996): Hot Spots and Hedges. `docs/REFERENCES.md#litterman-1996-hotspots`
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PositionRiskDecomposition {
-    /// Total portfolio VaR.
+finstack_quant_core::wire_fields! {
+    /// Complete position-level risk decomposition of a portfolio.
     ///
-    /// Loss convention (workspace-wide): VaR follows the P&L sign, so
-    /// losses are reported as **negative** numbers, matching the
-    /// factor-level engines and `analytics::value_at_risk`.
-    pub portfolio_var: f64,
-
-    /// Total portfolio Expected Shortfall.
+    /// Contains VaR and ES decompositions for every position, along with
+    /// portfolio-level totals. All values are in the portfolio's base currency.
     ///
-    /// Same loss convention as [`Self::portfolio_var`]; ES lies at or
-    /// beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
-    pub portfolio_es: f64,
-
-    /// Confidence level used for both VaR and ES.
-    pub confidence: f64,
-
-    /// Method used for decomposition.
-    pub method: DecompositionMethod,
-
-    /// Per-position VaR decomposition.
-    pub var_contributions: Vec<PositionVarContribution>,
-
-    /// Per-position ES decomposition.
-    pub es_contributions: Vec<PositionEsContribution>,
-
-    /// Number of positions in the portfolio.
-    pub n_positions: usize,
-
-    /// Residual from Euler decomposition (should be near zero).
+    /// # Euler Decomposition Property
     ///
-    /// `residual = portfolio_var - sum(component_var_i)`.
-    /// Only meaningful for the parametric engine, where a non-zero residual
-    /// signals a numerical issue (ill-conditioned covariance, floating-point
-    /// accumulation error).
+    /// Under the parametric (normal) assumption:
+    /// ```text
+    /// sum(component_var_i) == portfolio_var  (exact)
+    /// sum(component_es_i)  == portfolio_es   (exact)
+    /// ```
     ///
-    /// `None` in historical mode: the Tasche scaling used there makes the
-    /// residual algebraically zero by construction, so it carries no
-    /// diagnostic information.
-    pub euler_residual: Option<f64>,
+    /// Under historical simulation, the Euler property holds approximately.
+    ///
+    /// # References
+    ///
+    /// - Tasche (2008): Capital allocation with Euler's method. `docs/REFERENCES.md#tasche-2008-capital-allocation`
+    /// - Meucci (2005): Risk and Asset Allocation. `docs/REFERENCES.md#meucci-risk-and-asset-allocation`
+    /// - Litterman (1996): Hot Spots and Hedges. `docs/REFERENCES.md#litterman-1996-hotspots`
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct PositionRiskDecomposition {
+        /// Total portfolio VaR.
+        ///
+        /// Loss convention (workspace-wide): VaR follows the P&L sign, so
+        /// losses are reported as **negative** numbers, matching the
+        /// factor-level engines and `analytics::value_at_risk`.
+        pub portfolio_var: f64,
+
+        /// Total portfolio Expected Shortfall.
+        ///
+        /// Same loss convention as [`Self::portfolio_var`]; ES lies at or
+        /// beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
+        pub portfolio_es: f64,
+
+        /// Confidence level used for both VaR and ES.
+        pub confidence: f64,
+
+        /// Method used for decomposition.
+        pub method: DecompositionMethod,
+
+        /// Per-position VaR decomposition.
+        pub var_contributions: Vec<PositionVarContribution>,
+
+        /// Per-position ES decomposition.
+        pub es_contributions: Vec<PositionEsContribution>,
+
+        /// Number of positions in the portfolio.
+        pub n_positions: usize,
+
+        /// Residual from Euler decomposition (should be near zero).
+        ///
+        /// `residual = portfolio_var - sum(component_var_i)`.
+        /// Only meaningful for the parametric engine, where a non-zero residual
+        /// signals a numerical issue (ill-conditioned covariance, floating-point
+        /// accumulation error).
+        ///
+        /// `None` in historical mode: the Tasche scaling used there makes the
+        /// residual algebraically zero by construction, so it carries no
+        /// diagnostic information.
+        pub euler_residual: Option<f64>,
+    }
+
+    #[serde(remote = "PositionRiskDecomposition", deny_unknown_fields)]
+    struct DecompositionWire;
+}
+
+impl Serialize for PositionRiskDecomposition {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate_positions()
+            .map_err(serde::ser::Error::custom)?;
+        DecompositionWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PositionRiskDecomposition {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = DecompositionWire::deserialize(deserializer)?;
+        value
+            .validate_positions()
+            .map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
 }
 
 impl PositionRiskDecomposition {
+    pub(in crate::risk) fn validate_positions(&self) -> Result<()> {
+        let var = validate_position_ids(self.var_contributions.iter().map(|row| &row.position_id))?;
+        let es = validate_position_ids(self.es_contributions.iter().map(|row| &row.position_id))?;
+        // ES rows are optional and joined by ID, but cannot introduce positions.
+        if var.len() != self.n_positions || !es.is_subset(&var) {
+            return Err(finstack_quant_core::Error::Validation(
+                "VaR position_ids must match n_positions and include all ES position_ids".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Export one row per VaR contribution with ES values matched by position ID.
     ///
     /// Rows keep the order of the VaR contributions. Positions without a
     /// matching ES contribution have null ES columns. VaR and ES monetary
     /// fields use the portfolio's base currency and the loss-signed convention.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank, duplicate or inconsistent position IDs and invalid table data.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate_positions()?;
         let es_by_position: FxHashMap<_, _> = self
             .es_contributions
             .iter()
@@ -267,12 +311,14 @@ impl PositionRiskDecomposition {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::InputError::NotFound`] when the
-    /// decomposition holds no contribution for `position_id`.
+    /// decomposition holds no contribution for `position_id`, and a validation
+    /// error for blank, duplicate or inconsistent position IDs.
     pub fn component_var(&self, position_id: &str) -> finstack_quant_core::Result<f64> {
+        self.validate_positions()?;
         self.var_contributions
             .iter()
-            .find(|c| c.position_id == position_id)
-            .map(|c| c.component_var)
+            .find(|row| row.position_id == position_id)
+            .map(|row| row.component_var)
             .ok_or_else(|| {
                 finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
                     id: format!("position '{position_id}' in decomposition"),
@@ -283,7 +329,7 @@ impl PositionRiskDecomposition {
 
 // Shared math helpers
 
-use super::super::{PreparedHistoricalScenarios, VARIANCE_TOLERANCE, tail_multipliers};
+use super::super::{PreparedHistoricalScenarios, kernel::validate_position_ids, tail_multipliers};
 
 // Validation helpers
 
@@ -293,6 +339,7 @@ fn validate_decomposition_inputs(
     position_ids: &[String],
     confidence: f64,
 ) -> finstack_quant_core::Result<()> {
+    validate_position_ids(position_ids)?;
     let n = weights.len();
 
     if n != position_ids.len() {
@@ -415,13 +462,13 @@ fn compute_incremental_var(
 /// * `covariance` - Position-return covariance matrix (`n x n`, row-major,
 ///   symmetric positive semidefinite).
 /// * `confidence` - Tail confidence as a decimal probability strictly inside
-///   `(0.5, 1)`. `None` defaults to `0.95`.
+///   `(0.5, 1)`.
 /// * `compute_incremental` - Whether to compute leave-one-out incremental VaR
 ///   (one full repricing per position).
 ///
 /// # Errors
 ///
-/// Returns a validation error if dimensions are inconsistent, the covariance
+/// Returns a validation error if position IDs repeat, dimensions disagree, the covariance
 /// matrix is invalid, or the confidence level is out of bounds.
 ///
 /// # References
@@ -432,10 +479,9 @@ pub fn parametric_var_decomposition(
     position_ids: &[String],
     weights: &[f64],
     covariance: &[f64],
-    confidence: Option<f64>,
+    confidence: f64,
     compute_incremental: bool,
 ) -> finstack_quant_core::Result<PositionRiskDecomposition> {
-    let confidence = confidence.unwrap_or(0.95);
     validate_decomposition_inputs(weights, covariance, position_ids, confidence)?;
 
     let n = weights.len();
@@ -455,13 +501,27 @@ pub fn parametric_var_decomposition(
 
     let (z_alpha, es_multiplier) = tail_multipliers(confidence)?;
 
-    let sigma_w = super::super::matvec_square(covariance, weights);
-
-    // Portfolio variance = w' * Sigma * w. Reject non-finite or materially negative
-    // values (clamping only the numerical rounding band [-tolerance, 0)).
-    let mut raw_variance = 0.0;
-    for i in 0..n {
-        raw_variance += weights[i] * sigma_w[i];
+    // If w'Σw loses precision at the bottom of the exponent range, remove
+    // the common exposure scale before squaring. Only money amounts scale
+    // back afterwards. Euler shares and marginal risks are homogeneous of
+    // degree zero.
+    let moments = |w: &[f64]| {
+        let sw = super::super::matvec_square(covariance, w);
+        let variance: f64 = w.iter().zip(&sw).map(|(x, y)| x * y).sum();
+        (sw, variance)
+    };
+    let (mut sigma_w, mut raw_variance) = moments(weights);
+    let scaled;
+    let mut exposure_scale = 1.0;
+    let mut weights = weights;
+    if raw_variance.abs() < f64::MIN_POSITIVE {
+        let largest = weights.iter().fold(0.0_f64, |peak, w| peak.max(w.abs()));
+        if largest > 0.0 && largest < 1.0 {
+            exposure_scale = largest;
+            scaled = weights.iter().map(|w| w / largest).collect::<Vec<_>>();
+            weights = &scaled;
+            (sigma_w, raw_variance) = moments(weights);
+        }
     }
     let variance = super::super::validated_variance(raw_variance)?;
     let sigma_p = variance.sqrt();
@@ -473,17 +533,7 @@ pub fn parametric_var_decomposition(
     let portfolio_es = -(sigma_p * es_multiplier);
 
     // Guard against zero-risk portfolio to avoid division by zero.
-    let inv_sigma = if sigma_p > VARIANCE_TOLERANCE.sqrt() {
-        1.0 / sigma_p
-    } else {
-        warn!(
-            sigma_p,
-            "parametric decomposer: portfolio sigma below sqrt(tolerance); marginal and \
-             component contributions will be zero. Portfolio may be degenerate or all \
-             weights near zero."
-        );
-        0.0
-    };
+    let inv_sigma = if sigma_p > 0.0 { 1.0 / sigma_p } else { 0.0 };
 
     let mut var_contributions = Vec::with_capacity(n);
     let mut es_contributions = Vec::with_capacity(n);
@@ -503,7 +553,7 @@ pub fn parametric_var_decomposition(
         let marginal_var = -(sigma_w[i] * inv_sigma * z_alpha);
 
         // Relative VaR = CVaR_i / VaR_p.
-        let relative_var = if portfolio_var.abs() > VARIANCE_TOLERANCE {
+        let relative_var = if portfolio_var != 0.0 {
             component_var / portfolio_var
         } else {
             0.0
@@ -516,7 +566,7 @@ pub fn parametric_var_decomposition(
         let marginal_es = -(sigma_w[i] * inv_sigma * es_multiplier);
 
         // Relative ES = CES_i / ES_p.
-        let relative_es = if portfolio_es.abs() > VARIANCE_TOLERANCE {
+        let relative_es = if portfolio_es != 0.0 {
             component_es / portfolio_es
         } else {
             0.0
@@ -524,7 +574,7 @@ pub fn parametric_var_decomposition(
 
         var_contributions.push(PositionVarContribution {
             position_id: position_ids[i].clone(),
-            component_var,
+            component_var: component_var * exposure_scale,
             relative_var,
             marginal_var: Some(marginal_var),
             incremental_var: None,
@@ -532,7 +582,7 @@ pub fn parametric_var_decomposition(
 
         es_contributions.push(PositionEsContribution {
             position_id: position_ids[i].clone(),
-            component_es,
+            component_es: component_es * exposure_scale,
             relative_es,
             marginal_es: Some(marginal_es),
         });
@@ -550,21 +600,21 @@ pub fn parametric_var_decomposition(
             n,
         );
         for (contribution, ivar) in var_contributions.iter_mut().zip(incremental) {
-            contribution.incremental_var = Some(ivar);
+            contribution.incremental_var = Some(ivar * exposure_scale);
         }
     } else if compute_incremental && n == 1 {
         // Single-position portfolio: incremental VaR equals portfolio VaR.
-        var_contributions[0].incremental_var = Some(portfolio_var);
+        var_contributions[0].incremental_var = Some(portfolio_var * exposure_scale);
     }
 
     // Euler residual (parametric only; meaningful as a numerical diagnostic).
     // `sum_component_var` was accumulated inline above in the same ascending
     // position order this fold would use, so the result is unchanged.
-    let euler_residual = Some(portfolio_var - sum_component_var);
+    let euler_residual = Some((portfolio_var - sum_component_var) * exposure_scale);
 
     Ok(PositionRiskDecomposition {
-        portfolio_var,
-        portfolio_es,
+        portfolio_var: portfolio_var * exposure_scale,
+        portfolio_es: portfolio_es * exposure_scale,
         confidence,
         method: DecompositionMethod::Parametric,
         var_contributions,
@@ -603,7 +653,6 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
     prepared: &PreparedHistoricalScenarios<'_>,
 ) -> PositionRiskDecomposition {
     let position_ids = prepared.position_ids;
-    let position_pnls = prepared.position_pnls;
     let n_scenarios = prepared.n_scenarios;
     let confidence = prepared.confidence;
     let n = position_ids.len();
@@ -621,41 +670,14 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
         };
     }
 
-    let n_tail = super::super::tail_scenario_count(confidence, n_scenarios);
+    let tail = &prepared.tail;
     let portfolio_pnls = &prepared.portfolio_pnls;
+    // Every row on the weighted boundary has the same signed portfolio P&L.
+    let portfolio_var = portfolio_pnls[tail.before_boundary].1.min(0.0);
 
-    // Portfolio VaR: the signed P&L at the tail boundary scenario. The
-    // tail spans sorted indices 0..n_tail (ascending P&L), so the VaR
-    // threshold is the least-bad scenario of the tail, index n_tail-1.
-    //
-    // Loss convention (workspace-wide): VaR/ES follow the P&L sign, so
-    // losses are negative. Clamp to zero only when the quantile P&L is
-    // actually a gain.
-    let var_idx = (n_tail - 1).min(n_scenarios - 1);
-    let portfolio_var = portfolio_pnls[var_idx].1.min(0.0);
-
-    // ES integrates exactly (1-confidence) of the empirical probability
-    // mass. Including an entire fractional boundary observation changes
-    // the risk measure when the same empirical sample is duplicated. All
-    // scenarios tied at the boundary receive the same fractional weight, so
-    // position allocation cannot depend on their input order.
-    let tail = super::super::kernel::TailWeights::new(confidence, portfolio_pnls);
-    let tail_mass = tail.tail_mass;
-    let mut raw_portfolio_es = 0.0;
-    let mut component_es_vec = vec![0.0; n];
-    for (rank, &(s, pnl)) in portfolio_pnls[..tail.after_boundary].iter().enumerate() {
-        let weight = tail.weight(rank);
-        raw_portfolio_es += weight * pnl;
-        let row_start = s * n;
-        for i in 0..n {
-            component_es_vec[i] += weight * position_pnls[row_start + i];
-        }
-    }
-    raw_portfolio_es /= tail_mass;
+    let raw_portfolio_es = prepared.portfolio_tail_mean;
     let portfolio_es = raw_portfolio_es.min(0.0);
-    for ces in component_es_vec.iter_mut() {
-        *ces /= tail_mass;
-    }
+    let mut component_es_vec = prepared.position_tail_means.clone();
 
     // Gain-clamp Euler consistency: when the tail mean is a gain the
     // total ES clamps to zero above, so the components must be zeroed in
@@ -665,10 +687,8 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
     }
 
     // Component VaR via Tasche scaling: CVaR_i = CES_i * (VaR / ES).
-    // Degenerate ES (~0): no proration — component VaR is zeroed rather
-    // than copied from the ES components, matching the simulation
-    // engine's fallback of 0.
-    let var_es_ratio = if portfolio_es.abs() > VARIANCE_TOLERANCE {
+    // A positive change of monetary unit must preserve the risk shares.
+    let var_es_ratio = if portfolio_es != 0.0 {
         portfolio_var / portfolio_es
     } else {
         0.0
@@ -686,13 +706,13 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
     let mut es_contributions = Vec::with_capacity(n);
 
     for i in 0..n {
-        let relative_var = if portfolio_var.abs() > VARIANCE_TOLERANCE {
+        let relative_var = if portfolio_var != 0.0 {
             component_var_vec[i] / portfolio_var
         } else {
             0.0
         };
 
-        let relative_es = if portfolio_es.abs() > VARIANCE_TOLERANCE {
+        let relative_es = if portfolio_es != 0.0 {
             component_es_vec[i] / portfolio_es
         } else {
             0.0

@@ -163,7 +163,7 @@ def term_loan(index: int, suffix: str = "") -> tuple[TermLoan, str]:
         .quote_compounding("quarterly")
         .business_day_convention("modified_following")
         .stub("none")
-        .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+        .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
         .coupon_type("cash")
         .settlement_days(2)
         .discount_curve_id("USD-OIS")

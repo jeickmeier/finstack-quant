@@ -44,7 +44,7 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// | Averaging | Model | Accuracy |
 /// |-----------|-------|----------|
 /// | Geometric | Kemna-Vorst (1990) | Exact closed-form |
-/// | Arithmetic | Turnbull-Wakeman (1991) | ~1% vs Monte Carlo |
+/// | Arithmetic | Turnbull-Wakeman two-moment lognormal fit | Approximate for distinct stochastic times |
 /// | Either | Monte Carlo | Configurable accuracy |
 #[derive(
     PartialEq,
@@ -140,8 +140,8 @@ impl AsianOption {
                 "AsianOption requires a non-empty underlying_ticker".to_string(),
             ));
         }
-        crate::exotics::asian_option::pricer::moments::validate_asian_fixing_schedule(
-            &crate::exotics::asian_option::pricer::moments::AsianScheduleSpec {
+        crate::exotics::asian_option::pricer::schedule::validate_asian_fixing_schedule(
+            &crate::exotics::asian_option::pricer::schedule::AsianScheduleSpec {
                 label: "AsianOption",
                 instrument_id: self.id.as_str(),
                 strike: self.strike,
@@ -187,19 +187,6 @@ impl AsianOption {
             .build()
     }
 
-    /// Get the accumulated state `(sum, log_product, count)` of the realized
-    /// fixings on scheduled dates on or before `as_of`.
-    ///
-    /// Fixings are validated positive by [`Self::validate_past_fixings`], so
-    /// the log-product is always well defined.
-    ///
-    /// # Arguments
-    ///
-    /// * `as_of` - Valuation date; only fixings dated on or before it count.
-    pub fn accumulated_state(&self, as_of: Date) -> (f64, f64, usize) {
-        accumulated_state(&self.past_fixings, &self.fixing_dates, as_of)
-    }
-
     /// Validate that past fixing history exactly covers every scheduled
     /// observation on or before the valuation date.
     ///
@@ -224,72 +211,6 @@ impl AsianOption {
             }
         }
         Ok(())
-    }
-}
-
-/// Sum, log-product and count of the realized fixings that fall on a
-/// scheduled fixing date on or before `as_of`.
-///
-/// Non-positive fixings (allowed for arithmetic commodity averages) enter the
-/// sum and count but not the log-product.
-///
-/// # Arguments
-///
-/// * `past_fixings` - Realized `(date, value)` observations.
-/// * `fixing_dates` - Scheduled fixing dates; fixings on other dates are ignored.
-/// * `as_of` - Valuation date; later fixings are ignored.
-pub(crate) fn accumulated_state(
-    past_fixings: &[(Date, f64)],
-    fixing_dates: &[Date],
-    as_of: Date,
-) -> (f64, f64, usize) {
-    let mut sum = 0.0;
-    let mut product_log = 0.0;
-    let mut count = 0;
-    for (d, v) in past_fixings {
-        if *d <= as_of && fixing_dates.contains(d) {
-            sum += v;
-            if *v > 0.0 {
-                product_log += v.ln();
-            }
-            count += 1;
-        }
-    }
-    (sum, product_log, count)
-}
-
-/// Average of `count` realized fixings under `averaging`, or `None` when no
-/// fixing has been observed.
-///
-/// # Arguments
-///
-/// * `averaging` - Arithmetic (`sum / count`) or geometric (`exp(log_product / count)`).
-/// * `sum` - Sum of the realized fixings.
-/// * `log_product` - Sum of the logs of the realized fixings.
-/// * `count` - Number of fixings the average divides by.
-pub(crate) fn realized_average(
-    averaging: AveragingMethod,
-    sum: f64,
-    log_product: f64,
-    count: usize,
-) -> Option<f64> {
-    (count > 0).then(|| match averaging {
-        AveragingMethod::Arithmetic => sum / count as f64,
-        AveragingMethod::Geometric => (log_product / count as f64).exp(),
-    })
-}
-
-/// Per-unit intrinsic value `max(±(average − strike), 0)` of an average-price option.
-///
-/// # Arguments
-///
-/// * `option_type` - Call pays `average − strike`, put pays `strike − average`.
-/// * `average` - Realized or expected average price.
-/// * `strike` - Strike price in the same units as `average`.
-pub(crate) fn average_intrinsic(option_type: OptionType, average: f64, strike: f64) -> f64 {
-    match option_type {
-        OptionType::Call => (average - strike).max(0.0),
-        OptionType::Put => (strike - average).max(0.0),
     }
 }
 
@@ -422,45 +343,6 @@ finstack_quant_valuations_core::impl_empty_cashflow_provider!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::dates::Date;
-    use time::Month;
-
-    #[test]
-    fn test_accumulated_state() {
-        let fixings = vec![
-            Date::from_calendar_date(2024, Month::January, 1).expect("valid date"),
-            Date::from_calendar_date(2024, Month::February, 1).expect("valid date"),
-            Date::from_calendar_date(2024, Month::March, 1).expect("valid date"),
-        ];
-
-        let mut asian = AsianOption::example().expect("AsianOption example is valid");
-        asian.fixing_dates = fixings.clone();
-
-        // No history
-        let (sum, _log_prod, count) = asian.accumulated_state(
-            Date::from_calendar_date(2024, Month::April, 1).expect("valid date"),
-        );
-        assert_eq!(sum, 0.0);
-        assert_eq!(count, 0);
-
-        // Add history
-        asian.past_fixings = vec![(fixings[0], 100.0), (fixings[1], 105.0)];
-
-        // Check at date between Feb and Mar
-        let as_of = Date::from_calendar_date(2024, Month::February, 15).expect("valid date");
-        let (sum, log_prod, count) = asian.accumulated_state(as_of);
-
-        assert_eq!(sum, 205.0);
-        assert_eq!(count, 2);
-        assert!((log_prod - (100.0f64.ln() + 105.0f64.ln())).abs() < 1e-10);
-
-        // Check at date before Feb
-        let as_of_early = Date::from_calendar_date(2024, Month::January, 15).expect("valid date");
-        let (sum_early, _, count_early) = asian.accumulated_state(as_of_early);
-        assert_eq!(sum_early, 100.0);
-        assert_eq!(count_early, 1);
-    }
-
     #[test]
     fn averaging_method_fromstr_display_roundtrip() {
         use std::str::FromStr;

@@ -174,7 +174,7 @@ test('DayCountContext is built by DayCountContextState::new', () => {
   assert.equal(ctx.calendarId, 'nyse');
   assert.equal(ctx.frequency.toString(), '3M');
   assert.equal(ctx.busBasis, 252);
-  assert.deepEqual([...ctx.couponPeriod], [10, 20]);
+  assert.deepEqual(ctx.couponPeriod, [10, 20]);
   assert.equal(ctx.endIsTerminationDate, true);
   const back = core.DayCountContext.fromJson(ctx.toJson());
   assert.equal(back.toJson(), ctx.toJson());
@@ -183,6 +183,11 @@ test('DayCountContext is built by DayCountContextState::new', () => {
   assert.equal(empty.frequency, undefined);
   assert.equal(empty.couponPeriod, undefined);
   assert.equal(empty.endIsTerminationDate, undefined);
+  const epoch = new core.DayCountContext(null, null, null, [0, 90]);
+  const copy = new core.DayCountContext(null, null, null, epoch.couponPeriod);
+  assert.deepEqual(copy.couponPeriod, [0, 90]);
+  copy.free();
+  epoch.free();
   for (const legacy of ['withCalendar', 'withFrequency', 'withBusBasis', 'withCouponPeriod']) {
     assert.equal(legacy in empty, false, legacy);
   }

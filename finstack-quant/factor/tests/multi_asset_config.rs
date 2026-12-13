@@ -83,7 +83,7 @@ fn factor_model_config_supports_multi_asset_factor_universe() {
             factor_type: FactorType::Volatility,
             market_mapping: MarketMapping::VolShift {
                 vol_surface_ids: vec!["SPX-VOL".to_string()],
-                units: BumpUnits::RateBp,
+                units: BumpUnits::Percent,
             },
             description: None,
         },
@@ -91,7 +91,7 @@ fn factor_model_config_supports_multi_asset_factor_universe() {
             "commodity::wti",
             FactorType::Commodity,
             "WTI-FWD",
-            BumpUnits::Fraction,
+            BumpUnits::Percent,
         ),
         curve_factor(
             "inflation::usd_cpi",

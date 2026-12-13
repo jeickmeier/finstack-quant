@@ -265,8 +265,7 @@ impl MetricCalculator for AllInRateCalculator {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(facility.issue_date)
+                .with_principal(cash.checked_neg(), facility.issue_date)
                 .build()?
             });
             with_opening = finstack_quant_cashflows::schedule_from_classified_flows(

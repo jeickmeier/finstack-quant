@@ -1,8 +1,7 @@
 //! Spread and illiquidity estimators.
 //!
-//! Pure functions operating on return/volume slices. No state, no allocations
-//! beyond the stack.
-//!
+//! Ordinary observations use compensated sums. Exact rational reconstruction
+//! resolves ambiguous covariance signs and extreme return scales.
 //! # References
 //!
 //! - Roll, R. (1984). "A Simple Implicit Measure of the Effective Bid-Ask
@@ -10,86 +9,94 @@
 //! - Amihud, Y. (2002). "Illiquidity and Stock Returns: Cross-Section and
 //!   Time-Series Effects." *Journal of Financial Markets*, 5(1).
 
-/// Estimate the effective bid-ask spread from return serial covariance.
-///
-/// The Roll model assumes that observed returns are the sum of an
-/// efficient-price innovation and a bid-ask bounce component. Under
-/// this model:
-///
-/// ```text
-/// effective_spread = 2 * sqrt(-Cov(r_t, r_{t-1}))
-/// ```
-///
-/// When the serial covariance is positive (which violates the model
-/// assumption), returns `None` rather than producing a complex number.
+use super::impact::Scaled;
+use finstack_quant_core::math::stats::exact::{rational, rational_sqrt, sum};
+use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::{Error, Result};
+
+/// Estimate Roll's relative full spread using the common sample mean and
+/// N−1 adjacent pairs. A valid short sample or nonnegative covariance
+/// gives `None`. Malformed samples and unresolved arithmetic are errors.
 ///
 /// # Arguments
 ///
-/// * `returns` - Slice of log or arithmetic returns, length >= 2.
-///
-/// # Returns
-///
-/// `Some(spread)` if the serial covariance is negative, `None` otherwise.
-/// The spread is in the same units as the returns (relative to price).
-///
-/// # References
-///
-/// - Roll, R. (1984). `docs/REFERENCES.md#roll-1984`
-pub fn roll_effective_spread(returns: &[f64]) -> Option<f64> {
+/// * `returns` - Contiguous chronological simple decimal returns on positive
+///   transaction prices, each finite and above −1, at one chosen cadence.
+pub fn roll_effective_spread(returns: &[f64]) -> Result<Option<f64>> {
+    let mut scale = 0.0_f64;
+    for &r in returns {
+        if !r.is_finite() || r <= -1.0 {
+            return Err(super::invalid_input(
+                "Roll returns must be finite and greater than -1",
+            ));
+        }
+        scale = scale.max(r.abs());
+    }
     let n = returns.len();
-    if n < 2 {
-        return None;
+    if n < 2 || scale == 0.0 || returns.windows(2).all(|w| w[0].to_bits() == w[1].to_bits()) {
+        return Ok(None);
     }
+    // Normalize by a power of two to preserve adjacent represented prices.
+    let exponent = libm::frexp(scale).1.max(-1023);
+    let factor = libm::ldexp(1.0, -exponent);
+    let normalized = |i: usize| returns[i] * factor;
+    let mean = compensated_sum(n, normalized)? / n as f64;
+    let covariance = compensated_sum(n - 1, |i| {
+        (normalized(i) - mean) * (normalized(i + 1) - mean)
+    })? / (n - 1) as f64;
+    // Scaled observations have magnitude at most one. Resolve cancellation
+    // against an exact reference instead of choosing a sign by tolerance.
+    if covariance.abs() <= 64.0 * f64::EPSILON {
+        return exact_roll(returns);
+    }
+    if covariance > 0.0 {
+        return Ok(None);
+    }
+    let spread = libm::ldexp(2.0 * (-covariance).sqrt(), exponent);
+    if !spread.is_finite() || spread == 0.0 {
+        return exact_roll(returns);
+    }
+    Ok(Some(spread))
+}
 
-    let mut s0 = 0.0_f64;
-    let mut s1 = 0.0_f64;
-    let mut s2 = 0.0_f64;
-    let mut s3 = 0.0_f64;
-    let chunks = returns.chunks_exact(4);
-    let rem = chunks.remainder();
-    for c in chunks {
-        s0 += c[0];
-        s1 += c[1];
-        s2 += c[2];
-        s3 += c[3];
+// Four compensated lanes keep the long sums vectorizable. Core handles
+// the final reduction, including the remaining zero to three terms.
+#[inline]
+fn compensated_sum(n: usize, mut term: impl FnMut(usize) -> f64) -> Result<f64> {
+    let mut totals = [0.0; 4];
+    let mut corrections = [0.0; 4];
+    let end = n - n % 4;
+    for i in (0..end).step_by(4) {
+        for lane in 0..4 {
+            let y = term(i + lane) - corrections[lane];
+            let next = totals[lane] + y;
+            corrections[lane] = (next - totals[lane]) - y;
+            totals[lane] = next;
+        }
     }
-    for &r in rem {
-        s0 += r;
+    // Evaluate all remaining observations before the checked reduction can
+    // stop on overflow. The caller may validate inputs while forming terms.
+    let mut tail = [0.0; 3];
+    for (value, i) in tail.iter_mut().zip(end..n) {
+        *value = term(i);
     }
-    let sum = (s0 + s1) + (s2 + s3);
-    if !sum.is_finite() {
-        return None;
-    }
-    let mean = sum / n as f64;
+    neumaier_sum(totals.into_iter().chain(tail))
+}
 
-    // Serial covariance: Cov(r_t, r_{t-1})
-    // = (1/(n-1)) * sum_{t=1}^{n-1} (r_t - mean)(r_{t-1} - mean)
-    let pairs = n - 1;
-    let cur = &returns[1..];
-    let prev = &returns[..pairs];
-    let n4 = (pairs / 4) * 4;
-    let mut c0 = 0.0_f64;
-    let mut c1 = 0.0_f64;
-    let mut c2 = 0.0_f64;
-    let mut c3 = 0.0_f64;
-    for idx in (0..n4).step_by(4) {
-        c0 += (cur[idx] - mean) * (prev[idx] - mean);
-        c1 += (cur[idx + 1] - mean) * (prev[idx + 1] - mean);
-        c2 += (cur[idx + 2] - mean) * (prev[idx + 2] - mean);
-        c3 += (cur[idx + 3] - mean) * (prev[idx + 3] - mean);
+#[cold]
+fn exact_roll(returns: &[f64]) -> Result<Option<f64>> {
+    let mean = sum(returns)? / rational(returns.len() as f64)?;
+    let mut prev = rational(returns[0])? - &mean;
+    let mut products = rational(0.0)?;
+    for &r in &returns[1..] {
+        let cur = rational(r)? - &mean;
+        products += &cur * prev;
+        prev = cur;
     }
-    for idx in n4..pairs {
-        c0 += (cur[idx] - mean) * (prev[idx] - mean);
+    if products >= rational(0.0)? {
+        return Ok(None);
     }
-    let cov_sum = (c0 + c1) + (c2 + c3);
-    let serial_cov = cov_sum / pairs as f64;
-
-    if !serial_cov.is_finite() || serial_cov >= 0.0 {
-        // Positive serial covariance violates Roll model assumption
-        return None;
-    }
-
-    Some(2.0 * (-serial_cov).sqrt())
+    rational_sqrt(&(-products * rational(4.0)? / rational((returns.len() - 1) as f64)?)).map(Some)
 }
 
 /// Compute mean absolute daily return per unit of cash turnover (inverse currency).
@@ -101,8 +108,8 @@ pub fn roll_effective_spread(returns: &[f64]) -> Option<f64> {
 ///
 /// # Errors
 ///
-/// Returns a validation error for malformed observations or a result outside the
-/// representable range. Empty aligned samples return `Ok(None)`.
+/// Malformed observations fail validation. Unrepresentable estimates raise a
+/// computation error. Empty aligned samples return `Ok(None)`.
 pub fn amihud_illiquidity(
     returns: &[f64],
     cash_turnover: &[f64],
@@ -131,106 +138,56 @@ pub(super) fn mean_return_per_volume(
         return Ok(None);
     }
 
-    if (1e-100..=1e100).contains(&scale) {
-        let mut fast_ok = true;
-        let mut s0 = 0.0_f64;
-        let mut s1 = 0.0_f64;
-        let mut s2 = 0.0_f64;
-        let mut s3 = 0.0_f64;
-        let r_chunks = returns.chunks_exact(4);
-        let v_chunks = volumes.chunks_exact(4);
-        let r_rem = r_chunks.remainder();
-        let v_rem = v_chunks.remainder();
-        for (rc, vc) in r_chunks.zip(v_chunks) {
-            let (a0, a1, a2, a3) = (rc[0].abs(), rc[1].abs(), rc[2].abs(), rc[3].abs());
-            let valid = rc[0] >= -1.0
-                && a0 <= 1e100
-                && (a0 == 0.0 || a0 >= 1e-100)
-                && rc[1] >= -1.0
-                && a1 <= 1e100
-                && (a1 == 0.0 || a1 >= 1e-100)
-                && rc[2] >= -1.0
-                && a2 <= 1e100
-                && (a2 == 0.0 || a2 >= 1e-100)
-                && rc[3] >= -1.0
-                && a3 <= 1e100
-                && (a3 == 0.0 || a3 >= 1e-100)
-                && vc[0] >= 1e-100
-                && vc[0] <= 1e100
-                && vc[1] >= 1e-100
-                && vc[1] <= 1e100
-                && vc[2] >= 1e-100
-                && vc[2] <= 1e100
-                && vc[3] >= 1e-100
-                && vc[3] <= 1e100;
-            if !valid {
-                fast_ok = false;
-                break;
-            }
-            s0 += a0 / vc[0];
-            s1 += a1 / vc[1];
-            s2 += a2 / vc[2];
-            s3 += a3 / vc[3];
-        }
-        if fast_ok {
-            for (&r, &v) in r_rem.iter().zip(v_rem) {
-                let a = r.abs();
-                if !(r >= -1.0
-                    && a <= 1e100
-                    && (a == 0.0 || a >= 1e-100)
-                    && (1e-100..=1e100).contains(&v))
-                {
-                    fast_ok = false;
-                    break;
-                }
-                s0 += a / v;
-            }
-        }
-        if fast_ok {
-            let sum = (s0 + s1) + (s2 + s3);
-            if sum == 0.0 {
-                return Ok(Some(0.0));
-            }
-            let mean = (sum / returns.len() as f64) * scale;
-            if mean.is_normal() {
-                return Ok(Some(mean));
-            }
+    // Check both slices while reducing. Bitwise conjunction keeps the
+    // independent lanes vectorizable, including days with zero returns.
+    let mut valid = true;
+    let mut resolved = true;
+    let total = compensated_sum(returns.len(), |i| {
+        let (r, v) = (returns[i], volumes[i]);
+        valid &= r.is_finite() & (r >= -1.0) & v.is_finite() & (v > 0.0);
+        let ratio = r.abs() / v;
+        resolved &= (r == 0.0) | (ratio >= f64::MIN_POSITIVE);
+        ratio
+    });
+    if !valid {
+        return Err(super::invalid_input(
+            "each simple return must be finite and at least -1, and each volume finite and positive",
+        ));
+    }
+    if resolved && let Ok(total) = total {
+        let mean = total / returns.len() as f64;
+        let estimate = mean * scale;
+        if total == 0.0 || (mean.is_normal() && estimate.is_normal()) {
+            return Ok(Some(estimate));
         }
     }
 
+    // A ratio or sum outside the normal range can still have a finite
+    // scaled mean. Retain the binary exponent through the final division.
     let mut exponent = i32::MIN;
-    let mut scaled_sum = 0.0;
+    let mut scaled_sum = NeumaierAccumulator::new();
     for (&r, &v) in returns.iter().zip(volumes) {
-        if !r.is_finite() || r < -1.0 || !v.is_finite() || v <= 0.0 {
-            return Err(super::invalid_input(
-                "each simple return must be finite and at least -1, and each volume finite and positive",
-            ));
-        }
         if r == 0.0 {
             continue;
         }
-        let (ret, er) = libm::frexp(r.abs());
-        let (vol, ev) = libm::frexp(v);
-        let e = er - ev;
+        let Scaled { m, e } = Scaled::product(&[r.abs(), scale], v);
         if e > exponent {
-            if scaled_sum != 0.0 {
-                scaled_sum = libm::ldexp(scaled_sum, exponent - e);
+            if exponent != i32::MIN {
+                let prior = libm::ldexp(scaled_sum.get_total()?, exponent - e);
+                scaled_sum = NeumaierAccumulator::new();
+                scaled_sum.add(prior)?;
             }
             exponent = e;
         }
-        scaled_sum += libm::ldexp(ret / vol, e - exponent);
+        scaled_sum.add(libm::ldexp(m, e - exponent))?;
     }
-    if scaled_sum == 0.0 {
+    if exponent == i32::MIN {
         return Ok(Some(0.0));
     }
-    let (scale_m, scale_e) = libm::frexp(scale);
-    let mean = libm::ldexp(
-        (scaled_sum / returns.len() as f64) * scale_m,
-        exponent + scale_e,
-    );
+    let mean = libm::ldexp(scaled_sum.get_total()? / returns.len() as f64, exponent);
     if !mean.is_finite() || mean == 0.0 {
-        return Err(super::invalid_input(
-            "scaled mean return per volume is outside the representable range",
+        return Err(Error::Internal(
+            "scaled mean return per volume is outside the representable range".into(),
         ));
     }
     Ok(Some(mean))
@@ -241,12 +198,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn volume_proxies_retain_small_daily_terms_in_either_order() -> Result<()> {
+        // Each small term is below half an ulp of 1. The exact sum and
+        // both means are representable because the sample size is dyadic.
+        let mut observations = [0.0; 64];
+        let small = 2.0_f64.powi(-54);
+        for row in observations.chunks_exact_mut(4) {
+            row[0] = small;
+        }
+        observations[0] = 1.0;
+        let volumes = [1.0; 64];
+        let expected = (1.0 + 15.0 * small) / 64.0;
+        for _ in 0..2 {
+            assert_eq!(amihud_illiquidity(&observations, &volumes)?, Some(expected));
+            assert_eq!(
+                super::super::kyle_volume_proxy(&observations, &volumes, 128.0)?,
+                Some(expected * 128.0)
+            );
+            observations.reverse();
+        }
+        Ok(())
+    }
+
+    #[test]
     fn roll_with_negative_serial_covariance() -> std::result::Result<(), Box<dyn std::error::Error>>
     {
         // Synthetic series with bid-ask bounce: alternating +/- deviations
         // which produce negative serial covariance
         let returns = vec![0.01, -0.01, 0.01, -0.01, 0.01, -0.01, 0.01, -0.01];
-        let s = roll_effective_spread(&returns)
+        let s = roll_effective_spread(&returns)?
             .ok_or_else(|| std::io::Error::other("expected negative serial covariance"))?;
         assert!(s > 0.0, "Roll spread should be positive");
         Ok(())
@@ -256,13 +236,13 @@ mod tests {
     fn roll_positive_serial_covariance_returns_none() {
         // Trending returns => positive serial covariance
         let returns = vec![0.01, 0.02, 0.03, 0.04, 0.05];
-        assert!(roll_effective_spread(&returns).is_none());
+        assert!(roll_effective_spread(&returns).unwrap().is_none());
     }
 
     #[test]
     fn roll_too_short_returns_none() {
-        assert!(roll_effective_spread(&[]).is_none());
-        assert!(roll_effective_spread(&[0.01]).is_none());
+        assert!(roll_effective_spread(&[]).unwrap().is_none());
+        assert!(roll_effective_spread(&[0.01]).unwrap().is_none());
     }
 
     #[test]
@@ -279,7 +259,7 @@ mod tests {
                 returns.push(-c);
             }
         }
-        let spread = roll_effective_spread(&returns)
+        let spread = roll_effective_spread(&returns)?
             .ok_or_else(|| std::io::Error::other("expected Roll spread estimate"))?;
         // The formula gives 2 * sqrt(-cov). For large n, cov -> -c^2
         // so spread -> 2*c = 0.01
@@ -311,6 +291,23 @@ mod tests {
     #[test]
     fn amihud_empty_input() {
         assert_eq!(amihud_illiquidity(&[], &[]).unwrap(), None);
+    }
+
+    #[test]
+    fn volume_validation_includes_zero_returns_and_reduction_remainders() {
+        // The first two ratios overflow before the invalid last volume.
+        let volumes = [0.25, 0.25, 1.0, 1.0, -1.0];
+        assert!(amihud_illiquidity(&[f64::MAX, f64::MAX, 0.0, 0.0, 0.0], &volumes).is_err());
+        for index in 0..7 {
+            for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+                let mut volumes = [1.0; 7];
+                volumes[index] = bad;
+                assert!(amihud_illiquidity(&[0.0; 7], &volumes).is_err());
+            }
+            let mut returns = [0.01; 7];
+            returns[index] = f64::INFINITY;
+            assert!(amihud_illiquidity(&returns, &[1.0; 7]).is_err());
+        }
     }
 
     #[test]

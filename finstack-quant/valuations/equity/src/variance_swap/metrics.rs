@@ -128,20 +128,10 @@ impl MetricCalculator for TimeToMaturityCalculator {
     }
 }
 
-/// Calculate variance vega (sensitivity to 1 point change in variance).
+/// Signed PV sensitivity per +1.0 of remaining annualized forward variance
+/// in squared decimal units. Divide by 10,000 for one squared percentage point.
 ///
-/// This is the clean `∂PV/∂V` of the forward-variance leg:
 /// `variance_vega = DF · variance_notional · remaining_fraction · side`.
-///
-/// It satisfies the chain-rule identity with
-/// [`VegaCalculator`] (W-34):
-///
-/// ```text
-/// vega = variance_vega · 2·σ_K · 0.01
-/// ```
-///
-/// where `σ` is the current remaining forward volatility used by the PV vega.
-/// Strike volatility remains the basis for quoted-notional conversion.
 pub(crate) struct VarianceVegaCalculator;
 
 impl MetricCalculator for VarianceVegaCalculator {
@@ -158,30 +148,10 @@ impl MetricCalculator for VarianceVegaCalculator {
     }
 }
 
-// Vega metric for variance swaps (per 1% volatility move).
-
-/// Calculate vega (sensitivity to 1% change in volatility).
+/// Signed PV sensitivity per 0.01 increase in remaining forward volatility.
 ///
-/// # Vol basis reconciliation (W-34)
-///
-/// Variance-swap vega and [`VarianceVegaCalculator`]
-/// must satisfy the chain-rule identity
-///
-/// ```text
-/// vega ≈ variance_vega · 2σ · 0.01
-/// ```
-///
-/// because `∂PV/∂σ = ∂PV/∂V · ∂V/∂σ` with `∂V/∂σ = 2σ`. For this identity to
-/// hold with a *single, well-defined* `σ`, both metrics must reference the same
-/// volatility base.
-///
-/// This calculator uses the current remaining forward volatility for PV
-/// sensitivity; strike volatility remains reserved for notional conversion.
-/// Vega-to-variance notional conversion uses strike volatility instead,
-/// because it converts a quoted notional, not a market PV sensitivity.
-///
-/// The chain-rule identity therefore uses the forward volatility on the PV
-/// axis, while notional conversion uses the strike volatility by design.
+/// By the chain rule, `vega = variance_vega · 2 · σ_forward · 0.01`.
+/// Strike volatility is used only for converting quoted vega notional.
 pub(crate) struct VegaCalculator;
 
 impl MetricCalculator for VegaCalculator {

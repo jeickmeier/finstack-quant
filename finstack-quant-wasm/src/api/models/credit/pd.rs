@@ -11,6 +11,18 @@ use finstack_quant_models::credit::pd::{self, MasterScale, MasterScaleGrade, PdC
 use finstack_quant_models::credit::scoring::ScoringResult;
 use wasm_bindgen::prelude::*;
 
+/// Check one rating grade before assigning it to a scale.
+/// @param input - Grade object or JSON text with a label and finite decimal upper and central probabilities of default.
+/// @returns The parsed grade. The scale checks ranges and ordering when grades are assembled.
+/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+#[wasm_bindgen(js_name = masterScaleGrade, unchecked_return_type = "generated.models.MasterScaleGrade")]
+pub fn master_scale_grade(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.MasterScaleGrade | string")]
+    input: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&from_js_json::<MasterScaleGrade>(&input, "input")?)
+}
+
 /// Convert a point-in-time PD to through-the-cycle under the Vasicek single-factor model.
 /// @param pdPit - Point-in-time default probability, strictly between 0 and 1.
 /// @param assetCorrelation - Asset correlation with the systematic factor, strictly between 0 and 1.

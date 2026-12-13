@@ -103,7 +103,7 @@ pub struct OvernightRateReplay {
     pub weight_days: u32,
 }
 
-/// Stack-resident transactional state advanced by `advance()` and `replay()`.
+/// Shared arithmetic for incremental replay and full-period projection.
 #[derive(Debug, Clone, Copy)]
 struct AccumulatorCore {
     accrued_through: Date,
@@ -194,88 +194,47 @@ impl OvernightObservationSchedule {
         method: FloatingLegCompounding,
         calendar: &dyn HolidayCalendar,
     ) -> Result<Self> {
-        if accrual_end < accrual_start {
-            return Err(Error::Validation(format!(
-                "overnight accrual end {accrual_end} precedes start {accrual_start}"
-            )));
-        }
-        if !method.is_overnight() {
-            return Err(Error::Validation(
-                "overnight observation schedule requires an overnight compounding \
-                 method, got simple"
-                    .to_string(),
-            ));
-        }
-
-        let observation_shift = match method {
-            FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
-                i32::try_from(shift_days).map_err(|_| {
-                    Error::Validation(format!(
-                        "observation shift_days = {shift_days} exceeds i32::MAX"
-                    ))
-                })?
-            }
-            _ => 0,
-        };
-        let observation_start = accrual_start.add_business_days(-observation_shift, calendar)?;
-        let observation_end = accrual_end.add_business_days(-observation_shift, calendar)?;
-        if accrual_end > accrual_start && observation_end <= observation_start {
-            return Err(Error::Validation(format!(
-                "positive overnight accrual period [{accrual_start}, {accrual_end}) has an empty \
-                 shifted observation window [{observation_start}, {observation_end}); use \
-                 accrual endpoints with a positive observation interval"
-            )));
-        }
-
-        let lookback_days = match method {
-            FloatingLegCompounding::CompoundedInArrears { lookback_days } => lookback_days,
-            _ => 0,
-        };
-        let (mut observations, observation_cutoffs) = if observation_shift > 0 {
-            let business_days =
-                OvernightBusinessDays::build(observation_start, accrual_end, 1, calendar)?;
-            let obs = compile_slices_from_days(
-                &business_days,
-                observation_start,
-                observation_end,
-                lookback_days,
-                calendar,
-            )?;
-            let cutoffs = build_observation_cutoffs(
+        let window = ObservationWindow::new(accrual_start, accrual_end, method, calendar)?;
+        // Partial replay needs shifted cutoffs through the contractual accrual end.
+        let business_days = OvernightBusinessDays::build(
+            window.start,
+            accrual_end,
+            window.lookback_days.saturating_add(1),
+            calendar,
+        )?;
+        let mut observations = compile_slices_from_days(
+            &business_days,
+            window.start,
+            window.end,
+            window.lookback_days,
+            calendar,
+        )?;
+        let observation_cutoffs = if window.shift_days > 0 {
+            Some(build_observation_cutoffs(
                 &business_days,
                 accrual_start,
                 accrual_end,
-                observation_shift,
-            )?;
-            (obs, Some(cutoffs))
+                window.shift_days,
+            )?)
         } else {
-            let lead_days = lookback_days.saturating_add(1);
-            let business_days = OvernightBusinessDays::build(
-                observation_start,
-                observation_end,
-                lead_days,
-                calendar,
-            )?;
-            let obs = compile_slices_from_days(
-                &business_days,
-                observation_start,
-                observation_end,
-                lookback_days,
-                calendar,
-            )?;
-            let _ = non_negative_days(accrual_start, accrual_end, "accrual period")?;
-            (obs, None)
+            non_negative_days(accrual_start, accrual_end, "accrual period")?;
+            None
         };
 
-        if let FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } = method {
-            apply_lockout(&mut observations, cutoff_days)?;
+        let lockout_start = lockout_start(observations.len(), method)?;
+        if lockout_start < observations.len() {
+            let source = observations[lockout_start - 1];
+            for observation in &mut observations[lockout_start..] {
+                observation.observation_date = source.observation_date;
+                observation.observation_end = source.observation_end;
+            }
         }
 
         Ok(Self {
             method,
             accrual_start,
             accrual_end,
-            observation_start,
+            observation_start: window.start,
             observations: observations.into(),
             observation_cutoffs,
         })
@@ -457,22 +416,13 @@ impl OvernightObservationSchedule {
                     slice.weight_days = weight_days;
                     observation_rate(&slice)?
                 };
-                let constrained = if core.daily_constraints {
-                    apply_bp_bounds(
-                        rate,
-                        core.constraints.index_floor_bp,
-                        core.constraints.index_cap_bp,
-                    )
-                } else {
-                    rate
-                };
                 if !rate.is_finite() {
                     return Err(Error::Validation(format!(
                         "overnight observation {} returned a non-finite rate",
                         full_slice.observation_date
                     )));
                 }
-                (rate, constrained)
+                (rate, core.constrain_daily(rate))
             };
             core.add(rate, constrained, weight_days)?;
             if is_full {
@@ -520,6 +470,19 @@ impl AccumulatorCore {
             observed_any: false,
             active_slice: None,
             next_slice_idx: 0,
+        }
+    }
+
+    #[inline]
+    fn constrain_daily(&self, rate: f64) -> f64 {
+        if self.daily_constraints {
+            apply_bp_bounds(
+                rate,
+                self.constraints.index_floor_bp,
+                self.constraints.index_cap_bp,
+            )
+        } else {
+            rate
         }
     }
 
@@ -596,6 +559,10 @@ impl AccumulatorCore {
                 self.accrued_through
             )));
         }
+        self.annualized_rates(weight_days)
+    }
+
+    fn annualized_rates(&self, weight_days: u32) -> Result<OvernightRateReplay> {
         let projected_rate = annualize(
             self.projected_accumulator,
             self.is_simple,
@@ -652,6 +619,66 @@ impl OvernightRateAccumulator {
     /// no compiled business-day observation.
     pub(crate) fn result(&self) -> Result<OvernightRateReplay> {
         self.core.result(self.observation_start)
+    }
+}
+
+struct ObservationWindow {
+    start: Date,
+    end: Date,
+    shift_days: i32,
+    lookback_days: u32,
+}
+
+impl ObservationWindow {
+    fn new(
+        accrual_start: Date,
+        accrual_end: Date,
+        method: FloatingLegCompounding,
+        calendar: &dyn HolidayCalendar,
+    ) -> Result<Self> {
+        if accrual_end < accrual_start {
+            return Err(Error::Validation(format!(
+                "overnight accrual end {accrual_end} precedes start {accrual_start}"
+            )));
+        }
+        if !method.is_overnight() {
+            return Err(Error::Validation(
+                "overnight observation schedule requires an overnight compounding \
+                 method, got simple"
+                    .to_string(),
+            ));
+        }
+
+        let observation_shift = match method {
+            FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
+                i32::try_from(shift_days).map_err(|_| {
+                    Error::Validation(format!(
+                        "observation shift_days = {shift_days} exceeds i32::MAX"
+                    ))
+                })?
+            }
+            _ => 0,
+        };
+        let observation_start = accrual_start.add_business_days(-observation_shift, calendar)?;
+        let observation_end = accrual_end.add_business_days(-observation_shift, calendar)?;
+        if accrual_end > accrual_start && observation_end <= observation_start {
+            return Err(Error::Validation(format!(
+                "positive overnight accrual period [{accrual_start}, {accrual_end}) has an empty \
+                 shifted observation window [{observation_start}, {observation_end}); use \
+                 accrual endpoints with a positive observation interval"
+            )));
+        }
+
+        let lookback_days = match method {
+            FloatingLegCompounding::CompoundedInArrears { lookback_days } => lookback_days,
+            _ => 0,
+        };
+        Ok(Self {
+            start: observation_start,
+            end: observation_end,
+            shift_days: observation_shift,
+            lookback_days,
+        })
     }
 }
 
@@ -814,23 +841,17 @@ fn compile_slices_from_days(
     Ok(observations)
 }
 
-fn apply_lockout(observations: &mut [OvernightObservationSlice], lockout_days: u32) -> Result<()> {
-    if lockout_days == 0 {
-        return Ok(());
-    }
-    let lockout = usize::try_from(lockout_days).unwrap_or(usize::MAX);
-    if lockout >= observations.len() {
+fn lockout_start(total_slices: usize, method: FloatingLegCompounding) -> Result<usize> {
+    let FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } = method else {
+        return Ok(total_slices);
+    };
+    let lockout = usize::try_from(cutoff_days).unwrap_or(usize::MAX);
+    if lockout > 0 && lockout >= total_slices {
         return Err(Error::Validation(
             "lockout must leave at least one preceding fixing".into(),
         ));
     }
-    let lockout_start = observations.len() - lockout;
-    let source = observations[lockout_start - 1];
-    for observation in &mut observations[lockout_start..] {
-        observation.observation_date = source.observation_date;
-        observation.observation_end = source.observation_end;
-    }
-    Ok(())
+    Ok(total_slices - lockout)
 }
 
 fn non_negative_days(start: Date, end: Date, label: &str) -> Result<u32> {
@@ -1153,37 +1174,14 @@ pub(crate) fn project_single_overnight_period<'a>(
 
     let accrual_start = parent.accrual_start;
     let accrual_end = parent.accrual_end;
-    if accrual_end < accrual_start {
-        return Err(Error::Validation(format!(
-            "overnight accrual end {accrual_end} precedes start {accrual_start}"
-        )));
-    }
     let calendar = schedule.fixing_calendar;
-    let observation_shift = match method {
-        FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
-            i32::try_from(shift_days).map_err(|_| {
-                Error::Validation(format!(
-                    "observation shift_days = {shift_days} exceeds i32::MAX"
-                ))
-            })?
-        }
-        _ => 0,
-    };
-    let observation_start = accrual_start.add_business_days(-observation_shift, calendar)?;
-    let observation_end = accrual_end.add_business_days(-observation_shift, calendar)?;
-    if accrual_end > accrual_start && observation_end <= observation_start {
-        return Err(Error::Validation(format!(
-            "positive overnight accrual period [{accrual_start}, {accrual_end}) has an empty \
-             shifted observation window [{observation_start}, {observation_end}); use \
-             accrual endpoints with a positive observation interval"
-        )));
-    }
-    let _ = non_negative_days(accrual_start, accrual_end, "accrual period")?;
-
-    let lookback_days = match method {
-        FloatingLegCompounding::CompoundedInArrears { lookback_days } => lookback_days,
-        _ => 0,
-    };
+    let ObservationWindow {
+        start: observation_start,
+        end: observation_end,
+        lookback_days,
+        ..
+    } = ObservationWindow::new(accrual_start, accrual_end, method, calendar)?;
+    non_negative_days(accrual_start, accrual_end, "accrual period")?;
     let business_days = OvernightBusinessDays::build(
         observation_start,
         observation_end,
@@ -1196,18 +1194,7 @@ pub(crate) fn project_single_overnight_period<'a>(
         && business_days.days.get(ordinal).copied() != Some(observation_start);
     let total_slices = usize::from(has_leading) + end_ordinal.saturating_sub(ordinal);
 
-    let (lockout, lockout_start) = match method {
-        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } if cutoff_days > 0 => {
-            let lockout = usize::try_from(cutoff_days).unwrap_or(usize::MAX);
-            if lockout >= total_slices {
-                return Err(Error::Validation(
-                    "lockout must leave at least one preceding fixing".into(),
-                ));
-            }
-            (lockout, total_slices - lockout)
-        }
-        _ => (0, total_slices),
-    };
+    let lockout_start = lockout_start(total_slices, method)?;
 
     let mut constraints = OvernightRateConstraints {
         application: spec.rate_spec.overnight_index_constraints,
@@ -1236,17 +1223,19 @@ pub(crate) fn project_single_overnight_period<'a>(
         ));
     }
 
-    let is_simple = matches!(method, FloatingLegCompounding::SimpleAverage);
-    let daily_constraints = constraints.application == OvernightIndexConstraintApplication::Daily
-        && (constraints.index_floor_bp.is_some() || constraints.index_cap_bp.is_some());
+    let mut core = AccumulatorCore::new(
+        accrual_start,
+        observation_start,
+        day_count_basis,
+        constraints,
+        matches!(method, FloatingLegCompounding::SimpleAverage),
+    );
     let lookback = usize::try_from(lookback_days).unwrap_or(usize::MAX);
 
     if let Some(dest) = projected_fixings.as_deref_mut() {
-        dest.reserve(total_slices - lockout);
+        dest.reserve(lockout_start);
     }
 
-    let mut projected_acc = if is_simple { 0.0 } else { 1.0 };
-    let mut constrained_acc = projected_acc;
     let mut total_weight_days: u32 = 0;
     let mut frozen_obs: Option<(f64, f64)> = None;
     let mut deferred_rate_err: Option<Error> = None;
@@ -1325,52 +1314,17 @@ pub(crate) fn project_single_overnight_period<'a>(
                 });
                 continue;
             }
-            let constrained_daily = if daily_constraints {
-                apply_bp_bounds(rate, constraints.index_floor_bp, constraints.index_cap_bp)
-            } else {
-                rate
-            };
+            let constrained_daily = core.constrain_daily(rate);
             if slice_idx + 1 == lockout_start {
                 frozen_obs = Some((rate, constrained_daily));
             }
             (wd, rate, constrained_daily)
         };
 
-        let weight = f64::from(weight_days);
-        if is_simple {
-            projected_acc += rate * weight;
-            if daily_constraints {
-                constrained_acc += constrained_daily * weight;
-            }
-        } else {
-            let projected_factor = 1.0 + rate * weight / day_count_basis;
-            if daily_constraints {
-                let constrained_factor = 1.0 + constrained_daily * weight / day_count_basis;
-                if !projected_factor.is_finite()
-                    || !constrained_factor.is_finite()
-                    || projected_factor <= 0.0
-                    || constrained_factor <= 0.0
-                {
-                    deferred_rate_err.get_or_insert_with(|| {
-                        Error::Validation(format!(
-                            "overnight compounded observation factor must be positive and finite, got projected={projected_factor}, constrained={constrained_factor}"
-                        ))
-                    });
-                    continue;
-                }
-                projected_acc *= projected_factor;
-                constrained_acc *= constrained_factor;
-            } else {
-                if !projected_factor.is_finite() || projected_factor <= 0.0 {
-                    deferred_rate_err.get_or_insert_with(|| {
-                        Error::Validation(format!(
-                            "overnight compounded observation factor must be positive and finite, got projected={projected_factor}, constrained={projected_factor}"
-                        ))
-                    });
-                    continue;
-                }
-                projected_acc *= projected_factor;
-            }
+        // Finish resolving observations first so missing market data takes precedence.
+        if let Err(err) = core.add(rate, constrained_daily, weight_days) {
+            deferred_rate_err.get_or_insert(err);
+            continue;
         }
         total_weight_days = total_weight_days.saturating_add(weight_days);
     }
@@ -1384,22 +1338,11 @@ pub(crate) fn project_single_overnight_period<'a>(
             "overnight coupon needs a positive observation window".to_string(),
         ));
     }
-    let projected_rate = annualize(projected_acc, is_simple, total_weight_days, day_count_basis);
-    let constrained_rate = if daily_constraints {
-        annualize(
-            constrained_acc,
-            is_simple,
-            total_weight_days,
-            day_count_basis,
-        )
-    } else {
-        projected_rate
-    };
-    if !projected_rate.is_finite() || !constrained_rate.is_finite() {
-        return Err(Error::Validation(
-            "overnight aggregation produced a non-finite period rate".into(),
-        ));
-    }
+    let OvernightRateReplay {
+        projected_rate,
+        constrained_rate,
+        ..
+    } = core.annualized_rates(total_weight_days)?;
 
     // Preserve exact `(rate * yf) / yf` floating-point rounding for bit-identical history contracts.
     let (mut constrained, projected) = if segment_yf == 0.0 {

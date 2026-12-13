@@ -24,6 +24,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy)]
 struct CallableRangeAccrualEvent {
     is_observation: bool,
+    payment_date: Option<Date>,
     /// HW1F bond-reconstruction coefficients for the reference rate tested
     /// against the accrual range.
     ///
@@ -39,6 +40,7 @@ impl Default for CallableRangeAccrualEvent {
     fn default() -> Self {
         Self {
             is_observation: false,
+            payment_date: None,
             // Replaced with real reconstructions in `build_schedule`; harmless
             // passthroughs for events that do not need them.
             forward_coeffs: PeriodForwardCoeffs::from_flat_rate(0.0, 0.0),
@@ -49,13 +51,11 @@ impl Default for CallableRangeAccrualEvent {
 #[derive(Debug, Clone)]
 struct CallableRangeAccrualSchedule {
     events: Arc<[CallableRangeAccrualEvent]>,
+    terminal_time: f64,
     event_times: Vec<f64>,
     exercise_times: Vec<f64>,
-    call_prices: Arc<[f64]>,
-    /// Index (into `events`) of the event coinciding with the final payment
-    /// date, where the pathwise bank-account numeraire `B(T_pay)` is read.
-    final_payment_event_idx: Option<usize>,
-    final_redemption_fraction: f64,
+    calls: Arc<[(Date, f64)]>,
+    final_call_fraction: Option<f64>,
     future_observations: usize,
 }
 
@@ -66,9 +66,8 @@ struct CallableRangeAccrualPayoff {
     coupon_rate: f64,
     notional: f64,
     events: Arc<[CallableRangeAccrualEvent]>,
-    call_prices: Arc<[f64]>,
-    final_payment_event_idx: Option<usize>,
-    final_redemption_fraction: f64,
+    calls: Arc<[(Date, f64)]>,
+    final_call_fraction: Option<f64>,
     past_in_range: usize,
     total_past_observations: usize,
     future_observations: usize,
@@ -97,6 +96,10 @@ impl CallableRangeAccrualPayoff {
         self.coupon_rate * self.notional * in_range as f64 / total_observations as f64
     }
 
+    fn final_redemption(&self) -> f64 {
+        self.notional * self.final_call_fraction.unwrap_or(1.0).min(1.0)
+    }
+
     fn is_in_range(&self, rate: f64) -> bool {
         rate >= self.lower_bound && rate <= self.upper_bound
     }
@@ -112,9 +115,7 @@ impl CallableRangeAccrualPayoff {
         let bank = self.bank_at_final_payment.ok_or_else(|| {
             finstack_quant_core::Error::Validation("missing final-payment bank account".into())
         })?;
-        Ok((self.accrued_coupon(self.days_in_range)
-            + self.notional * self.final_redemption_fraction)
-            / bank)
+        Ok((self.accrued_coupon(self.days_in_range) + self.final_redemption()) / bank)
     }
 }
 
@@ -124,7 +125,8 @@ impl Payoff for CallableRangeAccrualPayoff {
             return Ok(());
         }
 
-        if self.final_payment_event_idx == Some(self.next_event) {
+        let event = self.events[self.next_event];
+        if event.payment_date.is_some() {
             self.bank_at_final_payment = Some(
                 state
                     .get_key(StateKey::BankAccount)
@@ -137,7 +139,6 @@ impl Payoff for CallableRangeAccrualPayoff {
             );
         }
 
-        let event = self.events[self.next_event];
         if event.is_observation {
             // The accrual range is tested against the *term* reference rate
             // reconstructed from the simulated short rate via the HW1F affine
@@ -155,6 +156,77 @@ impl Payoff for CallableRangeAccrualPayoff {
         Ok(())
     }
 
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: finstack_quant_core::currency::Currency,
+        path: &mut finstack_quant_models::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> Result<()> {
+        use finstack_quant_models::capture::{CapturedCashflow, PricingEvent};
+        let Some(index) = self.next_event.checked_sub(1) else {
+            return Ok(());
+        };
+        let event = self.events[index];
+        if path.request().events
+            && event.is_observation
+            && let Some(rate) = state.get_key(StateKey::ShortRate)
+        {
+            let reference = event.forward_coeffs.simple_forward(rate);
+            let kind = if self.is_in_range(reference) {
+                "in_range"
+            } else {
+                "out_of_range"
+            };
+            path.event(
+                kind,
+                PricingEvent {
+                    step: state.step,
+                    time: state.time,
+                    value: Some(reference),
+                    ..Default::default()
+                },
+            )?;
+        }
+        if let Some(date) = event.payment_date {
+            let coupon = self.accrued_coupon(self.days_in_range);
+            let redemption = self.final_redemption();
+            path.set_settlement(coupon + redemption);
+            if let Some(fraction) = self.final_call_fraction {
+                let called = fraction < 1.0;
+                if called {
+                    path.outcome("call_time", state.time)?;
+                }
+                path.event(
+                    if called { "call" } else { "continue" },
+                    PricingEvent {
+                        step: state.step,
+                        time: state.time,
+                        value: Some(coupon + redemption),
+                        continuation: Some(coupon + self.notional),
+                        exercise: Some(coupon + self.notional * fraction),
+                        ..Default::default()
+                    },
+                )?;
+            }
+            if path.request().cashflows {
+                for (component, amount) in [("coupon", coupon), ("redemption", redemption)] {
+                    path.cashflow(
+                        component,
+                        CapturedCashflow {
+                            step: state.step,
+                            time: state.time,
+                            payment_time: Some(state.time),
+                            payment_date: Some(date),
+                            discount_factor: path.discount_factor(),
+                            amount: Money::from_model_value(amount, currency)?,
+                            component: String::new(),
+                        },
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
     fn value(
         &self,
         currency: finstack_quant_core::currency::Currency,
@@ -177,13 +249,17 @@ impl ExerciseBoundaryPayoff for CallableRangeAccrualPayoff {
         _short_rate: f64,
         currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<Money> {
-        let price = self.call_prices.get(exercise_idx).ok_or_else(|| {
+        let (_, price) = self.calls.get(exercise_idx).ok_or_else(|| {
             finstack_quant_core::Error::Validation("missing issuer call price".into())
         })?;
         Money::from_model_value(
             price * self.notional + self.accrued_coupon(self.days_in_range),
             currency,
         )
+    }
+
+    fn exercise_date(&self, exercise_idx: usize) -> Option<Date> {
+        self.calls.get(exercise_idx).map(|&(date, _)| date)
     }
 
     // All continuation cash (redemption and coupon) is paid at final settlement.
@@ -284,9 +360,8 @@ impl Hw1fNote for CallableRangeAccrual {
                 * inst.range_accrual.accrual_year_fraction()?,
             notional: inst.range_accrual.notional.amount(),
             events: Arc::clone(&schedule.events),
-            call_prices: Arc::clone(&schedule.call_prices),
-            final_payment_event_idx: schedule.final_payment_event_idx,
-            final_redemption_fraction: schedule.final_redemption_fraction,
+            calls: Arc::clone(&schedule.calls),
+            final_call_fraction: schedule.final_call_fraction,
             past_in_range: inst.range_accrual.past_observations_in_range.unwrap_or(0),
             total_past_observations: inst.range_accrual.total_past_observations.unwrap_or(0),
             future_observations: schedule.future_observations,
@@ -300,15 +375,19 @@ impl Hw1fNote for CallableRangeAccrual {
         if schedule.exercise_times.is_empty() {
             let mc = Hw1fMcPricer {
                 model,
+                terminal_time: schedule.terminal_time,
+                sampling_times: Vec::new(),
                 event_times: schedule.event_times,
                 config,
                 currency: inst.range_accrual.notional.currency(),
             };
-            return mc.price(|| payoff.clone());
+            return mc.price(|| payoff.clone(), None).map(|r| r.estimate);
         }
 
         let lsmc = Hw1fLsmcPricer {
             model,
+            terminal_time: schedule.terminal_time,
+            sampling_times: Vec::new(),
             training_groups: self
                 .model_config()
                 .hw1f_training_groups
@@ -320,7 +399,7 @@ impl Hw1fNote for CallableRangeAccrual {
             config,
             currency: inst.range_accrual.notional.currency(),
         };
-        lsmc.price(|| payoff.clone())
+        lsmc.price(|| payoff.clone(), None).map(|r| r.estimate)
     }
 }
 
@@ -365,11 +444,9 @@ fn build_schedule(
     let mut eligible_call_dates = inst.call_provision.eligible_call_dates();
     // On the payment date the full coupon is paid under both branches.
     // Choose the cheaper known redemption exactly, without a fitted decision.
-    let final_redemption_fraction = if eligible_call_dates.contains(&final_payment_date) {
-        (inst.call_provision.price_pct_of_par / 100.0).min(1.0)
-    } else {
-        1.0
-    };
+    let final_call_fraction = eligible_call_dates
+        .contains(&final_payment_date)
+        .then_some(inst.call_provision.price_pct_of_par / 100.0);
     eligible_call_dates.retain(|d| *d != final_payment_date);
     if let Some(late) = eligible_call_dates
         .iter()
@@ -389,12 +466,14 @@ fn build_schedule(
     // The final payment date must be a simulation event so the payoff can
     // observe the pathwise bank-account numeraire B(T_pay) there.
     if final_payment_date > as_of {
-        event_dates.entry(final_payment_date).or_default();
+        event_dates
+            .entry(final_payment_date)
+            .or_default()
+            .payment_date = Some(final_payment_date);
     }
 
     let mut events = Vec::with_capacity(event_dates.len());
     let mut event_times = Vec::with_capacity(event_dates.len());
-    let mut final_payment_event_idx = None;
     for (date, mut event) in event_dates {
         let t = model_time(as_of, date);
         if t > 0.0 {
@@ -402,16 +481,13 @@ fn build_schedule(
                 // Term reference rate over [t, t + index_tenor].
                 event.forward_coeffs = term_forward.period_coeffs(t, index_tenor)?;
             }
-            if date == final_payment_date {
-                final_payment_event_idx = Some(events.len());
-            }
             events.push(event);
             event_times.push(t);
         }
     }
 
     let mut exercise_times = Vec::new();
-    let mut call_prices = Vec::new();
+    let mut calls = Vec::new();
     for date in eligible_call_dates.into_iter().filter(|d| *d > as_of) {
         let t = model_time(as_of, date);
         if t <= 0.0 {
@@ -419,17 +495,17 @@ fn build_schedule(
         }
         exercise_times.push(t);
         // Percent of par on the wire, fraction of notional in the payoff.
-        call_prices.push(inst.call_provision.price_pct_of_par / 100.0);
+        calls.push((date, inst.call_provision.price_pct_of_par / 100.0));
     }
 
     let future_observations = events.iter().filter(|event| event.is_observation).count();
     Ok(CallableRangeAccrualSchedule {
+        terminal_time: model_time(as_of, final_payment_date),
         events: Arc::from(events),
         event_times,
         exercise_times,
-        call_prices: Arc::from(call_prices),
-        final_payment_event_idx,
-        final_redemption_fraction,
+        calls: Arc::from(calls),
+        final_call_fraction,
         future_observations,
     })
 }
@@ -631,12 +707,15 @@ mod tests {
             default.mean.amount().to_bits(),
             explicit.mean.amount().to_bits()
         );
-        assert_eq!(default.stderr.to_bits(), explicit.stderr.to_bits());
+        assert_eq!(
+            default.stderr.expect("standard error").to_bits(),
+            explicit.stderr.expect("standard error").to_bits()
+        );
         assert_eq!(default.ci_95, explicit.ci_95);
         assert_eq!(default.num_paths, 10_000);
         assert_eq!(explicit.num_paths, 10_000);
-        assert_eq!(default.num_simulated_paths, 40_000);
-        assert_eq!(explicit.num_simulated_paths, 40_000);
+        assert_eq!(default.num_simulated_paths, 20_000);
+        assert_eq!(explicit.num_simulated_paths, 20_000);
 
         // Unlike the replay above, this changes both estimator count and path
         // pairing, proving the explicit configuration is consumed.
@@ -649,7 +728,7 @@ mod tests {
             .price_estimate(&inst, &curves, as_of)
             .expect("reduced unpaired sample");
         assert_eq!(reduced.num_paths, 127);
-        assert_eq!(reduced.num_simulated_paths, 254);
+        assert_eq!(reduced.num_simulated_paths, 127);
         assert_ne!(
             default.mean.amount().to_bits(),
             reduced.mean.amount().to_bits()
@@ -793,6 +872,83 @@ mod tests {
     }
 
     #[test]
+    fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let as_of = date(2025, Month::January, 1);
+        let early_date = date(2025, Month::July, 1);
+        let payment_date = date(2026, Month::September, 1);
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (0.5, 0.988), (1.5, 0.958), (3.0, 0.91)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let market = MarketContext::new()
+            .insert(discount)
+            .unwrap()
+            .insert_price("SOFR-RATE", MarketScalar::unitless(0.03).unwrap());
+        let pricer = CallableRangeAccrualPricer::with_hw_params(
+            HullWhiteCalibrationParams::new(0.05, 0.005).unwrap(),
+        )
+        .with_config(Hw1fMcConfig {
+            num_paths: 32,
+            ..Default::default()
+        });
+
+        for (date, percent) in [
+            (early_date, 50.0),
+            (payment_date, 95.0),
+            (payment_date, 102.0),
+        ] {
+            let mut inst = test_callable(vec![date], None, 0.06);
+            inst.call_provision.price_pct_of_par = percent;
+            inst.range_accrual.payment_date = Some(payment_date);
+            let price = || pricer.price_estimate(&inst, &market, as_of);
+            let plain = price().unwrap();
+            for details in [false, true] {
+                let request = CaptureRequest {
+                    paths: Some(PathRequest {
+                        events: details,
+                        states: details,
+                        ..PathRequest::all()
+                    }),
+                    tree: None,
+                };
+                let (estimate, result) = with_capture(Some(&request), price).unwrap();
+                assert_eq!(estimate, plain);
+                for path in result.unwrap().paths.unwrap().paths {
+                    let early = date == early_date;
+                    assert_eq!(path.cashflows.len(), if early { 1 } else { 2 });
+                    assert_eq!(path.termination_step, early.then_some(1));
+                    if details {
+                        let decision = path.events.last().unwrap();
+                        assert_eq!(
+                            decision.kind,
+                            if percent < 100.0 { "call" } else { "continue" }
+                        );
+                        assert_eq!(path.times.last(), Some(&model_time(as_of, date)));
+                    } else {
+                        assert!(path.states.is_empty() && path.events.is_empty());
+                    }
+                    let mut pv = 0.0;
+                    for flow in &path.cashflows {
+                        assert_eq!(flow.payment_date, Some(date));
+                        assert_eq!(flow.payment_time, Some(model_time(as_of, date)));
+                        let df = flow.discount_factor.unwrap();
+                        if details {
+                            assert_eq!(df, path.states[2 * flow.step + 1].recip());
+                        }
+                        pv += flow.amount.amount() * df;
+                    }
+                    assert!((pv - path.pv).abs() < 1e-8);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn forced_call_redeems_percent_of_par_on_the_call_date() {
         let as_of = date(2025, Month::January, 1);
         let discount_rate = 0.02;
@@ -854,9 +1010,8 @@ mod tests {
                     * inst.range_accrual.accrual_year_fraction().expect("accrual"),
                 notional,
                 events: schedule.events,
-                call_prices: schedule.call_prices,
-                final_payment_event_idx: schedule.final_payment_event_idx,
-                final_redemption_fraction: schedule.final_redemption_fraction,
+                calls: schedule.calls,
+                final_call_fraction: schedule.final_call_fraction,
                 past_in_range: 0,
                 total_past_observations: 0,
                 future_observations: schedule.future_observations,

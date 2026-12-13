@@ -89,9 +89,20 @@ exists. Replacing a calculator also replaces its declaration.
 | Equity spot delta | Shares. Only a named coordinate such as `delta::AAPL` can form a total. |
 | Bucketed vega | Money per absolute volatility point. Each cell retains the surface, expiry and strike. |
 | FX01, rho, dividend and inflation risk | Money per published move. FX01 uses a relative one-percent move. Rho, Dividend01 and Inflation01 use a positive basis point. |
-| Leg PV and accrued interest | Amounts in the instrument's value currency. |
+| Leg PV, accrued interest, `clean_price`, `dirty_price` | Amounts in the instrument's value currency. |
+| `clean_price_pct`, `dirty_price_pct` | Per 100 of contractual face for bonds, or current aggregate or tranche face for structured credit. A clean amount of 995,000 on 1,000,000 face is 99.5. |
+| `embedded_option_vega` | Native currency change per absolute 0.01 of short-rate model sigma. |
+| `abs_delinquency`, `abs_charge_off`, `abs_excess_spread`, `abs_payment_rate` | Percent of pool balance. Annual excess spread and monthly payment rate keep their respective periods. A 5% charge-off reads 5.0. |
+| `abs_ce_level` | Percent of current collateral value supporting senior notes. |
+| `futures_price` | Lifecycle quote. Bond futures use points per 100 contract face, rate futures use 100 minus adjusted rate in percent, equity futures use underlying price points and total-return futures use clearing index points. FX futures quote currency per base unit and commodity futures quote currency per contract pricing unit. |
 | Unqualified option Greeks, spot and FX cross-gammas, index delta and anonymous leg exposures | Apply signed holding size and retain the value at the position. |
-| Yields, prices and ratios | Retain the instrument's value without applying holding size. |
+| Yields, quotes and ratios | Preserve their quoted level through position sizing and FX translation. Omit from portfolio sums. |
+
+`MetricRegistry::declared_convention` resolves the unit, normalization and
+denominator for a specific producer. `metric_metadata` lists contract-specific
+overrides in `by_instrument`. A generic `futures_price` has unit `unknown` until
+the contract type is known. Priced results retain the resolved conventions in
+`metric_conventions` and report the producer's unit in `metric_units()`.
 
 `metric_bases_in_market` resolves the experiment under the original
 instrument and market. The portfolio holds the reporting FX rate and lot

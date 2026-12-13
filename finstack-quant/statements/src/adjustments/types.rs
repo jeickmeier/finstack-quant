@@ -112,7 +112,7 @@ pub struct Adjustment {
 
 /// Defines how an adjustment value is derived.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AdjustmentValue {
     /// Signed fixed amount per period, in the target's units: a scalar for a
     /// scalar target, money in the target's currency for a monetary one. A
@@ -123,13 +123,13 @@ pub enum AdjustmentValue {
         #[schemars(with = "IndexMap<String, AmountOrScalar>")]
         amounts: IndexMap<PeriodId, AmountOrScalar>,
     },
-    /// Signed decimal percentage of a reference node's reported value in the
+    /// Signed decimal fraction of a reference node's reported value in the
     /// same period. The reference must share the target's units.
-    PercentageOfNode {
+    FractionOfNode {
         /// Node ID to reference (e.g., "revenue")
         node_id: String,
-        /// Signed decimal percentage to apply (0.05 for 5%)
-        percentage: f64,
+        /// Signed decimal fraction to apply (0.05 for 5%)
+        fraction: f64,
     },
 }
 
@@ -210,7 +210,7 @@ pub struct NormalizationResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_value: Option<AmountOrScalar>,
 
-    /// Why the period has no adjusted value: the target, a percentage
+    /// Why the period has no adjusted value: the target, a fraction
     /// reference or a cap base is missing, masked or unavailable. Absent
     /// when the period has a value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -235,7 +235,7 @@ pub struct NormalizationResult {
     /// (`total_applied_adjustments / final_value`) as a decimal fraction when
     /// `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub addbacks_pct_of_adjusted: Option<f64>,
+    pub addbacks_share_of_adjusted: Option<f64>,
 
     /// Per-basket cap utilization and haircut summaries, in basket declaration
     /// order. Empty when no baskets are configured or the period is unavailable.
@@ -494,20 +494,27 @@ impl Adjustment {
         }
     }
 
-    /// Create a percentage of node adjustment.
-    pub fn percentage(
+    /// Create an adjustment proportional to a reference node.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Unique adjustment identifier in the normalization.
+    /// * `name` - Adjustment label shown on the bridge.
+    /// * `node_id` - Node whose reported value supplies the base each period.
+    /// * `fraction` - Signed decimal multiplier, e.g. 0.05 for a 5% add-back.
+    pub fn fraction(
         id: impl Into<String>,
         name: impl Into<String>,
         node_id: impl Into<String>,
-        percentage: f64,
+        fraction: f64,
     ) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
             category: None,
-            value: AdjustmentValue::PercentageOfNode {
+            value: AdjustmentValue::FractionOfNode {
                 node_id: node_id.into(),
-                percentage,
+                fraction,
             },
             cap: None,
         }
@@ -539,7 +546,7 @@ impl Adjustment {
     /// use finstack_quant_statements::adjustments::Adjustment;
     ///
     /// let adjustment =
-    ///     Adjustment::percentage("synergies", "Synergies", "revenue", 0.05).with_category("run_rate");
+    ///     Adjustment::fraction("synergies", "Synergies", "revenue", 0.05).with_category("run_rate");
     /// assert_eq!(adjustment.category.as_deref(), Some("run_rate"));
     /// ```
     #[must_use]
@@ -555,7 +562,7 @@ mod tests {
 
     #[test]
     fn with_category_sets_the_category_and_keeps_the_amount() {
-        let adjustment = Adjustment::percentage("synergies", "Synergies", "revenue", 0.05);
+        let adjustment = Adjustment::fraction("synergies", "Synergies", "revenue", 0.05);
         assert_eq!(adjustment.category, None);
 
         let tagged = adjustment.clone().with_category("run_rate");

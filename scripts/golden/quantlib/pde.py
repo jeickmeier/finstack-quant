@@ -31,6 +31,11 @@ the next), each chosen from Finstack's own refinement differences:
   bilinear read-off between nodes carried about 1.3 basis points of price
   on the production grid, an error that depends on where the point falls
   inside its cell and so does not shrink evenly from grid to grid.
+
+The 2026-12-12 Heston run retains the zero-variance equation and query
+nodes. It covers the actual strike, spot and carry in the log domain and
+removes deterministic drift by solving in log(S_t) - (r-q)t. The production,
+doubled and quadrupled grids pass the existing second-order convergence test.
 """
 
 from __future__ import annotations
@@ -50,8 +55,8 @@ REFINEMENT: dict[str, tuple[str, float, float]] = {
     "barrier_option_pde": ("200 space points, 100 time steps", 9.224650159571, 9.225016899444),
     "heston_equity_call_pde": (
         "200 by 80 space points, 100 time steps",
-        44217.744307716581,
-        44215.286346737623,
+        44218.504263822186,
+        44215.367933487054,
     ),
 }
 
@@ -64,7 +69,9 @@ def _retarget(base: dict[str, Any], *, product: str, model: str, name: str, desc
     meta["name"] = name
     meta["description"] = description
     meta["regen_command"] = f"uv run python -m scripts.golden.quantlib.generate --product {product}"
-    meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
+    meta["captured_on"] = meta["last_reviewed_on"] = (
+        "2026-12-12" if product == "heston_equity_call_pde" else CAPTURED_ON
+    )
     meta["source_detail"] = (
         f"{meta['source_detail']} Reference value {base['expected']['npv']!r}. Finstack grid refinement "
         f"({grid}): {production!r} on the production grid, {doubled!r} with every dimension doubled."

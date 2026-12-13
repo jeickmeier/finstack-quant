@@ -20,7 +20,7 @@ def test_canonical_forecast_and_registry_names() -> None:
     assert str(s.ForecastSpec.overrides({"2025Q2": 120.0}).method) == "override"
     registry = s.Registry.with_builtins()
     assert not hasattr(registry, "dependencies")
-    assert "fin.gross_profit" in registry.get_dependencies("fin.gross_margin")
+    assert "fin.net_debt" in registry.get_dependencies("fin.net_debt_to_ebitda")
     assert s.parse_formula("ltm(revenue)") == "ltm(revenue)"
     with pytest.raises(ValueError, match="Function 'ltm' is not supported"):
         s.parse_and_compile("ltm(revenue)")
@@ -231,7 +231,7 @@ def test_model_rejects_rate_hedge_as_pik_target() -> None:
 
 
 def test_adjustment_cap_is_one_of_the_two_rust_forms() -> None:
-    adjustment = s.Adjustment.percentage("synergies", "Synergies", "revenue", 0.05)
+    adjustment = s.Adjustment.fraction("synergies", "Synergies", "revenue", 0.05)
     reference = {"type": "reference", "base_node": "ebitda", "fraction": 0.20}
     # A cap on the target defaults to its reported value; progressive is explicit.
     assert adjustment.with_cap(reference).cap == reference
@@ -324,15 +324,16 @@ def test_bundled_earnings_use_reported_costs_and_add_da_back_once() -> None:
         ("tax_expense", 65.0),
     ]:
         builder.value_scalar(node, [("2025Q1", value)])
+    builder.taxonomy(s.Taxonomy.load("corporate"))
     for metric in ("fin.ebitda_margin", "fin.net_margin"):
         builder.add_metric_from_registry(metric, registry)
     result = s.Evaluator().evaluate(builder.build())
 
     expected = {
-        "fin.operating_income": 300.0,
-        "fin.ebit": 300.0,
-        "fin.ebitda": 380.0,
-        "fin.net_income": 195.0,
+        "operating_income": 300.0,
+        "ebit": 300.0,
+        "ebitda": 380.0,
+        "net_income": 195.0,
         "fin.ebitda_margin": 0.38,
         "fin.net_margin": 0.195,
     }
@@ -345,10 +346,11 @@ def test_bundled_margin_is_unavailable_without_positive_revenue() -> None:
     builder.periods("2025Q1..Q1")
     builder.value_scalar("revenue", [("2025Q1", 0.0)])
     builder.value_scalar("cogs", [("2025Q1", 40.0)])
+    builder.taxonomy(s.Taxonomy.load("corporate"))
     builder.add_metric_from_registry("fin.gross_margin", registry)
     result = s.Evaluator().evaluate(builder.build())
 
-    assert result.get("fin.gross_profit", "2025Q1") == -40.0
+    assert result.get("gross_profit", "2025Q1") == -40.0
     assert result.get_cell("fin.gross_margin", "2025Q1") == {
         "status": "unavailable",
         "reason": "undefined_base",

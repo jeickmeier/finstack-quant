@@ -1,6 +1,7 @@
 //! Python bindings for `finstack_quant_core::math::stats`.
 
 use crate::bindings::dataframe_utils::extract_f64_vec;
+use crate::bindings::dataframe_utils::{optional_real, real};
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::math::stats::{self, RealizedVarMethod};
 use pyo3::prelude::*;
@@ -179,7 +180,11 @@ fn covariance(py: Python<'_>, x: &Bound<'_, PyAny>, y: &Bound<'_, PyAny>) -> PyR
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "quantile")]
 #[pyfunction]
 #[pyo3(text_signature = "(data, q)")]
-fn quantile(py: Python<'_>, data: &Bound<'_, PyAny>, q: f64) -> PyResult<Option<f64>> {
+fn quantile(
+    py: Python<'_>,
+    data: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] q: f64,
+) -> PyResult<Option<f64>> {
     let mut data = extract_series(data)?;
     py.detach(|| stats::quantile(&mut data, q))
         .map_err(crate::errors::core_to_py)
@@ -201,7 +206,7 @@ fn log_returns(py: Python<'_>, prices: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> 
 fn realized_variance(
     py: Python<'_>,
     prices: &Bound<'_, PyAny>,
-    annualization_factor: Option<f64>,
+    #[pyo3(from_py_with = optional_real)] annualization_factor: Option<f64>,
 ) -> PyResult<Option<f64>> {
     let prices = extract_series(prices)?;
     py.detach(|| stats::realized_variance(&prices, annualization_factor))
@@ -220,8 +225,8 @@ fn realized_variance_ohlc(
     low: &Bound<'_, PyAny>,
     close: &Bound<'_, PyAny>,
     method: Option<&str>,
-    annualization_factor: Option<f64>,
-    previous_close: Option<f64>,
+    #[pyo3(from_py_with = optional_real)] annualization_factor: Option<f64>,
+    #[pyo3(from_py_with = optional_real)] previous_close: Option<f64>,
 ) -> PyResult<Option<f64>> {
     let py = open.py();
     let open = extract_series(open)?;
@@ -247,7 +252,11 @@ fn realized_variance_ohlc(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "expected_shortfall")]
 #[pyfunction]
-fn expected_shortfall(py: Python<'_>, data: &Bound<'_, PyAny>, confidence: f64) -> PyResult<f64> {
+fn expected_shortfall(
+    py: Python<'_>,
+    data: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] confidence: f64,
+) -> PyResult<f64> {
     let data = extract_series(data)?;
     py.detach(|| stats::expected_shortfall(&data, confidence))
         .map_err(core_to_py)

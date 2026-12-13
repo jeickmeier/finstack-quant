@@ -2,7 +2,7 @@
 //! settlement for `CdsTranchePricer`.
 
 use super::prepared::{PeriodTiming, PreparedProjection};
-use super::pricer::{CdsTranchePricer, EffectiveStructure, ProjectedDiscountedRow};
+use super::pricer::{CdsTranchePricer, ProjectedDiscountedRow};
 use crate::cds_tranche::CdsTranche;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::dates::Date;
@@ -11,37 +11,27 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
-use finstack_quant_models::correlation::{Copula, CopulaSpec, GaussianCopula};
+use finstack_quant_models::correlation::{ConditionalDefault, CopulaSpec, PreparedMarginal};
 use std::sync::Arc;
 
 impl CdsTranchePricer {
-    /// Return the copula instance constructed for this pricer.
-    pub(super) fn copula(&self) -> &dyn Copula {
-        self.copula.as_ref()
+    #[cfg(test)]
+    pub(super) fn copula(&self) -> Box<dyn finstack_quant_models::correlation::Copula> {
+        self.copula_spec.build().expect("validated copula")
     }
 
-    pub(super) fn default_threshold_for_copula(&self, default_prob: f64) -> Result<f64> {
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            default_prob,
-            "default_probability",
-        )?;
-        self.copula_spec.default_threshold(default_prob)
-    }
-
-    pub(super) fn conditional_default_prob_copula(
+    pub(super) fn conditional_pd(
         &self,
-        copula: &dyn Copula,
-        default_threshold: f64,
-        factor_realization: &[f64],
-        correlation: f64,
-    ) -> f64 {
-        if default_threshold.is_infinite() && (0.0..=1.0).contains(&correlation) {
-            return f64::from(default_threshold.is_sign_positive());
+        node: &ConditionalDefault,
+        marginal: PreparedMarginal,
+    ) -> Result<f64> {
+        #[cfg(test)]
+        if let Some(calls) = &self.conditional_pd_calls {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        copula
-            .conditional_default_prob(default_threshold, factor_realization, correlation)
-            .clamp(0.0, 1.0)
+        node.probability(marginal)
     }
+
     /// Resolve the explicit dependence law and fit basis selected for this trade.
     ///
     /// # Arguments
@@ -60,7 +50,8 @@ impl CdsTranchePricer {
         Self {
             copula_spec: CopulaSpec::Gaussian,
             fixed_correlation: None,
-            copula: Arc::new(GaussianCopula::new()),
+            #[cfg(test)]
+            conditional_pd_calls: None,
             student_t_rules: Default::default(),
         }
     }
@@ -72,7 +63,7 @@ impl CdsTranchePricer {
     /// * `copula_spec` - Copula model used for every valuation performed by
     ///   the pricer: Gaussian, Student-t (degrees of freedom in `(2, 1e8]`; typical
     ///   4-10 for CDX), random factor loading (loading volatility in
-    ///   `[0, 0.5]`) or the global-plus-sector multi-factor copula.
+    ///   `[0, 0.5]`) or the two-factor Gaussian copula with an explicit sector share.
     ///
     /// # Returns
     ///
@@ -84,13 +75,14 @@ impl CdsTranchePricer {
     /// degrees of freedom or the loading volatility are outside their
     /// documented ranges.
     pub fn with_copula(copula_spec: CopulaSpec) -> Result<Self> {
-        let copula = copula_spec
-            .build()
+        copula_spec
+            .validate()
             .map_err(|error| Error::Validation(error.to_string()))?;
         Ok(Self {
             copula_spec,
             fixed_correlation: None,
-            copula: Arc::from(copula),
+            #[cfg(test)]
+            conditional_pd_calls: None,
             student_t_rules: Default::default(),
         })
     }
@@ -257,7 +249,7 @@ impl CdsTranchePricer {
         coupon: f64,
         include_tiny_premiums: bool,
     ) -> Result<Vec<ProjectedDiscountedRow>> {
-        if tranche.fully_eroded() {
+        if tranche.erosion()?.exhausted() {
             return self.eroded_rows(tranche, as_of, coupon);
         }
         let inputs = self.prepare_projection_inputs(tranche, market_ctx, as_of)?;
@@ -511,70 +503,5 @@ impl CdsTranchePricer {
         let fraction = mean_offset / dt;
         // Analytically `fraction ∈ (0, 0.5)`; clamp to absorb fp residue.
         fraction.clamp(0.0, UNIFORM_MIDPOINT)
-    }
-
-    /// Calculate effective attachment/detachment points given realized
-    /// defaults (losses AND recoveries).
-    ///
-    /// Recognized pool loss erodes tranches from the bottom, while realized
-    /// recovered principal erodes them from the top. Both are dated original
-    /// pool principal fractions and are independent of future recovery assumptions.
-    ///
-    /// Strikes are re-normalized to the surviving pool.
-    ///
-    /// # Invariants
-    ///
-    /// - Realized loss is in [0, 1]
-    /// - Attachment <= Detachment (after percentage conversion)
-    /// - Results are always in [0, 1]
-    pub(super) fn calculate_effective_structure(&self, tranche: &CdsTranche) -> EffectiveStructure {
-        let l = tranche.recognized_loss();
-        let attach = tranche.attach_pct / 100.0;
-        let detach = tranche.detach_pct / 100.0;
-
-        // Debug assertions for invariants
-        debug_assert!((0.0..=1.0).contains(&l), "realized_loss must be in [0, 1]");
-        debug_assert!(attach <= detach, "attachment must not exceed detachment");
-        debug_assert!(
-            (0.0..=1.0).contains(&attach),
-            "attachment must be in [0, 1]"
-        );
-        debug_assert!(
-            (0.0..=1.0).contains(&detach),
-            "detachment must be in [0, 1]"
-        );
-
-        let (defaulted, recovered) = self.realized_default_state(tranche);
-
-        if defaulted >= 1.0 - 1e-9 {
-            return EffectiveStructure {
-                eff_attach: 0.0,
-                eff_detach: 0.0,
-                pool_factor: 0.0,
-            };
-        }
-
-        let pool_factor = 1.0 - defaulted;
-
-        // Bottom erosion by realized loss, top erosion by realized recovery.
-        let eroded_top = 1.0 - recovered;
-        let eff_attach = (attach.min(eroded_top) - l).max(0.0) / pool_factor;
-        let eff_detach = (detach.min(eroded_top) - l).max(0.0) / pool_factor;
-
-        let result = EffectiveStructure {
-            eff_attach: eff_attach.clamp(0.0, 1.0),
-            eff_detach: eff_detach.clamp(0.0, 1.0),
-            pool_factor,
-        };
-
-        // Post-condition assertions
-        debug_assert!(
-            result.eff_attach <= result.eff_detach,
-            "effective attach {} > effective detach {}",
-            result.eff_attach,
-            result.eff_detach
-        );
-
-        result
     }
 }

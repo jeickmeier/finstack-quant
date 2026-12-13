@@ -5,27 +5,27 @@
   "oneOf": [
     {
       "const": "tier1",
-      "description": "Tier 1: < 1 day to liquidate (highly liquid).",
+      "description": "Below the first cutoff.",
       "type": "string"
     },
     {
       "const": "tier2",
-      "description": "Tier 2: 1-5 days to liquidate.",
+      "description": "At or above the first cutoff and below the second.",
       "type": "string"
     },
     {
       "const": "tier3",
-      "description": "Tier 3: 5-20 days to liquidate.",
+      "description": "At or above the second cutoff and below the third.",
       "type": "string"
     },
     {
       "const": "tier4",
-      "description": "Tier 4: 20-60 days to liquidate.",
+      "description": "At or above the third cutoff and below the fourth.",
       "type": "string"
     },
     {
       "const": "tier5",
-      "description": "Tier 5: > 60 days to liquidate (illiquid).",
+      "description": "At or above the fourth cutoff.",
       "type": "string"
     }
   ],

@@ -3,7 +3,7 @@
     "spec": {
       "amortization": {
         "percent_of_remaining_per_period": {
-          "pct": 0.025
+          "fraction": "0.025"
         }
       },
       "attributes": {},

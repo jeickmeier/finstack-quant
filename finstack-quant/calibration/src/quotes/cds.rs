@@ -72,7 +72,7 @@ fn is_standard_upfront_running_coupon_bp(coupon_bp: f64) -> bool {
 ///     },
 ///     pillar: Pillar::Tenor("5Y".parse()?),
 ///     coupon_bp: 500.0,
-///     upfront_pct: 0.02, // 2% of notional before the accrued premium rebate
+///     upfront_fraction: 0.02, // 2% of notional before the accrued premium rebate
 ///     upfront_basis: CdsUpfrontBasis::Clean,
 ///     recovery_rate: 0.40,
 /// })?;
@@ -110,7 +110,7 @@ pub enum CdsQuote {
         /// Contractual running coupon in basis points (25.0, 100.0, 500.0 or 1000.0).
         coupon_bp: f64,
         /// Signed upfront fraction of notional (0.01 is 1%).
-        upfront_pct: f64,
+        upfront_fraction: f64,
         /// Whether the fraction is a clean quote or actual buyer cash at settlement.
         upfront_basis: CdsUpfrontBasis,
         /// Recovery rate assumption.
@@ -143,7 +143,7 @@ pub struct CdsUpfrontParams {
     /// Standard running coupon in basis points per annum (25, 100, 500 or 1000).
     pub coupon_bp: f64,
     /// Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
-    pub upfront_pct: f64,
+    pub upfront_fraction: f64,
     /// Whether the amount is a clean quote or actual cash at settlement.
     pub upfront_basis: CdsUpfrontBasis,
     /// Assumed recovery as a decimal fraction in `[0, 1)`.
@@ -168,7 +168,7 @@ impl CdsQuote {
             convention,
             pillar,
             coupon_bp,
-            upfront_pct,
+            upfront_fraction,
             upfront_basis,
             recovery_rate,
         } = params;
@@ -178,7 +178,7 @@ impl CdsQuote {
             convention,
             pillar,
             coupon_bp,
-            upfront_pct,
+            upfront_fraction,
             upfront_basis,
             recovery_rate,
         };
@@ -290,12 +290,12 @@ impl CdsQuote {
             }
             Self::CdsUpfront {
                 coupon_bp,
-                upfront_pct,
+                upfront_fraction,
                 recovery_rate,
                 ..
             } => {
                 validate_f64_positive(*coupon_bp, "coupon_bp")?;
-                validate_f64_finite(*upfront_pct, "upfront_pct")?;
+                validate_f64_finite(*upfront_fraction, "upfront_fraction")?;
                 validate_recovery_rate(*recovery_rate)?;
             }
         }

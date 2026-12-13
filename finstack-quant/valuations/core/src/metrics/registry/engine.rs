@@ -1,5 +1,6 @@
 //! Metric registry and dependency-ordered computation engine.
 
+use crate::metrics::MetricConvention;
 use crate::metrics::ids::MetricId;
 use crate::metrics::traits::{MetricCalculator, MetricContext};
 
@@ -209,6 +210,7 @@ impl MetricBasis {
 struct MetricOwner {
     calculator: Arc<dyn MetricCalculator>,
     basis: Option<MetricBasis>,
+    convention: MetricConvention,
 }
 
 #[derive(Clone, Default)]
@@ -228,12 +230,18 @@ impl MetricEntry {
         self.get_for(instrument_type).is_some()
     }
 
-    fn install(&mut self, owner: MetricOwner, applicable_to: &[InstrumentType]) {
+    fn install(&mut self, id: &MetricId, owner: MetricOwner, applicable_to: &[InstrumentType]) {
         if applicable_to.is_empty() {
             self.default = Some(owner);
         } else {
             for instrument_type in applicable_to {
-                self.per_instrument.insert(*instrument_type, owner.clone());
+                self.per_instrument.insert(
+                    *instrument_type,
+                    MetricOwner {
+                        convention: id.convention_for(*instrument_type),
+                        ..owner.clone()
+                    },
+                );
             }
         }
     }
@@ -264,7 +272,8 @@ impl Default for MetricRegistry {
 impl MetricRegistry {
     /// Register a metric calculator with explicit ID and applicability.
     ///
-    /// The output takes the key's canonical declaration, [`MetricId::basis`].
+    /// The owner takes the key's sizing and shock declaration from
+    /// [`MetricId::basis`] and resolves the instrument's quote convention.
     ///
     /// Duplicate default or instrument-specific registrations return
     /// [`DuplicateMetricRegistration`] without mutation. Use
@@ -283,7 +292,16 @@ impl MetricRegistry {
         applicable_to: &[InstrumentType],
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let basis = id.basis();
-        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
+        let convention = id.convention();
+        self.register_owner(
+            id,
+            MetricOwner {
+                calculator,
+                basis,
+                convention,
+            },
+            applicable_to,
+        )
     }
 
     fn register_owner(
@@ -317,9 +335,9 @@ impl MetricRegistry {
             );
         }
         self.entries
-            .entry(id)
+            .entry(id.clone())
             .or_default()
-            .install(owner, applicable_to);
+            .install(&id, owner, applicable_to);
         Ok(())
     }
 
@@ -344,7 +362,16 @@ impl MetricRegistry {
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let shock = id.basis().map_or(ShockBasis::None, |basis| basis.shock);
         let basis = aggregation.map(|aggregation| MetricBasis::new(aggregation, shock));
-        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
+        let convention = id.convention();
+        self.register_owner(
+            id,
+            MetricOwner {
+                calculator,
+                basis,
+                convention,
+            },
+            applicable_to,
+        )
     }
 
     fn output_owner(&self, id: &MetricId, instrument_type: InstrumentType) -> Option<&MetricOwner> {
@@ -452,6 +479,39 @@ impl MetricRegistry {
         self.output_owner(id, instrument_type)?.basis
     }
 
+    /// Resolve the unit and quote scale from the calculator that owns the output.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Canonical measure key, including any factor coordinates.
+    /// * `instrument_type` - Producer whose registration defines this output.
+    pub fn declared_convention(
+        &self,
+        id: &MetricId,
+        instrument_type: InstrumentType,
+    ) -> Option<MetricConvention> {
+        Some(self.output_owner(id, instrument_type)?.convention)
+    }
+
+    /// Return producer-specific interpretations that differ from the generic key.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Base or qualified metric whose producer overrides are requested.
+    pub fn convention_overrides(
+        &self,
+        id: &MetricId,
+    ) -> std::collections::BTreeMap<String, MetricConvention> {
+        let standard = id.convention();
+        self.entries
+            .get(id.base_str())
+            .into_iter()
+            .flat_map(|entry| &entry.per_instrument)
+            .filter(|(_, owner)| owner.convention != standard)
+            .map(|(kind, owner)| (kind.to_string(), owner.convention))
+            .collect()
+    }
+
     /// Deliberately replace metric registrations for tests or controlled overrides.
     ///
     /// The replacement declares no sizing: the caller's calculator need not
@@ -469,8 +529,10 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
     ) {
-        self.entries.entry(id).or_default().install(
+        self.entries.entry(id.clone()).or_default().install(
+            &id,
             MetricOwner {
+                convention: id.convention(),
                 calculator,
                 basis: None,
             },

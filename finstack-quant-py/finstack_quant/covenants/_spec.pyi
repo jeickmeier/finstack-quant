@@ -595,7 +595,7 @@ class CovenantConsequence(_FactoryOnly):
         """
 
     @staticmethod
-    def cash_sweep(sweep_percentage: float) -> CovenantConsequence:
+    def cash_sweep(sweep_fraction: float) -> CovenantConsequence:
         """
         Mandatory sweep of excess cash flow.
 
@@ -603,7 +603,7 @@ class CovenantConsequence(_FactoryOnly):
 
         Parameters
         ----------
-        sweep_percentage : float
+        sweep_fraction : float
             Share of excess cash swept as a decimal fraction (``1.0`` is 100%).
 
         Returns
@@ -714,7 +714,7 @@ class CovenantConsequence(_FactoryOnly):
         """
 
     @staticmethod
-    def cash_trap(*, reserve_id: str | None = None, trap_percentage: float = 1.0) -> CovenantConsequence:
+    def cash_trap(*, reserve_id: str | None = None, trap_fraction: float = 1.0) -> CovenantConsequence:
         """
         Trap post-debt-service cash in a reserve account or retained cash.
 
@@ -725,7 +725,7 @@ class CovenantConsequence(_FactoryOnly):
         reserve_id : str | None, default None
             Optional waterfall reserve account identifier. When ``None``, trapped
             cash stays in retained cash.
-        trap_percentage : float, default 1.0
+        trap_fraction : float, default 1.0
             Fraction of distributable cash to trap in ``(0, 1]`` (``1.0`` traps 100%).
 
         Returns
@@ -736,7 +736,7 @@ class CovenantConsequence(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.cash_trap(reserve_id="dsra", trap_percentage=1.0).kind
+        >>> CovenantConsequence.cash_trap(reserve_id="dsra", trap_fraction=1.0).kind
         'cash_trap'
         """
 
@@ -764,7 +764,7 @@ class CovenantConsequence(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.from_json('{"cash_sweep": {"sweep_percentage": 1.0}}').kind
+        >>> CovenantConsequence.from_json('{"cash_sweep": {"sweep_fraction": 1.0}}').kind
         'cash_sweep'
         """
 

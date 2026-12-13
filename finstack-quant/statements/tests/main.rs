@@ -67,8 +67,14 @@ mod senior_review_builder;
 mod senior_review_dsl;
 #[path = "senior_review_engine_checks.rs"]
 mod senior_review_engine_checks;
+#[path = "source_mapping.rs"]
+mod source_mapping;
+#[path = "source_markdown.rs"]
+mod source_markdown;
 #[path = "spec_tests.rs"]
 mod spec_tests;
+#[path = "taxonomy.rs"]
+mod taxonomy;
 #[path = "wire_admission.rs"]
 mod wire_admission;
 
@@ -101,3 +107,9 @@ impl AllMetrics for finstack_quant_statements::evaluator::Evaluator {
         self.evaluate_monte_carlo(model, &config, None)
     }
 }
+#[path = "coverage.rs"]
+mod coverage;
+#[path = "suggest.rs"]
+mod suggest;
+#[path = "tie_out.rs"]
+mod tie_out;

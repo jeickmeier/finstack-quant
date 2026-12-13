@@ -111,7 +111,6 @@ export const statements_analytics = {
   parameterSpecCurveParallelBp: wasm.parameterSpecCurveParallelBp,
   parameterSpecParameterKey: wasm.parameterSpecParameterKey,
   sensitivityConfigParameterCount: wasm.sensitivityConfigParameterCount,
-  threeStatementMappingAllNodes: wasm.threeStatementMappingAllNodes,
   tornadoEntrySwing: wasm.tornadoEntrySwing,
   scenarioSetNames: wasm.scenarioSetNames,
   scenarioResultsNames: wasm.scenarioResultsNames,

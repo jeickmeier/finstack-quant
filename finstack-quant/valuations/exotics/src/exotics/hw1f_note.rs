@@ -19,7 +19,7 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
-use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
+use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, PayoffCapture, StateKey};
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::rates::hw1f::{
@@ -230,31 +230,9 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
     }
 }
 
-/// Zero-dispersion estimate of a value known exactly (no Monte Carlo
-/// component), reporting the path counts the configured run would have used.
-pub(crate) fn exact_estimate(
-    pv: Money,
-    num_paths: usize,
-    num_simulated_paths: usize,
-) -> MoneyEstimate {
-    MoneyEstimate {
-        mean: pv,
-        stderr: 0.0,
-        ci_95: (pv, pv),
-        num_paths,
-        num_simulated_paths,
-        std_dev: Some(0.0),
-        median: None,
-        percentile_25: None,
-        percentile_75: None,
-        min: Some(pv.amount()),
-        max: Some(pv.amount()),
-    }
-}
-
 /// Exact zero estimate of a note with no remaining cashflows.
 pub(crate) fn zero_estimate(currency: finstack_quant_core::currency::Currency) -> MoneyEstimate {
-    exact_estimate(Money::from((0_i64, currency)), 0, 0)
+    MoneyEstimate::deterministic(Money::from((0_i64, currency)))
 }
 
 /// Coupon period boundaries: `start_date` followed by every payment date.
@@ -381,6 +359,7 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
             let discount_forward = term_forward.curve_forward(fixing_time, tenor_years)?;
             let basis = projected_index_rate - discount_forward;
             events.push(CouponEvent {
+                payment_date: end,
                 accrual_fraction,
                 discount_factor,
                 forward_coeffs: coeffs.with_additive_spread(basis),
@@ -388,6 +367,7 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
             });
         } else {
             events.push(CouponEvent {
+                payment_date: end,
                 accrual_fraction,
                 discount_factor,
                 forward_coeffs: PeriodForwardCoeffs::from_flat_rate(
@@ -430,18 +410,17 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
         let mut payoff = make_payoff(Arc::clone(&prepared.events), false);
         settle_deterministic(&mut payoff);
         let pv = payoff.value(spec.currency)?;
-        return Ok(exact_estimate(
-            pv,
-            config.num_paths,
-            config.simulated_path_count(),
-        ));
+        return Ok(MoneyEstimate::deterministic(pv));
     }
 
     let discount_curve = market.get_discounting(spec.discount_curve_id.as_ref())?;
     let mut event_times = prepared.event_times;
-    event_times.push(model_time(as_of, prepared.final_coupon_date));
+    let terminal_time = model_time(as_of, prepared.final_coupon_date);
+    event_times.push(terminal_time);
 
     let mc = Hw1fMcPricer {
+        terminal_time,
+        sampling_times: Vec::new(),
         model: FittedHullWhite::new(prepared.hw_params.try_into()?, discount_curve, as_of)?,
         event_times,
         config,
@@ -449,17 +428,23 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
     };
 
     let payoff = make_payoff(prepared.events, true);
-    mc.price(|| payoff.clone())
+    mc.price(|| payoff.clone(), None).map(|r| r.estimate)
 }
 
 /// Shared pending/flush/bank-account state machine for in-advance coupon payoffs.
 #[derive(Debug, Clone)]
 pub(crate) struct PathwiseCouponLedger {
     events: Arc<[CouponEvent]>,
-    discounted_pv: f64,
+    pub(crate) discounted_pv: f64,
     next_event: usize,
     pathwise: bool,
     pending: f64,
+    // Preserve tied coupon and redemption amounts at the payment knot.
+    pending_coupon: Option<f64>,
+    pending_principal: Option<f64>,
+    paid: [Option<f64>; 2],
+    paid_event: Option<usize>,
+    pub(crate) redemption_step: Option<usize>,
     last_bank: f64,
     redeemed: bool,
 }
@@ -473,48 +458,134 @@ impl PathwiseCouponLedger {
             next_event: 0,
             pathwise,
             pending: 0.0,
+            pending_coupon: None,
+            pending_principal: None,
+            paid: [None; 2],
+            paid_event: None,
+            redemption_step: None,
             last_bank: 1.0,
             redeemed: false,
         }
     }
 
-    pub(crate) fn next_event(&self) -> Option<CouponEvent> {
+    fn next_event(&self) -> Option<CouponEvent> {
         self.events.get(self.next_event).copied()
     }
 
-    pub(crate) fn is_exhausted(&self) -> bool {
-        self.next_event >= self.events.len()
-    }
-
-    pub(crate) fn is_redeemed(&self) -> bool {
-        self.redeemed
-    }
-
-    pub(crate) fn mark_redeemed(&mut self) {
-        self.redeemed = true;
-    }
-
-    pub(crate) fn record_cashflow(&mut self, amount: f64, discount_factor: f64) {
-        if self.pathwise {
-            self.pending += amount;
-        } else {
-            self.discounted_pv += amount * discount_factor;
-        }
-    }
-
-    pub(crate) fn advance(&mut self) {
+    /// Settle one fixing and its principal, if due, on the same payment date.
+    /// A target reached on the final coupon triggers a single redemption.
+    pub(crate) fn settle_coupon(
+        &mut self,
+        coupon: f64,
+        notional: f64,
+        discount_factor: f64,
+        target_reached: bool,
+    ) {
         self.next_event += 1;
+        self.redeemed = target_reached || self.next_event == self.events.len();
+        if self.pathwise {
+            self.pending += coupon;
+            self.pending_coupon = Some(coupon);
+            if self.redeemed {
+                self.pending += notional;
+                self.pending_principal = Some(notional);
+            }
+        } else {
+            self.discounted_pv += coupon * discount_factor;
+            if self.redeemed {
+                self.discounted_pv += notional * discount_factor;
+            }
+        }
     }
 
-    pub(crate) fn add_maturity_redemption_if_pending(&mut self, notional: f64) {
-        if self.pathwise && self.is_exhausted() {
-            self.pending += notional;
+    pub(crate) fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut PayoffCapture<'_>,
+        reached_target: Option<f64>,
+    ) -> Result<()> {
+        use finstack_quant_models::capture::{CapturedCashflow, PricingEvent};
+        let paid_event = self.paid_event.map(|i| &self.events[i]);
+        // A known first fixing is processed just before its first payment.
+        // Only that payment's principal can identify a target reached at zero.
+        // The new coupon fixed at this same knot may itself hit the target.
+        if let Some(coupon) = self.paid[0]
+            && paid_event.is_some_and(|event| !event.needs_path_sample)
+        {
+            Self::capture_fixing(
+                path,
+                0,
+                0.0,
+                coupon,
+                reached_target.filter(|_| self.paid[1].is_some()),
+            )?;
         }
+        if let [Some(coupon), Some(principal)] = self.paid {
+            path.set_settlement(coupon + principal);
+        }
+        for (amount, component) in self.paid.iter().zip(["coupon", "redemption"]) {
+            if let Some(value) = *amount {
+                path.event(
+                    component,
+                    PricingEvent {
+                        step: state.step,
+                        time: state.time,
+                        value: Some(value),
+                        ..Default::default()
+                    },
+                )?;
+                if path.request().cashflows {
+                    path.cashflow(
+                        component,
+                        CapturedCashflow {
+                            step: state.step,
+                            time: state.time,
+                            payment_time: Some(state.time),
+                            payment_date: paid_event.map(|event| event.payment_date),
+                            discount_factor: path.discount_factor(),
+                            amount: Money::from_model_value(value, currency)?,
+                            component: String::new(),
+                        },
+                    )?;
+                }
+            }
+        }
+        if let Some(coupon) = self.pending_coupon {
+            Self::capture_fixing(path, state.step, state.time, coupon, reached_target)?;
+        }
+        Ok(())
+    }
+
+    fn capture_fixing(
+        path: &mut PayoffCapture<'_>,
+        step: usize,
+        time: f64,
+        coupon: f64,
+        reached_target: Option<f64>,
+    ) -> Result<()> {
+        for (kind, value) in [
+            ("coupon_fixing", Some(coupon)),
+            ("target_reached", reached_target),
+        ] {
+            if value.is_none() {
+                continue;
+            }
+            path.event(
+                kind,
+                finstack_quant_models::capture::PricingEvent {
+                    step,
+                    time,
+                    value,
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn drain_seasoned(&mut self, mut settle: impl FnMut(&mut Self, CouponEvent, f64)) {
         while !self.redeemed
-            && !self.is_exhausted()
             && let Some(event) = self.next_event()
             && !event.needs_path_sample
         {
@@ -530,27 +601,27 @@ impl PathwiseCouponLedger {
         self.drain_seasoned(&mut settle);
         let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
         self.last_bank = bank;
+        self.paid_event = self.next_event.checked_sub(1);
+        self.paid = [self.pending_coupon.take(), self.pending_principal.take()];
+        if self.paid[1].is_some() {
+            self.redemption_step = Some(state.step);
+        }
         if self.pending != 0.0 {
             self.discounted_pv += self.pending / bank;
             self.pending = 0.0;
         }
-        if self.redeemed || self.is_exhausted() {
-            return;
-        }
-        if let Some(event) = self.next_event() {
+        if !self.redeemed
+            && let Some(event) = self.next_event()
+        {
             let short_rate = state.get_key(StateKey::ShortRate).unwrap_or(0.0);
             settle(self, event, short_rate);
         }
     }
 
-    pub(crate) fn value(&self, notional: f64, currency: Currency) -> Result<Money> {
+    pub(crate) fn value(&self, currency: Currency) -> Result<Money> {
         let mut pv = self.discounted_pv;
         if self.pathwise {
             pv += self.pending / self.last_bank;
-        } else if !self.redeemed
-            && let Some(final_event) = self.events.last()
-        {
-            pv += notional * final_event.discount_factor;
         }
         Money::from_model_value(pv, currency)
     }
@@ -560,6 +631,11 @@ impl PathwiseCouponLedger {
         self.next_event = 0;
         self.pending = 0.0;
         self.last_bank = 1.0;
+        self.pending_coupon = None;
+        self.pending_principal = None;
+        self.paid = [None; 2];
+        self.paid_event = None;
+        self.redemption_step = None;
         self.redeemed = false;
     }
 }

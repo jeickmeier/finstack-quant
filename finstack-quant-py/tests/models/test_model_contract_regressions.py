@@ -13,6 +13,8 @@ from finstack_quant.models.volatility import (
     get_cube_expiry_slice_vol,
     get_cube_expiry_slice_vol_clamped,
     get_cube_vol,
+    get_surface_vol,
+    get_surface_vol_clamped,
     materialize_cube_expiry_slice,
     materialize_cube_tenor_slice,
 )
@@ -53,6 +55,22 @@ def test_cube_materialization_retains_expiry_tenor_and_displacement() -> None:
     assert surface.quote_type == "shifted_black_lognormal"
     assert surface.displacements == [0.03, 0.03]
     assert VolSurface.from_json(surface.to_json()).displacements == [0.03, 0.03]
+
+
+def test_stored_quotes_only_blend_matching_displacements() -> None:
+    params = [{"alpha": 0.2, "beta": 1.0, "rho": 0.0, "nu": 0.0, "shift": s} for s in [0.02, 0.04, 0.04, 0.04]]
+    cube = VolCube("SHIFT", [1.0, 3.0], [5.0, 10.0], params, [0.03] * 4)
+    strikes = [0.02, 0.03, 0.04]
+    surface = materialize_cube_tenor_slice(cube, 5.0, strikes, "lognormal", "vol")
+    grid = materialize_cube_expiry_slice(cube, 1.0, strikes, "lognormal")
+    for surface_lookup in [get_surface_vol, get_surface_vol_clamped]:
+        assert surface_lookup(surface, 1.0, 0.03) == pytest.approx(0.2)
+        with pytest.raises(ValueError, match="different displacements"):
+            surface_lookup(surface, 2.0, 0.03)
+    for slice_lookup in [get_cube_expiry_slice_vol, get_cube_expiry_slice_vol_clamped]:
+        assert slice_lookup(grid, 10.0, 0.03) == pytest.approx(0.2)
+        with pytest.raises(ValueError, match="different displacements"):
+            slice_lookup(grid, 7.5, 0.03)
 
 
 def test_shifted_surface_constructor_keeps_metadata_and_validates_shape() -> None:
@@ -125,16 +143,16 @@ def test_endogenous_hazard_rejects_empty_tabular_snapshot() -> None:
 @pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
 def test_risk_budget_rejects_non_finite_risk_inputs(invalid: float) -> None:
     with pytest.raises(ValueError, match="component VaR"):
-        evaluate_risk_budget(["A"], [invalid], [1.0], 1.0)
+        evaluate_risk_budget(["A"], [invalid], [1.0], 1.0, 1.2)
     with pytest.raises(ValueError, match="portfolio_var"):
-        evaluate_risk_budget(["A"], [1.0], [1.0], invalid)
+        evaluate_risk_budget(["A"], [1.0], [1.0], invalid, 1.2)
     with pytest.raises(ValueError, match="utilization_threshold"):
         evaluate_risk_budget(["A"], [1.0], [1.0], 1.0, invalid)
 
 
 def test_risk_budget_rejects_negative_targets_even_if_they_sum_to_one() -> None:
     with pytest.raises(ValueError, match="risk budget target"):
-        evaluate_risk_budget(["A", "B"], [1.0, 1.0], [-0.5, 1.5], 2.0)
+        evaluate_risk_budget(["A", "B"], [1.0, 1.0], [-0.5, 1.5], 2.0, 1.2)
 
 
 def test_rfl_tail_dependence_is_a_probability_with_exact_endpoints() -> None:

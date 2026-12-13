@@ -8,6 +8,7 @@
 //!
 //! - `id`: strongly typed identifiers used to avoid mixing unrelated IDs.
 //! - `rates`: wrappers for decimal rates and basis points.
+//! - `tranche`: checked original-pool strikes and tranche intervals.
 //! - `ratings`: neutral credit-rating enums, parsing, and labels.
 //! - `attributes`: lightweight attribute bags used by matching and metadata flows.
 //!
@@ -34,6 +35,7 @@ mod barrier;
 mod id;
 mod rates;
 mod ratings;
+mod tranche;
 
 pub use attributes::Attributes;
 pub use barrier::{BarrierDirection, BarrierType, PayoutTiming};
@@ -42,3 +44,4 @@ pub use id::{
 };
 pub use rates::{Bps, Rate};
 pub use ratings::CreditRating;
+pub use tranche::{TrancheInterval, TrancheStrike};

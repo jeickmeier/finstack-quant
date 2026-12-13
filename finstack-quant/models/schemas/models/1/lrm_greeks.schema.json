@@ -815,6 +815,62 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "DistributionSummary": {
+      "additionalProperties": false,
+      "description": "Five-number summary of one population of discounted monetary values.\n\nQuantiles use linear interpolation at zero-based rank `(count - 1) * p`\n(R7). The range of a captured subset need not contain the full price.",
+      "properties": {
+        "count": {
+          "description": "Number of observations contributing to the quantiles.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Reporting currency for all five statistics."
+        },
+        "max": {
+          "description": "Largest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "median": {
+          "description": "Median discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "description": "Smallest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_25": {
+          "description": "Lower quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_75": {
+          "description": "Upper quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "population": {
+          "description": "Which observations were summarized, such as retained paths or independent estimator groups.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "population",
+        "currency",
+        "count",
+        "min",
+        "percentile_25",
+        "median",
+        "percentile_75",
+        "max"
+      ],
+      "type": "object"
+    },
     "Estimate": {
       "additionalProperties": false,
       "description": "Numeric Monte Carlo estimate for discounted path values.\n\nAll fields are unitless `f64` values in the same numeric unit as the\nsimulated discounted payoff. Pricing APIs usually wrap the mean and\nconfidence interval in [`finstack_quant_core::money::Money`] after choosing a\ncurrency.",
@@ -835,34 +891,10 @@
           ],
           "type": "array"
         },
-        "max": {
-          "description": "Optional maximum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "mean": {
           "description": "Mean of the discounted path values.",
           "format": "double",
           "type": "number"
-        },
-        "median": {
-          "description": "Optional median of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min": {
-          "description": "Optional minimum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         },
         "num_paths": {
           "description": "Number of independent path estimators contributing to the estimate.\n\nWith variance reduction disabled (`antithetic = false`), this equals the\nnumber of simulated sample paths. With antithetic variates enabled each\nestimator is the mean of an antithetic pair, so\n`num_simulated_paths == 2 * num_paths`. The engine records both so\ndownstream consumers can distinguish statistical sample size from\nsimulation work.",
@@ -876,24 +908,8 @@
           "minimum": 0,
           "type": "integer"
         },
-        "percentile_25": {
-          "description": "Optional 25th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "percentile_75": {
-          "description": "Optional 75th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "std_dev": {
-          "description": "Optional sample standard deviation of discounted path values.",
+          "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
           "format": "double",
           "type": [
             "number",
@@ -939,7 +955,7 @@
       "description": "Discounted Monte Carlo estimate tagged with a currency.\n\nThe engine computes these values from discounted path outcomes. `mean` and\n`ci_95` are stored as [`Money`], while the auxiliary statistics remain raw\n`f64` values in the same currency unit as `mean.amount()`.",
       "properties": {
         "ci_95": {
-          "description": "95% confidence interval for the discounted mean present value.",
+          "description": "95% confidence interval, absent for deterministic or Sobol pricing.",
           "maxItems": 2,
           "minItems": 2,
           "prefixItems": [
@@ -950,13 +966,8 @@
               "$ref": "#/$defs/Money"
             }
           ],
-          "type": "array"
-        },
-        "max": {
-          "description": "Optional maximum of captured discounted path values.",
-          "format": "double",
           "type": [
-            "number",
+            "array",
             "null"
           ]
         },
@@ -964,52 +975,24 @@
           "$ref": "#/$defs/Money",
           "description": "Discounted mean present value."
         },
-        "median": {
-          "description": "Optional median of captured discounted path values.\n\nThis is populated only when captured-path diagnostics are available.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min": {
-          "description": "Optional minimum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "num_paths": {
-          "description": "Number of independent path estimators contributing to the estimate.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
+          "description": "Independent estimator groups, or the number of equally sized Sobol blocks.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "num_simulated_paths": {
-          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates for a pure pricing run. Fitted issuer policies also count their independent training legs.",
+          "description": "Total number of simulated sample paths driving the estimator.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to\n`num_paths` without variance reduction, or `2 * num_paths` with\nantithetic variates. Sobol counts all points. Policy training is separate.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "percentile_25": {
-          "description": "Optional 25th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "percentile_75": {
-          "description": "Optional 75th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+        "sampling": {
+          "$ref": "#/$defs/Sampling",
+          "description": "Sampling design governing counts and uncertainty availability."
         },
         "std_dev": {
-          "description": "Optional sample standard deviation of discounted path values.",
+          "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
           "format": "double",
           "type": [
             "number",
@@ -1017,17 +1000,166 @@
           ]
         },
         "stderr": {
-          "description": "Standard error of the discounted mean, in `mean.amount()` units.",
+          "description": "Standard error of the discounted mean in price units, when inferable.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
+        "sampling",
         "mean",
         "stderr",
         "ci_95",
         "num_paths",
         "num_simulated_paths"
+      ],
+      "type": "object"
+    },
+    "Sampling": {
+      "description": "Statistical unit of a monetary Monte Carlo estimate.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent pseudorandom trajectories.",
+          "properties": {
+            "type": {
+              "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Each independent observation averages an antithetic pair.",
+          "properties": {
+            "type": {
+              "const": "antithetic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Known value with no pricing observations or sampling uncertainty.",
+          "properties": {
+            "type": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Deterministically permuted Sobol blocks, without inferential error bars.",
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/SobolProfile",
+              "description": "Complete replay profile with root seed and block shape."
+            },
+            "replicate_std_dev": {
+              "description": "Sample standard deviation across equal block means in price units.",
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "times": {
+              "description": "Actual grid knots in years from time zero to maturity.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 41,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": {
+              "const": "sobol",
+              "type": "string"
+            },
+            "use_parallel": {
+              "const": false,
+              "description": "Whether evaluation used worker threads. Always false for Sobol.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "profile",
+            "times",
+            "use_parallel",
+            "replicate_std_dev"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "SobolConstruction": {
+      "description": "Assignment of a Sobol point to exact GBM increments.",
+      "oneOf": [
+        {
+          "const": "chronological",
+          "description": "Use one normal coordinate per positive interval in calendar order.",
+          "type": "string"
+        },
+        {
+          "const": "brownian_bridge",
+          "description": "Use the terminal increment first, then split at depth-first index midpoints.",
+          "type": "string"
+        }
+      ]
+    },
+    "SobolProfile": {
+      "additionalProperties": false,
+      "description": "Serial, unpaired Sobol integration with complete equal-size blocks.",
+      "properties": {
+        "construction": {
+          "$ref": "#/$defs/SobolConstruction",
+          "description": "Chronological increments or a terminal-first Brownian bridge."
+        },
+        "points_per_replicate": {
+          "description": "Number of points starting at zero in each block. Must be a power of two.",
+          "format": "uint",
+          "maximum": 4194304,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "replicates": {
+          "description": "Number of separately permuted blocks, between 2 and 16 inclusive.",
+          "format": "uint",
+          "maximum": 16,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Root seed, a decimal u64 string on the wire, including zero."
+        }
+      },
+      "required": [
+        "seed",
+        "replicates",
+        "points_per_replicate",
+        "construction"
       ],
       "type": "object"
     }
@@ -1045,6 +1177,10 @@
       "$ref": "#/$defs/MoneyEstimate",
       "description": "Discounted price estimate in the payoff currency."
     },
+    "price_distribution": {
+      "$ref": "#/$defs/DistributionSummary",
+      "description": "Distribution of all discounted price estimators, with one mean per antithetic pair."
+    },
     "vega": {
       "$ref": "#/$defs/Estimate",
       "description": "Vega: change in price per one volatility point (`0.01` of annualized\nvolatility)."
@@ -1052,6 +1188,7 @@
   },
   "required": [
     "price",
+    "price_distribution",
     "delta",
     "vega"
   ],

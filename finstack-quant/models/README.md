@@ -31,7 +31,7 @@ Factor models are not part of this crate: they are `finstack-quant-factor`
 valuations crate depends on this one. The checked-in schemas under
 [`schemas/`](schemas) include factor-owned artifacts for the same reason, and are
 written by the umbrella's `gen_models_schemas` binary
-(`cargo run -p finstack-quant --bin gen_models_schemas -- --write`).
+during `mise run gen-write`.
 
 The crate enables `json-schema` by default (`default = ["json-schema", "finstack-quant-core/default", "finstack-quant-cashflows/default"]`); there is no `mc` feature and all numerical modules are always compiled. `rayon` is a target-gated dependency (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`), so `wasm32` builds exclude `rayon` and run serially without a thread pool.
 
@@ -49,6 +49,7 @@ The crate enables `json-schema` by default (`default = ["json-schema", "finstack
 | `trees` | Equity, short-rate, and multi-factor tree engines |
 | `credit` | Structural credit, rating-factor tables, migration, PD calibration, scoring, LGD/EAD, recovery waterfalls, liability-management analytics, structured-credit pool default/prepayment/correlation engines, dynamic recovery, endogenous hazard, and toggle exercise. Defaults are loaded from `data/credit/credit_assumptions.v1.json` under `models.credit_assumptions.v1`. |
 | `correlation` | Copulas, recovery models, latent-factor models, and portfolio-loss simulation |
+| `capture` | Pricing path and tree recorders, shared events, distribution summaries and tables |
 | `monte_carlo` | Random streams, stochastic processes, discretizations, payoffs, execution engines, pricers, Greeks, results, and embedded defaults |
 
 `monte_carlo::simulate::simulate_paths` returns compact simulated paths for any
@@ -112,16 +113,16 @@ what dropping discrete dividends or jumps would do).
 
 1. Build an `McEngineConfig` with a time grid and runtime options, then pass it
    to `McEngine::new`.
-2. Construct an RNG. The seed lives on the RNG, not on the engine.
+2. Construct the pricing RNG. Set `config.seed` to record its seed when known.
 3. Pick a `StochasticProcess` and a compatible `Discretization`.
 4. Supply the initial state as a raw `&[f64]` of length `process.dim()`.
 5. Pick or implement a `Payoff`.
 6. Bundle them in `McPricingInputs` with the currency and scalar discount
-   factor, then call `price()` for the aggregate estimate, or
-   `price_with_capture()` for the estimate plus a captured path dataset.
+   factor, then call `price()`. The result includes an estimate, run metadata
+   and any requested diagnostics.
 
 The engine owns the path loop, Welford online statistics, deterministic chunked
-reduction, optional serial early stopping, and optional path capture.
+reduction and optional path capture. Every run uses its full path budget.
 
 ### Generic engine
 
@@ -158,7 +159,7 @@ let result = engine
     })
     .expect("pricing should succeed");
 
-println!("{} +/- {}", result.mean, result.stderr);
+println!("{}", result.estimate);
 ```
 
 `discount_factor` is a scalar, not a rate: the engine imposes no compounding or
@@ -168,117 +169,114 @@ year fraction should build it with
 
 ### Pricing with captured paths
 
-`price_with_capture()` returns the aggregate estimate plus a subset of paths for
-plotting, debugging, or cashflow inspection. Beside the `McPricingInputs` it
-takes `ProcessParams`, which names the raw state-vector positions so downstream
-consumers can interpret them.
+Set `McEngineConfig::capture` to retain selected physical trajectories from
+the actual price. Use `with_process` to attach the model’s coordinate names and parameters.
+The sample seed controls membership independently of the pricing stream.
 
 ```rust
 use finstack_quant_core::currency::Currency;
+use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
-use finstack_quant_models::monte_carlo::engine::{
-    McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-};
-use finstack_quant_models::monte_carlo::paths::ProcessParams;
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::types::OptionType;
-use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
+use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+use finstack_quant_models::types::OptionType;
 
-let engine = McEngine::new(
-    McEngineConfig::uniform(10_000, 1.0, 12)
-        .expect("valid Monte Carlo configuration")
-        .path_capture(PathCaptureConfig::sample(200, 17).with_payoffs())
-        .parallel(false),
-);
+let process = GbmProcess::new(GbmParams::new(0.03, 0.01, 0.20).expect("valid GBM"));
+let mut config = McEngineConfig::uniform(10_000, 1.0, 12)
+    .expect("valid grid")
+    .capture(PathRequest::sample(200, 17).with_payoffs())
+    .with_process(&process)
+    .antithetic(true)
+    .parallel(false);
+config.seed = Some(11);
 
-let rng = PhiloxRng::new(11);
-let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).expect("valid GBM parameters");
-let disc = ExactGbm::new();
-let payoff = European::new(OptionType::Call, 100.0, 1.0, 12);
-let process_params = ProcessParams::new("GBM").with_factors(vec!["spot".to_string()]);
+let result = McEngine::new(config)
+    .price(McPricingInputs {
+        rng: &PhiloxRng::new(11),
+        process: &process,
+        disc: &ExactGbm::new(),
+        initial_state: &[100.0],
+        payoff: &European::new(OptionType::Call, 100.0, 1.0, 12),
+        currency: Currency::USD,
+        discount_factor: (-0.03_f64).exp(),
+    })
+    .expect("valid price");
 
-let result = engine
-    .price_with_capture(
-        McPricingInputs {
-            rng: &rng,
-            process: &process,
-            disc: &disc,
-            initial_state: &[100.0],
-            payoff: &payoff,
-            currency: Currency::USD,
-            discount_factor: (-0.03_f64).exp(),
-        },
-        process_params,
-    )
-    .expect("pricing with capture should succeed");
-
-println!("estimate={}", result.estimate.mean);
-
-if let Some(paths) = result.paths.as_ref() {
-    println!("captured={} of {}", paths.paths.len(), paths.num_paths_total);
-    println!("sampling={:?}", paths.sampling_method);
-    println!("state_keys={:?}", paths.state_var_keys());
-}
+assert_eq!(result.estimate.num_paths, 10_000);
+let capture = result.capture.expect("capture requested");
+assert!(capture.error.is_none());
+let paths = capture.paths.expect("retained trajectories");
+assert_eq!(paths.paths.len(), 200);
+assert_eq!(paths.num_paths_total, 20_000);
+assert_eq!(paths.paths[0].times.len(), 13);
+let outcomes = paths.outcomes_table().expect("path PV table");
 ```
 
-`MonteCarloResult::paths` and `MonteCarloResult::run` are public fields, not
-accessor methods.
+### American-style exercise on a finite grid
 
-### Unbiased American pricing (two-pass LSMC)
-
-Single-pass Longstaff-Schwartz fits the regression and prices on the same path
-set, biasing the price upward. `LsmcEngine::price_unbiased` trains the policy on
-one path set and replays it on a second, independent set. It rejects a
-`pricing_seed` equal to the configured training seed.
+`LsmcPricer` fits a Longstaff–Schwartz policy on training paths and evaluates
+it on disjoint Philox streams. Both methods give a held-out estimate.
+`price_american` uses the next streams after training. With
+`price_american_unbiased`, specify the first independent pricing stream
+under the same seed. The reported interval measures pricing uncertainty
+conditional on that policy. It excludes training, grid and model error.
 
 ```rust
 use finstack_quant_core::currency::Currency;
-use finstack_quant_models::monte_carlo::pricer::basis::PolynomialBasis;
-use finstack_quant_models::monte_carlo::pricer::lsmc::{
-    AmericanExercise, LsmcConfig, LsmcEngine, LsmcInputs,
+use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
+use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
+use finstack_quant_models::types::{OptionMarketParams, OptionType};
+
+let pricer = LsmcPricer::new(LsmcSettings {
+    time_grid: TimeGridSpec::Uniform { expiry: 1.0, num_steps: 12 },
+    exercise_at_start: true,
+    training_paths: 2_048,
+    num_paths: 2_048,
+    seed: 42,
+    antithetic: true,
+    use_parallel: false,
+    basis_degree: 2,
+    rank_tolerance: 1e-10,
+    max_iterations: 100,
+    currency: Currency::USD,
+}).expect("valid controls");
+let market = OptionMarketParams {
+    spot: 100.0, strike: 100.0, rate: 0.05, dividend_yield: 0.0,
+    volatility: 0.3, time_to_expiry: 1.0, option_type: OptionType::Put,
 };
-use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
-use finstack_quant_models::types::OptionType;
-
-let cfg = LsmcConfig::new(50_000, vec![25, 50, 75, 100], 100)
-    .expect("valid LSMC config")
-    .with_seed(42);
-let pricer = LsmcEngine::new(cfg);
-let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.05, 0.0, 0.3).map(GbmProcess::new).expect("valid GBM parameters");
-let put = AmericanExercise::new(OptionType::Put, 100.0).expect("valid strike");
-let basis = PolynomialBasis::new(2).expect("valid regression basis");
-
-let inputs = LsmcInputs {
-    process: &process,
-    initial_spot: 100.0,
-    time_to_maturity: 1.0,
-    num_steps: 100,
-    exercise: &put,
-    basis: &basis,
-    discount_rate: 0.05,
-};
-let unbiased = pricer
-    .price_unbiased(&inputs, Currency::USD, /* pricing_seed = */ 4243)
-    .expect("two-pass pricing should succeed");
-
-assert!(unbiased.mean.amount() > 0.0);
+let result = pricer.price_american(&market).expect("held-out value");
+assert_eq!(result.training_groups, 2_048);
+assert_eq!(result.pricing_start, Some(2_048));
+assert_eq!(result.estimate.num_simulated_paths, 4_096);
 ```
 
-For finer control, `LsmcEngine::fit_exercise_policy` returns an `ExercisePolicy`
-that `LsmcEngine::price_with_policy` can replay across multiple scenarios.
-`LsmcConfig::every_step(num_paths, num_steps)` builds the American exercise grid
-`1..=num_steps`. Note that terminal exercise at `num_steps` is always applied
-whether or not it is listed, and immediate exercise at `t = 0` floors the
-reported price, so it cannot print below intrinsic.
+The holder can exercise at every positive time, including expiry. Set
+`exercise_at_start` explicitly. Rust callers can use `with_exercise_dates`
+to choose exact grid indices including maturity. `fit_exercise_policy`
+freezes the market, exercise dates, grid and seed for `ExercisePolicy::price`.
+Replaying the same stream range reproduces the same sample.
+
+The regression uses powers of `(spot - strike) / strike` from zero through
+the requested degree (0–4). Each eligible path leg is one regression row.
+An antithetic pair counts once toward the minimum coverage of
+`max(2, degree + 1)` independent groups. Sparse dates continue automatically.
+An intercept-only fit uses the training mean. Higher degrees require a
+full-rank scaled design with singular-value ratio above `rank_tolerance`.
+The holder exercises only on strict improvement. At inception the comparison
+uses the average discounted training continuation. Immediate exercise and
+zero volatility require no pricing draws and have no sample standard error.
 
 ### Finite-difference Greeks with common random numbers
 
-`finite_diff_delta_from_inputs` / `finite_diff_gamma_from_inputs` simulate every stencil point on the
-same per-path substream, average the per-path differences, and report their
-**paired** standard error. They run serially with a fixed path count (adaptive
-stopping and path capture are rejected), require a splittable RNG and fail
-closed with `SobolRng`.
+`finite_diff_delta_from_inputs` and `finite_diff_gamma_from_inputs` replay
+the same Philox draws at the represented spot nodes. Each independent group
+contributes one complete difference, averaged over the two legs when paired.
+The engine selects serial or parallel execution. The returned
+`FiniteDiffEstimate` includes the mean, standard error, Student-t interval,
+actual bump widths and valuation counts. The bump is a decimal fraction
+strictly between zero and one.
 
 ```rust
 use finstack_quant_core::currency::Currency;
@@ -290,67 +288,73 @@ use finstack_quant_models::monte_carlo::greeks::finite_diff::{
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
-use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 
 let engine = McEngine::new(
     McEngineConfig::uniform(20_000, 1.0, 50)
         .expect("valid config")
         .parallel(false),
 );
-let rng = PhiloxRng::new(42);
 let gbm = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.05, 0.0, 0.2).map(GbmProcess::new).expect("valid GBM parameters");
 let disc = ExactGbm::new();
 let call = European::new(OptionType::Call, 100.0, 1.0, 50);
 
 let inputs = FiniteDiffInputs {
     engine: &engine,
-    rng: &rng,
+    seed: 42,
     process: &gbm,
     disc: &disc,
     payoff: &call,
     currency: Currency::USD,
     discount_factor: (-0.05_f64).exp(),
 };
-let (delta, paired_stderr) = finite_diff_delta_from_inputs(
+let delta = finite_diff_delta_from_inputs(
     &inputs,
     /* initial_spot   = */ 100.0,
     /* relative bump  = */ 0.01,
 )
 .expect("CRN delta should succeed");
+assert!(delta.ci_95.0 <= delta.mean && delta.mean <= delta.ci_95.1);
+assert!(delta.stderr > 0.0);
 ```
 
-For GBM European contracts specifically, host bindings must go through
-`greeks::gbm_european` rather than assembling the engine themselves.
+Standalone GBM European Greeks use one exact interval via
+`greeks::gbm_european`. The generic Rust example supplies its own grid.
 
 ### Compact entry points
 
-`pricer::european::EuropeanPricer` wires a uniform time grid, `PhiloxRng`,
-`ExactGbm`, and `McEngine` internally for European-style payoffs under GBM:
+The European GBM and Heston pricers require a `simulate::TimeGridSpec`. Choose
+a uniform grid or supply strictly increasing year fractions from zero to
+expiry. One exact GBM step suffices for a terminal European payoff. The Heston
+QE pricer takes its grid in `HestonMcSettings.time_grid`.
 
 ```rust
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
-use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
+use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
+use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 let pricer = EuropeanPricer::new(25_000)
-    .expect("positive path count")
+    .expect("valid path count")
     .with_seed(19)
     .with_parallel(false);
-let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).expect("valid GBM parameters");
-let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
-
-let grid = TimeGrid::uniform(1.0, 252).expect("valid time grid");
-let result = pricer
-    .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.03_f64).exp())
-    .expect("pricing should succeed");
+let market = OptionMarketParams {
+    spot: 100.0, strike: 100.0, rate: 0.03, dividend_yield: 0.01,
+    volatility: 0.20, time_to_expiry: 1.0, option_type: OptionType::Call,
+};
+let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 1 };
+let price = pricer.price_gbm(&market, &grid, None).expect("valid GBM inputs");
 ```
 
-`PathDependentPricer` covers path-dependent contracts (with optional Sobol and
-Brownian-bridge construction), and `pricer::heston::price_heston` is the
-canonical Heston European entry point shared with the host bindings.
+`PathDependentPricer::price_asian` and `price_with_lrm_greeks` take the same
+`AsianMcSettings`. Each fixing row contributes its multiplier times spot at the
+specified step. Tied rows count separately. Arithmetic and geometric averages
+include the historical levels unchanged. Additional simulation knots have no
+fixing unless explicitly listed.
+
+Plain GBM prices admit zero volatility. Likelihood-ratio Greeks need positive
+volatility and expiry, at least one future fixing and no step-zero fixing.
+They stream Philox paths and retain one price per independent group for price
+quantiles. Each antithetic pair contributes one observation to the price,
+delta and vega statistics.
 
 ## Determinism and parallelism
 
@@ -362,7 +366,7 @@ The determinism guarantee is stronger than "reproducible across runs":
   (`(num_paths / 64).clamp(100, 10_000)`), never of `rayon::current_num_threads()`.
   The chunk partition fixes the `OnlineStats::merge` reduction tree, and
   floating-point merges are order-sensitive.
-- Consequently, with a splittable RNG and auto-stopping disabled, serial and
+- Consequently, with a splittable RNG, serial and
   parallel runs are **bit-identical** within one build target, independent of
   `RAYON_NUM_THREADS`. `src/monte_carlo/engine/tests.rs` pins this with
   `to_bits()` comparisons across 1-thread and 8-thread rayon pools on the
@@ -378,10 +382,9 @@ The determinism guarantee is stronger than "reproducible across runs":
 Constraints:
 
 - Parallel pricing requires `RandomStream::supports_splitting() == true`.
-  `PhiloxRng` satisfies this; `SobolRng` does not and must run serially.
-- `target_ci_half_width` auto-stopping is serial-only. It is an optional-stopping
-  rule, so the stopped estimator carries a small bias; a 5 000-sample warm-up
-  keeps the half-width estimate stable before the rule can fire.
+  `PhiloxRng` supports splitting. Sobol profiles require serial execution.
+- Runs use the entire configured path budget. Valuations with a requested
+  confidence-interval half-width check that target on the final estimate.
 - Passing an explicit `chunk_size(n)` overrides the adaptive default and changes
   the reduction tree — results stay deterministic but will not match a default-
   chunked run bit-for-bit.
@@ -390,7 +393,7 @@ Constraints:
 
 The engine rejects these configurations instead of proceeding:
 
-- `num_paths == 0`, or `num_paths > MAX_NUM_PATHS` (`10_000_000`).
+- `num_paths < 2`, or `num_paths > MAX_NUM_PATHS` (`10_000_000`).
 - `chunk_size == Some(0)`.
 - A time grid with zero steps.
 - `process.dim() == 0`, or `initial_state.len() != process.dim()`.
@@ -398,20 +401,21 @@ The engine rejects these configurations instead of proceeding:
   the generic loop would fill those factor slots with i.i.d. normals. Drive them
   through `engine::simulate_path_fractional` or a dedicated pricer.
 - A process with a `dedicated_scheme()` paired with a different scheme.
-- A payoff whose `max_event_step()` exceeds the grid — the fixing would silently
-  never fire.
+- A fixing index beyond the grid, a missing exact event knot, or a step
+  crossing an internal piecewise coefficient boundary. Equal-time range
+  observations retain their multiplicity.
+- An invalid initial state, a non-finite simulated coordinate or a prepared
+  rough Heston scheme whose Hurst parameter or stored knots differ.
 - `discount_factor` non-finite or negative; any non-finite discounted path value.
-- `target_ci_half_width` non-finite, non-positive, or combined with
-  `use_parallel = true`.
 - `use_parallel = true` with a non-splittable RNG.
-- Path capture combined with `antithetic = true`.
-- Requested captured paths above `MAX_CAPTURED_PATHS` (`100_000`), or a sample
-  `count` outside `1..=num_paths`.
-- An invalid `ProcessParams` (`price_with_capture` only).
+- In-memory capture of over 100,000 physical paths, a sample count outside
+  `1..=num_simulated_paths`, or retained data exceeding 512,000,000 bytes.
+- Invalid `ProcessParams` including inconsistent factor names or correlations.
 
-`PathCaptureMode::Sample { count, seed }` uses deterministic hash-based Bernoulli
-sampling, so the realized number of retained paths is close to `count`, not
-exactly `count`.
+`PathRequest::sample(count, seed)` ranks physical path IDs by seeded
+integer score, breaking ties by ID. It retains exactly `count` IDs in ascending
+path order. A payoff snapshot can be absent before any fixing becomes available.
+Zero is an observed amount. The final point reuses the undiscounted settlement.
 
 ## Conventions and units
 
@@ -423,16 +427,16 @@ exactly `count`.
   derivative pricing belongs in the valuations pathwise-numeraire pricers.
   Do not pass a curve discount factor on top of `lmm_numeraire`.
 - Confidence intervals are reported on discounted path values.
-- Captured-path statistics (`median`, `percentile_25`, `percentile_75`, `min`,
-  `max`) describe the **retained subset**, not the full Monte Carlo population.
+- `PathDataset::distribution` describes the retained discounted PVs with
+  minimum, interpolated quartiles, median and maximum. Full-run price
+  uncertainty remains based on all independent estimator groups.
 - With `antithetic = true`, `num_paths` counts independent estimators, while
   `num_simulated_paths` counts raw simulated paths (`2 * num_paths`). Both are
   reported on `Estimate` and `MoneyEstimate`.
 - Payoffs read named values from `PathState` (`spot`, `variance`, `short_rate`,
   indexed spots) rather than raw state-vector positions. The built-in payoffs
-  panic on a missing or non-finite named input rather than defaulting to `0.0`,
-  because that default turns a wiring bug into a systematically wrong price
-  (puts paying full strike, down-barriers knocking out at step 0).
+  reject missing or non-finite required values.
+
 - `#![forbid(unsafe_code)]`; `unwrap`/`expect`/`panic`/`unreachable` are denied
   outside tests.
 
@@ -441,30 +445,61 @@ determinism rules.
 
 ## Results and captured diagnostics
 
-`MoneyEstimate` carries `mean: Money`, `stderr`, `ci_95: (Money, Money)`,
-`num_paths`, `num_simulated_paths`, and optional `std_dev`, `median`,
-`percentile_25`, `percentile_75`, `min`, `max`.
+`MoneyEstimate` reports the discounted `mean`, the `sampling` design, pricing
+observations in `num_paths` and physical trajectories in `num_simulated_paths`.
+For Philox, each independent path or antithetic pair contributes one observation.
+The sampling standard error and 95% confidence bounds are optional. Relative
+standard error is available only for a nonzero mean and a representable ratio.
+Valuation measures omit unavailable numbers. Known prices without simulation
+have zero observations and no sampling uncertainty.
 
-`MonteCarloResult` adds `paths: Option<PathDataset>` and
-`run: Option<RunMetadata>`. `RunMetadata` stamps `seed`, `use_parallel`,
-`antithetic`, the resolved `chunk_size`, and `num_steps` so a run is auditable
-and replayable. The engine cannot observe the seed (it receives a constructed
-stream), so `run.seed` is filled by pricers that derive the stream from a seed.
+For exact single-factor GBM on 1–40 intervals, select
+`PathDependentPricerConfig::sobol(SobolProfile { seed: 0, replicates: 8,
+points_per_replicate: 256, construction: SobolConstruction::BrownianBridge })`.
+Chronological construction also uses one coordinate per interval. Supply
+2–16 equal blocks with a positive power of two points per block, at most
+10,000,000 points in total. Sobol pricing is serial and unpaired. Neither
+pooled control-variate moments nor likelihood-ratio Greeks accept this mode.
 
-`PathDataset` holds the retained `SimulatedPath` values, `num_paths_total`, the
-`PathSamplingMethod`, and the `ProcessParams`. Each `SimulatedPath` carries
-`PathPoint` entries per captured step (time, raw state vector, optional payoff
-snapshot, typed cashflows), a `final_value`, and an optional `irr`.
+The Sobol price is the mean of the replicate means. In the example, eight
+replicates use 2,048 trajectories. `Sampling::Sobol` records the grid, profile,
+execution mode and sample standard deviation of the eight means in price
+units. This spread is descriptive. Standard error, relative error, confidence
+bounds and pooled path deviation are unavailable. A fixed root seed determines
+all permutations, so even zero observed spread gives no accuracy guarantee.
 
-Supplying `ProcessParams::with_factors(...)` lets consumers call
-`PathDataset::state_var_keys()` to recover stable names for each state-vector
-position.
+`MonteCarloResult` carries `estimate`, optional `run` metadata and optional
+`capture`. `RunMetadata` records the seed when known, the actual execution
+mode, pairing, resolved chunk size and step count. Pair group *g* uses physical
+IDs *2g* and *2g + 1*. Sobol records identify their replicate and point.
+
+`PathDataset` stores each selected `CapturedPath` in physical ID order. Query
+`path(id)` by original ID. Inspect factor descriptors, raw state coordinates,
+available payoff snapshots, timed economic events, payments, final settlement
+and discounted PV. Generic scalar-discount runs store the applied factor under
+`parameters["settlement_discount_factor"]`. Export and restoration check each
+path's PV against its settlement times this factor, even for outcomes-only
+captures. Terminal option payments must agree with the settlement amount and
+factor. Timed rebates and autocall payments keep their own payment clocks.
+Project `points_table()`, `outcomes_table()`, `events_table()`
+or `cashflows_table()` for plotting. Per-path control values retain the
+discounted companion payoff used by an arithmetic Asian control variate.
+
+For full exports, wrap the pricing call in `capture::with_path_chunks` and
+request `PathRequest::all()`. The callback receives ordered bounded blocks
+on the pricing thread in a single valuation. Both Python and WASM require
+synchronous pricing and consumer callbacks. Returning a generator or an
+awaitable from the consumer fails the export and leaves the price available.
+Disable states, events, cashflows
+and snapshots to retain only economic outcomes. Commit exported data only when
+`capture.error` is absent and `streamed_paths` equals the physical population.
+Diagnostic failures invalidate the export independently of the price.
 
 ## Runtime defaults registry
 
 Default path counts, seeds, and parallel/antithetic flags are versioned JSON in
 [`data/defaults/pricer_defaults.v1.json`](data/defaults/pricer_defaults.v1.json),
-embedded at build time and read by `McEngineConfig::new`, `LsmcConfig::new`,
+embedded at build time and read by `McEngineConfig::new`,
 `PathDependentPricerConfig`, and the convenience pricers internally;
 explicit pricer arguments control per-run overrides.
 
@@ -486,9 +521,10 @@ grid-dependent precomputation, `applies_correlation_internally()` when the schem
 handles correlation itself, and `scheme_id()` for dedicated-scheme pairing.
 
 **New payoff** — implement `Payoff`: `on_event()` to consume each path state
-(set `needs_uniform_random()` to read the per-step uniform), `value()` for the final undiscounted
-amount, `reset()` to clear per-path state, and report the last fixing via
-`max_event_step()` so grid mismatches are caught up front.
+(set `needs_uniform_at()` for nodes requiring a uniform draw), `value()` for
+complete undiscounted settlement and `reset()` to clear per-path state. Declare
+index-based schedules with `max_event_step()` and time-based schedules with
+`event_times()`. Override `snapshot()` for optional intermediate diagnostics.
 
 ## Bindings
 
@@ -510,17 +546,12 @@ payoffs are Rust-only.
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-models --lib
-cargo nextest run -p finstack-quant-models --lib --run-ignored only
-cargo clippy -p finstack-quant-models --lib --bins --tests --examples -- -D warnings
-RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-models --no-deps
-cargo bench -p finstack-quant-models --bench mc_hot_paths
+mise run rust-test-crate -- finstack-quant-models
+mise run rust-test-crate -- finstack-quant-models --slow
+mise run rust-lint-crate -- finstack-quant-models
+mise run rust-doc
+mise run rust-bench-crate -- finstack-quant-models mc_hot_paths
 ```
-
-Workspace gates: `mise run rust-test`, `mise run rust-test --slow` (the
-`#[ignore]`d rough-volatility convergence cases), `mise run rust-lint`,
-`mise run rust-doc`, `mise run rust-bench`. Do not run `cargo test` directly —
-it pulls in doc tests the workspace gates run separately.
 
 Benchmarks in [`benches/mc_hot_paths.rs`](benches/mc_hot_paths.rs) cover
 `european_pricer`, `lsmc_pricer`, `lsq_regression`, `heston_qe_pricer`,
@@ -543,4 +574,4 @@ Anchors used across this crate:
 
 Process- and scheme-specific assumptions live in the module docs
 (`cargo doc -p finstack-quant-models --open`). See
-[`src/README.md`](src/README.md) for the source-directory map.
+the [Monte Carlo source map](src/monte_carlo/README.md) for engine and pricer owners.

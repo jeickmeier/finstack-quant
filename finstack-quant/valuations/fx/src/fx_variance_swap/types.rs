@@ -56,9 +56,9 @@ pub struct FxVarianceSwap {
     pub quote_currency: Currency,
     /// Optional spot identifier used to look up historical series.
     pub spot_id: Option<PriceId>,
-    /// Variance notional (in quote currency units)
+    /// Amount in quote currency per 1.0 of annualized decimal variance.
     pub notional: Money,
-    /// Strike variance (annualized)
+    /// Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     pub strike_variance: f64,
     /// Start date of observation period
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

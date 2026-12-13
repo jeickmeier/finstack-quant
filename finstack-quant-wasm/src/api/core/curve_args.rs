@@ -38,3 +38,14 @@ pub(crate) fn flat_pairs(values: &[f64], label: &str) -> Result<Vec<(f64, f64)>,
     }
     Ok(values.chunks_exact(2).map(|c| (c[0], c[1])).collect())
 }
+
+/// Parse a convention label or the typed value produced by compoundingPeriodic.
+pub(super) fn js_compounding(
+    value: &JsValue,
+) -> Result<finstack_quant_core::math::Compounding, JsValue> {
+    if let Some(label) = value.as_string() {
+        label.parse().map_err(to_js_err)
+    } else {
+        crate::utils::input::from_js_json(value, "compounding")
+    }
+}

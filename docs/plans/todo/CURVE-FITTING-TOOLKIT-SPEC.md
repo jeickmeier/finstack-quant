@@ -13,6 +13,12 @@ that work applied.
 was checked by independent numerical experiments on synthetic data. Each
 property the design relies on is a test in section 8.
 
+**Re-checked:** 2026-12-12, against `master` at `f2bea7482b`. The statements
+about the repo in sections 5.1, 5.7, 6, 7 and 9 were corrected. The fitting
+design is unchanged. Two things did change: the `ModelSpec` constructor's
+WASM twin in section 7, and decision D7, which now also covers the strict
+loaders' return shape.
+
 **Goal:** one Rust framework in which a generic spread-curve model (a smooth
 base curve per cohort plus characteristic effects, fitted robustly and
 optionally under order constraints) is a declarative `ModelSpec`. Alternative
@@ -218,8 +224,9 @@ impl PublishedCurve {
   average mix, so an empty map asks for the base curve.
 - `ModelSpec` and `PublishedCurve` each have a strict loader,
   `from_slice_strict(bytes, &LoadLimits)`, returning the value with a
-  `ValidationReport` or a `core::contract::ContractError`, as
-  `CreditFactorModel::from_slice_strict` does.
+  `ValidationReport` or a `core::contract::ContractError`, as the instrument
+  and calibration envelopes' loaders do. `FinancialModelSpec`'s loader
+  returns the value alone; D7 settles which shape these two take.
 - Every other error is `finstack_quant_core::Error`; the crate defines no
   error type of its own, as `features` does not. Section 5.10 maps each
   failure to its kind.
@@ -544,9 +551,10 @@ pub struct CohortCurve {
 
 It follows the pattern of the nearest persisted calibrated artifact,
 `CreditFactorModel`: a typed `schema` marker that deserialization rejects when
-wrong, an `as_of` date, the producing configuration, a strict loader with
-`LoadLimits`, and no map with unordered iteration, so equal inputs serialize
-to equal bytes. The embedded spec is what makes the artifact servable on its
+wrong, an `as_of` date, the producing configuration, and no map with
+unordered iteration, so equal inputs serialize to equal bytes. To that it
+adds a strict loader with `LoadLimits`, which `CreditFactorModel` no longer
+has. The embedded spec is what makes the artifact servable on its
 own: serving reads the response transform, the unit label and each term's
 `unseen` policy from it.
 
@@ -829,9 +837,9 @@ core's definition of `NotFound`, while `predict` rejects a row of input data.
 | Columnar input and output | `core::table::TableEnvelope` | Reuse |
 | Table from JSON rows | `TableEnvelope::from_json_rows` | Available to callers; it builds nullable columns, which section 5.2 accepts |
 | Errors | `finstack_quant_core::Error` | Reuse; no new error type |
-| Strict contract loading | `core::contract::{LoadLimits, ValidationReport, ContractError}` | Reuse, as `CreditFactorModel::from_slice_strict` does |
+| Strict contract loading | `core::contract::{ContractDescriptor, LoadLimits, ValidationReport, ContractError}` | Reuse. `ContractDescriptor::decode` and `semantic_error` are public, but `decode` is called by one test and `semantic_error` by nothing; the live strict loaders (instrument, calibration, financial model) each parse by hand or use `decode_versioned` |
 | Normal-equation solve | `core::math::linalg::{cholesky_decomposition, cholesky_solve}` | Reuse, with the pivot check of section 5.6 on the returned factor |
-| Dense matrices | `nalgebra` 0.35, already in `core`, `analytics`, `features`, `models` | Reuse at the same version |
+| Dense matrices | `nalgebra` 0.35, already in `core`, `analytics`, `features`, `models`, `scenarios` | Reuse at the same version |
 | Per-cohort parallelism | `core::parallel::try_map_ordered` | Not used until a bench shows the need |
 | Schema registry | `core::schema::SchemaArtifact`, `schema_artifact!` | Reuse, as `features/src/schema.rs` does |
 | Unweighted OLS | `core::math::stats::ols` | Not a fit path; used as a test oracle |
@@ -841,7 +849,7 @@ core's definition of `NotFound`, while `predict` rejects a row of input data.
 | Equality-constrained least squares | `analytics::regression::constrained_least_squares` (one holdings identity, unweighted) | Not reusable, and `analytics` is not a dependency |
 | Nonlinear least squares | `LevenbergMarquardtSolver` | Not needed: the problem is linear in `theta` |
 | Inequality-constrained QP | None | New or `clarabel` (section 5.8, D4) |
-| Isotonic regression | None found; `cds_tranche` documentation mentions it but no implementation exists | Not built |
+| Isotonic regression | None found | Not built |
 
 ## 7. Bindings
 
@@ -858,8 +866,11 @@ core's definition of `NotFound`, while `predict` rejects a row of input data.
 - **WASM** `curve_fit` namespace: `fit(spec, data)` with `data` as the
   generated `TableEnvelope` type (`types/generated/core/core.ts`).
 - Spec and result types are generated from the Rust serde types
-  (`mise run gen-write`). In the parity ledger their Python constructors are
-  `literal` members: the WASM twin is the generated TypeScript type.
+  (`mise run gen-write`), and the parity ledger records each Python class in
+  its `types` map. The `ModelSpec` constructor validates in Rust, so its WASM
+  twin is a checked factory recorded under `constructors`, as
+  `core.toleranceConfigNew` is; the ledger's `literal` reason is only for a
+  member that rebuilds a plain value.
 - Stubs mirror the binding tree one file per file and are the only source of
   Python docstrings; every public name gets parameters, returns, raised
   exceptions (section 5.10) and a runnable doctest, per the documentation
@@ -893,8 +904,11 @@ core's definition of `NotFound`, while `predict` rejects a row of input data.
 Derived from where `finstack-quant-features` is registered today.
 
 - Root `Cargo.toml`: `members` and `default-members`.
-- `finstack-quant/Cargo.toml` (dependency and the `default` feature list) and
-  `finstack-quant/src/lib.rs` (module table and re-export).
+- `finstack-quant/Cargo.toml` (the dependency; no crate has a `json-schema`
+  feature any more), `finstack-quant/src/lib.rs` (module table and
+  re-export) and `finstack-quant/src/schema.rs` (the merged schema index
+  every schema-publishing crate joins, with the two domain lists its tests
+  pin).
 - `finstack-quant/curve_fit/`: `Cargo.toml`, `README.md`, `src/lib.rs`,
   `src/schema.rs`, a `gen_curve_fit_schemas` binary, `schemas/`,
   `tests/main.rs`, `benches/`.
@@ -903,7 +917,8 @@ Derived from where `finstack-quant-features` is registered today.
   entry. The `GENERATORS` list is hard-coded; nothing discovers a new crate.
 - `finstack-quant-py`: `Cargo.toml`; `src/bindings/curve_fit/`; `pub mod`,
   `register` call and name list in `src/bindings/mod.rs`;
-  `finstack_quant/curve_fit/*.pyi`; `finstack_quant/__init__.py`; an example
+  `finstack_quant/curve_fit/*.pyi`; `finstack_quant/__init__.py`;
+  `CRATES_BY_DOMAIN` in `tests/parity/test_rust_names.py`; an example
   notebook.
 - `finstack-quant-wasm`: `Cargo.toml`; `src/api/curve_fit/`; `src/api/mod.rs`;
   `exports/curve_fit.js`; `index.js`.
@@ -939,11 +954,12 @@ and threshold, identifiability, tabulation and serving, and in layer 2 the
 constraints and the solver. No script was found that enforces the coverage
 ledgers; they are kept current with the change.
 
-**Not traced.** `scripts/README.md` lists checkers that scan the tree
+**Checkers.** `scripts/README.md` lists checkers that scan the tree
 (`check_mod_rs_purity.py`, `check_loc.py`, `audit_hardcoded_assumptions.py`,
-`cargo_publish_checks.py`, `smoke_python_wheel.py`). Whether any needs a
-per-crate entry was not checked; `mise run all` at the end of slice 1 is the
-test.
+`cargo_publish_checks.py`, `smoke_python_wheel.py`). A search of `scripts/`,
+`mise.toml` and the workflow files for another crate's name found one
+per-crate list, `GENERATORS` above; the rest scan the tree. `mise run all`
+is still the test.
 
 ## 10. Delivery layers
 
@@ -1023,7 +1039,7 @@ ordering of B-spline coefficients.
 | D4 | QP solver | Decide by prototype in slice 8: `clarabel` if it builds for wasm32 and meets the parity tolerance, otherwise in-crate | 8 |
 | D5 | Linear algebra | Dense, no sparse dependency, cohorts fitted serially, envelope measured by a bench | 3 |
 | D6 | Thin, unidentified or non-converged cohorts | Per-cohort outcomes listed by `publish`, never a failed run; identifiability is checked explicitly | 3 |
-| D7 | Persistence | `ModelSpec` and `PublishedCurve` are root contracts with markers and strict loaders; marker names as in sections 5.3 and 5.7; `PublishedCurve` embeds its spec and takes its `as_of` date at `publish`; the row tables are views, not the contract; `FittedModel` stays in memory | 1 |
+| D7 | Persistence | `ModelSpec` and `PublishedCurve` are root contracts with markers and strict loaders; marker names as in sections 5.3 and 5.7; `PublishedCurve` embeds its spec and takes its `as_of` date at `publish`; the row tables are views, not the contract; `FittedModel` stays in memory. Also whether the loaders return a `ValidationReport` (as the instrument and calibration loaders do) or the value alone (as `FinancialModelSpec`'s does): these two define no warning, so a report would always be empty | 1 |
 | D8 | Reference evidence | Which independent implementation the fixtures come from, and whether the existing production implementation is a parity target. Suggestions, not verified here: R `mgcv` (its `cr` basis is a knot-value natural cubic), R `quadprog` for the QP, SciPy's natural `CubicSpline` for serving. The Huber reference must be able to hold the scale fixed | 3 |
 | D9 | What an order constraint compares, and where | Each template and grid states it; none is defaulted. The owner chooses for the production ladder: each cohort's own average mix (the source's "effects at zero") or a like-for-like bond (a declared common mix or named levels); and the overlap of the two ranges (the source) or their union | 9 |
 

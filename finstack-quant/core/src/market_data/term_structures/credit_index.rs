@@ -155,7 +155,7 @@ impl CreditIndexData {
         validate_issuer_weights(&self.issuer_credit_curves, &self.issuer_weights)
     }
 
-    /// Resolve the hazard curve of an identified pool member.
+    /// Borrow the shared hazard curve of an identified pool member.
     ///
     /// # Arguments
     ///
@@ -164,11 +164,10 @@ impl CreditIndexData {
     /// # Errors
     ///
     /// Returns a lookup error for an unknown issuer or a pool without a named roster.
-    pub fn get_issuer_curve(&self, issuer_id: &str) -> crate::Result<&HazardCurve> {
+    pub fn get_issuer_curve(&self, issuer_id: &str) -> crate::Result<&Arc<HazardCurve>> {
         self.issuer_credit_curves
             .as_ref()
             .and_then(|curves| curves.get(issuer_id))
-            .map(AsRef::as_ref)
             .ok_or_else(|| {
                 crate::Error::Input(crate::InputError::NotFound {
                     id: format!("credit index member '{issuer_id}'"),

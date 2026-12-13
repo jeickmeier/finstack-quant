@@ -74,7 +74,7 @@ impl MetricCalculator for KeyRateVega {
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
 
         let as_of = context.as_of;
-        let bump_pct = defaults.vol_bump_decimal;
+        let bump_fraction = defaults.vol_bump_decimal;
         let seeded_instrument = clone_with_crn_seed_if_supported(context.instrument.as_ref());
         let instrument = seeded_instrument.as_ref();
 
@@ -99,7 +99,7 @@ impl MetricCalculator for KeyRateVega {
         columns.dedup_by(|a, b| a.total_cmp(b).is_eq());
         let mut grid_one_sided = Vec::with_capacity(grids.len());
         for (_, surface, _, _) in &grids {
-            grid_one_sided.push(min_grid_vol(surface)?.is_some_and(|vol| vol <= bump_pct));
+            grid_one_sided.push(min_grid_vol(surface)?.is_some_and(|vol| vol <= bump_fraction));
         }
         let (raw_matrix, raw_total, row_keys) = context.with_market_scratch(|ctx, scratch| {
             let mut matrix = Vec::new();
@@ -121,23 +121,23 @@ impl MetricCalculator for KeyRateVega {
                             id.as_str(),
                             expiry,
                             strike,
-                            bump_pct,
+                            bump_fraction,
                         )?;
                         let up = ctx.reprice_instrument_raw(instrument, scratch, as_of);
                         scratch.revert_scratch_bump(token)?;
                         let up = up?;
                         let vega = if one_sided {
-                            (up - base_raw) / (bump_pct * VOL_POINTS_PER_ABSOLUTE_VOL)
+                            (up - base_raw) / (bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
                         } else {
                             let token = scratch.apply_surface_point_absolute_bump_in_place(
                                 id.as_str(),
                                 expiry,
                                 strike,
-                                -bump_pct,
+                                -bump_fraction,
                             )?;
                             let down = ctx.reprice_instrument_raw(instrument, scratch, as_of);
                             scratch.revert_scratch_bump(token)?;
-                            (up - down?) / (2.0 * bump_pct * VOL_POINTS_PER_ABSOLUTE_VOL)
+                            (up - down?) / (2.0 * bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
                         };
                         row[column] = vega;
                         total.add(vega)?;

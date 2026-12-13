@@ -48,7 +48,7 @@ fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetric
         registry: registry,
         instrument: InstrumentType::StructuredCredit,
         metrics: [
-            (ExpectedLoss, PricerPublishedMetric::new(MetricId::ExpectedLoss)),
+            (ExpectedLoss, PricerPublishedMetric::new(MetricId::ExpectedLoss), PositionOnly),
             (ExpectedShortfall, PricerPublishedMetric::new(MetricId::ExpectedShortfall)),
         ]
     }

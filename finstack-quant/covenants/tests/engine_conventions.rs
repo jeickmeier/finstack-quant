@@ -355,7 +355,7 @@ fn ltv_debt_yield_and_consequence_tracking() {
             .with_consequence(CovenantConsequence::DrawStop)
             .with_consequence(CovenantConsequence::CashTrap {
                 reserve_id: Some("dsra".into()),
-                trap_percentage: 1.0,
+                trap_fraction: 1.0,
             }),
     ));
     engine.add_spec(CovenantSpec::new(
@@ -387,7 +387,7 @@ fn ltv_debt_yield_and_consequence_tracking() {
                 test_date,
                 CovenantConsequence::CashTrap {
                     reserve_id: Some("dsra".into()),
-                    trap_percentage: 1.0,
+                    trap_fraction: 1.0,
                 },
             )
             .is_err()
@@ -409,7 +409,7 @@ fn ltv_debt_yield_and_consequence_tracking() {
                 test_date,
                 CovenantConsequence::CashTrap {
                     reserve_id: Some("dsra".into()),
-                    trap_percentage: 1.0,
+                    trap_fraction: 1.0,
                 },
             )
             .expect("second consequence")

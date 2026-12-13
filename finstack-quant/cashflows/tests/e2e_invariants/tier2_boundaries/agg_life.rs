@@ -460,8 +460,7 @@ fn tier2_calendar_year_ladder_validation_and_neumaier_cancellation() {
                 .build()
                 .expect("usd1"),
             CashFlowParams::new(dt, None, usd_i(0), CFKind::Pik, 0.5, None)
-                .with_principal_delta(usd_i(20))
-                .with_principal_date(dt)
+                .with_principal(usd_i(20), dt)
                 .build()
                 .expect("pik non-cash"),
         ],
@@ -509,8 +508,7 @@ fn tier2_calendar_year_ladder_validation_and_neumaier_cancellation() {
                 .build()
                 .expect("zero floating 2025"),
             CashFlowParams::new(d26, None, usd_i(0), CFKind::Pik, 0.5, None)
-                .with_principal_delta(usd_i(50))
-                .with_principal_date(d26)
+                .with_principal(usd_i(50), d26)
                 .build()
                 .expect("pik-only 2026"),
             CashFlowParams::new(d27, None, usd_i(100), CFKind::Fixed, 0.5, Some(0.05))

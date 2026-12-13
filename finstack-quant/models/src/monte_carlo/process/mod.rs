@@ -17,6 +17,7 @@ pub mod credit_line;
 pub mod gbm;
 pub mod gbm_dividends;
 pub mod heston;
+mod initial_state;
 pub mod lmm;
 pub mod local_vol;
 pub mod multi_ou;
@@ -27,4 +28,5 @@ pub mod rough_bergomi;
 pub mod rough_heston;
 pub mod schwartz_smith;
 
+use initial_state::{validate_heston_state, validate_initial_spots};
 pub(crate) use piecewise_knots::{piecewise_constant_at, validate_piecewise_knots};

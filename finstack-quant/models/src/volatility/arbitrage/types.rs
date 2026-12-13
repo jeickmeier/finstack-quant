@@ -43,11 +43,10 @@ pub enum ArbitrageType {
     VolatilityBounds,
     /// Sampled call premium is outside the bounds of the quote pricing law.
     PremiumBounds,
-    /// Option value decreases with maturity at fixed strike:
+    /// Total variance decreases with maturity at fixed log-forward moneyness.
     /// w(k, T2) < w(k, T1) for T2 > T1.
     CalendarSpread,
-    /// Dupire local variance is non-positive: sigma^2_local(K, T) <= 0.
-    /// This is the definitive no-arbitrage condition for a vol surface.
+    /// Sampled Dupire density is nonpositive or the time derivative is negative.
     LocalVolDensity,
 }
 

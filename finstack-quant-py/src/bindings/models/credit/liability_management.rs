@@ -1,12 +1,15 @@
 //! Python bindings for `finstack_quant_models::credit::liability_management`.
 
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::date_utils::date_to_py;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::liability_management::{
-    self as lm, ExchangeOffer, ExchangeOfferAnalysis, ExchangeType, LeverageImpact, LmeAnalysis,
-    LmeTerms, LmeType, TENDER_RECOMMENDATION_HURDLE,
+    self as lm, ExchangeOffer, ExchangeOfferAnalysis, LeverageImpact, LmeAnalysis, LmeTerms,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
@@ -27,15 +30,12 @@ pub struct PyExchangeOfferAnalysis {
 serde_repr!(PyExchangeOfferAnalysis, "ExchangeOfferAnalysis");
 
 py_getters!(PyExchangeOfferAnalysis("ExchangeOfferAnalysis", module = "finstack_quant.models.credit.liability_management") |s| {
-    exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
-    old_npv -> f64 = s.inner.old_npv;
-    new_npv -> f64 = s.inner.new_npv;
-    consent_fee -> f64 = s.inner.consent_fee;
-    equity_sweetener_value -> f64 = s.inner.equity_sweetener_value;
-    tender_total -> f64 = s.inner.tender_total;
-    delta_npv -> f64 = s.inner.delta_npv;
-    breakeven_recovery -> f64 = s.inner.breakeven_recovery;
-    tender_recommended -> bool = s.inner.tender_recommended;
+    offer -> PyExchangeOffer = PyExchangeOffer { inner: s.inner.offer.clone() };
+    tender_pv -> PyMoney = PyMoney::from_inner(s.inner.tender_pv);
+    pv_gain -> PyMoney = PyMoney::from_inner(s.inner.pv_gain);
+    breakeven_holdout_pv -> PyMoney = PyMoney::from_inner(s.inner.breakeven_holdout_pv);
+    tender_pv_per_old_par -> Option<f64> = s.inner.tender_pv_per_old_par;
+    clears_hurdle -> bool = s.inner.clears_hurdle;
 });
 
 impl PyExchangeOfferAnalysis {
@@ -117,8 +117,8 @@ py_getters!(PyLmeAnalysis("LmeAnalysis", module = "finstack_quant.models.credit.
     cost -> f64 = s.inner.cost;
     notional_reduction -> f64 = s.inner.notional_reduction;
     discount_capture -> f64 = s.inner.discount_capture;
-    discount_capture_pct -> f64 = s.inner.discount_capture_pct;
-    remaining_holder_impact_pct -> f64 = s.inner.remaining_holder_impact_pct;
+    discount_capture_fraction -> Option<f64> = s.inner.discount_capture_fraction;
+    remaining_holder_impact_fraction -> f64 = s.inner.remaining_holder_impact_fraction;
     leverage_impact -> Option<PyLeverageImpact> = s
         .inner
         .leverage_impact
@@ -161,25 +161,13 @@ pub struct PyExchangeOffer {
 impl PyExchangeOffer {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.__init__")]
     #[new]
-    #[pyo3(signature = (*, old_pv, new_pv, consent_fee, equity_sweetener_value, exchange_type))]
-    fn new(
-        old_pv: f64,
-        new_pv: f64,
-        consent_fee: f64,
-        equity_sweetener_value: f64,
-        exchange_type: &str,
-    ) -> PyResult<Self> {
+    #[pyo3(
+        signature = (**fields),
+        text_signature = "(*, position_id, valuation_date, exchange_type, holdout_pv, replacement_claims_pv, tender_cash_pv, equity_pv, minimum_gain, old_par=None)"
+    )]
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: ExchangeOffer {
-                old_pv,
-                new_pv,
-                consent_fee,
-                equity_sweetener_value,
-                exchange_type: crate::bindings::extract::parse_label::<ExchangeType>(
-                    exchange_type,
-                    "exchange_type",
-                )?,
-            },
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "ExchangeOffer")?,
         })
     }
 }
@@ -187,11 +175,18 @@ impl PyExchangeOffer {
 serde_repr!(PyExchangeOffer, "ExchangeOffer");
 
 py_getters!(PyExchangeOffer("ExchangeOffer", module = "finstack_quant.models.credit.liability_management") |s| {
-    old_pv -> f64 = s.inner.old_pv;
-    new_pv -> f64 = s.inner.new_pv;
-    consent_fee -> f64 = s.inner.consent_fee;
-    equity_sweetener_value -> f64 = s.inner.equity_sweetener_value;
+    position_id -> String = s.inner.position_id.clone();
     exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
+    holdout_pv -> PyMoney = PyMoney::from_inner(s.inner.holdout_pv);
+    replacement_claims_pv -> PyMoney = PyMoney::from_inner(s.inner.replacement_claims_pv);
+    tender_cash_pv -> PyMoney = PyMoney::from_inner(s.inner.tender_cash_pv);
+    equity_pv -> PyMoney = PyMoney::from_inner(s.inner.equity_pv);
+    minimum_gain -> PyMoney = PyMoney::from_inner(s.inner.minimum_gain);
+    old_par -> Option<PyMoney> = s.inner.old_par.map(PyMoney::from_inner);
+});
+
+py_py_getters!(PyExchangeOffer("ExchangeOffer", module = "finstack_quant.models.credit.liability_management") |s, py, 'py| {
+    valuation_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.valuation_date);
 });
 
 wire_methods!(
@@ -218,22 +213,13 @@ pub struct PyLmeTerms {
 impl PyLmeTerms {
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.__init__")]
     #[new]
-    #[pyo3(signature = (*, lme_type, notional, repurchase_price_pct, opt_acceptance_pct, ebitda=None))]
-    fn new(
-        lme_type: &str,
-        notional: f64,
-        repurchase_price_pct: f64,
-        opt_acceptance_pct: f64,
-        ebitda: Option<f64>,
-    ) -> PyResult<Self> {
+    #[pyo3(
+        signature = (**fields),
+        text_signature = "(*, lme_type, notional=..., participation_fraction=..., purchase_price_fraction=..., fee_fraction=..., asset_basis=..., transfer_fraction=..., ebitda=None)"
+    )]
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: LmeTerms {
-                lme_type: crate::bindings::extract::parse_label::<LmeType>(lme_type, "lme_type")?,
-                notional,
-                repurchase_price_pct,
-                opt_acceptance_pct,
-                ebitda,
-            },
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "LmeTerms")?,
         })
     }
 }
@@ -241,11 +227,42 @@ impl PyLmeTerms {
 serde_repr!(PyLmeTerms, "LmeTerms");
 
 py_getters!(PyLmeTerms("LmeTerms", module = "finstack_quant.models.credit.liability_management") |s| {
-    lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);
-    notional -> f64 = s.inner.notional;
-    repurchase_price_pct -> f64 = s.inner.repurchase_price_pct;
-    opt_acceptance_pct -> f64 = s.inner.opt_acceptance_pct;
-    ebitda -> Option<f64> = s.inner.ebitda;
+    lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type());
+    notional -> Option<f64> = match s.inner {
+        LmeTerms::OpenMarketRepurchase { notional, .. }
+        | LmeTerms::TenderOffer { notional, .. }
+        | LmeTerms::AmendAndExtend { notional, .. } => Some(notional),
+        LmeTerms::Dropdown { .. } => None,
+    };
+    participation_fraction -> Option<f64> = match s.inner {
+        LmeTerms::OpenMarketRepurchase { participation_fraction, .. }
+        | LmeTerms::TenderOffer { participation_fraction, .. }
+        | LmeTerms::AmendAndExtend { participation_fraction, .. } => Some(participation_fraction),
+        LmeTerms::Dropdown { .. } => None,
+    };
+    purchase_price_fraction -> Option<f64> = match s.inner {
+        LmeTerms::OpenMarketRepurchase { purchase_price_fraction, .. }
+        | LmeTerms::TenderOffer { purchase_price_fraction, .. } => Some(purchase_price_fraction),
+        _ => None,
+    };
+    fee_fraction -> Option<f64> = match s.inner {
+        LmeTerms::AmendAndExtend { fee_fraction, .. } => Some(fee_fraction),
+        _ => None,
+    };
+    asset_basis -> Option<String> = match &s.inner {
+        LmeTerms::Dropdown { asset_basis, .. } => Some(asset_basis.clone()),
+        _ => None,
+    };
+    transfer_fraction -> Option<f64> = match s.inner {
+        LmeTerms::Dropdown { transfer_fraction, .. } => Some(transfer_fraction),
+        _ => None,
+    };
+    ebitda -> Option<f64> = match s.inner {
+        LmeTerms::OpenMarketRepurchase { ebitda, .. }
+        | LmeTerms::TenderOffer { ebitda, .. }
+        | LmeTerms::AmendAndExtend { ebitda, .. } => ebitda,
+        LmeTerms::Dropdown { .. } => None,
+    };
 });
 
 wire_methods!(
@@ -258,8 +275,13 @@ wire_methods!(
 #[doc = pydoc!("finstack_quant.models.credit.liability_management", "analyze_exchange_offer")]
 #[pyfunction]
 #[pyo3(text_signature = "(offer)")]
-fn analyze_exchange_offer(offer: PyExchangeOffer) -> PyResult<PyExchangeOfferAnalysis> {
-    lm::analyze_exchange_offer(&offer.inner)
+fn analyze_exchange_offer(offer: &Bound<'_, PyAny>) -> PyResult<PyExchangeOfferAnalysis> {
+    let offer = crate::bindings::json_bridge::extract_typed_or_serde(
+        offer,
+        "ExchangeOffer",
+        |typed: &PyExchangeOffer| typed.inner.clone(),
+    )?;
+    lm::analyze_exchange_offer(&offer)
         .map(|inner| PyExchangeOfferAnalysis { inner })
         .map_err(core_to_py)
 }
@@ -267,8 +289,13 @@ fn analyze_exchange_offer(offer: PyExchangeOffer) -> PyResult<PyExchangeOfferAna
 #[doc = pydoc!("finstack_quant.models.credit.liability_management", "analyze_lme")]
 #[pyfunction]
 #[pyo3(text_signature = "(terms)")]
-fn analyze_lme(terms: PyLmeTerms) -> PyResult<PyLmeAnalysis> {
-    lm::analyze_lme(&terms.inner)
+fn analyze_lme(terms: &Bound<'_, PyAny>) -> PyResult<PyLmeAnalysis> {
+    let terms = crate::bindings::json_bridge::extract_typed_or_serde(
+        terms,
+        "LmeTerms",
+        |typed: &PyLmeTerms| typed.inner.clone(),
+    )?;
+    lm::analyze_lme(&terms)
         .map(|inner| PyLmeAnalysis { inner })
         .map_err(core_to_py)
 }
@@ -284,7 +311,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ),
     )?;
 
-    m.add("TENDER_RECOMMENDATION_HURDLE", TENDER_RECOMMENDATION_HURDLE)?;
     m.add_class::<PyExchangeOffer>()?;
     m.add_class::<PyExchangeOfferAnalysis>()?;
     m.add_class::<PyLeverageImpact>()?;
@@ -301,7 +327,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LeverageImpact",
             "LmeAnalysis",
             "LmeTerms",
-            "TENDER_RECOMMENDATION_HURDLE",
             "analyze_exchange_offer",
             "analyze_lme",
         ],

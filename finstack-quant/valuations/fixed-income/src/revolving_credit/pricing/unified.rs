@@ -15,10 +15,22 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::metrics::{MetricContext, MetricSeed};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
-use finstack_quant_valuations_core::results::ValuationResult;
+use finstack_quant_valuations_core::results::{ValuationDetails, ValuationResult};
+use std::sync::Arc;
+
+/// Reuse the draw cost estimated by the base valuation in the same metric request.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::revolving_credit) struct DrawCost(pub f64);
+
+impl MetricSeed for DrawCost {
+    fn seed(&self, context: &mut MetricContext) {
+        context.set_ext(*self);
+    }
+}
 
 /// Default utilization–credit correlation for the auto-synthesized `McConfig`.
 ///
@@ -140,8 +152,7 @@ impl RevolvingCreditPricer {
         match &facility.draw_repay_spec {
             DrawRepaySpec::Deterministic(_) => Self::price_deterministic(facility, market, as_of),
             DrawRepaySpec::Stochastic(_) => {
-                let enhanced = Self::price_monte_carlo(facility, market, as_of)?;
-                Ok(enhanced.mc_result.estimate.mean)
+                Ok(Self::price_monte_carlo(facility, market, as_of)?.pv.mean)
             }
         }
     }
@@ -167,40 +178,37 @@ impl Pricer for RevolvingCreditPricer {
             .instrument_type(InstrumentType::RevolvingCredit)
             .model(self.model);
 
-        // Route to appropriate pricing method based on model
-        let result_pv = match self.model {
-            ModelKey::Discounting => {
-                // For discounting, we use the unified price method which handles
-                // deterministic specs (and errs on stochastic if MC not enabled/used)
-                Self::price(facility, market, as_of)
-                    .map_err(|e| PricingError::from_core(e, ctx.clone()))?
+        match self.model {
+            ModelKey::Discounting if facility.is_deterministic() => {
+                let pv = Self::price(facility, market, as_of)
+                    .map_err(|e| PricingError::from_core(e, ctx))?;
+                Ok(ValuationResult::stamped(facility.id.as_str(), as_of, pv))
             }
-
-            ModelKey::MonteCarloThreeFactor => {
-                // For MC, we ensure we're using the MC path
-                let enhanced = facility
-                    .price_with_paths(market, as_of)
-                    .map_err(|e| PricingError::from_core(e, ctx.clone()))?;
-                enhanced.mc_result.estimate.mean
+            ModelKey::Discounting | ModelKey::MonteCarloThreeFactor => {
+                let details = facility
+                    .validate()
+                    .and_then(|()| Self::require_default_model_for_contingent_exposure(facility))
+                    .and_then(|()| Self::price_monte_carlo(facility, market, as_of))
+                    .map_err(|e| PricingError::from_core(e, ctx))?;
+                Ok(
+                    ValuationResult::stamped(facility.id.as_str(), as_of, details.pv.mean)
+                        .with_metric_seed(Arc::new(DrawCost(
+                            details.draw_option_cost.mean.amount(),
+                        )))
+                        .with_details(ValuationDetails::RevolvingCredit(details)),
+                )
             }
-            _ => {
-                return Err(PricingError::model_failure_with_context(
-                    format!("Unsupported model for RevolvingCredit: {}", self.model),
-                    ctx,
-                ));
-            }
-        };
-
-        Ok(ValuationResult::stamped(
-            facility.id.as_str(),
-            as_of,
-            result_pv,
-        ))
+            _ => Err(PricingError::model_failure_with_context(
+                format!("Unsupported model for RevolvingCredit: {}", self.model),
+                ctx,
+            )),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::captured;
     use super::*;
     use crate::revolving_credit::cashflow_engine::ThreeFactorPathData;
 
@@ -562,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn test_price_with_paths_uses_moneyestimate_defaults() {
+    fn captured_distribution_keeps_full_run_estimator() {
         let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let end = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
 
@@ -619,18 +627,21 @@ mod tests {
             .insert(disc_curve)
             .expect("insert market curve");
 
-        let result = facility
-            .price_with_paths(&market, start)
-            .expect("should price");
-
-        assert_eq!(result.mc_result.estimate.num_paths, 8);
-        assert_eq!(result.path_results.len(), 8);
-        assert!(result.mc_result.estimate.std_dev.is_some());
-        assert!(result.mc_result.estimate.median.is_none());
-        assert!(result.mc_result.estimate.percentile_25.is_none());
-        assert!(result.mc_result.estimate.percentile_75.is_none());
-        assert!(result.mc_result.estimate.min.is_none());
-        assert!(result.mc_result.estimate.max.is_none());
+        let (details, paths) = captured(&facility, &market, start);
+        assert_eq!(details.pv.num_paths, 8);
+        assert_eq!(paths.paths.len(), 8);
+        assert!(details.pv.std_dev.is_some());
+        let summary = paths.distribution.expect("captured distribution");
+        assert!(summary.min <= summary.median && summary.median <= summary.max);
+        let plain = RevolvingCreditPricer::price_monte_carlo(&facility, &market, start)
+            .expect("ordinary price");
+        assert_eq!(plain.pv.mean, details.pv.mean);
+        assert_eq!(plain.pv.stderr, details.pv.stderr);
+        assert_eq!(plain.draw_option_cost.mean, details.draw_option_cost.mean);
+        assert_eq!(
+            plain.draw_option_cost.stderr,
+            details.draw_option_cost.stderr
+        );
     }
 
     /// Fewer than 2 estimators must be rejected: a single estimator has no
@@ -742,31 +753,24 @@ mod tests {
             .insert(disc)
             .expect("insert market curve");
 
-        let result = facility
-            .price_with_paths(&market, start)
-            .expect("should price");
-        let path = result.path_results[0]
-            .path_data
-            .as_ref()
-            .expect("path data");
+        let (_, paths) = captured(&facility, &market, start);
+        let path = &paths.paths[0];
+        let utilization: Vec<_> = path.states.chunks_exact(3).map(|s| s[0]).collect();
+        let spreads: Vec<_> = path.states.chunks_exact(3).map(|s| s[2]).collect();
 
         // Utilization frozen at its initial value across the whole path…
-        let u0 = path.utilization_path[0];
+        let u0 = utilization[0];
         assert!(
-            path.utilization_path
-                .iter()
-                .all(|&u| (u - u0).abs() < 1e-12),
+            utilization.iter().all(|&u| (u - u0).abs() < 1e-12),
             "utilization must be frozen with zero vol: {:?}",
-            path.utilization_path
+            utilization
         );
         // …while the credit spread still diffuses.
-        let s0 = path.credit_spread_path[0];
+        let s0 = spreads[0];
         assert!(
-            path.credit_spread_path
-                .iter()
-                .any(|&s| (s - s0).abs() > 1e-6),
+            spreads.iter().any(|&s| (s - s0).abs() > 1e-6),
             "credit spread must keep stepping with zero util vol: {:?}",
-            path.credit_spread_path
+            spreads
         );
     }
 
@@ -832,7 +836,9 @@ mod tests {
                         utilization_process: UtilizationProcess::MeanReverting {
                             theta: 0.5,
                             kappa: 0.75,
-                            sigma: 0.05,
+                            // Exercise the utilization limits so antithetic averages
+                            // retain measurable variation across independent groups.
+                            sigma: 0.5,
                             spread_sensitivity: 0.0,
                         },
                         mc_config: Some(McConfig {
@@ -870,30 +876,22 @@ mod tests {
             .insert(disc_curve)
             .expect("insert market curve");
 
-        let r1 = make_facility()
-            .price_with_paths(&market, start)
-            .expect("first run should price");
-        let r2 = make_facility()
-            .price_with_paths(&market, start)
-            .expect("second run should price");
-
-        assert_eq!(r1.path_results.len(), r2.path_results.len());
+        let (r1, paths1) = captured(&make_facility(), &market, start);
+        let (r2, paths2) = captured(&make_facility(), &market, start);
+        assert_eq!(paths1.paths.len(), paths2.paths.len());
+        assert!(r1.pv.stderr.is_some_and(|se| se > 0.0));
+        assert_eq!(r1.pv.stderr, r2.pv.stderr);
         // Mean PV must be bit-identical (same seed → same paths → same PVs).
-        let m1 = r1.mc_result.estimate.mean.amount();
-        let m2 = r2.mc_result.estimate.mean.amount();
+        let m1 = r1.pv.mean.amount();
+        let m2 = r2.pv.mean.amount();
         assert_eq!(
             m1.to_bits(),
             m2.to_bits(),
             "parallel MC must be deterministic for fixed seed; got mean1={m1} mean2={m2}"
         );
-        for (i, (p1, p2)) in r1
-            .path_results
-            .iter()
-            .zip(r2.path_results.iter())
-            .enumerate()
-        {
-            let v1 = p1.pv.amount();
-            let v2 = p2.pv.amount();
+        for (i, (p1, p2)) in paths1.paths.iter().zip(paths2.paths.iter()).enumerate() {
+            let v1 = p1.pv;
+            let v2 = p2.pv;
             assert_eq!(
                 v1.to_bits(),
                 v2.to_bits(),
@@ -992,20 +990,21 @@ mod tests {
             .insert(hz)
             .expect("insert market curve");
 
-        let pv_default = make_facility(None)
-            .price_with_paths(&market, start)
-            .expect("default-config pricing")
-            .mc_result
-            .estimate
-            .mean
-            .amount();
-        let pv_zero_corr = make_facility(Some(zero_corr_config))
-            .price_with_paths(&market, start)
-            .expect("zero-corr pricing")
-            .mc_result
-            .estimate
-            .mean
-            .amount();
+        let pv_default =
+            RevolvingCreditPricer::price_monte_carlo(&make_facility(None), &market, start)
+                .expect("default-config pricing")
+                .pv
+                .mean
+                .amount();
+        let pv_zero_corr = RevolvingCreditPricer::price_monte_carlo(
+            &make_facility(Some(zero_corr_config)),
+            &market,
+            start,
+        )
+        .expect("zero-corr pricing")
+        .pv
+        .mean
+        .amount();
 
         // Adverse selection increases expected drawn exposure at default, so
         // the lender's PV must be strictly lower under the default config.
@@ -1089,16 +1088,12 @@ mod tests {
         let alt_facility = seed_test_facility(overrides.with_mc_seed_scenario("alt"))
             .expect("relabelled facility");
 
-        let base = base_facility
-            .price_with_paths(&market, start)
+        let base = RevolvingCreditPricer::price_monte_carlo(&base_facility, &market, start)
             .expect("base")
-            .mc_result
-            .estimate;
-        let alt = alt_facility
-            .price_with_paths(&market, start)
+            .pv;
+        let alt = RevolvingCreditPricer::price_monte_carlo(&alt_facility, &market, start)
             .expect("relabelled")
-            .mc_result
-            .estimate;
+            .pv;
         assert_ne!(
             base.mean.amount().to_bits(),
             alt.mean.amount().to_bits(),
@@ -1116,10 +1111,13 @@ mod tests {
             },
         )
         .expect("fixed seed")
-        .mc_result
-        .estimate;
+        .pv;
         assert_eq!(base.num_paths, 2_000);
-        let tol = 4.0 * base.stderr.hypot(fixed_seed.stderr);
+        let tol = 4.0
+            * base
+                .stderr
+                .expect("standard error")
+                .hypot(fixed_seed.stderr.expect("standard error"));
         assert!(
             tol > 0.0,
             "the utilization process must be stochastic for this reference"
@@ -1145,11 +1143,16 @@ mod tests {
                 .with_mc_antithetic(true),
         )
         .expect("facility");
-        let result = facility
-            .price_with_paths(&seed_test_market(), start)
-            .expect("antithetic price");
-        assert_eq!(result.path_results.len(), 32);
-        assert_eq!(result.mc_result.estimate.num_paths, 16);
+        let (details, paths) = captured(&facility, &seed_test_market(), start);
+        assert_eq!(paths.paths.len(), 32);
+        assert_eq!(details.pv.num_paths, 16);
+        assert_eq!(details.pv.num_simulated_paths, 32);
+        for (id, path) in paths.paths.iter().enumerate() {
+            assert_eq!(path.path_id, id);
+            assert_eq!(path.partner, Some(id ^ 1));
+            assert_eq!(path.group, id / 2);
+            assert_eq!(path.antithetic, Some(id % 2 == 1));
+        }
     }
 
     #[test]

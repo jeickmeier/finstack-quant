@@ -61,34 +61,6 @@ impl JsRevolvingCredit {
                 .map_err(to_js_err)?,
         )
     }
-
-    /// Price a stochastic facility with the path-retaining Monte Carlo engine.
-    ///
-    /// Mirrors Rust `RevolvingCredit::price_with_paths` and Python
-    /// `RevolvingCredit.price_with_paths`: every simulated path is kept with
-    /// its present value, utilization and credit-spread samples, cashflows and
-    /// draw option cost, next to the antithetic-aware estimates. The draw
-    /// option cost is negative when draws at the fixed margin are worth less
-    /// than at the path's fair spread.
-    /// @param marketJson - Serialized `MarketContext` holding the facility's discount curve, its floating index forward curve and fixings, and the credit curve of a market-anchored spread process.
-    /// @param asOf - Valuation date as an ISO 8601 `YYYY-MM-DD` string.
-    /// @returns Plain `EnhancedMonteCarloResult` object with `mc_result`, one `path_results` entry per simulated path and the `draw_option_cost` estimate; path counts are plain numbers and `mc_result.run` is `null`.
-    /// @throws If the market JSON or date is malformed, a required curve or fixing is missing, or the facility has a deterministic draw schedule (only stochastic facilities simulate paths).
-    #[wasm_bindgen(js_name = priceWithPaths, unchecked_return_type = "EnhancedMonteCarloResult")]
-    pub fn price_with_paths(
-        &self,
-        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
-        market_json: JsValue,
-        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let market = load_market(&market_json, "marketJson")?;
-        let as_of = js_date(&as_of, "asOf")?;
-        let result = self
-            .inner
-            .price_with_paths(&market, as_of)
-            .map_err(to_js_err)?;
-        to_js_value(&result)
-    }
 }
 
 factories!(JsRevolvingCredit, "RevolvingCredit", finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit, {

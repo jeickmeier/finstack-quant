@@ -92,7 +92,8 @@ impl MetricCalculator for TimeToMaturityCalculator {
     }
 }
 
-/// Calculate variance vega (sensitivity to 1 point change in variance).
+/// Signed PV sensitivity per +1.0 of remaining annualized forward variance
+/// in squared decimal units. Divide by 10,000 for one squared percentage point.
 pub(crate) struct VarianceVegaCalculator;
 
 impl MetricCalculator for VarianceVegaCalculator {

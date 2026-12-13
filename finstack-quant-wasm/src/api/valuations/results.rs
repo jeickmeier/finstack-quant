@@ -32,7 +32,7 @@ pub fn valuation_result_get_metric(
 ///
 /// Twin of Python `ValuationResult.metric_units` (Rust `ValuationResult::metric_units`).
 /// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
-/// @returns Map of metric key to its unit name (for example `"currency_per_bp"`), in measure order.
+/// @returns Metric keys and units in measure order. Percent values use 5.0 for 5%. Contract marks resolve to price_points, index_points, fx_rate or currency_per_unit according to the producer.
 /// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
 #[wasm_bindgen(js_name = valuationResultMetricUnits, unchecked_return_type = "Record<string, string>")]
 pub fn valuation_result_metric_units(
@@ -58,7 +58,7 @@ pub(super) fn valuation_result_json(result: ValuationResult) -> Result<String, J
 /// plain JSON data: a Monte Carlo seed spans the full `u64` range and is a
 /// decimal string, as in the canonical JSON.
 pub(super) fn valuation_result_value(result: &ValuationResult) -> Result<JsValue, JsValue> {
-    to_js_value(result)
+    crate::api::models::capture::result_value(result)
 }
 
 /// Validate and serialize a `ValuationResult` object or JSON text to canonical JSON.

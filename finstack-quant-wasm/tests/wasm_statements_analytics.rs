@@ -314,7 +314,7 @@ fn evaluated_results() -> (String, String) {
 fn credit_assessment_rejects_results_without_requested_period() {
     let results = StatementResult::default();
     let results_json = serde_json::to_string(&results).expect("serialize results");
-    let error = credit_assessment(JsValue::from(&results_json), JsValue::from("2024"), None)
+    let error = credit_assessment(JsValue::from(&results_json), JsValue::from("2024"))
         .expect_err("the requested period is absent");
     let message = js_sys::Reflect::get(&error, &JsValue::from_str("message"))
         .expect("error message property")
@@ -360,7 +360,7 @@ fn explain_formula_text_succeeds() {
 #[wasm_bindgen_test]
 fn credit_assessment_formats_the_computed_point() {
     let (_, results_json) = evaluated_results();
-    let assessment = credit_assessment(JsValue::from(&results_json), JsValue::from("2024Q1"), None)
+    let assessment = credit_assessment(JsValue::from(&results_json), JsValue::from("2024Q1"))
         .expect("assessment");
     let text = credit_assessment_to_text(assessment).expect("formatted assessment");
     assert!(text.starts_with("Credit Assessment as of 2024Q1"));

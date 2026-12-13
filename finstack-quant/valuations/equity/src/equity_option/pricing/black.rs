@@ -10,8 +10,9 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
@@ -78,15 +79,15 @@ fn price_with_seed(
                     surface,
                     source_sigma,
                 } = collect_detailed_inputs(inst, curves, as_of)?;
-                let unit_price = bs_price_unchecked(
-                    inputs.spot,
-                    inst.strike,
-                    inputs.r,
-                    inputs.q,
-                    inputs.sigma,
-                    inputs.t_vol,
-                    inst.option_type,
-                );
+                let unit_price = bs_price(&OptionMarketParams {
+                    spot: inputs.spot,
+                    strike: inst.strike,
+                    rate: inputs.r,
+                    dividend_yield: inputs.q,
+                    volatility: inputs.sigma,
+                    time_to_expiry: inputs.t_vol,
+                    option_type: inst.option_type,
+                })?;
                 let checked = finstack_quant_models::closed_form::checked_closed_form_value(
                     unit_price,
                     "equity option unit price",
@@ -113,12 +114,25 @@ fn price_with_seed(
                 ..
             } = collect_inputs(inst, curves, as_of)?;
             (
-                bs_price_unchecked(spot, inst.strike, r, q, sigma, t, inst.option_type),
+                bs_price(&OptionMarketParams {
+                    spot,
+                    strike: inst.strike,
+                    rate: r,
+                    dividend_yield: q,
+                    volatility: sigma,
+                    time_to_expiry: t,
+                    option_type: inst.option_type,
+                })?,
                 None,
             )
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
             let state = TreeValuation::new(inst, curves, as_of)?;
+            finstack_quant_models::capture::update_tree(|tree| {
+                tree.quantity = Some(inst.quantity);
+                tree.currency = Some(ccy.to_string());
+                tree.basis = Some("equity_unit_premium".into());
+            });
             (state.unit_price, Some(ValuationSeed::Tree(state)))
         }
     };
@@ -287,13 +301,15 @@ pub(crate) fn compute_greeks(
             compute_european_greeks_from_inputs(inst, curves, as_of, &inputs, None)
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let state = TreeValuation::new(inst, curves, as_of)?;
-            Ok(EquityOptionGreeks {
-                delta: state.delta()? * inst.quantity,
-                gamma: state.gamma()? * inst.quantity,
-                vega: state.vega(inst, as_of)? * inst.quantity,
-                theta: state.theta(inst, as_of)? * inst.quantity,
-                rho: state.rho()? * inst.quantity / 100.0,
+            finstack_quant_models::capture::without_capture(|| {
+                let state = TreeValuation::new(inst, curves, as_of)?;
+                Ok(EquityOptionGreeks {
+                    delta: state.delta()? * inst.quantity,
+                    gamma: state.gamma()? * inst.quantity,
+                    vega: state.vega(inst, as_of)? * inst.quantity,
+                    theta: state.theta(inst, as_of)? * inst.quantity,
+                    rho: state.rho()? * inst.quantity / 100.0,
+                })
             })
         }
     }
@@ -328,7 +344,7 @@ pub(crate) fn compute_european_greeks_from_inputs(
     })?;
 
     let (rho_pct, theta) = if inst.discrete_dividends.is_empty() {
-        (greeks_unit.rho_r, greeks_unit.theta)
+        (greeks_unit.get_rho_r(), greeks_unit.get_theta())
     } else {
         let owned_curve;
         let curve = match disc_curve {
@@ -340,11 +356,11 @@ pub(crate) fn compute_european_greeks_from_inputs(
         };
         let future_divs = future_dividends(inst, curve, as_of)?;
         if future_divs.is_empty() {
-            (greeks_unit.rho_r, greeks_unit.theta)
+            (greeks_unit.get_rho_r(), greeks_unit.get_theta())
         } else {
             let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-            const ONE_PERCENT: f64 = 0.01;
-            let rho_pct = greeks_unit.rho_r + greeks_unit.delta * ds_star_dr * ONE_PERCENT;
+            let rho_pct = greeks_unit.get_rho_r()
+                + greeks_unit.get_delta() * ds_star_dr * DECIMAL_TO_PERCENT.recip();
             let mut dividend_carry = 0.0;
             for &(ex_date, amount) in future_discrete_dividends(inst, as_of) {
                 let t_div =
@@ -356,8 +372,8 @@ pub(crate) fn compute_european_greeks_from_inputs(
                     dividend_carry += zero_yield * amount * df;
                 }
             }
-            let theta = greeks_unit.theta
-                - greeks_unit.delta * dividend_carry
+            let theta = greeks_unit.get_theta()
+                - greeks_unit.get_delta() * dividend_carry
                     / inst.metric_pricing_overrides.theta_days_per_year();
             (rho_pct, theta)
         }
@@ -365,9 +381,9 @@ pub(crate) fn compute_european_greeks_from_inputs(
 
     let scale = inst.quantity;
     Ok(EquityOptionGreeks {
-        delta: greeks_unit.delta * scale,
-        gamma: greeks_unit.gamma * scale,
-        vega: greeks_unit.vega * inputs.quote_to_model_scale * scale,
+        delta: greeks_unit.get_delta() * scale,
+        gamma: greeks_unit.get_gamma() * scale,
+        vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale,
         theta: theta * scale,
         rho: rho_pct * scale / 100.0,
     })
@@ -466,7 +482,15 @@ fn eval_european_fd_second_order(
             }
             let price_at = |s: f64, sig: f64| -> Result<f64> {
                 let unit = checked_closed_form_value(
-                    bs_price_unchecked(s, inst.strike, r, q, sig, t_vol, inst.option_type),
+                    bs_price(&OptionMarketParams {
+                        spot: s,
+                        strike: inst.strike,
+                        rate: r,
+                        dividend_yield: q,
+                        volatility: sig,
+                        time_to_expiry: t_vol,
+                        option_type: inst.option_type,
+                    })?,
                     "equity option unit price",
                 )?;
                 Ok(unit * inst.quantity)
@@ -484,7 +508,15 @@ fn eval_european_fd_second_order(
             }
             let price_at = |sig: f64| -> Result<f64> {
                 let unit = checked_closed_form_value(
-                    bs_price_unchecked(spot_base, inst.strike, r, q, sig, t_vol, inst.option_type),
+                    bs_price(&OptionMarketParams {
+                        spot: spot_base,
+                        strike: inst.strike,
+                        rate: r,
+                        dividend_yield: q,
+                        volatility: sig,
+                        time_to_expiry: t_vol,
+                        option_type: inst.option_type,
+                    })?,
                     "equity option unit price",
                 )?;
                 Ok(unit * inst.quantity)

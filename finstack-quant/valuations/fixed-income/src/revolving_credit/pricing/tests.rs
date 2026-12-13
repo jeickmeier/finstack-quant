@@ -353,13 +353,10 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         .build()
         .expect("mc el facility");
 
-    let mc_paths = facility
-        .price_with_paths(&market, start)
-        .expect("price with paths");
-    assert!(!mc_paths.path_results.is_empty());
-    for path in &mc_paths.path_results {
-        let data = path.path_data.as_ref().expect("path_data");
-        for &s in &data.credit_spread_path {
+    let (_, mc_paths) = captured(&facility, &market, start);
+    assert!(!mc_paths.paths.is_empty());
+    for path in &mc_paths.paths {
+        for s in path.states.iter().skip(2).step_by(3).copied() {
             assert!(
                 (s - 0.02).abs() == 0.0,
                 "constant spread must have zero diffusion across all paths/steps, got {s}"
@@ -384,4 +381,33 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         el > 0.0,
         "stochastic MC credit spread must produce positive expected loss without credit_curve_id, got {el}"
     );
+}
+
+/// Exercise the same registry, capture selection and details used by host prices.
+pub(crate) fn captured(
+    facility: &RevolvingCredit,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> (
+    finstack_quant_valuations_core::results::RevolvingCreditValuationDetails,
+    finstack_quant_models::capture::PathDataset,
+) {
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest};
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::results::ValuationDetails;
+    let options = PricingOptions::default().with_capture(CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
+    });
+    let result = facility
+        .price_with_metrics(market, as_of, &[], options)
+        .unwrap_or_else(|e| panic!("stochastic pricing failed at {as_of}: {e}"));
+    let Some(ValuationDetails::RevolvingCredit(details)) = result.details else {
+        panic!("missing revolver details")
+    };
+    let capture = result.capture.expect("requested capture");
+    assert!(capture.error.is_none(), "{:?}", capture.error);
+    let paths = capture.paths.expect("captured dataset");
+    assert!(paths.is_complete());
+    (details, paths)
 }

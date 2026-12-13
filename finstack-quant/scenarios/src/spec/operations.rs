@@ -272,7 +272,9 @@ pub enum OperationSpec {
     BaseCorrBucketPts {
         /// Surface identifier.
         surface_id: CurveId,
-        /// Optional detachment points in basis points (e.g., 300 for 3%).
+        /// Unique original-pool detachments in whole basis points from 0 through
+        /// 10,000, e.g. 700 for 7%. Each must identify an exact curve knot.
+        /// Omitting the filter selects all knots and an empty list selects none.
         detachment_bp: Option<Vec<i32>>,
         /// Absolute shift in decimal correlation (`0.02` = +0.02).
         points: f64,

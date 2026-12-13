@@ -66,11 +66,13 @@ impl GbmWithDividends {
     /// # Arguments
     ///
     /// * `params` - Base GBM parameters (set q=0 if all dividends are discrete)
-    /// * `dividends` - Dividend schedule (time, dividend)
+    /// * `dividends` - Distinct positive ex-dividend times in model years,
+    ///   paired with cash amounts in spot units or proportional decimal
+    ///   fractions in `[0,1]`. The schedule is sorted at construction.
     ///
     /// # Errors
     ///
-    /// Returns an error if any dividend time is non-finite or negative, any
+    /// Returns an error if any dividend time is non-finite or non-positive, any
     /// cash dividend is non-finite or negative, any proportional dividend is
     /// outside `[0, 1]`, or two dividends share the same time after sorting.
     pub fn new(
@@ -78,9 +80,9 @@ impl GbmWithDividends {
         mut dividends: Vec<(f64, Dividend)>,
     ) -> finstack_quant_core::Result<Self> {
         for (i, (t, div)) in dividends.iter().enumerate() {
-            if !t.is_finite() || *t < 0.0 {
+            if !t.is_finite() || *t <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "Dividend time at index {i} must be finite and non-negative, got {t}"
+                    "Dividend time at index {i} must be finite and strictly positive, got {t}"
                 )));
             }
             match div {
@@ -133,28 +135,36 @@ impl GbmWithDividends {
 
     /// Find dividends that occur in the time interval (t, t+dt].
     ///
-    /// Both boundaries use the same floating-point equality tolerance so a
-    /// dividend on a grid knot is included in the preceding interval exactly
-    /// once even when reconstructing `t + dt` differs by one rounding unit.
+    /// Compare offsets for standalone steps so a dividend exactly at the
+    /// supplied duration is included without moving a later event forward.
     ///
-    /// Returns vector of (dividend_time, dividend) for dividends in the interval.
+    /// # Arguments
+    ///
+    /// * `t` - Open left endpoint in years from valuation.
+    /// * `dt` - Positive interval length in the same model years.
     pub fn dividends_in_interval(&self, t: f64, dt: f64) -> Vec<(f64, &Dividend)> {
-        let t_end = t + dt;
-        let before_or_same = |event: f64, boundary: f64| {
-            event <= boundary
-                || event - boundary <= 4.0 * f64::EPSILON * event.abs().max(boundary.abs())
-        };
-        self.dividends
+        self.interval_events(t, dt, None)
             .iter()
-            .filter(|(div_time, _)| {
-                !before_or_same(*div_time, t) && before_or_same(*div_time, t_end)
-            })
-            .map(|(div_time, div)| (*div_time, div))
+            .map(|(time, div)| (*time, div))
             .collect()
+    }
+
+    pub(crate) fn interval_events(&self, t: f64, dt: f64, end: Option<f64>) -> &[(f64, Dividend)] {
+        let start = self.dividends.partition_point(|(date, _)| *date <= t);
+        let remaining = &self.dividends[start..];
+        let count = remaining.partition_point(|(date, _)| match end {
+            Some(boundary) => *date <= boundary,
+            None => *date - t <= dt,
+        });
+        &remaining[..count]
     }
 }
 
 impl StochasticProcess for GbmWithDividends {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -327,5 +337,11 @@ mod tests {
         let dividends = vec![(f64::NAN, Dividend::Cash(0.5))];
         let result = GbmWithDividends::new(GbmParams::new(0.05, 0.0, 0.2).unwrap(), dividends);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn reject_zero_time_dividend_excluded_by_every_interval() {
+        let params = GbmParams::new(0.0, 0.0, 0.0).unwrap();
+        assert!(GbmWithDividends::new(params, vec![(0.0, Dividend::Cash(1.0))]).is_err());
     }
 }

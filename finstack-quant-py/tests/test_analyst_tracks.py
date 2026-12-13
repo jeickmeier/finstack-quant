@@ -184,6 +184,7 @@ def test_future_delivery_choice_switches_and_american_value_is_not_lower(tracks:
                 model="bond_future_clean_price_proxy",
                 metrics=["futures_price"],
             )
+            assert result.metric_units()["futures_price"] == "price_points"
             prices[iid] = result.metrics["futures_price"]
         cheapest.append(min(prices, key=prices.get))
     assert cheapest == ["UST-DELIVERABLE-A", "UST-DELIVERABLE-B"]

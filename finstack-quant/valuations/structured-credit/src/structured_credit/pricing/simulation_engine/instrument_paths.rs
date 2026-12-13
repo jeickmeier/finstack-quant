@@ -39,7 +39,7 @@ use super::instrument_flows::{
     FROZEN_UTILIZATION_VOL, NamePeriod, NameState, PeriodDefaultSource, PeriodModel,
     PreparedInstrumentSchedules, SpreadTerms, hazard_period_default, run_period,
 };
-use super::pool_flow_source::{PerNameResolution, PeriodShockSource};
+use super::pool_flow_source::{PerNameResolution, PeriodShockSource, period_mortality};
 use super::*;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::discretization::credit_line::{
@@ -314,13 +314,13 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
         let shock = period.shock;
         request.state.floating_rate_shift = period.rate_shift;
         let months = request.months_per_period;
-        let period_smm = 1.0 - (1.0 - shock.smm.clamp(0.0, 1.0)).powf(months);
+        let period_smm = period_mortality(shock.smm.clamp(0.0, 1.0), months);
         // Deal-model names: the copula plan carries the unconditional period
         // marginal (the copula conditions it on Z); without a copula the
         // period's realized pool-wide rate already embeds the scenario.
         let pool_pd = match shock.per_name {
             Some(plan) => plan.marginal_pd,
-            None => 1.0 - (1.0 - shock.mdr.clamp(0.0, 1.0)).powf(months),
+            None => period_mortality(shock.mdr.clamp(0.0, 1.0), months),
         };
         let prev_date = request.prev_date;
         let pay_date = request.pay_date;
@@ -361,17 +361,30 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
         }
 
         // Copula resolution of the marginals against the systematic factor.
-        if let (Some(engine), Some(plan)) = (self.per_name.as_mut(), shock.per_name) {
+        if self.per_name.is_some() != shock.per_name.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "copula engine and period plan must be supplied together".into(),
+            ));
+        }
+        if let (Some(engine), Some(plan)) = (self.per_name.as_ref(), shock.per_name) {
+            let ids: Vec<_> = self
+                .alive
+                .iter()
+                .map(|&i| self.prepared.schedules[i].id.as_str())
+                .collect();
             match engine.resolve(
+                k,
                 plan.systematic_z,
                 &self.marginal_scratch,
+                &ids,
                 &mut self.default_scratch,
                 &mut self.conditional_scratch,
             )? {
                 PerNameResolution::Realized => {
                     for (slot, &i) in self.alive.iter().enumerate() {
                         self.inputs[i].pd = if self.default_scratch[slot] { 1.0 } else { 0.0 };
-                        let recovery = engine.sample_recovery(shock.recovery_factor)?;
+                        let recovery =
+                            engine.sample_recovery(k, ids[slot], shock.recovery_factor)?;
                         // Explicit instrument/hazard recovery remains authoritative.
                         if matches!(
                             self.prepared.schedules[i].default_source,
@@ -589,7 +602,7 @@ mod tests {
             PhiloxRng::new(7),
             false,
         );
-        simulate_prepared(&resolved, market, &prepared, &mut source).expect("path run")
+        simulate_prepared(&resolved, market, &prepared, &mut source, None).expect("path run")
     }
 
     /// Cash paid to the notes above the collateral par.

@@ -200,7 +200,7 @@ impl ConvertibleBondValuator {
             .sum();
 
         // One accrual index serves every call/put exercise date below.
-        let accrual = super::engine::accrual_index(bond, cashflow_schedule)?;
+        let accrual = super::engine::accrual_index(cashflow_schedule)?;
 
         // Map call/put schedules to tree steps, supporting exercise periods.
         let mut call_map: FxHashMap<usize, f64> = FxHashMap::default();

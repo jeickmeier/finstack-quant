@@ -43,8 +43,8 @@ def test_build_stress_attribution_from_position_pnls() -> None:
     by_id = {entry.position_id: entry for entry in attr.position_contributions}
     assert by_id["A"].avg_tail_pnl == pytest.approx(-5.0)
     assert by_id["B"].avg_tail_pnl == pytest.approx(-3.0)
-    assert by_id["A"].pct_of_tail_loss == pytest.approx(0.625)
-    assert by_id["B"].pct_of_tail_loss == pytest.approx(0.375)
+    assert by_id["A"].tail_loss_share == pytest.approx(0.625)
+    assert by_id["B"].tail_loss_share == pytest.approx(0.375)
 
 
 def test_build_stress_attribution_rejects_bad_shape() -> None:

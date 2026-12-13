@@ -31,7 +31,7 @@ VARIANCE_ROW = {
     "baseline": 100.0,
     "comparison": 110.0,
     "abs_var": 10.0,
-    "pct_var": 0.1,
+    "variance_fraction": 0.1,
 }
 
 
@@ -55,7 +55,7 @@ class TestVarianceReport:
         combined = pd.concat([empty, populated], ignore_index=True)
 
         assert len(combined) == 1
-        for column in ("baseline", "comparison", "abs_var", "pct_var"):
+        for column in ("baseline", "comparison", "abs_var", "variance_fraction"):
             assert pd.api.types.is_numeric_dtype(combined[column]), column
 
     def test_concat_result_supports_arithmetic_aggregation(self) -> None:
@@ -71,7 +71,7 @@ class TestVarianceReport:
         """Pins the specific regression: `pd.DataFrame([], columns=...)`."""
         empty = _variance_report([]).to_pandas()
         assert len(empty) == 0
-        numeric = ["baseline", "comparison", "abs_var", "pct_var"]
+        numeric = ["baseline", "comparison", "abs_var", "variance_fraction"]
         assert [str(empty.dtypes[c]) for c in numeric] == ["float64"] * len(numeric)
 
 

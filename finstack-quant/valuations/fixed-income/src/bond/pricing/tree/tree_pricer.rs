@@ -455,6 +455,7 @@ impl TreePricer {
         let pricer = |model| OasPricer {
             market: market_context,
             as_of,
+            currency: bond.notional.currency(),
             quote_compounding: self.config.oas_quote_compounding,
             model,
         };
@@ -669,6 +670,7 @@ enum PreparedTree {
 pub(crate) struct OasPricer<'a> {
     market: &'a MarketContext,
     as_of: Date,
+    currency: finstack_quant_core::currency::Currency,
     quote_compounding: finstack_quant_core::math::Compounding,
     model: PreparedTree,
 }
@@ -722,6 +724,10 @@ impl OasPricer<'_> {
                 tree.price(oas_bp, compounding, valuator)?
             }
         };
+        finstack_quant_models::capture::update_tree(|data| {
+            data.currency = Some(self.currency.to_string());
+            data.basis = Some("dirty_position".into());
+        });
         Ok(TreePriceOutcome::deterministic(amount))
     }
 }

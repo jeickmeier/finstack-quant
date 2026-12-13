@@ -506,10 +506,16 @@ fn shifted_materialization_preserves_convention_and_displacement_rows() {
     ] {
         assert_eq!(artifact.displacements(), surface.displacements());
         let source = VolSource::Surface(Arc::new(artifact));
-        assert_eq!(
-            source.get_convention(2.0, 5.0).unwrap(),
-            VolatilityConvention::ShiftedLognormal { shift: 0.03 }
-        );
+        assert!(source.get_convention(2.0, 5.0).is_err());
+        assert!(source.get_vol(2.0, 5.0, 0.03).is_err());
+        assert!(source.get_vol_clamped(2.0, 5.0, 0.03).is_err());
+        for (expiry, shift) in [(1.0, 0.02), (3.0, 0.04)] {
+            assert_eq!(
+                source.get_convention(expiry, 5.0).unwrap(),
+                VolatilityConvention::ShiftedLognormal { shift }
+            );
+            assert!(source.get_vol(expiry, 5.0, 0.03).is_ok());
+        }
     }
     let slice = materialize_cube_expiry_slice(
         &cube,
@@ -706,8 +712,8 @@ fn test_market_context_stats_includes_vol_cubes() {
 // Normal (Bachelier) vol quoting tests
 
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::closed_form::black_call;
-use finstack_quant_models::volatility::implied_vol_bachelier;
+use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+use finstack_quant_models::closed_form::{black_shifted_price, black76_price};
 
 /// Positive-rates consistency: the Hagan normal vol from the cube must agree
 /// with the exact Bachelier vol implied from the Black price computed with the
@@ -742,8 +748,25 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
         assert!(sigma_n.is_finite() && sigma_n > 0.0);
 
         // Exact conversion through price space
-        let price = black_call(fwd, strike, sigma_ln, t);
-        let sigma_n_exact = implied_vol_bachelier(price, fwd, strike, t, true).unwrap();
+        let price = black76_price(
+            fwd,
+            strike,
+            sigma_ln,
+            t,
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs");
+        let sigma_n_exact = implied_vol(
+            &OptionModel::Bachelier {
+                forward: fwd,
+                strike,
+                expiry: t,
+                is_call: true,
+            },
+            price,
+            &IvControls::new(1.0, 1e-15, 150, 0.0, 1e-8).unwrap(),
+        )
+        .unwrap();
 
         let rel = (sigma_n - sigma_n_exact).abs() / sigma_n_exact;
         assert!(
@@ -786,8 +809,26 @@ fn test_vol_cube_vol_normal_negative_rates_with_shift() {
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
     )
     .unwrap();
-    let price = black_call(fwd + shift, strike + shift, sigma_ln, t);
-    let sigma_n_exact = implied_vol_bachelier(price, fwd, strike, t, true).unwrap();
+    let price = black_shifted_price(
+        fwd,
+        strike,
+        sigma_ln,
+        t,
+        shift,
+        finstack_quant_models::types::OptionType::Call,
+    )
+    .expect("valid option inputs");
+    let sigma_n_exact = implied_vol(
+        &OptionModel::Bachelier {
+            forward: fwd,
+            strike,
+            expiry: t,
+            is_call: true,
+        },
+        price,
+        &IvControls::new(1.0, 1e-15, 150, 0.0, 1e-8).unwrap(),
+    )
+    .unwrap();
 
     let rel = (sigma_n - sigma_n_exact).abs() / sigma_n_exact;
     assert!(

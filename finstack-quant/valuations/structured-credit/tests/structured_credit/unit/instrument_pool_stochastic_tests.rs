@@ -135,6 +135,7 @@ fn zero_volatility_paths_reproduce_the_deterministic_pool() {
                 num_paths: 4,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing of instrument collateral");
 
@@ -182,7 +183,7 @@ fn unfunded_draws_are_recorded_per_path() {
     assert!(err.to_string().contains("exceed the reserve"), "{err}");
 
     let stochastic = deal
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("stochastic pricing records the shortfall");
     assert_eq!(stochastic.unfunded_draw_path_fraction, 1.0);
 }
@@ -221,6 +222,10 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
             senior: 45_900_000.0,
             equity: 5_100_000.0,
         });
+        deal.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
         deal
@@ -230,10 +235,10 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
         .expect("insert market curve");
 
     let unlinked = build(0.0)
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200), None)
         .expect("unlinked pricing");
     let linked = build(3.0)
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200), None)
         .expect("linked pricing");
 
     assert!(
@@ -279,6 +284,10 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         senior: 45_900_000.0,
         equity: 5_100_000.0,
     });
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
     let market = market_with_curves(CLOSING)
@@ -295,7 +304,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         .expect("insert market curve");
 
     let price = || {
-        deal.price_stochastic_with_mode(&market, CLOSING, monte_carlo(32))
+        deal.price_stochastic_with_mode(&market, CLOSING, monte_carlo(32), None)
             .expect("pricing")
     };
     let parallel = price();
@@ -387,7 +396,7 @@ fn stochastic_result_money_fields_share_the_pool_currency() {
     let deal = parity_deal(60_000_000.0);
     let market = market_with_curves(CLOSING);
     let result = deal
-        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2))
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("pricing");
     assert_eq!(result.npv.currency(), Currency::USD);
     assert_eq!(result.expected_collateral_draws.currency(), Currency::USD);

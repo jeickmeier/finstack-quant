@@ -59,7 +59,7 @@ impl PyEcfSweepSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, cash_measure, sweep_percentage, facilities, deductions=[], credits=[], payment_lag_days=None, step_down=None)"
+        text_signature = "(*, cash_measure, sweep_fraction, facilities, deductions=[], credits=[], payment_lag_days=None, step_down=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -76,7 +76,7 @@ impl PyEcfSweepSpec {
 
 py_getters!(PyEcfSweepSpec("EcfSweepSpec", module = "finstack_quant.statements._capital_structure") |s| {
     cash_measure -> &str = &s.inner.cash_measure;
-    sweep_percentage -> f64 = s.inner.sweep_percentage;
+    sweep_fraction -> f64 = s.inner.sweep_fraction;
     payment_lag_days -> Option<u32> = s.inner.payment_lag_days;
 });
 

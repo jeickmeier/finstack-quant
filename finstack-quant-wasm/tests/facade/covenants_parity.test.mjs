@@ -63,7 +63,7 @@ const cases = {
   consequences: () => [
     'default',
     { rate_increase: { bp_increase: 200 } },
-    { cash_sweep: { sweep_percentage: 0.5 } },
+    { cash_sweep: { sweep_fraction: 0.5 } },
     'block_distributions',
     { require_collateral: { description: 'first lien on receivables' } },
     { accelerate_maturity: { new_maturity: '2027-12-31' } },

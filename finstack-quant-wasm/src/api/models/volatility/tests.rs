@@ -1,9 +1,7 @@
 use super::sabr::*;
 
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::volatility::sabr::{
-    SabrCalibrator, SabrParameters, SabrShift, SabrSmile,
-};
+use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
 
 #[test]
 fn sabr_params_equity_default_roundtrip() {
@@ -13,14 +11,7 @@ fn sabr_params_equity_default_roundtrip() {
 }
 
 #[test]
-fn sabr_auto_shift_fits_negative_rate_smile() {
-    // Native tests cannot construct `JsValue` strings or Debug a `JsValue`
-    // error: both abort off wasm32. Drive the same `"auto"` policy through
-    // the Rust keyword parser the binding calls and the domain calibrator.
-    // Synthetic quotes use the documented 2% ladder rung
-    // (`-min(strike)+10bp = 1.6%` rounds up to 2%), matching the JS facade
-    // and Python bindings.
-    let policy = "auto".parse::<SabrShift>().expect("auto shift policy");
+fn sabr_explicit_shift_fits_negative_rate_smile() {
     let p = SabrParameters::new_with_shift(0.05, 0.5, 0.4, -0.1, 0.02).expect("params");
     let forward = -0.005;
     let strikes = vec![-0.015, -0.01, -0.005, 0.0, 0.005];
@@ -29,7 +20,8 @@ fn sabr_auto_shift_fits_negative_rate_smile() {
         .expect("smile");
 
     let fitted = SabrCalibrator::new()
-        .with_shift(policy)
+        .with_shift(Some(0.02))
+        .expect("finite shift")
         .calibrate(
             forward,
             &strikes,
@@ -38,7 +30,7 @@ fn sabr_auto_shift_fits_negative_rate_smile() {
             0.5,
             VolQuoteType::ShiftedBlackLognormal,
         )
-        .expect("auto-shift calibrate")
+        .expect("shifted Black calibration")
         .parameters;
     let shift = fitted
         .shift()

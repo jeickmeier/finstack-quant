@@ -34,6 +34,13 @@ from finstack_quant.statements._types.model import (
 )
 from finstack_quant.statements._builder import MixedNodeBuilder as MixedNodeBuilder, ModelBuilder as ModelBuilder
 from finstack_quant.statements._registry import MetricDefinition as MetricDefinition, Registry as Registry
+from finstack_quant.statements._source import (
+    MappingDiff as MappingDiff,
+    SourceMapping as SourceMapping,
+    SourceTable as SourceTable,
+)
+from finstack_quant.statements._taxonomy import Taxonomy as Taxonomy
+from finstack_quant.statements._coverage import MappingReport as MappingReport
 from finstack_quant.statements._evaluator import Evaluator as Evaluator, StatementResult as StatementResult
 from finstack_quant.statements._dsl import parse_and_compile as parse_and_compile, parse_formula as parse_formula
 from finstack_quant.statements._adjustments import (
@@ -50,6 +57,7 @@ from finstack_quant.statements._checks import (
     CheckReport as CheckReport,
     CheckSuiteSpec as CheckSuiteSpec,
     FormulaCheckSpec as FormulaCheckSpec,
+    taxonomy_checks as taxonomy_checks,
 )
 from finstack_quant.statements._capital_structure import (
     CapitalStructureCashflows as CapitalStructureCashflows,
@@ -76,6 +84,8 @@ __all__ = [
     "MetricDefinition",
     "MixedNodeBuilder",
     "ModelBuilder",
+    "MappingDiff",
+    "MappingReport",
     "MonteCarloBreachResult",
     "MonteCarloConfig",
     "MonteCarloResults",
@@ -88,11 +98,15 @@ __all__ = [
     "PikToggleSpec",
     "Registry",
     "RollupSpec",
+    "SourceMapping",
+    "SourceTable",
     "StatementResult",
+    "Taxonomy",
     "WaterfallSpec",
     "merge_into_results",
     "normalize",
     "parse_and_compile",
     "parse_formula",
+    "taxonomy_checks",
     "schema",
 ]

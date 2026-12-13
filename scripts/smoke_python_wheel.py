@@ -82,8 +82,9 @@ def main() -> None:
                 "time_to_expiry": expiry,
                 "option_type": "call",
             },
-            num_steps=1,
+            time_grid={"type": "times", "times": [0.0, expiry]},
         )
+        .estimate
     )
     monte_carlo_price = estimate.mean.amount
 

@@ -8,13 +8,16 @@ use crate::api::core::curve_args::TimePoint;
 use crate::api::core::curve_args::flat_pairs;
 use crate::api::core::curve_args::js_time_point;
 use crate::api::core::market_hazard::JsHazardCurve;
-use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string, js_uint};
+use crate::utils::input::{
+    from_js_json, invalid_type, is_plain_object, js_f64, js_f64_seq, js_string, js_uint,
+};
 use crate::utils::wire::js_date;
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve as RustBaseCorrelationCurve, CreditIndexData as RustCreditIndexData,
-    InflationCurve as RustInflationCurve, PriceCurve as RustPriceCurve, PriceCurveKind,
+    InflationCurve as RustInflationCurve, PriceCurve as RustPriceCurve, PriceCurveConventions,
+    PriceCurveKind,
 };
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use serde::Deserialize;
@@ -303,6 +306,19 @@ struct PriceCurveOptions {
     calendar_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DatedPriceCurveOptions {
+    id: String,
+    base_date: String,
+    points: Vec<(String, f64)>,
+    kind: PriceCurveKind,
+    day_count: String,
+    interp: String,
+    extrapolation: String,
+    calendar_id: Option<String>,
+}
+
 impl JsPriceCurve {
     pub(crate) fn from_inner(inner: Arc<RustPriceCurve>) -> Self {
         Self { inner }
@@ -330,47 +346,40 @@ impl JsPriceCurve {
 
 #[wasm_bindgen(js_class = PriceCurve)]
 impl JsPriceCurve {
-    /// Construct a curve from dated price or index levels.
-    /// @param id - Market identifier used to retrieve the source.
-    /// @param baseDate - ISO-8601 date at zero curve time.
-    /// @param points - Ordered ISO date and native level pairs on or after the base date.
-    /// @param kind - "price" for signed price quotes or "vol_index" for nonnegative index levels.
-    /// @param dayCount - Explicit date-to-time convention usable without a holiday calendar.
-    /// @param interp - Level interpolation label; log-linear requires positive levels.
-    /// @param extrapolation - Outside-grid handling such as "flat".
-    /// @returns Curve using the supplied date pillars.
-    /// @throws TypeError for mistyped data or FinstackError for invalid dates, policies or levels.
+    /// Construct a curve from dated price or index levels using its source clock.
+    /// @param options - Curve ID, ISO baseDate, ordered ISO date and native level pairs, kind, dayCount, interp and extrapolation. Supply calendarId for Bus/252.
+    /// @returns Curve with pillar times measured from the base date.
+    /// @throws TypeError for a mistyped options object or FinstackError for invalid fields, dates, calendars or levels.
     #[wasm_bindgen(js_name = fromDates)]
     pub fn from_dates(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        #[wasm_bindgen(js_name = "baseDate", unchecked_param_type = "string")] base_date: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "readonly (readonly [string, number])[] | string")]
-        points: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "\"price\" | \"vol_index\"")] kind: JsValue,
-        #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] interp: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "DatedPriceCurveOptions")] options: JsValue,
     ) -> Result<JsPriceCurve, JsValue> {
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
+        if !is_plain_object(&options) {
+            return Err(invalid_type(
+                "options",
+                "expected a dated price curve options object",
+            ));
+        }
+        let options: DatedPriceCurveOptions = from_js_json(&options, "options")?;
+        let points = options
+            .points
             .into_iter()
             .map(|(date, level)| Ok((parse_iso_date(&date)?, level)))
             .collect::<Result<Vec<_>, JsValue>>()?;
         RustPriceCurve::from_dates(
-            js_string(&id, "id")?,
-            js_date(&base_date, "baseDate")?,
+            options.id,
+            parse_iso_date(&options.base_date)?,
             &points,
-            js_string(&kind, "kind")?
-                .parse::<PriceCurveKind>()
-                .map_err(to_js_err)?,
-            js_string(&day_count, "dayCount")?
-                .parse::<DayCount>()
-                .map_err(to_js_err)?,
-            js_string(&interp, "interp")?
-                .parse::<InterpStyle>()
-                .map_err(to_js_err)?,
-            js_string(&extrapolation, "extrapolation")?
-                .parse::<ExtrapolationPolicy>()
-                .map_err(to_js_err)?,
+            PriceCurveConventions {
+                kind: options.kind,
+                day_count: options.day_count.parse::<DayCount>().map_err(to_js_err)?,
+                interp: options.interp.parse::<InterpStyle>().map_err(to_js_err)?,
+                extrapolation: options
+                    .extrapolation
+                    .parse::<ExtrapolationPolicy>()
+                    .map_err(to_js_err)?,
+                calendar_id: options.calendar_id,
+            },
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
         .map_err(to_js_err)
@@ -720,12 +729,7 @@ impl JsCreditIndexData {
     ) -> Result<JsHazardCurve, JsValue> {
         let issuer_id = js_string(&issuer_id, "issuerId")?;
         Ok(JsHazardCurve {
-            inner: Arc::new(
-                self.inner
-                    .get_issuer_curve(&issuer_id)
-                    .map_err(to_js_err)?
-                    .clone(),
-            ),
+            inner: Arc::clone(self.inner.get_issuer_curve(&issuer_id).map_err(to_js_err)?),
         })
     }
 

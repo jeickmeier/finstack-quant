@@ -4,27 +4,15 @@
 //! Mirrors `finstack-quant-py/src/bindings/models/credit/migration.rs`.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_opt_string, js_string,
-    js_string_seq, js_u64, js_uint,
+    from_js_json, js_f64, js_opt_f64, js_opt_string, js_square_matrix, js_string, js_string_seq,
+    js_u64, js_uint,
 };
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_core::math::linalg::flatten_square_matrix;
 use finstack_quant_models::credit::migration::{
     self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingPaths, RatingScale,
     TransitionMatrix,
 };
 use wasm_bindgen::prelude::*;
-
-/// Square-matrix input for an `n`-state scale, as flat row-major numbers or as
-/// an array of `n` rows of `n` numbers.
-fn js_matrix_data(value: &JsValue, n: usize, label: &str) -> Result<Vec<f64>, JsValue> {
-    let nested = js_sys::Array::is_array(value)
-        && js_sys::Array::is_array(&js_sys::Array::from(value).get(0));
-    if !nested {
-        return js_f64_seq(value, label);
-    }
-    flatten_square_matrix(js_f64_matrix(value, label)?, n, label).map_err(to_js_err)
-}
 
 /// Ordered set of rating states, optionally with an absorbing default state.
 ///
@@ -237,7 +225,7 @@ impl JsTransitionMatrix {
         #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] data: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
     ) -> Result<JsTransitionMatrix, JsValue> {
-        let data = js_matrix_data(&data, scale.inner.n_states(), "data")?;
+        let data = js_square_matrix(&data, scale.inner.n_states(), "data")?;
         TransitionMatrix::new(scale.inner.clone(), &data, js_f64(&horizon, "horizon")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
@@ -269,7 +257,7 @@ impl JsTransitionMatrix {
     ) -> Result<JsTransitionMatrix, JsValue> {
         let row_labels = js_string_seq(&row_labels, "rowLabels")?;
         let column_labels = js_string_seq(&column_labels, "columnLabels")?;
-        let data = js_matrix_data(&data, row_labels.len(), "data")?;
+        let data = js_square_matrix(&data, row_labels.len(), "data")?;
         let scale = scale
             .filter(|value| !value.is_null() && !value.is_undefined())
             .map(|value| from_js_json::<RatingScale>(&value, "scale"))
@@ -421,7 +409,7 @@ impl JsGeneratorMatrix {
         scale: &JsRatingScale,
         #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] data: JsValue,
     ) -> Result<JsGeneratorMatrix, JsValue> {
-        let data = js_matrix_data(&data, scale.inner.n_states(), "data")?;
+        let data = js_square_matrix(&data, scale.inner.n_states(), "data")?;
         GeneratorMatrix::new(scale.inner.clone(), &data)
             .map(|inner| Self { inner })
             .map_err(to_js_err)

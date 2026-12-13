@@ -62,14 +62,19 @@ impl RegimeSwitchingPrepay {
         (stationary_high * (1.0 - signed_power)).clamp(0.0, 1.0)
     }
 
-    fn state_smm(&self, high_regime: bool, factors: &[f64], burnout: f64) -> f64 {
+    fn state_smm(
+        &self,
+        high_regime: bool,
+        factors: &[f64],
+        burnout: f64,
+    ) -> finstack_quant_core::Result<f64> {
         let cpr = if high_regime {
             self.high_cpr
         } else {
             self.low_cpr
         };
         if cpr == 0.0 || burnout == 0.0 {
-            return 0.0;
+            return Ok(0.0);
         }
         let z = factors.first().copied().unwrap_or(0.0);
         let shock = (self.factor_loading * z * self.cpr_volatility).exp();
@@ -92,13 +97,15 @@ impl StochasticPrepayment for RegimeSwitchingPrepay {
         burnout: f64,
         state: &mut PrepaymentState,
         uniform: f64,
-    ) -> f64 {
-        state.high_regime = if state.high_regime {
+    ) -> finstack_quant_core::Result<f64> {
+        let high_regime = if state.high_regime {
             uniform >= self.transition_down
         } else {
             uniform < self.transition_up
         };
-        self.state_smm(state.high_regime, factors, burnout)
+        let smm = self.state_smm(high_regime, factors, burnout)?;
+        state.high_regime = high_regime;
+        Ok(smm)
     }
 
     fn conditional_smm(
@@ -107,10 +114,10 @@ impl StochasticPrepayment for RegimeSwitchingPrepay {
         factors: &[f64],
         _market_rate: f64,
         burnout: f64,
-    ) -> f64 {
+    ) -> finstack_quant_core::Result<f64> {
         let high_prob = self.high_regime_probability(seasoning);
-        (1.0 - high_prob) * self.state_smm(false, factors, burnout)
-            + high_prob * self.state_smm(true, factors, burnout)
+        Ok((1.0 - high_prob) * self.state_smm(false, factors, burnout)?
+            + high_prob * self.state_smm(true, factors, burnout)?)
     }
 
     fn expected_smm(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
@@ -134,13 +141,14 @@ mod tests {
     #[test]
     fn expected_smm_averages_monthly_rates_instead_of_annual_cpr() {
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.5, 0.5, 0.4, 0.0);
-        let expected = 0.5 * capped_annual_to_monthly(0.04) + 0.5 * capped_annual_to_monthly(0.80);
+        let expected = 0.5 * capped_annual_to_monthly(0.04).unwrap()
+            + 0.5 * capped_annual_to_monthly(0.80).unwrap();
         assert!((expected - 0.064455390488875).abs() < 1e-14);
         assert!((model.expected_smm(1).unwrap() - expected).abs() < 1e-14);
-        assert!((model.conditional_smm(1, &[0.0], 0.05, 1.0) - expected).abs() < 1e-14);
+        assert!((model.conditional_smm(1, &[0.0], 0.05, 1.0).unwrap() - expected).abs() < 1e-14);
         assert_eq!(
             model.expected_smm(0).unwrap(),
-            capped_annual_to_monthly(0.04)
+            capped_annual_to_monthly(0.04).unwrap()
         );
     }
 
@@ -184,13 +192,33 @@ mod tests {
     }
 
     #[test]
+    fn failed_rate_conversion_leaves_the_regime_unchanged() {
+        let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.25, 0.10, 0.4, 0.2);
+        let mut state = model.initial_state(0, 0.5);
+        // A draw of 0.2 would transition from low to high.
+        assert!(
+            model
+                .sample_smm(1, &[f64::NAN], 0.05, 1.0, &mut state, 0.2)
+                .is_err()
+        );
+        assert!(!state.high_regime);
+        let rate = model
+            .sample_smm(1, &[0.0], 0.05, 1.0, &mut state, 0.2)
+            .unwrap();
+        assert!(state.high_regime);
+        assert_eq!(rate, capped_annual_to_monthly(0.80).unwrap());
+    }
+
+    #[test]
     fn sampled_path_retains_regime_between_months_even_without_factor_volatility() {
         let model = RegimeSwitchingPrepay::new(0.04, 0.80, 0.25, 0.10, 0.4, 0.0);
         let mut state = model.initial_state(0, 0.0);
-        let low = capped_annual_to_monthly(0.04);
-        let high = capped_annual_to_monthly(0.80);
+        let low = capped_annual_to_monthly(0.04).unwrap();
+        let high = capped_annual_to_monthly(0.80).unwrap();
         let sample = |month, state: &mut PrepaymentState, u| {
-            model.sample_smm(month, &[0.0], 0.05, 1.0, state, u)
+            model
+                .sample_smm(month, &[0.0], 0.05, 1.0, state, u)
+                .unwrap()
         };
         assert_eq!(sample(1, &mut state, 0.8), low);
         assert_eq!(sample(2, &mut state, 0.2), high);
@@ -213,14 +241,16 @@ mod tests {
             let initial = model.initial_state(seasoning, (f64::from(i) + 0.5) / f64::from(draws));
             for j in 0..draws {
                 let mut state = initial.clone();
-                total_smm += model.sample_smm(
-                    seasoning + 1,
-                    &[0.0],
-                    0.05,
-                    1.0,
-                    &mut state,
-                    (f64::from(j) + 0.5) / f64::from(draws),
-                );
+                total_smm += model
+                    .sample_smm(
+                        seasoning + 1,
+                        &[0.0],
+                        0.05,
+                        1.0,
+                        &mut state,
+                        (f64::from(j) + 0.5) / f64::from(draws),
+                    )
+                    .unwrap();
             }
         }
         let mean_smm = total_smm / f64::from(draws * draws);

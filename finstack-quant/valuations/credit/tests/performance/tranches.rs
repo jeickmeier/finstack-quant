@@ -13,7 +13,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
-use finstack_quant_models::correlation::{Copula, CopulaSpec, StudentTCopula};
+use finstack_quant_models::correlation::{CopulaSpec, StudentTCopula};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -149,44 +149,6 @@ fn uniform(values: &[f64], tolerance: f64) -> bool {
     })
 }
 
-/// Counts existing conditional-PD calls only in this ignored diagnostic test.
-struct CountedCopula {
-    inner: Box<dyn Copula>,
-    calls: Arc<AtomicUsize>,
-}
-
-impl Copula for CountedCopula {
-    fn conditional_default_prob(&self, threshold: f64, factors: &[f64], rho: f64) -> f64 {
-        self.calls.fetch_add(1, Ordering::Relaxed);
-        self.inner.conditional_default_prob(threshold, factors, rho)
-    }
-
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        threshold: f64,
-        systematic: f64,
-        mixing: f64,
-        rho: f64,
-    ) -> f64 {
-        self.inner
-            .conditional_default_prob_given_systematic_and_mixing(
-                threshold, systematic, mixing, rho,
-            )
-    }
-
-    fn num_factors(&self) -> usize {
-        self.inner.num_factors()
-    }
-
-    fn model_name(&self) -> &'static str {
-        self.inner.model_name()
-    }
-
-    fn tail_dependence(&self, rho: f64) -> f64 {
-        self.inner.tail_dependence(rho)
-    }
-}
-
 #[derive(Clone)]
 struct FactorNode {
     factors: Vec<f64>,
@@ -236,7 +198,7 @@ struct Cap {
 }
 
 fn caps(pricer: &CdsTranchePricer, index: &CreditIndexData, tranche: &CdsTranche) -> [Cap; 4] {
-    let effective = pricer.calculate_effective_structure(tranche);
+    let effective = tranche.erosion().expect("valid tranche geometry");
     let attach = pricer.smooth_correlation_boundary(
         index
             .base_correlation_curve()
@@ -303,9 +265,9 @@ fn conditional_cap_values(
                 PoolExposure::Loss => 1.0 - pool.recoveries[0],
                 PoolExposure::Recovery => pool.recoveries[0],
             };
-            pricer.conditional_equity_tranche_capped(
+            pricer.conditional_pool_expectation(
                 probabilities.len(),
-                strike,
+                super::pool::PoolPayoff::Cap(strike),
                 probabilities[0],
                 exposure,
             )
@@ -338,15 +300,8 @@ fn scenario_market(case: &FrozenCase, market: &MarketContext, bump: f64) -> Mark
 
 fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: f64) -> Value {
     let calls = Arc::new(AtomicUsize::new(0));
-    let pricer = CdsTranchePricer {
-        fixed_correlation: None,
-        copula_spec: case.copula.clone(),
-        student_t_rules: Default::default(),
-        copula: Arc::new(CountedCopula {
-            inner: case.copula.build().expect("frozen copula"),
-            calls: Arc::clone(&calls),
-        }),
-    };
+    let mut pricer = CdsTranchePricer::with_copula(case.copula.clone()).expect("frozen copula");
+    pricer.conditional_pd_calls = Some(Arc::clone(&calls));
     let market = scenario_market(case, market, bump);
     let tranche = &case.instrument;
     if matches!(case.copula, CopulaSpec::StudentT { .. }) {
@@ -409,8 +364,8 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             .all(|pair| pair[1].el_fraction >= pair[0].el_fraction - 1e-12
                 && pair[1].wd_fraction >= pair[0].wd_fraction - 1e-12)
     );
-    let effective = pricer.calculate_effective_structure(tranche);
-    let width = (tranche.detach_pct - tranche.attach_pct) / 100.0;
+    let effective = tranche.erosion().expect("valid tranche geometry");
+    let width = effective.interval.width();
     let cap_budget = if matches!(case.copula, CopulaSpec::StudentT { .. }) {
         STUDENT_CAP_BUDGET
     } else {
@@ -492,7 +447,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             })
         }).collect();
         let node_records: Vec<_> = nodes.iter().map(|node| {
-            let probabilities: Vec<_> = pool.pds.iter().map(|pd| pricer.conditional_default_prob_copula(pricer.copula(), pricer.default_threshold_for_copula(*pd).expect("valid marginal probability"), &node.factors, pricer.smooth_correlation_boundary(definitions[0].correlation))).collect();
+            let probabilities: Vec<_> = pool.pds.iter().map(|pd| pricer.copula().conditional_default_prob_prepared(pricer.copula_spec.prepare_marginal(*pd).expect("valid marginal probability"), &node.factors, pricer.smooth_correlation_boundary(definitions[0].correlation)).expect("valid copula inputs")).collect();
             let actual_caps = conditional_cap_values(&pricer, &pool, &probabilities, &definitions);
             let conditioning_hash = content_hash(&json!({
                 "probability_bits": probabilities.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),
@@ -544,8 +499,8 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         "student_accumulation_allowance": student_accumulation_allowance,
         "student_accumulation_operation_budget": if student_accumulation_allowance.is_some() { Some(student_operations) } else { None },
         "pv_coefficient_sum": coefficients, "absolute_cashflow_scale": absolute_cashflow_scale,
-        "prior_el": pricer.calculate_prior_tranche_loss(tranche),
-        "prior_wd": pricer.calculate_prior_tranche_writedown(tranche),
+        "prior_el": effective.prior_loss,
+        "prior_wd": effective.prior_wd,
         "notional": notional, "coupon_decimal": coupon,
         "pool_factor": effective.pool_factor, "original_tranche_width": width,
         "premium_sign": tranche.side.sign(), "protection_sign": -tranche.side.sign(),

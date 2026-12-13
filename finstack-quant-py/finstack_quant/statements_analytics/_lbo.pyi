@@ -37,11 +37,16 @@ class LboEarnings:
         node : str
             Exact same-currency monetary earnings node.
         period : str
-            Period label of the elected earnings observation.
+            Period label of the elected earnings observation. At entry, an
+            actual period whose last day is on or before the entry date: the
+            deal may close any time after the accounts it is priced on, and
+            no limit is set on that gap. At exit, the projected period whose
+            last day is the exit date.
         multiple : Decimal | str
             Positive exact multiple in turns.
         basis : Literal["as_observed", "trailing_additive"]
-            Whether to read one matching observation or sum twelve contiguous months.
+            Whether to read one matching observation or sum twelve contiguous
+            months ending at the close of ``period``, not at the entry date.
 
         Raises
         ------
@@ -490,8 +495,6 @@ class LboRequest:
     ...     entry=LboEarnings(node="ebitda", period="2025", multiple="8", basis="as_observed"),
     ...     funding=funding,
     ...     exit=LboEarnings(node="ebitda", period="2026", multiple="9", basis="as_observed"),
-    ...     exit_debt_node="debt",
-    ...     exit_cash_node="cash",
     ... )
     >>> isinstance(request, LboRequest)
     True
@@ -504,8 +507,6 @@ class LboRequest:
         entry: LboEarnings,
         funding: LboFunding,
         exit: LboEarnings,
-        exit_debt_node: str,
-        exit_cash_node: str,
         exit_claims_node: str | None = None,
         interim_distributions_node: str | None = None,
         include_waterfall_equity_distributions: bool = False,
@@ -524,28 +525,33 @@ class LboRequest:
         funding : LboFunding
             Recognized entry cash sources and uses.
         exit : LboEarnings
-            Projected earnings and exit multiple basis.
-        exit_debt_node : str
-            Projected contractual closing debt face node.
-        exit_cash_node : str
-            Projected eligible closing cash node.
+            Projected earnings and exit multiple basis. The exit equity bridge
+            reads the projected closing debt face from the standard item
+            ``total_debt`` and the eligible cash from ``cash``, both at the
+            exit period.
         exit_claims_node : str | None
             Optional node for other claims ranking ahead of common equity.
         interim_distributions_node : str | None
             Optional monetary statement node holding dated interim sponsor equity
-            distributions between entry and exit. Mutually exclusive with
+            distributions between entry and exit. Each period's amount is one
+            flow dated at the period's last day. A period that closes after
+            the entry date and on or before the exit date counts in full, so
+            the node must hold only what the sponsor receives after entry. Mutually exclusive with
             ``include_waterfall_equity_distributions``.
         include_waterfall_equity_distributions : bool
             When ``True``, include dated interim equity distributions from
-            evaluated capital-structure waterfall cashflows. Mutually exclusive
-            with ``interim_distributions_node``.
+            evaluated capital-structure waterfall cashflows. The entry date
+            must then be the last day of a period, because a waterfall
+            distribution is a whole period's cash. Mutually exclusive with
+            ``interim_distributions_node``.
         checks : LboQualification | None
             Optional check suite and requirement policy:
             ``{"suite": ..., "required": bool}``. ``suite`` is a tagged choice:
             ``{"kind": "spec", "spec": CheckSuiteSpec}`` runs an explicit suite
             of built-in and formula checks, and
-            ``{"kind": "lbo", "mappings": LboCheckMappings}`` runs the LBO model
-            suite (three-statement and credit checks) built from node mappings.
+            ``{"kind": "lbo", "policies": LboCheckPolicies}`` runs the LBO model
+            suite (three-statement and credit checks), which reads standard
+            taxonomy items from the model by id; ``policies`` may be omitted.
             With ``required`` true, a suite that does not pass raises instead of
             returning a result.
 
@@ -660,32 +666,6 @@ class LboRequest:
         ...
 
     @property
-    def exit_debt_node(self) -> str:
-        """Return the projected debt-face statement node.
-
-        Reading this property never raises.
-
-        Returns
-        -------
-        str
-            The exact statement identity of debt face at the elected exit date.
-        """
-        ...
-
-    @property
-    def exit_cash_node(self) -> str:
-        """Return the eligible projected cash statement node.
-
-        Reading this property never raises.
-
-        Returns
-        -------
-        str
-            The exact statement identity of cash admitted into the exit equity bridge.
-        """
-        ...
-
-    @property
     def exit_claims_node(self) -> str | None:
         """Return the nondebt claims node, or None if no claims are elected.
 
@@ -742,7 +722,7 @@ class LboRequest:
 
     @property
     def checks(self) -> LboQualification | None:
-        """Return the check policy and mappings, or None if no checks are elected.
+        """Return the check suite and its policy, or None if no checks are elected.
 
         Returns
         -------
@@ -1336,7 +1316,10 @@ def evaluate_lbo(
     model : FinancialModelSpec
         Identified statement model containing approved actual and projected periods.
     request : LboRequest
-        Closing terms and exit assumptions in one transaction currency.
+        Closing terms and exit assumptions in one transaction currency. The
+        entry date is ``cut.as_of``; the entry earnings come from the latest
+        accounts published by ``cut.observed_through``, which may have closed
+        before the entry date.
     market : MarketContext or None
         Market data required by linked capital observations. None uses no market data.
 
@@ -1348,7 +1331,14 @@ def evaluate_lbo(
     Raises
     ------
     ValueError
-        If admitted periods, dates, currencies, source evidence or required checks are invalid.
+        If admitted periods, dates, currencies, source evidence or required checks are invalid:
+        among them an entry period that is not an actual period closed on or
+        before the entry date, entry figures published after
+        ``cut.observed_through``, and an exit period that is not the projected
+        period closing on the exit date; a model with no ``total_debt`` or
+        ``cash`` at the exit period; waterfall distributions with an entry
+        date that is not a period's last day; and an LBO check suite whose
+        two policies state different ``config`` values.
 
     Examples
     --------
@@ -1373,15 +1363,13 @@ def evaluate_lbo(
     ...     entry=LboEarnings(node="ebitda", period="2025", multiple="8", basis="as_observed"),
     ...     funding=funding,
     ...     exit=LboEarnings(node="ebitda", period="2026", multiple="9", basis="as_observed"),
-    ...     exit_debt_node="debt",
-    ...     exit_cash_node="cash",
     ... )
     >>> from finstack_quant.statements import ModelBuilder
     >>> builder = ModelBuilder("buyout").periods("2025..2026", "2025").currency("USD")
     >>> _ = builder.source_snapshot("2025-close")
     >>> _ = builder.value_money("ebitda", [("2025", usd(100)), ("2026", usd(120))])
     >>> _ = builder.availability_dates("ebitda", [("2025", close)])
-    >>> _ = builder.value_money("debt", [("2026", usd(440))])
+    >>> _ = builder.value_money("total_debt", [("2026", usd(440))])
     >>> _ = builder.value_money("cash", [("2026", usd(40))])
     >>> evaluate_lbo(builder.build(), request).exit.funded_moic
     2.125

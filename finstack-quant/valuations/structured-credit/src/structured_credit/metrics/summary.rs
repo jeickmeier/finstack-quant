@@ -36,11 +36,10 @@ use std::collections::BTreeMap;
 /// one tranche's own projected cashflows — so they are meaningful per note,
 /// unlike the deal-level aggregates.
 ///
-/// Prices are quoted per the tranche's CURRENT balance (the factor-adjusted
-/// secondary-market basis; `factor` converts to original face). An impaired
-/// note — no current balance, or no positive settlement value in the
-/// projection — reports zero prices, spreads and sensitivities and no yield
-/// instead of failing the solves.
+/// Prices are quoted per 100 of the tranche's current balance. When that
+/// face has run off, the quote columns are absent and cash amounts remain
+/// available. A fully impaired note with positive face and zero cash has a
+/// zero dirty quote. Neither case has a meaningful yield.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrancheMetrics {
@@ -51,11 +50,11 @@ pub struct TrancheMetrics {
     /// Present value of the tranche at valuation (currency units).
     pub pv: f64,
     /// Model clean settlement price as a percentage of the tranche's CURRENT
-    /// balance.
-    pub clean_price_pct: f64,
+    /// balance, unavailable when there is no positive face.
+    pub clean_price_pct: Option<f64>,
     /// Model dirty settlement price (clean plus accrued) as a percentage of
-    /// the tranche's CURRENT balance.
-    pub dirty_price_pct: f64,
+    /// the tranche's CURRENT balance, unavailable without positive face.
+    pub dirty_price_pct: Option<f64>,
     /// Accrued coupon at buyer settlement (currency units).
     pub accrued: f64,
     /// Pool factor of the note: `current_balance / original_balance`, so a
@@ -92,8 +91,8 @@ pub struct TrancheMetrics {
     pub effective_convexity: f64,
     /// Price the yield, z-spread and CS01 were solved against (% of current
     /// balance) — the supplied market price, else the deal's quote override,
-    /// else the model price.
-    pub target_price_pct: f64,
+    /// else the model price. Unavailable when no solve was performed.
+    pub target_price_pct: Option<f64>,
     /// Weighted-average life to the deal's assumed call (years); `None`
     /// without a `call_assumption` covering this tranche.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,11 +136,11 @@ impl TrancheMetrics {
                 TableColumn::new("pv", TableColumnData::Float64(vec![self.pv])),
                 TableColumn::new(
                     "clean_price_pct",
-                    TableColumnData::Float64(vec![self.clean_price_pct]),
+                    TableColumnData::NullableFloat64(vec![self.clean_price_pct]),
                 ),
                 TableColumn::new(
                     "dirty_price_pct",
-                    TableColumnData::Float64(vec![self.dirty_price_pct]),
+                    TableColumnData::NullableFloat64(vec![self.dirty_price_pct]),
                 ),
                 TableColumn::new("accrued", TableColumnData::Float64(vec![self.accrued])),
                 TableColumn::new("factor", TableColumnData::Float64(vec![self.factor])),
@@ -170,7 +169,7 @@ impl TrancheMetrics {
                 ),
                 TableColumn::new(
                     "target_price_pct",
-                    TableColumnData::Float64(vec![self.target_price_pct]),
+                    TableColumnData::NullableFloat64(vec![self.target_price_pct]),
                 ),
                 TableColumn::new(
                     "wal_to_call",
@@ -414,16 +413,21 @@ pub fn tranche_metrics(
         &cashflows,
     )?;
 
-    // An impaired note — no current face or no positive settlement value
-    // (fully written down in the projection) — prices at zero and carries no
-    // yield, spread or sensitivity instead of failing the solves.
+    // Cash may remain payable after face runs off. A note with positive
+    // current face but no surviving cash has a real zero dirty quote.
+    let clean_price_pct = (current_balance > 0.0)
+        .then(|| quote.clean_price(model_dirty))
+        .transpose()?;
+    let dirty_price_pct = (current_balance > 0.0)
+        .then(|| quote.dirty_price(model_dirty))
+        .transpose()?;
     if current_balance <= 0.0 || model_dirty <= 0.0 {
         let result = TrancheMetrics {
             tranche_id: tranche_id.to_string(),
             currency: pv.currency(),
             pv: pv.amount(),
-            clean_price_pct: 0.0,
-            dirty_price_pct: 0.0,
+            clean_price_pct,
+            dirty_price_pct,
             accrued: quote.accrued,
             factor,
             wal,
@@ -434,7 +438,7 @@ pub fn tranche_metrics(
             spread_convexity: 0.0,
             effective_duration: 0.0,
             effective_convexity: 0.0,
-            target_price_pct: 0.0,
+            target_price_pct: None,
             wal_to_call: None,
             z_spread_to_call_bp: None,
             dm_to_call_bp: None,
@@ -460,7 +464,7 @@ pub fn tranche_metrics(
         Some(clean) => quote.clean_target(clean)?,
         None => quote.external_target(deal)?.unwrap_or(model_dirty),
     };
-    let target_price_pct = quote.clean_price(target_value);
+    let target_price_pct = Some(quote.clean_price(target_value)?);
     let target_pv = Money::from_model_value(target_value, pv.currency())?;
     let ytm = super::risk::ytm::solve_yield(
         &cashflows.cashflows,
@@ -517,8 +521,8 @@ pub fn tranche_metrics(
         tranche_id: tranche_id.to_string(),
         currency: pv.currency(),
         pv: pv.amount(),
-        clean_price_pct: quote.clean_price(model_dirty),
-        dirty_price_pct: quote.dirty_price(model_dirty),
+        clean_price_pct,
+        dirty_price_pct,
         accrued: quote.accrued,
         factor,
         wal,
@@ -597,8 +601,8 @@ mod currency_stamp_tests {
             tranche_id: "A".to_string(),
             currency: Currency::EUR,
             pv: 1_000.0,
-            clean_price_pct: 100.0,
-            dirty_price_pct: 100.0,
+            clean_price_pct: Some(100.0),
+            dirty_price_pct: Some(100.0),
             accrued: 0.0,
             factor: 1.0,
             wal: 3.0,
@@ -609,7 +613,7 @@ mod currency_stamp_tests {
             spread_convexity: 12.0,
             effective_duration: 3.0,
             effective_convexity: 12.0,
-            target_price_pct: 100.0,
+            target_price_pct: Some(100.0),
             wal_to_call: None,
             z_spread_to_call_bp: None,
             dm_to_call_bp: None,
@@ -656,8 +660,8 @@ mod currency_stamp_tests {
             tranche_id: "A".to_string(),
             currency: Currency::USD,
             pv: 1_000.0,
-            clean_price_pct: 100.0,
-            dirty_price_pct: 100.0,
+            clean_price_pct: Some(100.0),
+            dirty_price_pct: Some(100.0),
             accrued: 0.0,
             factor: 1.0,
             wal: 3.0,
@@ -668,7 +672,7 @@ mod currency_stamp_tests {
             spread_convexity: 12.0,
             effective_duration: 3.0,
             effective_convexity: 12.0,
-            target_price_pct: 100.0,
+            target_price_pct: Some(100.0),
             wal_to_call: None,
             z_spread_to_call_bp: None,
             dm_to_call_bp: None,

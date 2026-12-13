@@ -2,8 +2,7 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_models::liquidity::{
-    AlmgrenChrissModel, LiquidityProfile, TradeParams, amihud_illiquidity, kyle_volume_proxy,
-    roll_effective_spread,
+    AlmgrenChrissModel, TradeParams, amihud_illiquidity, kyle_volume_proxy, roll_effective_spread,
 };
 use std::hint::black_box;
 
@@ -15,8 +14,12 @@ fn bench_liquidity_estimators(c: &mut Criterion) {
         let returns: Vec<f64> = (0..16_384)
             .map(|index| if index % 2 == 0 { 0.01 } else { -0.01 })
             .collect();
-        let spread = roll_effective_spread(&returns).expect("valid bid-ask bounce fixture");
-        let repeat = roll_effective_spread(&returns).expect("valid bid-ask bounce repeat");
+        let spread = roll_effective_spread(&returns)
+            .expect("valid bid-ask bounce fixture")
+            .expect("negative covariance");
+        let repeat = roll_effective_spread(&returns)
+            .expect("valid bid-ask bounce repeat")
+            .expect("negative covariance");
         // Even alternating +/- 1% returns have zero mean and covariance -0.01².
         assert!(spread.is_finite() && (spread - 0.02).abs() <= 1e-12);
         assert_eq!(spread.to_bits(), repeat.to_bits());
@@ -94,16 +97,7 @@ fn bench_almgren_chriss(c: &mut Criterion) {
     for &(label, num_buckets) in &[("20_steps", 20_usize), ("252_steps", 252_usize)] {
         group.throughput(Throughput::Elements(num_buckets as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &num_buckets, |b, &n| {
-            let profile =
-                LiquidityProfile::new("BENCH-EQ", 100.0, 99.95, 100.05, 1_000_000.0, 500.0)
-                    .expect("valid liquidity profile");
-            let params = TradeParams {
-                quantity: 250_000.0,
-                horizon_days: 5.0,
-                daily_volatility: 0.02,
-                profile,
-                reference_price: Some(100.0),
-            };
+            let params = TradeParams::new(250_000.0, 5.0, 0.02, 100.0).expect("valid trade");
             // Linear temporary impact (delta = 1.0) is required by optimal_trajectory.
             let model = AlmgrenChrissModel::new(1e-7, 2e-6, 1.0).expect("valid AC model");
             let risk_aversion = 1e-6_f64;
@@ -114,32 +108,38 @@ fn bench_almgren_chriss(c: &mut Criterion) {
             let repeat = model
                 .optimal_trajectory(&params, n, risk_aversion)
                 .expect("valid AC trajectory repeat");
-            assert_eq!(traj.quantities.len(), n);
-            assert_eq!(traj.remaining.len(), n + 1);
-            assert_eq!(traj.remaining[0], 250_000.0);
-            assert!(traj.remaining[n].abs() < 1e-9);
-            let total_qty: f64 = traj.quantities.iter().sum();
+            assert_eq!(traj.quantities().len(), n);
+            assert_eq!(traj.remaining().len(), n + 1);
+            assert_eq!(traj.remaining()[0], 250_000.0);
+            assert!(traj.remaining()[n].abs() < 1e-9);
+            let total_qty: f64 = traj.quantities().iter().sum();
             assert!((total_qty - 250_000.0).abs() < 1e-6);
             assert!(
-                traj.quantities[0] > traj.quantities[n - 1],
+                traj.quantities()[0] > traj.quantities()[n - 1],
                 "risk-averse schedule must front-load execution"
             );
-            assert!(traj.expected_cost.is_finite() && traj.expected_cost > 0.0);
-            assert!(traj.cost_variance.is_finite() && traj.cost_variance > 0.0);
-            assert_eq!(traj.expected_cost.to_bits(), repeat.expected_cost.to_bits());
-            assert_eq!(traj.cost_variance.to_bits(), repeat.cost_variance.to_bits());
+            assert!(traj.expected_cost().is_finite() && traj.expected_cost() > 0.0);
+            assert!(traj.cost_variance().is_finite() && traj.cost_variance() > 0.0);
+            assert_eq!(
+                traj.expected_cost().to_bits(),
+                repeat.expected_cost().to_bits()
+            );
+            assert_eq!(
+                traj.cost_variance().to_bits(),
+                repeat.cost_variance().to_bits()
+            );
             assert!(
-                traj.quantities
+                traj.quantities()
                     .iter()
                     .map(|q| q.to_bits())
-                    .eq(repeat.quantities.iter().map(|q| q.to_bits()))
+                    .eq(repeat.quantities().iter().map(|q| q.to_bits()))
             );
             let twap = model
                 .optimal_trajectory(&params, n, 0.0)
                 .expect("valid TWAP trajectory");
-            let expected_slice = params.quantity / n as f64;
+            let expected_slice = params.quantity() / n as f64;
             assert!(
-                twap.quantities
+                twap.quantities()
                     .iter()
                     .all(|&q| (q - expected_slice).abs() < 1e-9),
                 "zero risk aversion must reproduce uniform TWAP schedule"

@@ -115,6 +115,8 @@ fn seasoned_tranche_price_is_per_current_face() {
     let new_issue =
         tranche_metrics(&fixture(false).0, "A", &market, as_of, None, &[]).expect("metrics");
 
+    let seasoned_quote = metrics.clean_price_pct.expect("positive current face");
+    let new_quote = new_issue.clean_price_pct.expect("positive original face");
     // Same coupon, curve and schedule: the note at factor 0.5 has half the PV
     // of the unamortized note and the SAME clean price per current face.
     assert!(
@@ -124,15 +126,15 @@ fn seasoned_tranche_price_is_per_current_face() {
         new_issue.pv
     );
     assert!(
-        (metrics.clean_price_pct - new_issue.clean_price_pct).abs() < 1e-6,
+        (seasoned_quote - new_quote).abs() < 1e-6,
         "price_pct must be per current face: seasoned {} vs new issue {}",
-        metrics.clean_price_pct,
-        new_issue.clean_price_pct
+        seasoned_quote,
+        new_quote
     );
     assert!(
-        metrics.clean_price_pct > 95.0 && metrics.clean_price_pct < 110.0,
+        seasoned_quote > 95.0 && seasoned_quote < 110.0,
         "a par-coupon senior note at factor 0.5 prices near par, got {}",
-        metrics.clean_price_pct
+        seasoned_quote
     );
     assert!(
         (metrics.factor - 0.5).abs() < 1e-12,
@@ -144,7 +146,7 @@ fn seasoned_tranche_price_is_per_current_face() {
         "an unamortized note has factor 1"
     );
     assert!(
-        (metrics.target_price_pct - metrics.clean_price_pct).abs() < 1e-9,
+        (metrics.target_price_pct.expect("positive current face") - seasoned_quote).abs() < 1e-9,
         "with no quote the target is the model price on the same basis"
     );
 }
@@ -155,7 +157,7 @@ fn desk_quote_per_current_face_solves_a_sane_spread() {
     let market = market(as_of);
     let quoted = tranche_metrics(&deal, "A", &market, as_of, Some(99.0), &[]).expect("metrics");
     assert!(
-        (quoted.target_price_pct - 99.0).abs() < 1e-9,
+        (quoted.target_price_pct.expect("positive current face") - 99.0).abs() < 1e-9,
         "the quote is echoed as the target on the current-face basis"
     );
     assert!(
@@ -182,16 +184,17 @@ fn scenario_table_price_is_per_current_face() {
     };
     let table = tranche_scenario_table(&deal, "A", &market, as_of, &grid).expect("table");
     let model = tranche_metrics(&deal, "A", &market, as_of, None, &[]).expect("metrics");
+    let model_quote = model.clean_price_pct.expect("positive current face");
     let cell = &table.cells[0];
     // The grid cell reprices at the deal's own assumptions here, so the cell
     // quotes the model's clean settlement price on current face.
     assert!(
-        (cell.price - model.clean_price_pct).abs() < 1e-6,
+        (cell.price - model_quote).abs() < 1e-6,
         "scenario price {} must be the clean settlement price {}",
         cell.price,
-        model.clean_price_pct
+        model_quote
     );
-    assert!(model.clean_price_pct > 0.0);
+    assert!(model_quote > 0.0);
 }
 
 /// A note that is fully written down in the projection has no settlement
@@ -207,8 +210,8 @@ fn fully_written_down_class_prices_at_zero_without_a_yield() {
     let equity = tranche_metrics(&deal, "EQ", &market, as_of, None, &[])
         .expect("an impaired note still values");
     assert_eq!(equity.pv, 0.0);
-    assert_eq!(equity.clean_price_pct, 0.0);
-    assert_eq!(equity.dirty_price_pct, 0.0);
+    assert_eq!(equity.clean_price_pct, Some(0.0));
+    assert_eq!(equity.dirty_price_pct, Some(0.0));
     assert!(equity.ytm.is_none(), "no yield on a worthless note");
     assert_eq!(equity.z_spread_bp, 0.0);
     assert_eq!(equity.cs01, 0.0);
@@ -239,7 +242,22 @@ fn par_quarterly_note_yields_its_coupon() {
         "a par 5% quarterly note yields 5.00%, got {ytm}"
     );
     // `clean_price` stays the MODEL price; the quote only sets the yield's target.
-    assert!(senior.clean_price_pct > 0.0);
+    assert!(senior.clean_price_pct.expect("positive current face") > 0.0);
+}
+
+#[test]
+fn a_note_without_positive_face_retains_cash_without_fabricated_quotes() {
+    let (mut deal, as_of) = fixture(true);
+    deal.tranches.tranches[0].current_balance = usd(0.0);
+    let market = market(as_of);
+    let note = tranche_metrics(&deal, "A", &market, as_of, None, &[MetricId::DirtyPrice])
+        .expect("the amount does not require a denominator");
+    assert!(note.pv.is_finite());
+    assert!(note.metrics[&MetricId::DirtyPrice].is_finite());
+    assert_eq!(note.clean_price_pct, None);
+    assert_eq!(note.dirty_price_pct, None);
+    assert_eq!(note.target_price_pct, None);
+    assert!(tranche_metrics(&deal, "A", &market, as_of, None, &[MetricId::DirtyPricePct]).is_err());
 }
 
 #[test]
@@ -250,11 +268,12 @@ fn deal_level_price_uses_current_balances() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::DirtyPrice],
+            &[MetricId::DirtyPrice, MetricId::DirtyPricePct],
             PricingOptions::default(),
         )
         .expect("deal pricing");
-    let dirty = result.measures["dirty_price"];
+    assert!((result.measures["dirty_price"] - result.value.amount()).abs() < 1e-6);
+    let dirty = result.measures["dirty_price_pct"];
     // Deal NPV over the sum of CURRENT tranche balances (40M + 20M).
     let expected = result.value.amount() / 60_000_000.0 * 100.0;
     assert!(

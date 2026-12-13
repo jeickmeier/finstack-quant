@@ -1,6 +1,7 @@
 //! Model-specific valuation details attached to [`ValuationResult`](super::ValuationResult).
 
 use crate::pricer::ModelKey;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 
 use super::composite::CompositeValuationDetails;
 use super::structured_credit::StochasticPricingResult;
@@ -32,6 +33,19 @@ pub enum ValuationDetails {
     Fx(FxValuationDetails),
     /// Monte Carlo estimator and reproducibility metadata.
     MonteCarlo(MonteCarloValuationDetails),
+    /// Joint estimates for a stochastically drawn revolving facility.
+    RevolvingCredit(RevolvingCreditValuationDetails),
+}
+
+/// Monte Carlo estimates from the same set of revolving credit paths.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevolvingCreditValuationDetails {
+    /// Present value of the facility in the commitment currency.
+    pub pv: MoneyEstimate,
+    /// Value to the lender of draws at the contractual margin relative to
+    /// the path's fair spread, in the commitment currency.
+    pub draw_option_cost: MoneyEstimate,
 }
 
 /// Metadata for CDS-family valuation paths.
@@ -74,7 +88,7 @@ pub struct MonteCarloValuationDetails {
     /// currency. For LSMC valuations, this measures pricing-path uncertainty
     /// under the frozen fitted exercise policy. It excludes regression
     /// approximation, time-grid discretization, and model error.
-    pub standard_error: f64,
+    pub standard_error: Option<f64>,
     /// Number of independent paths used to fit an exercise or control policy.
     ///
     /// Zero for Monte Carlo engines that do not have a separate training
@@ -97,7 +111,7 @@ pub struct MonteCarloValuationDetails {
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
     #[schemars(with = "u32")]
     pub make_whole_training_simulated_paths: usize,
-    /// Number of independent path estimators contributing to the mean.
+    /// Number of independent path estimators or Sobol replicate means.
     #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
     #[schemars(with = "u32")]
     pub estimator_paths: usize,
@@ -111,12 +125,8 @@ pub struct MonteCarloValuationDetails {
     pub seed: u64,
     /// Simulation times in year fractions, including zero and maturity.
     pub time_grid: Vec<f64>,
-    /// Whether antithetic variates were enabled.
-    pub antithetic: bool,
-    /// Whether Sobol quasi-random sampling was enabled.
-    pub sobol: bool,
-    /// Whether Brownian-bridge ordering was enabled for Sobol paths.
-    pub brownian_bridge: bool,
+    /// Estimator design, including block diagnostics for Sobol integration.
+    pub sampling: finstack_quant_models::monte_carlo::results::Sampling,
 }
 
 #[cfg(test)]
@@ -143,7 +153,7 @@ mod tests {
 
         let mc = MonteCarloValuationDetails {
             model_key: ModelKey::MonteCarloGBM,
-            standard_error: 0.01,
+            standard_error: Some(0.01),
             training_paths: 0,
             training_simulated_paths: 0,
             make_whole_training_paths: 0,
@@ -152,13 +162,23 @@ mod tests {
             simulated_paths: 200,
             seed: 42,
             time_grid: vec![0.0, 1.0],
-            antithetic: true,
-            sobol: false,
-            brownian_bridge: false,
+            sampling: finstack_quant_models::monte_carlo::results::Sampling::Antithetic,
         };
         let mut mc_json = serde_json::to_value(&mc).expect("serialize");
         mc_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<MonteCarloValuationDetails>(mc_json).is_err());
+
+        let usd = finstack_quant_core::currency::Currency::USD;
+        let revolver = RevolvingCreditValuationDetails {
+            pv: MoneyEstimate::deterministic((100_i64, usd).into()),
+            draw_option_cost: MoneyEstimate::deterministic((-2_i64, usd).into()),
+        };
+        let mut json = serde_json::to_value(ValuationDetails::RevolvingCredit(revolver))
+            .expect("serialize revolver estimates");
+        assert_eq!(json["type"], "revolving_credit");
+        assert!(serde_json::from_value::<ValuationDetails>(json.clone()).is_ok());
+        json["data"]["unexpected"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<ValuationDetails>(json).is_err());
 
         let mut envelope_json = serde_json::to_value(ValuationDetails::Fx(FxValuationDetails {
             fx_triangulated: Some(true),

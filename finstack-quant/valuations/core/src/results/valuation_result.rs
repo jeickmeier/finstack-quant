@@ -7,6 +7,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::explain::ExplanationTrace;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::wire::SchemaVersion;
+use finstack_quant_models::capture::PricingCapture;
 
 use indexmap::IndexMap;
 
@@ -29,203 +30,324 @@ pub struct MetricFailure {
     pub message: String,
 }
 
-/// Complete valuation result envelope with NPV, risk metrics, and metadata.
-///
-/// This is the primary output structure returned by pricing operations.
-/// It contains the instrument's present value, computed risk metrics,
-/// calculation metadata, and optional explainability traces.
-///
-/// # Interpretation Contract
-///
-/// `ValuationResult` intentionally separates:
-///
-/// - [`Self::value`]: the canonical present value as [`Money`], with currency
-///   information preserved
-/// - [`Self::measures`]: additional scalar measures keyed by [`MetricId`]
-/// - [`Self::meta`]: execution and policy context needed to interpret the result
-///
-/// Consumers should **not** assume every entry in `measures` is a currency amount.
-/// Measure semantics, units, bump conventions, and sign conventions are defined
-/// by [`MetricId`] and the producing API.
-///
-/// # Structure
-///
-/// - **Value**: Present value in the instrument's native currency
-/// - **Measures**: Risk metrics as key-value pairs (e.g., "dv01" → 500.0)
-/// - **Metadata**: Calculation context (rounding, numeric mode, timing)
-/// - **Explanation**: Optional computation trace for debugging
-///
-/// # See Also
-///
-/// - [`crate::metrics::MetricId`] for metric meanings, units, and bump/sign conventions
-/// - [`crate::results`] for the public result-module surface
-///
-/// # Metadata Stamping
-///
-/// Results are stamped with metadata indicating:
-/// - Numeric mode (Decimal vs f64)
-/// - Rounding policy applied
-/// - FX policy for cross-currency calculations
-/// - Calculation timestamp and duration
-///
-/// # Examples
-///
-/// ## Basic Usage
-///
-/// ```rust
-/// use finstack_quant_valuations_core::results::ValuationResult;
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::dates::create_date;
-/// use time::Month;
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let as_of = create_date(2025, Month::January, 15)?;
-/// let pv = Money::from((1_000_000_i64, Currency::USD));
-///
-/// let result = ValuationResult::stamped("BOND-001", as_of, pv);
-///
-/// assert_eq!(result.instrument_id, "BOND-001");
-/// assert_eq!(result.value.amount(), 1_000_000.0);
-/// assert_eq!(result.value.currency(), Currency::USD);
-/// # Ok(())
-/// # }
-/// ```
-///
-/// ## With Metrics
-///
-/// ```rust
-/// use finstack_quant_valuations_core::results::ValuationResult;
-/// use finstack_quant_valuations_core::metrics::MetricId;
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::dates::create_date;
-/// use indexmap::IndexMap;
-/// use time::Month;
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let as_of = create_date(2025, Month::January, 15)?;
-/// let pv = Money::from((1_000_000_i64, Currency::USD));
-///
-/// let mut measures: IndexMap<MetricId, f64> = IndexMap::new();
-/// measures.insert(MetricId::custom("ytm"), 0.0475);
-/// measures.insert(MetricId::custom("modified_duration"), 4.25);
-/// measures.insert(MetricId::custom("dv01"), 425.0);
-///
-/// let result = ValuationResult::stamped("BOND-001", as_of, pv)
-///     .with_measures(measures);
-///
-/// assert_eq!(result.get_metric("ytm"), Some(0.0475));
-/// assert_eq!(result.get_metric("dv01"), Some(425.0));
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ValuationResult {
-    /// Required wire-format schema version. Only numeric `1` is accepted.
-    pub schema_version: SchemaVersion,
-
-    /// Unique identifier for the priced instrument.
-    pub instrument_id: String,
-
-    /// Valuation date (T+0) for the calculation.
-    #[schemars(with = "finstack_quant_core::wire::DateWire")]
-    pub as_of: Date,
-
-    /// Present value in the instrument's native currency.
+finstack_quant_core::wire_fields! {
+    /// Complete valuation result envelope with NPV, risk metrics, and metadata.
     ///
-    /// This is the primary pricing output and is **always available** regardless
-    /// of which metrics are requested. The PV is **not** included in the `measures`
-    /// map - it is provided here as a `Money` type with full currency information.
+    /// This is the primary output structure returned by pricing operations.
+    /// It contains the instrument's present value, computed risk metrics,
+    /// calculation metadata, and optional explainability traces.
     ///
-    /// For cross-currency instruments, this may be in a different currency than
-    /// the base calculation currency.
+    /// # Interpretation Contract
     ///
-    /// # Example
+    /// `ValuationResult` intentionally separates:
+    ///
+    /// - [`Self::value`]: the canonical present value as [`Money`], with currency
+    ///   information preserved
+    /// - [`Self::measures`]: additional scalar measures keyed by [`MetricId`]
+    /// - [`Self::meta`]: execution and policy context needed to interpret the result
+    ///
+    /// Consumers should **not** assume every entry in `measures` is a currency amount.
+    /// Measure semantics, units, bump conventions, and sign conventions are defined
+    /// by [`MetricId`] and the producing API.
+    ///
+    /// # Structure
+    ///
+    /// - **Value**: Present value in the instrument's native currency
+    /// - **Measures**: Risk metrics as key-value pairs (e.g., "dv01" → 500.0)
+    /// - **Metadata**: Calculation context (rounding, numeric mode, timing)
+    /// - **Explanation**: Optional computation trace for debugging
+    /// - **Capture**: Optional paths and lattice levels from base pricing
+    ///
+    /// # See Also
+    ///
+    /// - [`crate::metrics::MetricId`] for metric meanings, units, and bump/sign conventions
+    /// - [`crate::results`] for the public result-module surface
+    ///
+    /// # Metadata Stamping
+    ///
+    /// Results are stamped with metadata indicating:
+    /// - Numeric mode (Decimal vs f64)
+    /// - Rounding policy applied
+    /// - FX policy for cross-currency calculations
+    /// - Calculation timestamp and duration
+    ///
+    /// # Examples
+    ///
+    /// ## Basic Usage
+    ///
     /// ```rust
-    /// # use finstack_quant_valuations_core::results::ValuationResult;
-    /// # use finstack_quant_core::currency::Currency;
-    /// # use finstack_quant_core::money::Money;
-    /// # use finstack_quant_core::dates::create_date;
-    /// # use time::Month;
+    /// use finstack_quant_valuations_core::results::ValuationResult;
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    /// use finstack_quant_core::dates::create_date;
+    /// use time::Month;
+    ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let as_of = create_date(2025, Month::January, 15)?;
-    /// # let pv = Money::from((1_000_000_i64, Currency::USD));
-    /// # let result = ValuationResult::stamped("BOND-001", as_of, pv);
-    /// // PV is always in result.value, not in measures
-    /// let pv_money = result.value;  // Money type
-    /// let pv_amount = result.value.amount();  // f64 value
-    /// let currency = result.value.currency();  // Currency type
+    /// let as_of = create_date(2025, Month::January, 15)?;
+    /// let pv = Money::from((1_000_000_i64, Currency::USD));
+    ///
+    /// let result = ValuationResult::stamped("BOND-001", as_of, pv);
+    ///
+    /// assert_eq!(result.instrument_id, "BOND-001");
+    /// assert_eq!(result.value.amount(), 1_000_000.0);
+    /// assert_eq!(result.value.currency(), Currency::USD);
     /// # Ok(())
     /// # }
     /// ```
-    pub value: Money,
+    ///
+    /// ## With Metrics
+    ///
+    /// ```rust
+    /// use finstack_quant_valuations_core::results::ValuationResult;
+    /// use finstack_quant_valuations_core::metrics::MetricId;
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    /// use finstack_quant_core::dates::create_date;
+    /// use indexmap::IndexMap;
+    /// use time::Month;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let as_of = create_date(2025, Month::January, 15)?;
+    /// let pv = Money::from((1_000_000_i64, Currency::USD));
+    ///
+    /// let mut measures: IndexMap<MetricId, f64> = IndexMap::new();
+    /// measures.insert(MetricId::custom("ytm"), 0.0475);
+    /// measures.insert(MetricId::custom("modified_duration"), 4.25);
+    /// measures.insert(MetricId::custom("dv01"), 425.0);
+    ///
+    /// let result = ValuationResult::stamped("BOND-001", as_of, pv)
+    ///     .with_measures(measures);
+    ///
+    /// assert_eq!(result.get_metric("ytm"), Some(0.0475));
+    /// assert_eq!(result.get_metric("dv01"), Some(425.0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct ValuationResult {
+        /// Required wire-format schema version. Only numeric `1` is accepted.
+        pub schema_version: SchemaVersion,
 
-    /// Computed risk measures and financial metrics.
-    ///
-    /// Contains **derived risk metrics** such as DV01, Delta, Vega, etc.
-    /// The present value (PV) is **not** included here - it is available
-    /// in the `value` field above.
-    ///
-    /// Keys are strongly-typed metric IDs (serialized as strings such as
-    /// "ytm", "dv01", "delta"). Use `MetricId` helpers for consistent lookups.
-    ///
-    /// # Interpretation
-    ///
-    /// Entries in this map are heterogeneous by design:
-    /// - some are currency amounts (`jump_to_default`)
-    /// - some are currency-per-bump sensitivities (`dv01`, `vega`, `rho`)
-    /// - some are decimal rates or probabilities (`ytm`, `default_probability`)
-    /// - some are ratios or counts (`tvpi_lp`, `constituent_count`)
-    ///
-    /// Always interpret a measure together with its [`MetricId`] contract.
-    pub measures: IndexMap<MetricId, f64>,
+        /// Unique identifier for the priced instrument.
+        pub instrument_id: String,
 
-    /// Failure of a requested risk batch when best effort retained the admitted
-    /// base valuation. Absent for successful batches and PV-only requests.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metric_failure: Option<Box<MetricFailure>>,
+        /// Valuation date (T+0) for the calculation.
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        pub as_of: Date,
 
-    /// Optional rich model-specific pricing detail.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<ValuationDetails>,
+        /// Present value in the instrument's native currency.
+        ///
+        /// This is the primary pricing output and is **always available** regardless
+        /// of which metrics are requested. The PV is **not** included in the `measures`
+        /// map - it is provided here as a `Money` type with full currency information.
+        ///
+        /// For cross-currency instruments, this may be in a different currency than
+        /// the base calculation currency.
+        ///
+        /// # Example
+        /// ```rust
+        /// # use finstack_quant_valuations_core::results::ValuationResult;
+        /// # use finstack_quant_core::currency::Currency;
+        /// # use finstack_quant_core::money::Money;
+        /// # use finstack_quant_core::dates::create_date;
+        /// # use time::Month;
+        /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+        /// # let as_of = create_date(2025, Month::January, 15)?;
+        /// # let pv = Money::from((1_000_000_i64, Currency::USD));
+        /// # let result = ValuationResult::stamped("BOND-001", as_of, pv);
+        /// // PV is always in result.value, not in measures
+        /// let pv_money = result.value;  // Money type
+        /// let pv_amount = result.value.amount();  // f64 value
+        /// let currency = result.value.currency();  // Currency type
+        /// # Ok(())
+        /// # }
+        /// ```
+        pub value: Money,
 
-    /// Calculation metadata and policy stamps.
-    ///
-    /// Contains:
-    /// - Numeric mode (Decimal vs f64)
-    /// - Rounding context and precision
-    /// - FX policy for cross-currency calculations
-    /// - Calculation timing information
-    pub meta: ResultsMeta,
+        /// Computed risk measures and financial metrics.
+        ///
+        /// Contains **derived risk metrics** such as DV01, Delta, Vega, etc.
+        /// The present value (PV) is **not** included here - it is available
+        /// in the `value` field above.
+        ///
+        /// Keys are strongly-typed metric IDs (serialized as strings such as
+        /// "ytm", "dv01", "delta"). Use `MetricId` helpers for consistent lookups.
+        ///
+        /// # Interpretation
+        ///
+        /// Entries in this map are heterogeneous by design:
+        /// - some are currency amounts (`jump_to_default`)
+        /// - some are currency-per-bump sensitivities (`dv01`, `vega`, `rho`)
+        /// - some are decimal rates or probabilities (`ytm`, `default_probability`)
+        /// - some are ratios or counts (`tvpi_lp`, `constituent_count`)
+        ///
+        /// Always interpret a measure together with its [`MetricId`] contract.
+        pub measures: IndexMap<MetricId, f64>,
 
-    /// Optional computation explanation trace.
-    ///
-    /// Requested with `PricingOptions::with_explain`. For discounting and
-    /// hazard-rate valuations it holds one `cashflow_pv` entry per projected
-    /// cashflow, reconciled to `value`; for other models it holds a single
-    /// `computation_step` entry saying no per-flow decomposition exists.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub explanation: Option<ExplanationTrace>,
+        /// Owner-declared normalization and denominator for quotes, amounts and
+        /// ratios. Other measures take their unit directly from the metric key.
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        pub metric_conventions: IndexMap<MetricId, crate::metrics::MetricConvention>,
 
-    /// How the result was produced: model, requested date, declared market
-    /// dependencies, scenario adjustment and sensitivity bump sizes.
-    ///
-    /// Stamped by the pricer registry. Absent on results constructed directly.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provenance: Option<super::ValuationProvenance>,
+        /// Failure of a requested risk batch when best effort retained the admitted
+        /// base valuation. Absent for successful batches and PV-only requests.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub metric_failure: Option<Box<MetricFailure>>,
 
-    /// Pricer state handed to metric evaluation of the same request; never
-    /// serialized. See [`MetricSeed`](crate::metrics::MetricSeed).
-    #[serde(skip)]
-    pub(crate) metric_seed: Option<std::sync::Arc<dyn crate::metrics::MetricSeed>>,
+        /// Optional rich model-specific pricing detail.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub details: Option<ValuationDetails>,
+
+        /// Paths and lattice levels retained by the base pricing algorithm.
+        /// Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
+        /// Model values precede any scenario price adjustment recorded in `provenance`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<PricingCapture>,
+
+        /// Calculation metadata and policy stamps.
+        ///
+        /// Contains:
+        /// - Numeric mode (Decimal vs f64)
+        /// - Rounding context and precision
+        /// - FX policy for cross-currency calculations
+        /// - Calculation timing information
+        pub meta: ResultsMeta,
+
+        /// Optional computation explanation trace.
+        ///
+        /// Requested with `PricingOptions::with_explain`. For discounting and
+        /// hazard-rate valuations it holds one `cashflow_pv` entry per projected
+        /// cashflow, reconciled to `value`; for other models it holds a single
+        /// `computation_step` entry saying no per-flow decomposition exists.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub explanation: Option<ExplanationTrace>,
+
+        /// How the result was produced: model, requested date, declared market
+        /// dependencies, scenario adjustment and sensitivity bump sizes.
+        ///
+        /// Stamped by the pricer registry. Absent on results constructed directly.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub provenance: Option<super::ValuationProvenance>,
+
+        /// Pricer state handed to metric evaluation of the same request; never
+        /// serialized. See [`MetricSeed`](crate::metrics::MetricSeed).
+        #[serde(skip)]
+        pub(crate) metric_seed: Option<std::sync::Arc<dyn crate::metrics::MetricSeed>>,
+    }
+
+    #[serde(remote = "ValuationResult", deny_unknown_fields)]
+    struct ValuationResultWire;
+}
+
+impl serde::Serialize for ValuationResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate_owner().map_err(serde::ser::Error::custom)?;
+        ValuationResultWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ValuationResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let result = ValuationResultWire::deserialize(deserializer)?;
+        result.validate_owner().map_err(serde::de::Error::custom)?;
+        Ok(result)
+    }
 }
 
 impl ValuationResult {
     pub(crate) fn default_meta() -> &'static ResultsMeta {
         static DEFAULT_META: std::sync::OnceLock<ResultsMeta> = std::sync::OnceLock::new();
         DEFAULT_META.get_or_init(|| results_meta(&FinstackConfig::default()))
+    }
+
+    fn validate_owner(&self) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::Error;
+        use finstack_quant_models::monte_carlo::results::Sampling;
+
+        if matches!(&self.details, Some(ValuationDetails::StructuredCreditStochastic(deal))
+            if deal.capture.is_some())
+        {
+            return Err(Error::Validation(
+                "registered structured credit capture belongs on the valuation result".into(),
+            ));
+        }
+        let Some(capture) = &self.capture else {
+            return Ok(());
+        };
+        // A composite reports in the portfolio currency. Its observed leg is
+        // in the instrument's native units, with its own estimator population.
+        if capture.source.is_some() && matches!(self.details, Some(ValuationDetails::Composite(_)))
+        {
+            return Ok(());
+        }
+        let Some(count) = capture.path_count() else {
+            return Ok(());
+        };
+        let currency = self.value.currency();
+        if capture
+            .paths
+            .as_ref()
+            .is_some_and(|data| data.currency != currency)
+            || self
+                .get_metric("mc_num_simulated_paths")
+                .is_some_and(|legs| legs.to_bits() != (count as f64).to_bits())
+        {
+            return Err(Error::Validation(
+                "captured currency or physical path count disagrees with the valuation".into(),
+            ));
+        }
+        let (expected, sampling) = match &self.details {
+            Some(ValuationDetails::StructuredCreditStochastic(deal)) => {
+                if deal.npv.currency() != currency {
+                    return Err(Error::Validation(
+                        "structured credit result currency mismatch".into(),
+                    ));
+                }
+                return deal.validate_capture(capture);
+            }
+            Some(ValuationDetails::RevolvingCredit(facility)) => {
+                let pv = &facility.pv;
+                let cost = &facility.draw_option_cost;
+                if pv.mean.currency() != currency
+                    || cost.mean.currency() != currency
+                    || cost.num_paths != pv.num_paths
+                    || cost.num_simulated_paths != pv.num_simulated_paths
+                    || cost.sampling != pv.sampling
+                {
+                    return Err(Error::Validation(
+                        "revolving credit estimates must share currency and sampling design".into(),
+                    ));
+                }
+                (pv.num_simulated_paths, &pv.sampling)
+            }
+            Some(ValuationDetails::MonteCarlo(details)) => {
+                (details.simulated_paths, &details.sampling)
+            }
+            _ => return Ok(()),
+        };
+        let block = match sampling {
+            Sampling::Sobol { profile, .. } => Some(profile.points_per_replicate),
+            _ => None,
+        };
+        if count != expected
+            || capture.paths.as_ref().is_some_and(|data| {
+                data.points_per_replicate != block
+                    || data.paths.iter().any(|path| {
+                        path.antithetic.is_some() != matches!(sampling, Sampling::Antithetic)
+                    })
+            })
+        {
+            return Err(Error::Validation(
+                "captured paths disagree with the valuation sampling design".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Create a basic valuation result with NPV and default metadata.
@@ -321,8 +443,10 @@ impl ValuationResult {
             as_of,
             value,
             measures: IndexMap::new(),
+            metric_conventions: IndexMap::new(),
             metric_failure: None,
             details: None,
+            capture: None,
             meta,
             explanation: None,
             provenance: None,
@@ -441,6 +565,7 @@ impl ValuationResult {
     /// # }
     /// ```
     pub fn with_measures(mut self, measures: IndexMap<MetricId, f64>) -> Self {
+        self.metric_conventions.clear();
         self.measures = measures;
         self
     }
@@ -449,8 +574,8 @@ impl ValuationResult {
     ///
     /// # Arguments
     ///
-    /// * `details` - Model-specific valuation payload (tree nodes, MC stats, cashflow
-    ///   breakdown) stored on the result.
+    /// * `details` - Model-specific valuation payload such as Monte Carlo
+    ///   statistics or a composite leg breakdown.
     pub fn with_details(mut self, details: ValuationDetails) -> Self {
         self.details = Some(details);
         self
@@ -506,13 +631,20 @@ impl ValuationResult {
 
     /// Unit family of every measure, keyed by wire metric key.
     ///
-    /// Composite keys inherit their base metric's unit; custom metrics report
+    /// Producer declarations take precedence for contract quotes. Other
+    /// composite keys inherit their base unit. Undeclared custom metrics report
     /// [`MetricUnit::Unknown`](crate::metrics::MetricUnit::Unknown). Order
     /// follows `measures` insertion order.
     pub fn metric_units(&self) -> IndexMap<String, crate::metrics::MetricUnit> {
         self.measures
             .keys()
-            .map(|key| (key.to_string(), key.unit()))
+            .map(|key| {
+                let unit = self
+                    .metric_conventions
+                    .get(key)
+                    .map_or_else(|| key.unit(), |c| c.unit);
+                (key.to_string(), unit)
+            })
             .collect()
     }
 }
@@ -526,6 +658,103 @@ mod tests {
     use finstack_quant_core::money::Money;
     use indexmap::IndexMap;
     use time::macros::date;
+
+    #[test]
+    fn revolver_restoration_compares_streams_with_both_estimates() {
+        use crate::results::RevolvingCreditValuationDetails;
+        use finstack_quant_models::monte_carlo::{estimate::Estimate, results::MoneyEstimate};
+        let paired = |value| {
+            MoneyEstimate::from_estimate(
+                Estimate::new(value, 0., (value, value), 8).with_num_simulated_paths(16),
+                Currency::USD,
+            )
+            .unwrap()
+        };
+        let mut result = ValuationResult::stamped(
+            "REV",
+            date!(2026 - 01 - 15),
+            Money::from((100_i64, Currency::USD)),
+        )
+        .with_details(ValuationDetails::RevolvingCredit(
+            RevolvingCreditValuationDetails {
+                pv: paired(100.),
+                draw_option_cost: paired(-1.),
+            },
+        ));
+        result.capture = Some(PricingCapture {
+            streamed_paths: 16,
+            ..Default::default()
+        });
+        let valid = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::from_value::<ValuationResult>(valid.clone()).is_ok());
+        for (pointer, replacement) in [
+            ("/capture/streamed_paths", serde_json::json!(1)),
+            ("/value/currency", serde_json::json!("CAD")),
+            (
+                "/details/data/draw_option_cost",
+                serde_json::to_value(MoneyEstimate::deterministic(Money::from((
+                    -1_i64,
+                    Currency::USD,
+                ))))
+                .unwrap(),
+            ),
+        ] {
+            let mut bad = valid.clone();
+            *bad.pointer_mut(pointer).unwrap() = replacement;
+            assert!(
+                serde_json::from_value::<ValuationResult>(bad).is_err(),
+                "{pointer}"
+            );
+        }
+        result.capture.as_mut().unwrap().streamed_paths = 8;
+        assert!(serde_json::to_value(&result).is_err());
+        result.capture = Some(PricingCapture::failed("export interrupted"));
+        assert!(serde_json::to_value(&result).is_ok());
+    }
+
+    #[test]
+    fn composite_paths_remain_in_native_leg_currency() {
+        use crate::results::composite::{CompositeExposureReport, CompositeValuationDetails};
+        use finstack_quant_models::capture::{CapturedPath, PathRecorder, PathRequest};
+        let date = date!(2025 - 01 - 15);
+        let mut recorder = PathRecorder::new(
+            PathRequest::sample(1, 31),
+            8,
+            Currency::CAD,
+            "GBM",
+            &["spot"],
+        )
+        .unwrap();
+        for id in 0..8 {
+            let mut path = CapturedPath::new(id);
+            path.point(0., &[100.], None);
+            path.point(1., &[101.], None);
+            recorder.push(path);
+        }
+        let mut capture = recorder.finish();
+        assert!(capture.paths.is_some());
+        let mut result =
+            ValuationResult::stamped("Basket", date, Money::from((100_i64, Currency::USD)));
+        result.capture = Some(capture.clone());
+        assert!(serde_json::to_value(&result).is_err());
+        capture.source = Some("Canadian leg".into());
+        result.capture = Some(capture);
+        result.details = Some(ValuationDetails::Composite(CompositeValuationDetails {
+            state_effective_date: date,
+            reporting_currency: Currency::USD,
+            resolved_legs: vec![],
+            weighting_inputs: IndexMap::new(),
+            leg_results: vec![],
+            metric_bases: IndexMap::new(),
+            exposures: CompositeExposureReport {
+                reporting_currency: Currency::USD,
+                paths: vec![],
+                aggregates: vec![],
+            },
+        }));
+        let wire = serde_json::to_value(result).unwrap();
+        assert!(serde_json::from_value::<ValuationResult>(wire).is_ok());
+    }
 
     #[test]
     fn get_metric_matches_only_the_exact_canonical_wire_key() {

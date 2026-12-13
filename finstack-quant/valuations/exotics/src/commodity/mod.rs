@@ -83,4 +83,4 @@ pub(crate) mod underlying;
 pub use conventions::CommodityConvention;
 pub use underlying::CommodityUnderlyingParams;
 
-pub(crate) use bumps::bump_price_curve_pct;
+pub(crate) use bumps::bump_price_curve_fraction;

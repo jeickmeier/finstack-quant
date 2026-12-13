@@ -6,53 +6,8 @@ use crate::closed_form::{bachelier_vega, black_vega};
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
-/// Vega weight used by the SABR calibration objectives.
-///
-/// Standard practitioner choice (Hagan 2002, Bloomberg VCUB): weight each
-/// (strike, market_vol) residual by vega. Vega concentrates near ATM
-/// and decays into the wings, so an unweighted `Σ(σ_m − σ_*)²` would
-/// over-fit the wings (large numbers of low-information quotes) at the
-/// expense of the ATM. Vega weighting gives every dollar of premium roughly
-/// equal weight, which is what the market actually quotes against.
-///
-/// The vega convention must match the explicitly selected volatility quotes.
-///
-/// - Normal quotes use
-///   (Bachelier) vols, so weight with Bachelier vega `√T·φ((F−K)/(σ_N√T))`.
-///   Feeding a ~1% normal vol to Black vega would collapse all wing weights
-///   to the floor and leave the smile uncalibrated.
-/// - otherwise: lognormal (Black) quotes, weight with Black-76 vega. Shifted
-///   calibrations pass already-shifted forward/strikes, making this the
-///   shifted-Black vega.
-///
-/// Floor at a tiny positive number keeps deep-OTM strikes from getting a
-/// strictly-zero weight (which would let the optimizer drift on the wings).
-///
-/// # Arguments
-///
-/// * `forward` - Forward price or rate in the same units as `strike`.
-/// * `strike` - Option strike in price units or decimal-rate units.
-/// * `market_vol` - Market volatility in the selected quote units.
-/// * `time_to_expiry` - Time to expiry in years.
-/// * `quote_type` - Normal or Black vega basis matching the input volatilities.
-#[cfg(test)]
-#[inline]
-pub(super) fn vega_weight(
-    forward: f64,
-    strike: f64,
-    market_vol: f64,
-    time_to_expiry: f64,
-    quote_type: VolQuoteType,
-) -> f64 {
-    const MIN_VEGA: f64 = 1e-10;
-    let vega = if quote_type == VolQuoteType::Normal {
-        bachelier_vega(forward, strike, market_vol, time_to_expiry)
-    } else {
-        black_vega(forward, strike, market_vol, time_to_expiry)
-    };
-    vega.max(MIN_VEGA)
-}
-
+/// Return the residual multipliers, each the square root of a normalized
+/// market vega weight divided by the corresponding volatility quote.
 pub(super) fn normalized_quote_weights(
     forward: f64,
     strikes: &[f64],
@@ -110,7 +65,6 @@ pub(super) fn normalized_quote_weights(
     Ok(factors)
 }
 
-// Check each candidate before selecting the best weighted fit. A small weighted
 pub(super) struct PreparedSabrFit<'a> {
     pub(super) forward: f64,
     pub(super) strikes: &'a [f64],

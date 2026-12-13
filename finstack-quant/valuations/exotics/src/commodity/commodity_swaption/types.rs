@@ -526,13 +526,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwapti
         let unit_price = finstack_quant_models::closed_form::black76_price(
             inputs.forward,
             self.fixed_price,
-            inputs.annuity,
             inputs.sigma,
             inputs.time,
             self.option_type,
         )?;
 
-        Money::from_model_value(unit_price * self.quantity, self.underlying.currency)
+        Money::from_model_value(
+            inputs.annuity * unit_price * self.quantity,
+            self.underlying.currency,
+        )
     }
 
     fn expiry(&self) -> Option<Date> {

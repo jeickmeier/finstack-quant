@@ -292,13 +292,36 @@ def test_monetary_goal_seek_round_trip_and_variance_currency_boundary() -> None:
         run_variance(baseline, comparison, VarianceConfig("usd", "eur", ["revenue"], ["2025"]))
 
 
-@pytest.mark.parametrize("base_value", [float("nan"), float("inf"), float("-inf")])
-def test_percentage_parameter_spec_rejects_non_finite_base(base_value: float) -> None:
+@pytest.mark.parametrize("base_value", [0.0, float("nan"), float("inf"), float("-inf")])
+def test_percentage_parameter_spec_rejects_invalid_base(base_value: float) -> None:
     with pytest.raises(ValueError, match="must be finite"):
         ParameterSpec.with_percentages("revenue", "2025Q2", base_value, [-10.0, 10.0])
     config = SensitivityConfig("diagonal", [], [])
     config.add_parameter(ParameterSpec("revenue", "2025Q2", 100.0, [90.0, 110.0]))
     assert len(json.loads(config.to_json())["parameters"]) == 1
+
+
+def test_sensitivity_percentages_keep_their_units_after_serialization() -> None:
+    model = _model()
+    spec = ParameterSpec.with_percentages("revenue", "2025Q2", 110.0, [10.0])
+    assert spec.perturbations == pytest.approx([121.0])
+    config = SensitivityConfig("diagonal", [spec], ["revenue"])
+    assert json.loads(config.to_json())["parameters"][0]["pct_range"] == [10.0]
+    result = run_sensitivity(model, SensitivityConfig.from_json(config.to_json()))
+    assert result.get_value(0, "revenue", "2025Q2") == pytest.approx(121.0)
+    wrong_base = ParameterSpec.with_percentages("revenue", "2025Q2", 100.0, [10.0])
+    with pytest.raises(ValueError, match="revenue@2025Q2"):
+        run_sensitivity(model, SensitivityConfig("diagonal", [wrong_base], ["revenue"]))
+    path = ParameterSpec.forecast_path("revenue", "multiplicative_pct", [10.0])
+    result = run_sensitivity(model, SensitivityConfig("diagonal", [path], ["revenue"]))
+    assert result.get_value(0, "revenue", "2025Q2") == pytest.approx(121.0)
+    curve = ParameterSpec.curve_parallel_bp("USD-OIS", "discount", [100.0])
+    for direct in (path, curve):
+        wire = json.loads(direct.to_json())
+        assert wire.pop("perturbations") == direct.perturbations
+        wire.update(base_value=100.0, pct_range=[10.0])
+        with pytest.raises(ValueError, match="pct_range"):
+            ParameterSpec.from_json(json.dumps(wire))
 
 
 @pytest.mark.parametrize(

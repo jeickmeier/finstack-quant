@@ -68,7 +68,7 @@ fn create_option_market(as_of: Date, spot: f64, vol: f64, rate: f64) -> MarketCo
         )
 }
 
-const SPOT_BUMP_PCT: f64 = 0.01;
+const SPOT_BUMP_FRACTION: f64 = 0.01;
 const VOL_BUMP_ABS: f64 = 0.01; // 1 vol point
 
 fn assert_close(label: &str, actual: f64, expected: f64, rel_tol: f64) {
@@ -91,11 +91,11 @@ fn equity_option_fd_delta(
     vol: f64,
     rate: f64,
 ) -> f64 {
-    let market_up = create_option_market(as_of, spot * (1.0 + SPOT_BUMP_PCT), vol, rate);
-    let market_dn = create_option_market(as_of, spot * (1.0 - SPOT_BUMP_PCT), vol, rate);
+    let market_up = create_option_market(as_of, spot * (1.0 + SPOT_BUMP_FRACTION), vol, rate);
+    let market_dn = create_option_market(as_of, spot * (1.0 - SPOT_BUMP_FRACTION), vol, rate);
     let pv_up = option.value(&market_up, as_of).unwrap().amount();
     let pv_dn = option.value(&market_dn, as_of).unwrap().amount();
-    let h = spot * SPOT_BUMP_PCT;
+    let h = spot * SPOT_BUMP_FRACTION;
     (pv_up - pv_dn) / (2.0 * h)
 }
 
@@ -106,13 +106,13 @@ fn equity_option_fd_gamma(
     vol: f64,
     rate: f64,
 ) -> f64 {
-    let market_up = create_option_market(as_of, spot * (1.0 + SPOT_BUMP_PCT), vol, rate);
-    let market_dn = create_option_market(as_of, spot * (1.0 - SPOT_BUMP_PCT), vol, rate);
+    let market_up = create_option_market(as_of, spot * (1.0 + SPOT_BUMP_FRACTION), vol, rate);
+    let market_dn = create_option_market(as_of, spot * (1.0 - SPOT_BUMP_FRACTION), vol, rate);
     let market_0 = create_option_market(as_of, spot, vol, rate);
     let pv_up = option.value(&market_up, as_of).unwrap().amount();
     let pv_dn = option.value(&market_dn, as_of).unwrap().amount();
     let pv_0 = option.value(&market_0, as_of).unwrap().amount();
-    let h = spot * SPOT_BUMP_PCT;
+    let h = spot * SPOT_BUMP_FRACTION;
     (pv_up - 2.0 * pv_0 + pv_dn) / (h * h)
 }
 

@@ -2,7 +2,6 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 
 use super::{ShortRateTree, TreeCalibrationResult};
-use crate::trees::tree_framework::tree_df;
 
 impl ShortRateTree {
     /// Calibrate the standard (κ = 0) Black-Derman-Toy model using
@@ -43,7 +42,7 @@ impl ShortRateTree {
         let mut clamp_engaged_step = 0_usize;
 
         let t1 = self.time_steps[1];
-        let r0 = -target_dfs[1].ln() / t1;
+        let r0 = comp.rate_from_df(target_dfs[1], t1)?;
 
         rates[0] = vec![r0.clamp(alpha_lb, alpha_ub)];
         let mut curr_q = vec![0.0_f64; steps + 2];
@@ -93,13 +92,13 @@ impl ShortRateTree {
 
             let active_q = &current_state_prices[q_lo..q_hi];
             let active_powers = &powers_slice[q_lo..q_hi];
-            let objective = |alpha: f64| -> f64 {
+            let objective = |alpha: f64| -> Result<f64> {
                 let mut model_price = 0.0;
                 for (&state_price, &u_pow) in active_q.iter().zip(active_powers) {
                     let rate_clamped = (alpha * u_pow).clamp(alpha_lb, alpha_ub);
-                    model_price += state_price * tree_df(comp, rate_clamped, dt);
+                    model_price += state_price * comp.df_from_rate(rate_clamped, dt)?;
                 }
-                model_price - target_df
+                Ok(model_price - target_df)
             };
 
             let initial_alpha = if step == 0 {
@@ -113,14 +112,7 @@ impl ShortRateTree {
 
             let half_width = (0.25 * initial_alpha).clamp(1e-4, 0.25 * (alpha_ub - alpha_lb));
             let alpha = solver
-                .solve(
-                    |alpha| Ok(objective(alpha)),
-                    initial_alpha,
-                    alpha_lb,
-                    alpha_ub,
-                    half_width,
-                    20,
-                )
+                .solve(objective, initial_alpha, alpha_lb, alpha_ub, half_width, 20)
                 .map_err(|error| {
                     Error::Validation(format!(
                         "BDT calibration solver failed at step {step}: {error}"
@@ -144,7 +136,7 @@ impl ShortRateTree {
                 let clamped = rate.clamp(alpha_lb, alpha_ub);
                 current_step_rates.push(clamped);
 
-                let discount_factor = tree_df(comp, clamped, dt);
+                let discount_factor = comp.df_from_rate(clamped, dt)?;
                 let contribution = state_price * discount_factor;
                 model_df += contribution;
                 next_q[j + 1] += contribution * p;

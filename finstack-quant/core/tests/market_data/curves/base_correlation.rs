@@ -7,6 +7,26 @@
 use finstack_quant_core::market_data::bumps::{BumpSpec, Bumpable};
 use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
 
+#[test]
+fn bucket_identity_normalizes_zero_but_preserves_adjacent_percent_coordinates() {
+    let adjacent = 7.0_f64.next_up();
+    let curve = BaseCorrelationCurve::builder("CDX")
+        .knots([(-0.0, 0.0), (7.0, 0.25), (adjacent, 0.5)])
+        .build()
+        .expect("distinct knots");
+    assert_eq!(curve.detachment_points()[0].to_bits(), 0);
+    let bumped = curve
+        .apply_bucket_bump(Some(&[0.0, 7.0]), 0.125)
+        .expect("exact match");
+    assert_eq!(bumped.correlations(), &[0.125, 0.375, 0.5]);
+    assert!(curve.apply_bucket_bump(Some(&[0.0, -0.0]), 0.0).is_err());
+    assert!(
+        curve
+            .apply_bucket_bump(Some(&[adjacent.next_up()]), 0.0)
+            .is_err()
+    );
+}
+
 // Serialization Tests
 
 mod serde_tests {

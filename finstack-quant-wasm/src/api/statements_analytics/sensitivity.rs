@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 /// non-finite values, missing model nodes or periods, model-evaluation failures,
 /// or failure to serialize the sensitivity result to JavaScript.
 /// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
-/// @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`).
+/// @param configJson - `SensitivityConfig` object or JSON text (`mode`, `parameters`, `target_metrics`). Supply exactly one of `perturbations` and `pct_range` per parameter. A range requires a single cell and a nonzero `base_value` matching its evaluated level.
 /// @param market - Optional market context object or JSON text with curves, fixings, and FX shared across scenarios.
 /// @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
 /// @param observationCutoff - Optional ISO YYYY-MM-DD publication cutoff date or `"full_snapshot"`.
@@ -197,7 +197,8 @@ pub fn scenario_comparison_table(
 ///
 /// Takes two float arrays (actual, forecast) and returns the serde form of
 /// the Rust `ForecastMetrics` (`mae`, `mape`, `mape_effective_n`, `smape`,
-/// `rmse`, `n`). Unavailable MAPE/sMAPE values are `null`, including both
+/// `rmse`, `n`). MAPE and sMAPE use percent (`5` means 5%).
+/// Unavailable MAPE/sMAPE values are `null`, including both
 /// percentage metrics for a perfect forecast of an all-zero series.
 ///
 /// # Errors

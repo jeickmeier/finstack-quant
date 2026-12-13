@@ -147,7 +147,7 @@ fn a_cap_keeps_the_sign_gives_no_room_on_a_negative_base_and_may_exceed_one() {
 fn an_unavailable_input_leaves_the_period_unavailable_with_a_reason() {
     let (_, mut results) = usd_model();
     // Revenue has no Q2 observation: a percentage of it has no value.
-    let percentage = config(vec![Adjustment::percentage("p", "p", "revenue", 0.01)]);
+    let percentage = config(vec![Adjustment::fraction("p", "p", "revenue", 0.01)]);
     let rows = normalize(&results, &percentage).expect("bridge");
     assert_eq!(rows[0].final_value, Some(usd("110")));
     assert_eq!(rows[1].final_value, None);
@@ -224,7 +224,7 @@ fn the_configuration_is_validated_before_any_period_is_calculated() {
         "units",
     );
     rejected(
-        config(vec![Adjustment::percentage("a", "a", "headcount", 0.1)]),
+        config(vec![Adjustment::fraction("a", "a", "headcount", 0.1)]),
         "different units",
     );
     rejected(
@@ -235,13 +235,13 @@ fn the_configuration_is_validated_before_any_period_is_calculated() {
     );
     // References.
     rejected(
-        config(vec![Adjustment::percentage("a", "a", "ghost", 0.1)]),
+        config(vec![Adjustment::fraction("a", "a", "ghost", 0.1)]),
         "'ghost'",
     );
     rejected(NormalizationConfig::new("ghost", "adjusted"), "'ghost'");
     // Numbers.
     rejected(
-        config(vec![Adjustment::percentage("a", "a", "revenue", f64::NAN)]),
+        config(vec![Adjustment::fraction("a", "a", "revenue", f64::NAN)]),
         "finite",
     );
     rejected(
@@ -362,7 +362,7 @@ fn publication_needs_a_new_node_id_and_records_the_configuration() {
 fn included_depreciation_is_added_back_once() {
     let (_, results) = usd_model();
     let bridge = NormalizationConfig::new("ebit", "ebitda_from_ebit")
-        .add_adjustment(Adjustment::percentage("d_and_a", "D&A", "d_and_a", 1.0))
+        .add_adjustment(Adjustment::fraction("d_and_a", "D&A", "d_and_a", 1.0))
         .expect("unique id");
     let rows = normalize(&results, &bridge).expect("bridge");
     assert_eq!(rows[0].final_value, Some(usd("100")));
@@ -370,7 +370,7 @@ fn included_depreciation_is_added_back_once() {
     // The same add-back cannot be listed twice.
     assert!(
         bridge
-            .add_adjustment(Adjustment::percentage("d_and_a", "D&A", "d_and_a", 1.0))
+            .add_adjustment(Adjustment::fraction("d_and_a", "D&A", "d_and_a", 1.0))
             .is_err()
     );
 }
@@ -402,6 +402,16 @@ fn a_check_on_the_adjusted_basis_references_the_adjusted_node() {
     let report = suite.run(&model, &results).expect("checks run");
     assert_eq!(report.results[0].outcome, CheckOutcome::Fail);
     assert_eq!(report.results[1].outcome, CheckOutcome::Pass);
+}
+
+#[test]
+fn reference_adjustment_carries_a_signed_fraction_only() {
+    let adjustment = Adjustment::fraction("a", "Rent", "revenue", -0.05);
+    let mut wire = serde_json::to_value(&adjustment).expect("serialize adjustment");
+    assert_eq!(wire["value"]["type"], "fraction_of_node");
+    assert_eq!(wire["value"]["fraction"], -0.05);
+    wire["value"]["percentage"] = (-0.05).into();
+    assert!(serde_json::from_value::<Adjustment>(wire).is_err());
 }
 
 #[test]
@@ -449,7 +459,7 @@ fn shared_basket_caps_enforce_fifo_headroom_and_emit_quality_diagnostics() {
     //   - cost_synergy consumes USD 20 of basket (0 haircut, 5 remaining)
     //   - restructuring gets only USD 5 of its USD 15 (10 haircut, capped)
     // Total raw = 45, total applied = 35, haircut = 10, adjusted = 135,
-    // addbacks_pct_of_adjusted = 35 / 135.
+    // addbacks_share_of_adjusted = 35 / 135.
     let bridge = NormalizationConfig::new("ebitda", "adjusted_ebitda")
         .add_adjustment(fixed("sbc", &[(1, "10")]).with_category("sbc"))
         .expect("sbc")
@@ -473,7 +483,9 @@ fn shared_basket_caps_enforce_fifo_headroom_and_emit_quality_diagnostics() {
     assert_eq!(q1.total_raw_adjustments, Some(usd("45")));
     assert_eq!(q1.total_applied_adjustments, Some(usd("35")));
     assert_eq!(q1.total_cap_haircut, Some(usd("10")));
-    let pct = q1.addbacks_pct_of_adjusted.expect("positive adjusted base");
+    let pct = q1
+        .addbacks_share_of_adjusted
+        .expect("positive adjusted base");
     assert!((pct - (35.0 / 135.0)).abs() < 1e-12, "pct = {pct}");
 
     assert_eq!(q1.adjustments[1].capped_amount, usd("20"));
@@ -514,8 +526,8 @@ fn shared_basket_caps_enforce_fifo_headroom_and_emit_quality_diagnostics() {
     assert_eq!(prog_q1.baskets[0].applied_total, usd("27.5"));
     assert_eq!(prog_q1.final_value, Some(usd("137.5")));
 
-    // Q2 has negative adjusted EBITDA (-50) so `addbacks_pct_of_adjusted` is None.
-    assert_eq!(rows[1].addbacks_pct_of_adjusted, None);
+    // Q2 has negative adjusted EBITDA (-50) so `addbacks_share_of_adjusted` is None.
+    assert_eq!(rows[1].addbacks_share_of_adjusted, None);
 }
 
 #[test]

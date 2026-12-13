@@ -41,10 +41,10 @@ impl MetricCalculator for GenericFdGamma {
         let current_spot = current_spot(&context.curves, &spot_id, "gamma")?;
 
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
-        let bump_pct = defaults.spot_bump_decimal;
+        let bump_fraction = defaults.spot_bump_decimal;
 
         // Use the same effective bump in the market and denominator.
-        let bump = effective_spot_bump(current_spot, bump_pct);
+        let bump = effective_spot_bump(current_spot, bump_fraction);
 
         // Use the 3-point central difference formula directly:
         //

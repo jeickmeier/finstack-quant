@@ -49,7 +49,7 @@
 //! let time = 0.5;
 //! let div = 0.02;
 //!
-//! let (d1, d2) = d1_d2(spot, strike, rate, vol, time, div);
+//! let (d1, d2) = d1_d2(spot, strike, rate, vol, time, div).expect("regular spot option");
 //! let call_delta = (-div * time).exp() * norm_cdf(d1).expect("finite standardized moneyness");
 //! ```
 //!
@@ -71,9 +71,9 @@ mod convert;
 mod dupire;
 mod fx;
 pub mod heston;
-mod implied;
 pub mod local_vol;
 mod local_vol_calibration;
+mod premium_grid;
 pub mod rough_heston;
 pub mod sabr;
 mod source;
@@ -82,7 +82,6 @@ pub mod svi;
 pub mod variance_replication;
 
 pub use convert::{VolatilityConvention, convert_atm_volatility};
-pub use implied::{implied_vol_bachelier, implied_vol_black};
 pub use source::{
     VolSource, get_cube_expiry_slice_vol, get_cube_expiry_slice_vol_clamped, get_cube_vol,
     get_cube_vol_clamped, get_surface_vol, get_surface_vol_clamped, materialize_cube_expiry_slice,

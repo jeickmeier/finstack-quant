@@ -32,45 +32,25 @@ pub enum CreditScoringModel {
     Zmijewski,
 }
 
-/// Exact statement node IDs supporting the selected statistical score.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StatementScoringMapping {
-    /// Closing total assets, a positive same-currency monetary observation.
-    pub total_assets: String,
-    /// Closing total liabilities in statement currency.
-    pub total_liabilities: String,
-    /// Closing net working capital used by the Altman models.
-    pub working_capital: Option<String>,
-    /// Closing retained earnings used by the Altman models.
-    pub retained_earnings: Option<String>,
-    /// Full-year EBIT used by the Altman models.
-    pub ebit: Option<String>,
-    /// Full-year sales used by the manufacturing Altman models.
-    pub sales: Option<String>,
-    /// Closing book equity for the book-value Altman models.
-    pub book_equity: Option<String>,
-    /// Closing current assets for Zmijewski.
-    pub current_assets: Option<String>,
-    /// Closing current liabilities for Zmijewski.
-    pub current_liabilities: Option<String>,
-    /// Full-year net income for Zmijewski.
-    pub net_income: Option<String>,
-}
-
 /// Calculate one canonical score using closing balance-sheet stocks at `period`
 /// and trailing-twelve-month (LTM) flows ending at `period`.
 ///
 /// Annual periods have a 1-slot LTM window (identical to full-year scoring);
 /// semi-annual, quarterly, monthly, and daily plans sum income-statement flow
-/// nodes (`ebit`, `sales`, `net_income`) across every slot of the complete
+/// items (`ebit`, `revenue`, `net_income`) across every slot of the complete
 /// 12-month window returned by [`ltm_window`], while reading balance-sheet
-/// stock nodes at `period`.
+/// stock items at `period`.
+///
+/// The inputs are standard taxonomy items read from `results` by id. Every
+/// model reads `total_assets` and `total_liabilities`. The Altman models add
+/// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
+/// and Z-prime add `revenue`; every Altman model but the original Z-score
+/// adds `total_equity` as book equity. Zmijewski adds `net_income`,
+/// `current_assets` and `current_liabilities`.
 ///
 /// # Arguments
 /// * `results` - Evaluated monetary observations and their authoritative period plan.
 /// * `period` - Reporting period with a complete 12-month trailing window in `results.periods`.
-/// * `mapping` - Exact node identities required by the chosen model.
 /// * `model` - Elected score, including matched market capitalization for original Altman Z.
 ///
 /// # Errors
@@ -81,7 +61,6 @@ pub struct StatementScoringMapping {
 pub fn score_statement(
     results: &StatementResult,
     period: &PeriodId,
-    mapping: &StatementScoringMapping,
     model: &CreditScoringModel,
 ) -> Result<ScoringResult> {
     let plan = results.periods.as_ref().ok_or_else(|| {
@@ -107,7 +86,7 @@ pub fn score_statement(
         .previous_day()
         .ok_or_else(|| Error::invalid_input("Invalid score closing date"))?;
     let assets = results
-        .get_money(&mapping.total_assets, &period_row.id)
+        .get_money("total_assets", &period_row.id)
         .ok_or_else(|| {
             Error::invalid_input("Credit score total assets require a monetary observation")
         })?;
@@ -115,7 +94,7 @@ pub fn score_statement(
     let stock_amount = |node: &str| -> Result<f64> {
         let money = results.get_money(node, &period_row.id).ok_or_else(|| {
             Error::invalid_input(format!(
-                "Credit score requires monetary node '{node}' on {}",
+                "Credit score requires monetary item '{node}' on {}",
                 period_row.id
             ))
         })?;
@@ -129,7 +108,7 @@ pub fn score_statement(
         for slot in &window.slots {
             let money = results.get_money(node, slot).ok_or_else(|| {
                 Error::invalid_input(format!(
-                    "Credit score requires monetary flow node '{node}' on {slot} for LTM ending {}",
+                    "Credit score requires monetary flow item '{node}' on {slot} for LTM ending {}",
                     period_row.id
                 ))
             })?;
@@ -140,16 +119,6 @@ pub fn score_statement(
         }
         Ok(total.amount())
     };
-    let required_stock = |node: &Option<String>, role: &str| -> Result<f64> {
-        stock_amount(node.as_deref().ok_or_else(|| {
-            Error::invalid_input(format!("Selected credit model requires the {role} node"))
-        })?)
-    };
-    let required_flow = |node: &Option<String>, role: &str| -> Result<f64> {
-        flow_ltm_amount(node.as_deref().ok_or_else(|| {
-            Error::invalid_input(format!("Selected credit model requires the {role} node"))
-        })?)
-    };
     let ratio = |num: f64, denom: f64| -> Result<f64> {
         if !denom.is_finite() || denom <= 0.0 {
             return Err(Error::invalid_input(
@@ -159,18 +128,12 @@ pub fn score_statement(
         finite_ratio(num, denom)
     };
     let assets = assets.amount();
-    let liabilities = stock_amount(&mapping.total_liabilities)?;
+    let liabilities = stock_amount("total_liabilities")?;
     let altman_factors = || -> Result<[f64; 3]> {
         Ok([
-            ratio(
-                required_stock(&mapping.working_capital, "working capital")?,
-                assets,
-            )?,
-            ratio(
-                required_stock(&mapping.retained_earnings, "retained earnings")?,
-                assets,
-            )?,
-            ratio(required_flow(&mapping.ebit, "EBIT")?, assets)?,
+            ratio(stock_amount("working_capital")?, assets)?,
+            ratio(stock_amount("retained_earnings")?, assets)?,
+            ratio(flow_ltm_amount("ebit")?, assets)?,
         ])
     };
     let result = match model {
@@ -196,7 +159,7 @@ pub fn score_statement(
                 retained_earnings_to_total_assets,
                 ebit_to_total_assets,
                 market_equity_to_total_liabilities: ratio(market_equity.amount(), liabilities)?,
-                sales_to_total_assets: ratio(required_flow(&mapping.sales, "sales")?, assets)?,
+                sales_to_total_assets: ratio(flow_ltm_amount("revenue")?, assets)?,
             })
         }
         CreditScoringModel::AltmanZPrime => {
@@ -210,10 +173,10 @@ pub fn score_statement(
                 retained_earnings_to_total_assets,
                 ebit_to_total_assets,
                 book_equity_to_total_liabilities: ratio(
-                    required_stock(&mapping.book_equity, "book equity")?,
+                    stock_amount("total_equity")?,
                     liabilities,
                 )?,
-                sales_to_total_assets: ratio(required_flow(&mapping.sales, "sales")?, assets)?,
+                sales_to_total_assets: ratio(flow_ltm_amount("revenue")?, assets)?,
             })
         }
         CreditScoringModel::AltmanZDoublePrime | CreditScoringModel::AltmanEm => {
@@ -227,7 +190,7 @@ pub fn score_statement(
                 retained_earnings_to_total_assets,
                 ebit_to_total_assets,
                 book_equity_to_total_liabilities: ratio(
-                    required_stock(&mapping.book_equity, "book equity")?,
+                    stock_amount("total_equity")?,
                     liabilities,
                 )?,
             };
@@ -238,14 +201,11 @@ pub fn score_statement(
             }
         }
         CreditScoringModel::Zmijewski => zmijewski_score(&ZmijewskiInput {
-            net_income_to_total_assets: ratio(
-                required_flow(&mapping.net_income, "net income")?,
-                assets,
-            )?,
+            net_income_to_total_assets: ratio(flow_ltm_amount("net_income")?, assets)?,
             total_liabilities_to_total_assets: ratio(liabilities, assets)?,
             current_assets_to_current_liabilities: ratio(
-                required_stock(&mapping.current_assets, "current assets")?,
-                required_stock(&mapping.current_liabilities, "current liabilities")?,
+                stock_amount("current_assets")?,
+                stock_amount("current_liabilities")?,
             )?,
         }),
     };
@@ -258,14 +218,12 @@ pub fn score_statement(
 /// * `results` - Evaluated monetary observations and their period plan.
 /// * `rows` - Unique periods and their elected scoring models. Market
 ///   capitalization, when required, belongs to each period's close.
-/// * `mapping` - Shared named statement nodes required by the elected methods.
 ///
 /// # Errors
 /// Rejects repeated periods or any observation invalid for its requested model.
 pub fn score_statement_series(
     results: &StatementResult,
     rows: &[(PeriodId, CreditScoringModel)],
-    mapping: &StatementScoringMapping,
 ) -> Result<Vec<ScoringResult>> {
     let mut periods = std::collections::HashSet::with_capacity(rows.len());
     rows.iter()
@@ -275,7 +233,7 @@ pub fn score_statement_series(
                     "Credit score period {period} was selected twice"
                 )));
             }
-            score_statement(results, period, mapping, model)
+            score_statement(results, period, model)
         })
         .collect()
 }
@@ -287,36 +245,23 @@ mod tests {
     use finstack_quant_statements::{builder::ModelBuilder, evaluator::Evaluator};
 
     #[test]
-    fn zmijewski_only_reads_its_required_full_year_nodes() {
+    fn zmijewski_only_reads_its_required_full_year_items() {
         let period = PeriodId::annual(2025).unwrap();
         let mut builder = ModelBuilder::new("annual-scoring");
         builder.periods("2025..2025", None).unwrap();
         for (node, amount) in [
-            ("assets", 1000_i64),
-            ("liabilities", 500),
-            ("income", 75),
-            ("liquid_assets", 200),
-            ("short_debt", 125),
+            ("total_assets", 1000_i64),
+            ("total_liabilities", 500),
+            ("net_income", 75),
+            ("current_assets", 200),
+            ("current_liabilities", 125),
         ] {
             builder.value_money(node, &[(period, Money::from((amount, Currency::USD)))]);
         }
         let results = Evaluator::new()
             .evaluate(&builder.build().unwrap())
             .unwrap();
-        let mapping = StatementScoringMapping {
-            total_assets: "assets".into(),
-            total_liabilities: "liabilities".into(),
-            working_capital: None,
-            retained_earnings: None,
-            ebit: None,
-            sales: None,
-            book_equity: None,
-            current_assets: Some("liquid_assets".into()),
-            current_liabilities: Some("short_debt".into()),
-            net_income: Some("income".into()),
-        };
-        let scored =
-            score_statement(&results, &period, &mapping, &CreditScoringModel::Zmijewski).unwrap();
+        let scored = score_statement(&results, &period, &CreditScoringModel::Zmijewski).unwrap();
         assert!(
             (scored.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)).abs() < 1e-12
         );
@@ -324,7 +269,6 @@ mod tests {
             score_statement(
                 &results,
                 &PeriodId::quarter(2025, 4).unwrap(),
-                &mapping,
                 &CreditScoringModel::Zmijewski,
             )
             .is_err()
@@ -336,7 +280,6 @@ mod tests {
                     (period, CreditScoringModel::Zmijewski),
                     (period, CreditScoringModel::Zmijewski)
                 ],
-                &mapping,
             )
             .is_err()
         );
@@ -351,13 +294,13 @@ mod tests {
         let mut builder = ModelBuilder::new("quarterly-ltm-scoring");
         builder.periods("2025Q1..Q4", None).unwrap();
         let stocks = |v: i64| qs.iter().map(|&p| (p, usd(v))).collect::<Vec<_>>();
-        builder.value_money("assets", &stocks(1000));
-        builder.value_money("liabilities", &stocks(500));
-        builder.value_money("book_equity", &stocks(500));
-        builder.value_money("wc", &stocks(150));
-        builder.value_money("re", &stocks(200));
-        builder.value_money("ca", &stocks(200));
-        builder.value_money("cl", &stocks(125));
+        builder.value_money("total_assets", &stocks(1000));
+        builder.value_money("total_liabilities", &stocks(500));
+        builder.value_money("total_equity", &stocks(500));
+        builder.value_money("working_capital", &stocks(150));
+        builder.value_money("retained_earnings", &stocks(200));
+        builder.value_money("current_assets", &stocks(200));
+        builder.value_money("current_liabilities", &stocks(125));
         // Flows across 4 quarters sum to EBIT=120, NI=75.
         builder.value_money(
             "ebit",
@@ -380,39 +323,20 @@ mod tests {
         let results = Evaluator::new()
             .evaluate(&builder.build().unwrap())
             .unwrap();
-        let mapping = StatementScoringMapping {
-            total_assets: "assets".into(),
-            total_liabilities: "liabilities".into(),
-            working_capital: Some("wc".into()),
-            retained_earnings: Some("re".into()),
-            ebit: Some("ebit".into()),
-            sales: None,
-            book_equity: Some("book_equity".into()),
-            current_assets: Some("ca".into()),
-            current_liabilities: Some("cl".into()),
-            net_income: Some("net_income".into()),
-        };
 
         // Q3 has only 3 quarters -> incomplete LTM window -> error.
-        let warmup_err =
-            score_statement(&results, &qs[2], &mapping, &CreditScoringModel::Zmijewski)
-                .expect_err("incomplete LTM window must fail");
+        let warmup_err = score_statement(&results, &qs[2], &CreditScoringModel::Zmijewski)
+            .expect_err("incomplete LTM window must fail");
         assert!(warmup_err.to_string().contains("complete 12-month"));
 
         // Q4 sums all 4 quarters of net_income (= 75) -> exact match with annual Zmijewski!
-        let zm =
-            score_statement(&results, &qs[3], &mapping, &CreditScoringModel::Zmijewski).unwrap();
+        let zm = score_statement(&results, &qs[3], &CreditScoringModel::Zmijewski).unwrap();
         assert!((zm.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)).abs() < 1e-12);
 
         // Q4 Altman Z'' sums 4 quarters of EBIT (= 120):
         // Z'' = 6.56*(150/1000) + 3.26*(200/1000) + 6.72*(120/1000) + 1.05*(500/500)
-        let zpp = score_statement(
-            &results,
-            &qs[3],
-            &mapping,
-            &CreditScoringModel::AltmanZDoublePrime,
-        )
-        .unwrap();
+        let zpp =
+            score_statement(&results, &qs[3], &CreditScoringModel::AltmanZDoublePrime).unwrap();
         let expected_zpp = 6.56 * 0.15 + 3.26 * 0.20 + 6.72 * 0.12 + 1.05 * 1.0;
         assert!((zpp.score - expected_zpp).abs() < 1e-12);
     }

@@ -224,9 +224,9 @@ impl ExcessCollateral {
         self.excess.amount() < 0.0
     }
 
-    /// Get the excess percentage.
+    /// Excess divided by the required value (0.10 for 10%), or zero for a nonpositive requirement.
     #[must_use]
-    pub fn excess_percentage(&self) -> f64 {
+    pub fn excess_fraction(&self) -> f64 {
         if self.required_value.amount() > 0.0 {
             self.excess.amount() / self.required_value.amount()
         } else {
@@ -407,7 +407,7 @@ mod tests {
         assert!(excess.has_excess());
         assert!(!excess.has_shortfall());
         assert_eq!(excess.excess.amount(), 5_000_000.0);
-        assert_eq!(excess.excess_percentage(), 0.05);
+        assert_eq!(excess.excess_fraction(), 0.05);
     }
 
     #[test]

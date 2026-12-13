@@ -1,5 +1,6 @@
 //! Hazard curve bindings.
 
+use crate::bindings::dataframe_utils::real;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 
 use std::sync::Arc;
@@ -48,7 +49,7 @@ impl PyHazardCurve {
         base_date: &Bound<'_, PyAny>,
         points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         day_count: &Bound<'_, PyAny>,
-        recovery_rate: f64,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
         calendar_id: Option<&str>,
     ) -> PyResult<Self> {
         let points = dated_values_from_py(&points)?;
@@ -107,8 +108,8 @@ impl PyHazardCurve {
     fn flat(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        hazard_rate: f64,
-        recovery_rate: f64,
+        #[pyo3(from_py_with = real)] hazard_rate: f64,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
         day_count: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         HazardCurve::flat(
@@ -129,7 +130,7 @@ impl PyHazardCurve {
         id: &str,
         base_date: &Bound<'_, PyAny>,
         points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
-        recovery_rate: f64,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
         day_count: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let points = extract_knots(points)?;
@@ -171,7 +172,11 @@ impl PyHazardCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.default_prob")]
     #[pyo3(text_signature = "($self, t1, t2)")]
-    fn default_prob(&self, t1: f64, t2: f64) -> PyResult<f64> {
+    fn default_prob(
+        &self,
+        #[pyo3(from_py_with = real)] t1: f64,
+        #[pyo3(from_py_with = real)] t2: f64,
+    ) -> PyResult<f64> {
         self.inner.default_prob(t1, t2).map_err(core_to_py)
     }
 
@@ -192,7 +197,10 @@ impl PyHazardCurve {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.with_recovery_rate")]
     #[pyo3(text_signature = "($self, recovery_rate)")]
-    fn with_recovery_rate(&self, recovery_rate: f64) -> PyResult<Self> {
+    fn with_recovery_rate(
+        &self,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
+    ) -> PyResult<Self> {
         self.inner
             .with_recovery_rate(recovery_rate)
             .map(|curve| Self::from_inner(Arc::new(curve)))

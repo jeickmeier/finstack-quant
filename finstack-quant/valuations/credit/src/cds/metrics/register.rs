@@ -82,7 +82,7 @@ pub(crate) fn register_cds_metrics(
             (SpreadGamma, super::spread_gamma::SpreadGammaCalculator),
             (ProtectionLegPv, ProtectionLegPvCalculator),
             (PremiumLegPv, PremiumLegPvCalculator),
-            (ExpectedLoss, ExpectedLossCalculator),
+            (ExpectedLoss, ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
             (DefaultExposure, super::jump_to_default::DefaultExposureCalculator),
             (Dv01, super::dv01::CdsDv01Calculator(false)),

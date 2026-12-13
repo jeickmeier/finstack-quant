@@ -4,8 +4,13 @@ use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::registry::{MetricDefinition, MetricRegistry, Registry, UnitType};
+use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::AmountOrScalar;
 use indexmap::IndexMap;
+
+fn corporate() -> Taxonomy {
+    Taxonomy::load("corporate").unwrap()
+}
 
 #[test]
 fn test_load_builtins() {
@@ -19,18 +24,29 @@ fn test_load_builtins() {
     assert!(registry.all_metrics().any(|(id, _)| id.starts_with("fin.")));
 }
 
-/// STATEMENTS-CONTRACTS-007: the accepted six-row earnings table, four
-/// margins and two cost ratios.
+/// STATEMENTS-CONTRACTS-007: the accepted six-row earnings table is the
+/// taxonomy's derivations; the four margins and two cost ratios are metrics
+/// over them.
 #[test]
-fn builtin_earnings_and_margins_follow_the_reported_cost_table() {
+fn earnings_are_taxonomy_derivations_and_margins_are_metrics_over_them() {
+    let taxonomy = corporate();
+    for (id, derivation) in [
+        ("gross_profit", "revenue - cogs"),
+        ("operating_income", "gross_profit - opex"),
+        ("ebit", "operating_income"),
+        ("depreciation_amortization", "depreciation + amortization"),
+        ("ebitda", "ebit + depreciation_amortization"),
+        ("ebt", "ebit - interest_expense"),
+        ("net_income", "ebt - tax_expense"),
+    ] {
+        assert_eq!(
+            taxonomy.get_item(id).unwrap().derivation.as_deref(),
+            Some(derivation),
+            "{id}"
+        );
+    }
     let registry = Registry::with_builtins().unwrap();
     for (id, formula) in [
-        ("fin.gross_profit", "revenue - cogs"),
-        ("fin.operating_income", "gross_profit - opex"),
-        ("fin.ebit", "operating_income"),
-        ("fin.ebitda", "ebit + depreciation + amortization"),
-        ("fin.ebt", "ebit - interest_expense"),
-        ("fin.net_income", "ebt - tax_expense"),
         ("fin.gross_margin", "ratio(gross_profit, revenue)"),
         ("fin.operating_margin", "ratio(operating_income, revenue)"),
         ("fin.ebitda_margin", "ratio(ebitda, revenue)"),
@@ -38,11 +54,11 @@ fn builtin_earnings_and_margins_follow_the_reported_cost_table() {
         ("fin.cogs_as_pct_revenue", "ratio(cogs, revenue)"),
         ("fin.opex_as_pct_revenue", "ratio(opex, revenue)"),
     ] {
-        assert_eq!(
-            registry.get(id).unwrap().definition.formula,
-            formula,
-            "{id}"
-        );
+        let metric = registry.get(id).unwrap();
+        assert_eq!(metric.definition.formula, formula, "{id}");
+        // The earnings are model nodes, not metrics: nothing is qualified.
+        assert_eq!(metric.qualified_formula, formula, "{id}");
+        assert!(metric.dependencies.is_empty(), "{id}");
     }
     assert_eq!(
         registry
@@ -52,24 +68,17 @@ fn builtin_earnings_and_margins_follow_the_reported_cost_table() {
             .unit_type,
         Some(UnitType::Percentage)
     );
-    // Each row references the row above it, so the closure walks the table.
-    assert_eq!(
-        registry.get_dependencies("fin.net_margin").unwrap(),
-        [
-            "fin.gross_profit",
-            "fin.operating_income",
-            "fin.ebit",
-            "fin.ebt",
-            "fin.net_income"
-        ]
-    );
-    // The leverage ratios read the bundled EBITDA, not a model input.
-    assert!(
-        registry
-            .get_dependencies("fin.debt_to_ebitda")
-            .unwrap()
-            .contains(&"fin.ebitda".to_string())
-    );
+    // No earnings subtotal is a metric.
+    for subtotal in [
+        "gross_profit",
+        "operating_income",
+        "ebit",
+        "ebitda",
+        "ebt",
+        "net_income",
+    ] {
+        assert!(!registry.has(&format!("fin.{subtotal}")), "{subtotal}");
+    }
 }
 
 /// A year of quarters with the bundled metrics and the inputs the return
@@ -133,7 +142,8 @@ fn returns_model(
         builder.rollup(node, rollup).expect("known node");
     }
     configure(&mut builder);
-    builder.with_builtin_metrics().expect("bundled metrics");
+    builder.taxonomy(corporate()).unwrap();
+    builder.add_available_metrics(&Registry::with_builtins().unwrap());
     builder.build().expect("valid model")
 }
 
@@ -221,17 +231,22 @@ fn bundled_returns_roll_up_on_the_coarser_period_balances() {
 fn builtin_return_metrics_read_the_shared_earnings() {
     let registry = Registry::with_builtins().unwrap();
     for (id, earnings) in [
-        ("fin.roe", "fin.net_income"),
-        ("fin.roa", "fin.net_income"),
-        ("fin.roic", "fin.ebit"),
-        ("fin.roce", "fin.ebit"),
+        ("fin.roe", "net_income"),
+        ("fin.roa", "net_income"),
+        ("fin.roic", "ebit"),
+        ("fin.roce", "ebit"),
     ] {
-        let dependencies = registry.get_dependencies(id).unwrap();
+        let metric = registry.get(id).unwrap();
         assert!(
-            dependencies.contains(&earnings.to_string()),
-            "{id}: {dependencies:?}"
+            metric
+                .definition
+                .requires
+                .iter()
+                .any(|input| input == earnings),
+            "{id}: {:?}",
+            metric.definition.requires
         );
-        let formula = &registry.get(id).unwrap().definition.formula;
+        let formula = &metric.definition.formula;
         assert!(formula.starts_with("ratio("), "{id}: {formula}");
         assert!(!formula.contains("taxes"), "{id}: {formula}");
     }
@@ -249,6 +264,7 @@ fn income_statement(
     let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
     let mut builder = ModelBuilder::new("income-statement");
     builder.periods("2025Q1..Q1", None).unwrap();
+    builder.taxonomy(corporate()).unwrap();
     for (node, value) in inputs {
         let observations: Vec<_> = value.iter().map(|value| (q1, *value)).collect();
         builder.value_scalar(*node, &observations);
@@ -285,12 +301,12 @@ fn reported_costs_include_da_and_ebitda_adds_it_back_once() {
         ("tax_expense", Some(65.0)),
     ]);
     for (node, expected) in [
-        ("fin.gross_profit", 600.0),
-        ("fin.operating_income", 300.0),
-        ("fin.ebit", 300.0),
-        ("fin.ebitda", 380.0),
-        ("fin.ebt", 260.0),
-        ("fin.net_income", 195.0),
+        ("gross_profit", 600.0),
+        ("operating_income", 300.0),
+        ("ebit", 300.0),
+        ("ebitda", 380.0),
+        ("ebt", 260.0),
+        ("net_income", 195.0),
         ("fin.gross_margin", 0.6),
         ("fin.operating_margin", 0.3),
         ("fin.ebitda_margin", 0.38),
@@ -319,10 +335,10 @@ fn expense_credits_and_losses_keep_their_sign() {
         ("tax_expense", Some(-30.0)),
     ]);
     for (node, expected) in [
-        ("fin.gross_profit", -200.0),
-        ("fin.operating_income", -150.0),
-        ("fin.ebitda", -150.0),
-        ("fin.net_income", -120.0),
+        ("gross_profit", -200.0),
+        ("operating_income", -150.0),
+        ("ebitda", -150.0),
+        ("net_income", -120.0),
         ("fin.gross_margin", -0.2),
         ("fin.net_margin", -0.12),
         ("fin.opex_as_pct_revenue", -0.05),
@@ -377,13 +393,13 @@ fn margins_are_unavailable_without_positive_revenue() {
     }
     // Zero revenue still gives the earnings lines themselves.
     assert_eq!(
-        statement(Some(0.0), Some(50.0)).get("fin.operating_income", &q1),
+        statement(Some(0.0), Some(50.0)).get("operating_income", &q1),
         Some(-700.0)
     );
     // A missing add-back leaves EBITDA and its margin unavailable, and
     // nothing else.
     let result = statement(Some(1_000.0), None);
-    for node in ["fin.ebitda", "fin.ebitda_margin"] {
+    for node in ["ebitda", "fin.ebitda_margin"] {
         assert_eq!(reason(&result, node), Some(UnavailableReason::MissingInput));
     }
     assert_eq!(result.get("fin.net_margin", &q1), Some(0.195));
@@ -571,7 +587,7 @@ fn test_multiple_namespaces() {
 }
 
 #[test]
-fn test_model_builder_with_builtin_metrics() {
+fn test_model_builder_with_available_metrics() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q2", None).unwrap();
@@ -604,30 +620,31 @@ fn test_model_builder_with_builtin_metrics() {
         model_builder
     };
 
-    // The whole catalogue needs inputs this model does not have, and a
-    // runnable model resolves every reference.
-    let mut whole_catalogue = ModelBuilder::from_spec({
-        let mut selected = ModelBuilder::from_spec(model.build().unwrap()).unwrap();
-        let registry = finstack_quant_statements::registry::Registry::with_builtins().unwrap();
-        selected
-            .add_metric_from_registry("fin.gross_margin", &registry)
-            .unwrap();
-        let selected = selected.build().unwrap();
-        assert!(selected.has_node("fin.gross_profit"));
-        assert!(selected.has_node("fin.gross_margin"));
-        selected
-    })
-    .unwrap();
-    whole_catalogue.with_builtin_metrics().unwrap();
-    let error = whole_catalogue
-        .build()
-        .expect_err("catalogue metrics with missing inputs leave unresolved references");
-    assert!(error.to_string().contains("Unknown identifier"), "{error}");
+    // A metric named explicitly makes its inputs mandatory: the taxonomy
+    // derives `gross_profit` for it.
+    let mut selected = ModelBuilder::from_spec(model.build().unwrap()).unwrap();
+    let registry = Registry::with_builtins().unwrap();
+    selected.taxonomy(corporate()).unwrap();
+    selected
+        .add_metric_from_registry("fin.gross_margin", &registry)
+        .unwrap();
+    let selected = selected.build().unwrap();
+    assert!(selected.has_node("gross_profit"));
+    assert!(selected.has_node("fin.gross_margin"));
+
+    // The whole catalogue needs inputs this model does not have: the
+    // metrics it cannot compute are left out and the model still builds.
+    let mut whole_catalogue = ModelBuilder::from_spec(selected).unwrap();
+    whole_catalogue.taxonomy(corporate()).unwrap();
+    whole_catalogue.add_available_metrics(&registry);
+    let whole_catalogue = whole_catalogue.build().unwrap();
+    assert!(whole_catalogue.has_node("fin.cogs_as_pct_revenue"));
+    assert!(!whole_catalogue.has_node("fin.debt_to_ebitda"));
 }
 
 #[test]
 fn test_evaluate_model_with_select_metrics() {
-    // Don't load ALL metrics with .with_builtin_metrics() - just add the ones we need
+    // Add only the metrics this model needs.
     let mut registry = Registry::new();
     registry.load_builtins().unwrap();
 
@@ -660,9 +677,7 @@ fn test_evaluate_model_with_select_metrics() {
                 ),
             ],
         );
-        model_builder
-            .add_metric_from_registry("fin.gross_profit", &registry)
-            .unwrap();
+        model_builder.taxonomy(corporate()).unwrap();
         model_builder
             .add_metric_from_registry("fin.gross_margin", &registry)
             .unwrap();
@@ -672,10 +687,10 @@ fn test_evaluate_model_with_select_metrics() {
     let mut evaluator = Evaluator::new();
     let results = evaluator.evaluate(&model).unwrap();
 
-    // Check that fin.gross_profit was calculated correctly
+    // Check that gross_profit was derived correctly
     let q1_gross_profit = results
         .get(
-            "fin.gross_profit",
+            "gross_profit",
             &PeriodId::quarter(2025, 1).expect("valid period fixture"),
         )
         .unwrap();
@@ -683,7 +698,7 @@ fn test_evaluate_model_with_select_metrics() {
 
     let q2_gross_profit = results
         .get(
-            "fin.gross_profit",
+            "gross_profit",
             &PeriodId::quarter(2025, 2).expect("valid period fixture"),
         )
         .unwrap();
@@ -741,21 +756,20 @@ fn test_add_metric_from_registry() {
                 ),
             ],
         );
-        model_builder
-            .add_metric_from_registry("fin.gross_profit", &registry)
-            .unwrap();
+        model_builder.taxonomy(corporate()).unwrap();
         model_builder
             .add_metric_from_registry("fin.gross_margin", &registry)
             .unwrap();
         model_builder.build().unwrap()
     };
 
-    // Should only have revenue, cogs, and the two explicitly added metrics
+    // Revenue, cogs, the derived gross profit and the requested metric.
     assert!(model.has_node("revenue"));
     assert!(model.has_node("cogs"));
-    assert!(model.has_node("fin.gross_profit"));
+    assert!(model.has_node("gross_profit"));
     assert!(model.has_node("fin.gross_margin"));
-    assert!(!model.has_node("fin.operating_income")); // Not added
+    assert!(!model.has_node("operating_income")); // Not derivable: no opex
+    assert!(!model.has_node("fin.operating_margin")); // Not added
 }
 
 #[test]
@@ -880,16 +894,7 @@ fn test_complete_pl_model_with_select_registry_metrics() {
                 ),
             ],
         );
-        model_builder
-            // Only add the metrics we can calculate with the given inputs
-            .add_metric_from_registry("fin.gross_profit", &registry)
-            .unwrap();
-        model_builder
-            .add_metric_from_registry("fin.operating_income", &registry)
-            .unwrap();
-        model_builder
-            .add_metric_from_registry("fin.ebitda", &registry)
-            .unwrap();
+        model_builder.taxonomy(corporate()).unwrap();
         model_builder
             .add_metric_from_registry("fin.gross_margin", &registry)
             .unwrap();
@@ -909,19 +914,19 @@ fn test_complete_pl_model_with_select_registry_metrics() {
     // EBITDA = 1,000k − 600k − 200k = 200k and
     // operating income (EBIT) = EBITDA − 60k D&A = 140k.
     let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    assert_eq!(results.get("fin.gross_profit", &q1).unwrap(), 400_000.0);
+    assert_eq!(results.get("gross_profit", &q1).unwrap(), 400_000.0);
     // Reported OPEX of 200k includes the 60k of D&A, so operating income is
     // 400k − 200k and EBITDA adds the 60k back once.
-    assert_eq!(results.get("fin.operating_income", &q1).unwrap(), 200_000.0);
-    assert_eq!(results.get("fin.ebitda", &q1).unwrap(), 260_000.0);
+    assert_eq!(results.get("operating_income", &q1).unwrap(), 200_000.0);
+    assert_eq!(results.get("ebitda", &q1).unwrap(), 260_000.0);
     assert!((results.get("fin.gross_margin", &q1).unwrap() - 0.4).abs() < 0.0001);
     assert!((results.get("fin.operating_margin", &q1).unwrap() - 0.2).abs() < 0.0001);
 
     // Q2: operating income = 440k − 220k = 220k, EBITDA = 220k + 60k = 280k.
     let q2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
-    assert_eq!(results.get("fin.gross_profit", &q2).unwrap(), 440_000.0);
-    assert_eq!(results.get("fin.operating_income", &q2).unwrap(), 220_000.0);
-    assert_eq!(results.get("fin.ebitda", &q2).unwrap(), 280_000.0);
+    assert_eq!(results.get("gross_profit", &q2).unwrap(), 440_000.0);
+    assert_eq!(results.get("operating_income", &q2).unwrap(), 220_000.0);
+    assert_eq!(results.get("ebitda", &q2).unwrap(), 280_000.0);
     assert!((results.get("fin.gross_margin", &q2).unwrap() - 0.4).abs() < 0.0001);
     assert!(
         (results.get("fin.operating_margin", &q2).unwrap() - 220_000.0 / 1_100_000.0).abs()
@@ -1094,11 +1099,11 @@ fn test_deep_dependency_chain() {
     assert_eq!(results.get("chain.level4", &q1).unwrap(), 157.5);
 }
 
-// --- Parity: with_builtin_metrics vs add_metric_from_registry ---
+// --- Parity: add_available_metrics vs add_metric_from_registry ---
 
 #[test]
-fn parity_add_metric_matches_with_builtin_metrics_for_same_nodes() {
-    // Provide enough leaf nodes so with_builtin_metrics() can compute all registry metrics.
+fn parity_add_metric_matches_available_metrics_for_same_nodes() {
+    // Provide enough leaf nodes for every registry metric to be available.
     let zero_periods = |v: f64| {
         [
             (
@@ -1165,39 +1170,46 @@ fn parity_add_metric_matches_with_builtin_metrics_for_same_nodes() {
         model_builder
     };
 
-    // Path 1: with_builtin_metrics() — adds all registry metrics at once
+    // Path 1: add_available_metrics() — adds every metric the model supports
     let model_bulk = {
         let mut model_builder_1 = base_model_fn();
-        model_builder_1.with_builtin_metrics().unwrap();
+        model_builder_1.taxonomy(corporate()).unwrap();
+        model_builder_1.add_available_metrics(&Registry::with_builtins().unwrap());
         model_builder_1.build().unwrap()
     };
 
-    // Path 2: add_metric_from_registry("fin.gross_profit") — adds just one specific metric
+    // Path 2: add_metric_from_registry("fin.gross_margin") — adds just one specific metric
     let registry = Registry::with_builtins().unwrap();
     let model_select = {
         let mut model_builder_1 = base_model_fn();
+        model_builder_1.taxonomy(corporate()).unwrap();
         model_builder_1
-            .add_metric_from_registry("fin.gross_profit", &registry)
+            .add_metric_from_registry("fin.gross_margin", &registry)
             .unwrap();
         model_builder_1.build().unwrap()
     };
 
-    // Both paths produce a fin.gross_profit node
-    assert!(model_bulk.has_node("fin.gross_profit"));
-    assert!(model_select.has_node("fin.gross_profit"));
+    // Both paths produce the same metric node over the derived gross profit
+    assert_eq!(
+        model_bulk.get_node("fin.gross_margin"),
+        model_select.get_node("fin.gross_margin")
+    );
+    assert!(model_select.has_node("gross_profit"));
+    assert!(!model_select.has_node("fin.net_margin"));
+    assert!(model_bulk.has_node("fin.net_margin"));
 
-    // Both evaluate to the same fin.gross_profit value
+    // Both evaluate to the same fin.gross_margin value
     let mut eval = Evaluator::new();
     let r_bulk = eval.evaluate(&model_bulk).unwrap();
     let r_select = eval.evaluate(&model_select).unwrap();
 
     let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let bulk_val = r_bulk.get("fin.gross_profit", &q1).unwrap();
-    let select_val = r_select.get("fin.gross_profit", &q1).unwrap();
+    let bulk_val = r_bulk.get("fin.gross_margin", &q1).unwrap();
+    let select_val = r_select.get("fin.gross_margin", &q1).unwrap();
 
     assert!(
         (bulk_val - select_val).abs() < 1e-9,
-        "with_builtin_metrics and add_metric_from_registry must produce the same gross_profit value: {} vs {}",
+        "add_available_metrics and add_metric_from_registry must produce the same gross margin: {} vs {}",
         bulk_val,
         select_val
     );
@@ -1243,8 +1255,9 @@ fn registry_with_builtins_matches_new_then_load() {
     let registry_a = Registry::with_builtins().unwrap();
     let model_a = {
         let mut model_builder_1 = base_model_fn();
+        model_builder_1.taxonomy(corporate()).unwrap();
         model_builder_1
-            .add_metric_from_registry("fin.gross_profit", &registry_a)
+            .add_metric_from_registry("fin.gross_margin", &registry_a)
             .unwrap();
         model_builder_1.build().unwrap()
     };
@@ -1254,8 +1267,9 @@ fn registry_with_builtins_matches_new_then_load() {
     registry_b.load_builtins().unwrap();
     let model_b = {
         let mut model_builder_1 = base_model_fn();
+        model_builder_1.taxonomy(corporate()).unwrap();
         model_builder_1
-            .add_metric_from_registry("fin.gross_profit", &registry_b)
+            .add_metric_from_registry("fin.gross_margin", &registry_b)
             .unwrap();
         model_builder_1.build().unwrap()
     };
@@ -1265,8 +1279,8 @@ fn registry_with_builtins_matches_new_then_load() {
     let r_b = eval.evaluate(&model_b).unwrap();
 
     let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    let v1 = r_a.get("fin.gross_profit", &q1).unwrap();
-    let v2 = r_b.get("fin.gross_profit", &q1).unwrap();
+    let v1 = r_a.get("fin.gross_margin", &q1).unwrap();
+    let v2 = r_b.get("fin.gross_margin", &q1).unwrap();
 
     assert!(
         (v1 - v2).abs() < 1e-9,
@@ -1277,9 +1291,9 @@ fn registry_with_builtins_matches_new_then_load() {
 }
 
 #[test]
-fn parity_with_builtin_metrics_qualifies_intra_namespace_refs() {
-    // Verify that namespace-qualified refs like fin.gross_profit work in formulas
-    // when loaded via with_builtin_metrics
+fn available_metrics_resolve_over_derived_taxonomy_items() {
+    // A metric offered with the whole catalogue reads the derived
+    // `gross_profit` item.
     let model = {
         let mut model_builder = ModelBuilder::new("namespace-qual-test");
         model_builder.periods("2025Q1..Q2", None).unwrap();
@@ -1503,7 +1517,8 @@ fn parity_with_builtin_metrics_qualifies_intra_namespace_refs() {
                 ],
             );
         }
-        model_builder.with_builtin_metrics().unwrap();
+        model_builder.taxonomy(corporate()).unwrap();
+        model_builder.add_available_metrics(&Registry::with_builtins().unwrap());
         model_builder.build().unwrap()
     };
 

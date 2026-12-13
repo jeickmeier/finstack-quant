@@ -282,11 +282,7 @@ fn resolve_volatility(
     let surface = ctx.get_surface(vol_surface_id)?;
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    Ok(finstack_quant_models::volatility::get_surface_vol_clamped(
-        &surface,
-        time_to_maturity,
-        strike,
-    ))
+    finstack_quant_models::volatility::get_surface_vol_clamped(&surface, time_to_maturity, strike)
 }
 
 /// Aggregated data required for tree pricing
@@ -345,11 +341,11 @@ pub(super) fn spot_bump_prices(
     market: &MarketContext,
     inputs: &PricingInputs,
     spot: f64,
-    bump_pct: f64,
+    bump_fraction: f64,
     as_of: Date,
     model: ConvertibleModel,
 ) -> Result<Option<SpotBumpPrices>> {
-    let spot_bump = bump_pct * spot;
+    let spot_bump = bump_fraction * spot;
     if spot_bump <= 0.0 {
         return Ok(None);
     }
@@ -592,6 +588,11 @@ fn price_convertible_bond_with_inputs(
     }
     .price(lattice_inputs)?;
 
+    finstack_quant_models::capture::update_tree(|tree| {
+        tree.currency = Some(bond.notional.currency().to_string());
+        tree.quantity = Some(1.0);
+        tree.basis = Some("total convertible value including coupons".into());
+    });
     Money::from_model_value(pv_amount, bond.notional.currency())
 }
 
@@ -724,13 +725,15 @@ pub fn calculate_convertible_greeks(
     bumps: GreekBumps,
     as_of: Date,
 ) -> Result<ConvertibleGreeks> {
-    calculate_convertible_greeks_with_model(
-        bond,
-        market,
-        bumps,
-        as_of,
-        ConvertibleModel::DefaultableEquity,
-    )
+    finstack_quant_models::capture::without_capture(|| {
+        calculate_convertible_greeks_with_model(
+            bond,
+            market,
+            bumps,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+        )
+    })
 }
 
 /// Greeks of a convertible bond on the selected credit lattice.
@@ -757,7 +760,7 @@ pub(crate) fn calculate_convertible_greeks_with_model(
             )));
         }
     }
-    let bump_pct = bumps.spot_bump_decimal;
+    let bump_fraction = bumps.spot_bump_decimal;
 
     // Resolve market data and compute base price in one pass.
     // The base price is computed inline to avoid a second prepare_for_pricing call
@@ -775,9 +778,15 @@ pub(crate) fn calculate_convertible_greeks_with_model(
     };
 
     // ---- Delta & Gamma: bump equity spot (central differences) ----
-    if let Some(bump) =
-        spot_bump_prices(bond, market, &inputs, inputs.spot, bump_pct, as_of, model)?
-    {
+    if let Some(bump) = spot_bump_prices(
+        bond,
+        market,
+        &inputs,
+        inputs.spot,
+        bump_fraction,
+        as_of,
+        model,
+    )? {
         greeks.delta = bump.delta();
         greeks.gamma = (bump.price_up - 2.0 * greeks.price + bump.price_down)
             / (bump.spot_bump * bump.spot_bump);
@@ -977,7 +986,7 @@ pub fn calculate_accrued_interest(
     let settle = settlement_date(bond, as_of)?;
 
     let schedule = build_convertible_schedule(bond, market)?;
-    Ok(accrual_index(bond, &schedule)?.accrued_at(settle)?.amount())
+    Ok(accrual_index(&schedule)?.accrued_at(settle)?.amount())
 }
 
 /// Reusable coupon-accrual state for a convertible's schedule.
@@ -985,16 +994,11 @@ pub fn calculate_accrued_interest(
 /// Accrual is linear, excludes PIK, and has no ex-coupon window; queries do
 /// not apply settlement lag.
 pub(super) fn accrual_index(
-    bond: &ConvertibleBond,
     schedule: &CashFlowSchedule,
 ) -> Result<finstack_quant_cashflows::accrual::AccrualIndex> {
-    let frequency = Some(bond.cashflow_spec.frequency());
     finstack_quant_cashflows::accrual::AccrualIndex::build(
         schedule,
-        &finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency,
-        },
+        &finstack_quant_cashflows::accrual::AccrualConfig::default(),
     )
 }
 

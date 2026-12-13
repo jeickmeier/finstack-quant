@@ -152,6 +152,7 @@ fn production_structured_zero_vol_stochastic_matches_deterministic_with_constant
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect("zero-vol stochastic");
     assert_eq!(

@@ -797,7 +797,9 @@ impl LatentMultiFactor {
     /// # Errors
     ///
     /// Returns [`Error::FactorDrawLengthMismatch`] if `independent_z` does not
-    /// hold exactly [`Self::num_factors`] entries.
+    /// hold exactly [`Self::num_factors`] entries. Non-finite draws are
+    /// validation errors. Overflow in either the correlation transform or
+    /// volatility scaling is a computation error.
     pub fn generate_correlated_factors(&self, independent_z: &[f64]) -> Result<Vec<f64>> {
         if independent_z.len() != self.num_factors {
             return Err(Error::FactorDrawLengthMismatch {
@@ -806,9 +808,15 @@ impl LatentMultiFactor {
             });
         }
         let mut out = vec![0.0; self.num_factors];
-        let _ = self.cholesky_factor.apply(independent_z, &mut out);
-        for (value, vol) in out.iter_mut().zip(self.volatilities.iter()) {
+        self.cholesky_factor.apply(independent_z, &mut out)?;
+        for (index, (value, vol)) in out.iter_mut().zip(&self.volatilities).enumerate() {
             *value *= *vol;
+            if !value.is_finite() {
+                return Err(finstack_quant_core::Error::Internal(format!(
+                    "volatility scaling overflowed for latent factor {index}"
+                ))
+                .into());
+            }
         }
         Ok(out)
     }
@@ -1181,6 +1189,31 @@ mod tests {
     }
 
     // ========== LatentMultiFactor Tests ==========
+
+    #[test]
+    fn latent_draws_fail_on_bad_input_and_on_each_overflow_stage() {
+        let independent = LatentMultiFactor::uncorrelated(2, vec![0.0, 2.0]).unwrap();
+        assert_eq!(
+            independent
+                .generate_correlated_factors(&[1.0, 1.0])
+                .unwrap(),
+            [0.0, 2.0]
+        );
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(
+                independent
+                    .generate_correlated_factors(&[1.0, bad])
+                    .is_err()
+            );
+        }
+        assert!(
+            independent
+                .generate_correlated_factors(&[1.0, f64::MAX])
+                .is_err()
+        );
+        let joint = LatentMultiFactor::new(2, vec![1.0, 0.0], vec![1.0, 0.5, 0.5, 1.0]).unwrap();
+        assert!(joint.generate_correlated_factors(&[f64::MAX; 2]).is_err());
+    }
 
     #[test]
     fn test_multi_factor_valid_matrix() {

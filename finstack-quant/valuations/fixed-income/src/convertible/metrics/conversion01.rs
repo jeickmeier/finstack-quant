@@ -20,7 +20,7 @@ use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Standard conversion bump: 1% (0.01)
-const CONVERSION_BUMP_PCT: f64 = 0.01;
+const CONVERSION_BUMP_FRACTION: f64 = 0.01;
 
 /// Conversion01 calculator for ConvertibleBond.
 pub(crate) struct Conversion01Calculator;
@@ -58,13 +58,13 @@ impl MetricCalculator for Conversion01Calculator {
 
         // Bump effective conversion ratio up by +1% and down by -1% symmetrically.
         let mut bond_up = bond.clone();
-        if !apply_ratio_scale(&mut bond_up, 1.0 + CONVERSION_BUMP_PCT) {
+        if !apply_ratio_scale(&mut bond_up, 1.0 + CONVERSION_BUMP_FRACTION) {
             return Ok(0.0);
         }
         let pv_up = super::model::model_value(context, &bond_up, context.curves.as_ref(), as_of)?;
 
         let mut bond_down = bond.clone();
-        let _ = apply_ratio_scale(&mut bond_down, 1.0 - CONVERSION_BUMP_PCT);
+        let _ = apply_ratio_scale(&mut bond_down, 1.0 - CONVERSION_BUMP_FRACTION);
         let pv_down =
             super::model::model_value(context, &bond_down, context.curves.as_ref(), as_of)?;
 

@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "SpreadVolatility": {
+      "description": "Observed standard deviation of the **full** spread, including its scale.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Decimal relative spread standard deviation.",
+          "properties": {
+            "kind": {
+              "const": "relative",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Absolute spread standard deviation in currency per traded unit.",
+          "properties": {
+            "kind": {
+              "const": "absolute",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/liquidity_profile.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Bid, ask and observed volume and spread statistics.",
+  "properties": {
+    "ask": {
+      "description": "Quoted ask in currency per unit.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "avg_daily_volume": {
+      "description": "Average daily volume in units per trading day.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "bid": {
+      "description": "Quoted bid in currency per unit.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "instrument_id": {
+      "description": "Trimmed case-sensitive instrument identifier.",
+      "type": "string"
+    },
+    "observation_days": {
+      "description": "Observation window in trading days.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "spread_volatility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SpreadVolatility"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Full-spread standard deviation, null if unavailable."
+    }
+  },
+  "required": [
+    "instrument_id",
+    "bid",
+    "ask",
+    "avg_daily_volume",
+    "observation_days",
+    "spread_volatility"
+  ],
+  "title": "LiquidityProfile",
+  "type": "object"
+}

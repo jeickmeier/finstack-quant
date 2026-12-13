@@ -80,6 +80,10 @@ impl MarketContext {
         } else {
             let mut map = FxHashMap::with_capacity_and_hasher(curve_count, Default::default());
             for (id, storage) in self.iter_curves() {
+                // Linked forwards are rebuilt below from their conditioned source.
+                if storage.forward().is_some() && self.is_overnight_alias(id) {
+                    continue;
+                }
                 let conditioned_storage = storage.condition_storage(reference_date)?;
                 map.insert(id.clone(), conditioned_storage);
             }

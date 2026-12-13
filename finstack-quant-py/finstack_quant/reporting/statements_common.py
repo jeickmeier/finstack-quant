@@ -313,7 +313,7 @@ def pl_matrix_table(
 def variance_table(variance: Any) -> str | None:
     """Render a ``run_variance`` result (``{"rows": [...]}``) as an HTML table.
 
-    Returns ``None`` when there are no rows. Pure presentation; ``pct_var`` is
+    Returns ``None`` when there are no rows. Pure presentation; ``variance_fraction`` is
     scaled to percent for display.
 
     Parameters
@@ -335,7 +335,14 @@ def variance_table(variance: Any) -> str | None:
     Examples:
     --------
     >>> from finstack_quant.reporting.statements_common import variance_table
-    >>> row = {"period": "2025", "metric": "ebitda", "baseline": 10, "comparison": 12, "abs_var": 2, "pct_var": 0.2}
+    >>> row = {
+    ...     "period": "2025",
+    ...     "metric": "ebitda",
+    ...     "baseline": 10,
+    ...     "comparison": 12,
+    ...     "abs_var": 2,
+    ...     "variance_fraction": 0.2,
+    ... }
     >>> "ebitda" in variance_table({"rows": [row]})
     True
     """
@@ -348,7 +355,7 @@ def variance_table(variance: Any) -> str | None:
             cls_name="VarianceReport",
             noun="variance",
             fields=(),
-            nested={"rows": ("period", "metric", "baseline", "comparison", "abs_var", "pct_var")},
+            nested={"rows": ("period", "metric", "baseline", "comparison", "abs_var", "variance_fraction")},
         ).get("rows")
         or []
     )
@@ -363,7 +370,7 @@ def variance_table(variance: Any) -> str | None:
             "Baseline": row.get("baseline"),
             "Comparison": row.get("comparison"),
             "Abs Δ": row.get("abs_var"),
-            "% Δ": _pct_disp(row.get("pct_var")),
+            "% Δ": _pct_disp(row.get("variance_fraction")),
         }
         for row in rows
         if isinstance(row, dict)

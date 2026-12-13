@@ -524,16 +524,12 @@ def test_documented_one_way_inventory_is_exact() -> None:
         "This list is based on effective trait support",
         1,
     )[0]
-    inventory_listing = inventory.split(
-        "The current public inventory contains 1 one-way type:",
-        1,
-    )[1]
+    count = len(_MODULE.ONE_WAY_OUTPUT_IDENTITIES)
+    inventory_listing = inventory.split(f"The current public inventory contains {count} one-way types.", 1)[1]
     documented_names = set(re.findall(r"`([A-Z][A-Za-z0-9]+)`", inventory_listing))
     audited_names = {identity[2] for identity in _MODULE.ONE_WAY_OUTPUT_IDENTITIES}
 
-    assert "current public inventory contains 1 one-way type" in inventory
     assert documented_names == audited_names
-    assert len(_MODULE.ONE_WAY_OUTPUT_IDENTITIES) == 1
     assert len(_MODULE.ONE_WAY_EXCEPTIONS) == 0
     assert all(entry.rationale and entry.category for entry in _MODULE.ONE_WAY_EXCEPTIONS)
     assert all(

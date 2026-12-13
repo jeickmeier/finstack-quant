@@ -296,6 +296,20 @@ fn invalid_lm(reason: impl Into<String>) -> crate::Error {
     crate::Error::Validation(reason.into())
 }
 
+fn initial_params(initial: &[f64], n_residuals: usize) -> Result<Vec<f64>> {
+    if initial.is_empty() || n_residuals == 0 {
+        return Err(invalid_lm(
+            "Levenberg-Marquardt requires non-empty parameters and positive residual count",
+        ));
+    }
+    let mut params = Vec::new();
+    params
+        .try_reserve_exact(initial.len())
+        .map_err(|err| invalid_lm(format!("LM initial vector allocation failed: {err}")))?;
+    params.extend_from_slice(initial);
+    Ok(params)
+}
+
 impl LevenbergMarquardtSolver {
     /// Create a validated Levenberg-Marquardt solver with explicit stopping tolerances and step budget.
     ///
@@ -598,11 +612,6 @@ impl LevenbergMarquardtSolver {
         Res: FnMut(&[f64], &mut [f64]) -> Result<()>,
         Jac: FnMut(&mut Res, &[f64], &[f64], &mut usize, &mut [f64]) -> Result<()>,
     {
-        if params.is_empty() || n_residuals == 0 {
-            return Err(invalid_lm(
-                "Levenberg-Marquardt requires non-empty parameters and positive residual count",
-            ));
-        }
         if let Some((idx, &val)) = params.iter().enumerate().find(|(_, v)| !v.is_finite()) {
             return Err(invalid_lm(format!(
                 "Levenberg-Marquardt initial parameter {idx} must be finite, got {val}"
@@ -662,49 +671,16 @@ impl LevenbergMarquardtSolver {
             "lm: start"
         );
 
-        let build_solution = |params: Vec<f64>,
-                              reason: LmTerminationReason,
-                              iterations: usize,
-                              accepted_steps: usize,
-                              residual_evals: usize,
-                              jacobian_evals: usize,
-                              resid_norm: f64,
-                              last_step_norm: Option<f64>,
-                              last_lambda: Option<f64>| {
-            LmSolution {
-                params,
-                stats: LmStats {
-                    iterations,
-                    accepted_steps,
-                    residual_evals,
-                    jacobian_evals,
-                    termination_reason: reason,
-                    final_residual_norm: resid_norm,
-                    last_step_norm,
-                    last_lambda,
-                },
-            }
-        };
-
-        if resid_norm < self.residual_tolerance {
-            let reason = LmTerminationReason::ConvergedResidualNorm;
-            tracing::debug!(iterations, resid_norm, ?reason, "lm: converged initially");
-            return Ok(build_solution(
-                params,
-                reason,
-                iterations,
-                accepted_steps,
-                residual_evals,
-                jacobian_evals,
-                resid_norm,
-                last_step_norm,
-                last_lambda,
-            ));
-        }
-
         let mut jacobian_valid = false;
+        let reason = loop {
+            // An accepted step can satisfy the tolerance on the final attempt.
+            if resid_norm < self.residual_tolerance {
+                break LmTerminationReason::ConvergedResidualNorm;
+            }
+            if iterations == self.max_iterations {
+                break LmTerminationReason::MaxIterations;
+            }
 
-        for _attempt in 0..self.max_iterations {
             if !jacobian_valid {
                 jacobian_evals += 1;
                 jacobian.fill(f64::NAN);
@@ -756,17 +732,7 @@ impl LevenbergMarquardtSolver {
             last_lambda = Some(lambda);
 
             if effective_step_norm < self.step_tolerance {
-                return Ok(build_solution(
-                    params,
-                    LmTerminationReason::StepTooSmall,
-                    iterations,
-                    accepted_steps,
-                    residual_evals,
-                    jacobian_evals,
-                    resid_norm,
-                    last_step_norm,
-                    last_lambda,
-                ));
+                break LmTerminationReason::StepTooSmall;
             }
 
             new_resid.fill(f64::NAN);
@@ -788,71 +754,55 @@ impl LevenbergMarquardtSolver {
                 resid_norm = new_norm;
                 accepted_steps += 1;
                 jacobian_valid = false;
-
-                if resid_norm < self.residual_tolerance {
-                    let reason = LmTerminationReason::ConvergedResidualNorm;
-                    tracing::debug!(
-                        iterations,
-                        accepted_steps,
-                        resid_norm,
-                        ?reason,
-                        "lm: converged"
-                    );
-                    return Ok(build_solution(
-                        params,
-                        reason,
-                        iterations,
-                        accepted_steps,
-                        residual_evals,
-                        jacobian_evals,
-                        resid_norm,
-                        last_step_norm,
-                        last_lambda,
-                    ));
-                }
-
                 lambda = (lambda / LM_LAMBDA_FACTOR).max(LAMBDA_MIN);
             } else if lambda >= LAMBDA_MAX {
-                return Ok(build_solution(
-                    params,
-                    LmTerminationReason::DampingLimit,
-                    iterations,
-                    accepted_steps,
-                    residual_evals,
-                    jacobian_evals,
-                    resid_norm,
-                    last_step_norm,
-                    last_lambda,
-                ));
+                break LmTerminationReason::DampingLimit;
             } else {
                 lambda = (lambda * LM_LAMBDA_FACTOR).min(LAMBDA_MAX);
             }
-        }
+        };
 
-        tracing::debug!(
-            algorithm = "levenberg_marquardt",
-            iterations,
-            accepted_steps,
-            max_iterations = self.max_iterations,
-            final_residual_norm = resid_norm,
-            ?last_step_norm,
-            ?last_lambda,
-            n_params,
-            n_residuals,
-            category = "max_iterations_exceeded",
-            "lm: reached attempt budget without residual convergence"
-        );
-        Ok(build_solution(
+        match reason {
+            LmTerminationReason::ConvergedResidualNorm if iterations == 0 => {
+                tracing::debug!(iterations, resid_norm, ?reason, "lm: converged initially");
+            }
+            LmTerminationReason::ConvergedResidualNorm => {
+                tracing::debug!(
+                    iterations,
+                    accepted_steps,
+                    resid_norm,
+                    ?reason,
+                    "lm: converged"
+                );
+            }
+            LmTerminationReason::MaxIterations => tracing::debug!(
+                algorithm = "levenberg_marquardt",
+                iterations,
+                accepted_steps,
+                max_iterations = self.max_iterations,
+                final_residual_norm = resid_norm,
+                ?last_step_norm,
+                ?last_lambda,
+                n_params,
+                n_residuals,
+                category = "max_iterations_exceeded",
+                "lm: reached attempt budget without residual convergence"
+            ),
+            LmTerminationReason::StepTooSmall | LmTerminationReason::DampingLimit => {}
+        }
+        Ok(LmSolution {
             params,
-            LmTerminationReason::MaxIterations,
-            iterations,
-            accepted_steps,
-            residual_evals,
-            jacobian_evals,
-            resid_norm,
-            last_step_norm,
-            last_lambda,
-        ))
+            stats: LmStats {
+                iterations,
+                accepted_steps,
+                residual_evals,
+                jacobian_evals,
+                termination_reason: reason,
+                final_residual_norm: resid_norm,
+                last_step_norm,
+                last_lambda,
+            },
+        })
     }
 
     /// Minimize `||r(x)||_2` via damped least squares using checked 3-point finite-difference Jacobians.
@@ -881,19 +831,8 @@ impl LevenbergMarquardtSolver {
     where
         Res: FnMut(&[f64], &mut [f64]) -> Result<()>,
     {
-        if initial.is_empty() || n_residuals == 0 {
-            return Err(invalid_lm(
-                "Levenberg-Marquardt requires non-empty parameters and positive residual count",
-            ));
-        }
-        let n_params = initial.len();
-        let mut initial_copy = Vec::new();
-        initial_copy
-            .try_reserve_exact(n_params)
-            .map_err(|err| invalid_lm(format!("LM initial vector allocation failed: {err}")))?;
-        initial_copy.extend_from_slice(initial);
-
-        let mut jac_scratch = JacobianScratch::try_new(n_params, n_residuals)?;
+        let params = initial_params(initial, n_residuals)?;
+        let mut jac_scratch = JacobianScratch::try_new(params.len(), n_residuals)?;
         let jacobian_func = |res_fn: &mut Res,
                              p: &[f64],
                              base_r: &[f64],
@@ -910,7 +849,7 @@ impl LevenbergMarquardtSolver {
             )
         };
 
-        self.solve_lm_core_with_stats(initial_copy, residuals, jacobian_func, n_residuals, true)
+        self.solve_lm_core_with_stats(params, residuals, jacobian_func, n_residuals, true)
     }
 
     /// Minimize `||r(x)||_2` via damped least squares with a caller-supplied flat row-major Jacobian.
@@ -943,25 +882,14 @@ impl LevenbergMarquardtSolver {
         Res: FnMut(&[f64], &mut [f64]) -> Result<()>,
         Jac: FnMut(&[f64], &mut [f64]) -> Result<()>,
     {
-        if initial.is_empty() || n_residuals == 0 {
-            return Err(invalid_lm(
-                "Levenberg-Marquardt requires non-empty parameters and positive residual count",
-            ));
-        }
-        let n_params = initial.len();
-        let mut initial_copy = Vec::new();
-        initial_copy
-            .try_reserve_exact(n_params)
-            .map_err(|err| invalid_lm(format!("LM initial vector allocation failed: {err}")))?;
-        initial_copy.extend_from_slice(initial);
-
+        let params = initial_params(initial, n_residuals)?;
         let jacobian_func = |_res_fn: &mut Res,
                              p: &[f64],
                              _base_r: &[f64],
                              _eval_counter: &mut usize,
                              out: &mut [f64]| { jacobian(p, out) };
 
-        self.solve_lm_core_with_stats(initial_copy, residuals, jacobian_func, n_residuals, false)
+        self.solve_lm_core_with_stats(params, residuals, jacobian_func, n_residuals, false)
     }
 }
 

@@ -70,7 +70,7 @@ where
     discount_rho_bp(instrument, market, as_of, curve_id, bump_bp).map(Some)
 }
 
-/// Market with the FX matrix `base/quote` rate bumped relatively by `bump_pct`.
+/// Market with the FX matrix `base/quote` rate bumped relatively by `bump_fraction`.
 ///
 /// Uses the matrix's own relative bump, which keeps its `FxConfig` (pivot,
 /// triangulation) and pinned quotes and never mutates the shared provider.
@@ -79,7 +79,7 @@ pub(crate) fn fx_matrix_bumped_market(
     base_currency: Currency,
     quote_currency: Currency,
     as_of: Date,
-    bump_pct: f64,
+    bump_fraction: f64,
 ) -> finstack_quant_core::Result<MarketContext> {
     Ok(market
         .clone()
@@ -90,7 +90,7 @@ pub(crate) fn fx_matrix_bumped_market(
                 as_of,
                 finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
             ),
-            bump_pct,
+            bump_fraction,
         )?))
 }
 
@@ -102,21 +102,21 @@ pub(crate) fn spot_delta<I, F>(
     instrument: &I,
     as_of: Date,
     spot: f64,
-    bump_pct: f64,
+    bump_fraction: f64,
     bumped_market: F,
 ) -> finstack_quant_core::Result<f64>
 where
     I: finstack_quant_valuations_core::instruments::Instrument,
     F: Fn(f64) -> finstack_quant_core::Result<MarketContext>,
 {
-    let up = bumped_market(bump_pct)?;
-    let down = bumped_market(-bump_pct)?;
+    let up = bumped_market(bump_fraction)?;
+    let down = bumped_market(-bump_fraction)?;
     let pv_up = instrument.value(&up, as_of)?.amount();
     let pv_dn = instrument.value(&down, as_of)?.amount();
     finstack_quant_valuations_core::metrics::central_diff_by_width(
         pv_up,
         pv_dn,
-        2.0 * spot * bump_pct,
+        2.0 * spot * bump_fraction,
     )
 }
 
@@ -129,20 +129,20 @@ pub(crate) fn spot_gamma<I, F>(
     as_of: Date,
     base_pv: f64,
     spot: f64,
-    bump_pct: f64,
+    bump_fraction: f64,
     bumped_market: F,
 ) -> finstack_quant_core::Result<f64>
 where
     I: finstack_quant_valuations_core::instruments::Instrument,
     F: Fn(f64) -> finstack_quant_core::Result<MarketContext>,
 {
-    let bump_size = spot * bump_pct;
+    let bump_size = spot * bump_fraction;
     if bump_size <= 0.0 {
         return Ok(0.0);
     }
-    let up = bumped_market(bump_pct)?;
+    let up = bumped_market(bump_fraction)?;
     let pv_up = instrument.value(&up, as_of)?.amount();
-    let down = bumped_market(-bump_pct)?;
+    let down = bumped_market(-bump_fraction)?;
     let pv_dn = instrument.value(&down, as_of)?.amount();
     Ok((pv_up - 2.0 * base_pv + pv_dn) / (bump_size * bump_size))
 }
@@ -268,7 +268,7 @@ where
 pub(crate) struct FxSpotGreekSpec {
     pub(crate) day_count: DayCount,
     pub(crate) expiry: Date,
-    pub(crate) bump_pct: f64,
+    pub(crate) bump_fraction: f64,
 }
 
 /// Timing and volatility-source inputs shared by option vol and cross-Greek helpers.
@@ -297,14 +297,14 @@ where
         return Ok(Some(0.0));
     }
     let spot = resolve_spot()?;
-    if spot * spec.bump_pct <= 0.0 {
+    if spot * spec.bump_fraction <= 0.0 {
         return Ok(Some(0.0));
     }
     Ok(Some(spot_delta(
         instrument,
         as_of,
         spot,
-        spec.bump_pct,
+        spec.bump_fraction,
         bumped_market,
     )?))
 }
@@ -333,7 +333,7 @@ where
         as_of,
         base_pv,
         spot,
-        spec.bump_pct,
+        spec.bump_fraction,
         bumped_market,
     )?))
 }

@@ -30,6 +30,7 @@ from finstack_quant.valuations.instruments import (
     instrument_envelope_from_spec,
     metric_metadata,
     price_instrument,
+    standard_option_greeks,
     validate_instrument_json,
 )
 from tests.tests_typed_helpers import projection_curve
@@ -279,6 +280,28 @@ def test_unknown_metric_error_is_short_and_case_folded() -> None:
 # price_instrument signature: `instrument` keyword, typed/dict options
 
 
+def test_capture_scope_is_limited_to_the_base_price() -> None:
+    market = _market()
+    bond = _bond()
+    baseline = price_instrument(bond, market, AS_OF, metrics=["dv01"])
+    extras = PriceExtras(capture={"tree": {}}, explain=True)
+    restored = PriceExtras.from_json(extras.to_json())
+    assert restored.capture == extras.capture
+    for instrument, options in [(bond, restored), (json.loads(bond.to_json()), json.loads(extras.to_json()))]:
+        result = price_instrument(instrument, market, AS_OF, metrics=["dv01"], extras=options)
+        assert result.price == baseline.price
+        assert result.metrics == baseline.metrics
+        assert result.explanation
+        assert result.capture.error
+        assert result.capture.tree is None
+        assert result.capture.paths is None
+        assert ValuationResult.from_json(result.to_json()).capture.error == result.capture.error
+        with pytest.raises(ValueError, match="capture"):
+            standard_option_greeks(instrument, market, AS_OF, extras=options)
+    with pytest.raises(ValueError, match="capture"):
+        price_instrument(bond, market, AS_OF, extras={"capture": {}})
+
+
 def test_price_instrument_keyword_and_typed_options() -> None:
     market = _market()
     by_keyword = price_instrument(instrument=_bond(), market=market, as_of=AS_OF, metrics=["theta"])
@@ -402,6 +425,31 @@ def test_instrument_cashflows_accepts_typed_instrument_and_date() -> None:
     assert envelope.to_polars().height == len(frame)
     assert pickle.loads(pickle.dumps(envelope)).to_json() == envelope.to_json()  # noqa: S301
     assert envelope.total_pv == pytest.approx(price_instrument(_bond(), _market(), AS_OF).price, abs=0.01)
+
+
+def test_metric_metadata_exposes_price_and_contract_conventions() -> None:
+    quote, cash, vega, futures, charge_off = metric_metadata([
+        "clean_price_pct",
+        "clean_price",
+        "embedded_option_vega",
+        "futures_price",
+        "abs_charge_off",
+    ])
+    assert (quote["unit"], quote["normalization"]) == ("percent", "per_hundred")
+    assert quote["by_instrument"]["bond"]["denominator"] == "initial_face"
+    assert quote["by_instrument"]["structured_credit"]["denominator"] == "current_face"
+    assert (cash["unit"], cash["normalization"]) == ("currency", "amount")
+    assert (vega["unit"], vega["denominator"]) == ("currency", "short_rate_sigma")
+    assert charge_off["unit"] == "percent"
+    assert futures["unit"] == "unknown"
+    assert {key: row["unit"] for key, row in futures["by_instrument"].items()} == {
+        "bond_future": "price_points",
+        "interest_rate_future": "index_points",
+        "equity_future": "price_points",
+        "equity_total_return_future": "index_points",
+        "fx_future": "fx_rate",
+        "commodity_future": "currency_per_unit",
+    }
 
 
 def test_metric_metadata_describes_canonical_keys() -> None:

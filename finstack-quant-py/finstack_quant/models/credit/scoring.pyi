@@ -54,8 +54,7 @@ class AltmanZScoreInput:
     """
     Input ratios of the original Altman Z-Score (1968) for public manufacturers.
 
-    Every field is a decimal ratio; Rust rejects a non-finite one when it is
-    scored.
+    Supply finite decimal ratios. Construction and restore reject nonfinite values.
 
     Examples
     --------
@@ -99,9 +98,7 @@ class AltmanZScoreInput:
         Raises
         ------
         ValueError
-            If a ratio is missing or a keyword is unknown (Rust reads the
-            keywords as the wire struct); the scoring function rejects a
-            non-finite ratio.
+            If a ratio is missing or nonfinite or a keyword is unknown.
         TypeError
             If a positional argument is passed.
         """
@@ -268,8 +265,7 @@ class AltmanZPrimeInput:
     """
     Input ratios of the Altman Z'-Score for private firms (book equity replaces market equity).
 
-    Every field is a decimal ratio; Rust rejects a non-finite one when it is
-    scored.
+    Supply finite decimal ratios. Construction and restore reject nonfinite values.
 
     Examples
     --------
@@ -313,9 +309,7 @@ class AltmanZPrimeInput:
         Raises
         ------
         ValueError
-            If a ratio is missing or a keyword is unknown (Rust reads the
-            keywords as the wire struct); the scoring function rejects a
-            non-finite ratio.
+            If a ratio is missing or nonfinite or a keyword is unknown.
         TypeError
             If a positional argument is passed.
         """
@@ -482,8 +476,7 @@ class AltmanZDoublePrimeInput:
     """
     Input ratios of the Altman Z''-Score and EM-Score (no sales ratio).
 
-    Every field is a decimal ratio; Rust rejects a non-finite one when it is
-    scored.
+    Supply finite decimal ratios. Construction and restore reject nonfinite values.
 
     Examples
     --------
@@ -523,9 +516,7 @@ class AltmanZDoublePrimeInput:
         Raises
         ------
         ValueError
-            If a ratio is missing or a keyword is unknown (Rust reads the
-            keywords as the wire struct); the scoring function rejects a
-            non-finite ratio.
+            If a ratio is missing or nonfinite or a keyword is unknown.
         TypeError
             If a positional argument is passed.
         """
@@ -676,8 +667,8 @@ class OhlsonOScoreInput:
     """
     Input predictors of the Ohlson O-Score (1980) logistic model.
 
-    Every field is a decimal ratio; Rust rejects a non-finite one when it is
-    scored.
+    Supply finite ratios, log adjusted assets and indicators. The model checks
+    the binary indicator values when computing the score.
 
     Examples
     --------
@@ -737,9 +728,7 @@ class OhlsonOScoreInput:
         Raises
         ------
         ValueError
-            If a ratio is missing or a keyword is unknown (Rust reads the
-            keywords as the wire struct); the scoring function rejects a
-            non-finite ratio.
+            If a ratio is missing or nonfinite or a keyword is unknown.
         TypeError
             If a positional argument is passed.
         """
@@ -970,8 +959,7 @@ class ZmijewskiInput:
     """
     Input ratios of the Zmijewski (1984) probit model.
 
-    Every field is a decimal ratio; Rust rejects a non-finite one when it is
-    scored.
+    Supply finite decimal ratios. Construction and restore reject nonfinite values.
 
     Examples
     --------
@@ -1007,9 +995,7 @@ class ZmijewskiInput:
         Raises
         ------
         ValueError
-            If a ratio is missing or a keyword is unknown (Rust reads the
-            keywords as the wire struct); the scoring function rejects a
-            non-finite ratio.
+            If a ratio is missing or nonfinite or a keyword is unknown.
         TypeError
             If a positional argument is passed.
         """

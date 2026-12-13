@@ -15,6 +15,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
+use super::diagnostics::{CallDecision, WaterfallObservations};
 use super::*;
 
 /// Record a residual principal distribution to a tranche at deal end: appends
@@ -61,12 +62,10 @@ fn append_residual_principal(
         res.principal_flows.push((date, amount));
         res.total_principal = res.total_principal.checked_add(amount)?;
     }
-    state
-        .pending_non_waterfall_payments
-        .push(NonWaterfallPayment {
-            incentive_fee,
-            ..NonWaterfallPayment::new(date, tranche_id, source, zero, amount)
-        });
+    state.record_non_waterfall(NonWaterfallPayment {
+        incentive_fee,
+        ..NonWaterfallPayment::new(date, tranche_id, source, zero, amount)
+    });
     Ok(())
 }
 
@@ -169,15 +168,13 @@ fn append_terminal_interest(
         result.total_interest = result.total_interest.checked_add(amount)?;
     }
     let zero = Money::from((0_i64, state.currency));
-    state
-        .pending_non_waterfall_payments
-        .push(NonWaterfallPayment::new(
-            date,
-            id,
-            NonWaterfallSource::SpreadAccountRelease,
-            amount,
-            zero,
-        ));
+    state.record_non_waterfall(NonWaterfallPayment::new(
+        date,
+        id,
+        NonWaterfallSource::SpreadAccountRelease,
+        amount,
+        zero,
+    ));
     Ok(())
 }
 
@@ -385,15 +382,6 @@ fn redeem(
         let principal_paid = lesser(available, principal_claim);
         available = available.checked_sub(principal_paid)?;
 
-        state
-            .pending_non_waterfall_payments
-            .push(NonWaterfallPayment::new(
-                pay_date,
-                id,
-                NonWaterfallSource::Redemption,
-                interest_paid,
-                principal_paid,
-            ));
         if let Some(res) = state.results.get_mut(id) {
             res.cashflows
                 .push((pay_date, interest_paid.checked_add(principal_paid)?));
@@ -410,6 +398,13 @@ fn redeem(
                 res.total_writedown = res.total_writedown.checked_add(haircut)?;
             }
         }
+        state.record_non_waterfall(NonWaterfallPayment::new(
+            pay_date,
+            id,
+            NonWaterfallSource::Redemption,
+            interest_paid,
+            principal_paid,
+        ));
         if let Some(def) = state.deferred_interest.get_mut(id) {
             *def = def.checked_sub(lesser(deferred, interest_paid))?;
         }
@@ -675,6 +670,7 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
     context: &MarketContext,
     prepared: &PreparedDealSimulation,
     source: &mut S,
+    observations: Option<&mut WaterfallObservations>,
 ) -> Result<SimulationRun> {
     let pool = &instrument.pool;
     let tranches = &instrument.tranches;
@@ -691,6 +687,7 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
         prepared.state_anchor,
         instrument.credit_model.recovery_spec.recovery_lag,
     );
+    state.observations = observations;
     state.incentive_fee = instrument.fees.as_ref().and_then(|fees| fees.incentive_fee);
     state.loss_recognition = instrument.effective_loss_recognition();
     state.reserve_covers_principal_at_final = instrument
@@ -703,7 +700,7 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
     state.hedge_schedules = super::hedges::hedge_schedules(instrument, context, as_of)?;
 
     // Simulate period-by-period
-    for contractual_period in &prepared.periods {
+    for (period, contractual_period) in prepared.periods.iter().enumerate() {
         let pay_date = contractual_period.payment_date;
         if state.is_pool_exhausted() {
             state.prev_date = Some(state.prev_date.unwrap_or(as_of).max(as_of));
@@ -817,7 +814,19 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
                 })
                 .sum();
 
-            if deal_call.is_some() || proceeds + WRITEDOWN_DE_MINIMIS >= claims {
+            let accepted = deal_call.is_some() || proceeds + WRITEDOWN_DE_MINIMIS >= claims;
+            if let Some(calls) = state.observations.as_mut().and_then(|o| o.calls.as_mut()) {
+                calls.insert(
+                    period,
+                    CallDecision {
+                        scheduled: deal_call.is_some(),
+                        accepted,
+                        proceeds,
+                        claims,
+                    },
+                );
+            }
+            if accepted {
                 redeem(&mut state, proceeds, redemption_price_pct, pay_date)?;
                 break; // Terminate simulation after the redemption
             }
@@ -922,18 +931,19 @@ pub(crate) fn simulate_with_source(
         return Ok(SimulationRun::empty(instrument.pool.get_currency()));
     };
     match source {
-        Some(source) => simulate_prepared(instrument, context, &prepared, source),
+        Some(source) => simulate_prepared(instrument, context, &prepared, source, None),
         None if instrument_collateral => {
             let mut source = super::instrument_flows::InstrumentScheduleFlowSource::prepare(
                 instrument, context, &prepared,
             )?;
-            simulate_prepared(instrument, context, &prepared, &mut source)
+            simulate_prepared(instrument, context, &prepared, &mut source, None)
         }
         None => simulate_prepared(
             instrument,
             context,
             &prepared,
             &mut DeterministicPoolFlowSource,
+            None,
         ),
     }
 }

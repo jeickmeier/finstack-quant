@@ -14,7 +14,7 @@ use pyo3::types::PyModule;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::{PyMoney, money_from_amount};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::is_bool_scalar;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, opt_date_to_py, py_to_date};
 use crate::bindings::extract::extract_f64;
 use crate::bindings::macros::{
@@ -40,9 +40,6 @@ pub(crate) fn extract_market_scalar(
         return Ok(MarketScalar::price(money.inner));
     }
     match currency {
-        Some(_) if is_bool_scalar(value) => Err(crate::errors::type_error(
-            "price value must be numeric, not bool",
-        )),
         Some(currency) => money_from_amount(value, currency).map(MarketScalar::price),
         None => MarketScalar::unitless(extract_f64(value, "price value")?).map_err(core_to_py),
     }
@@ -358,8 +355,8 @@ impl PyInflationIndex {
     #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.qualified_monthly_observation")]
     fn qualified_monthly_observation(
         &self,
-        year: i32,
-        month: u8,
+        #[pyo3(from_py_with = integer)] year: i32,
+        #[pyo3(from_py_with = integer)] month: u8,
         knowledge_date: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
         let month = crate::bindings::date_utils::month_from_u8(month)?;

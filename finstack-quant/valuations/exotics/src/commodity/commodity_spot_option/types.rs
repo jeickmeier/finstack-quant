@@ -540,23 +540,44 @@ impl CommoditySpotOption {
         let seed = mc_params.seed.unwrap_or(42);
         let time_grid = TimeGrid::uniform(t, mc_params.num_steps)?;
         let time_grid_values = time_grid.times().to_vec();
-        let engine_config = McEngineConfig::new(mc_params.num_paths, time_grid).parallel(true);
+        let dates =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                self.expiry,
+                [],
+            );
+        let mut engine_config = McEngineConfig::new(mc_params.num_paths, time_grid)
+            .parallel(true)
+            .with_process(&process);
+        engine_config.seed = Some(seed);
+        engine_config.settlement_date = Some(self.expiry);
+        if let Some(metadata) = &mut engine_config.process_params {
+            // Payoffs and their PVs are per unit. Retain the position conversion
+            // separately so capture cannot alter numerical scaling or reduction.
+            metadata.basis = Some("per_unit".into());
+            metadata.add_param("quantity", self.quantity);
+            metadata.add_param("multiplier", self.multiplier);
+        }
         let engine = McEngine::new(engine_config);
 
         let rng = PhiloxRng::new(seed);
         let initial_state = process.initial_state().to_vec();
         let maturity_step = mc_params.num_steps;
 
-        let payoff = European::new(self.option_type, self.strike, 1.0, maturity_step);
-        let estimate = engine.price(McPricingInputs {
-            rng: &rng,
-            process: &process,
-            disc: &disc_scheme,
-            initial_state: &initial_state,
-            payoff: &payoff,
-            currency: self.underlying.currency,
-            discount_factor: df,
-        })?;
+        let payoff = European::new(self.option_type, self.strike, 1.0, maturity_step)
+            .with_observation_dates(dates);
+        let estimate = engine
+            .price(McPricingInputs {
+                rng: &rng,
+                process: &process,
+                disc: &disc_scheme,
+                initial_state: &initial_state,
+                payoff: &payoff,
+                currency: self.underlying.currency,
+                discount_factor: df,
+            })?
+            .estimate;
 
         let scale = self.quantity * self.multiplier;
         Ok((
@@ -565,7 +586,7 @@ impl CommoditySpotOption {
                 finstack_quant_valuations_core::results::MonteCarloValuationDetails {
                     model_key:
                         finstack_quant_valuations_core::pricer::ModelKey::MonteCarloSchwartzSmith,
-                    standard_error: estimate.stderr * scale.abs(),
+                    standard_error: estimate.stderr.map(|se| se * scale.abs()),
                     training_paths: 0,
                     training_simulated_paths: 0,
                     make_whole_training_paths: 0,
@@ -574,9 +595,7 @@ impl CommoditySpotOption {
                     simulated_paths: estimate.num_simulated_paths,
                     seed,
                     time_grid: time_grid_values,
-                    antithetic: false,
-                    sobol: false,
-                    brownian_bridge: false,
+                    sampling: estimate.sampling,
                 },
             ),
         ))

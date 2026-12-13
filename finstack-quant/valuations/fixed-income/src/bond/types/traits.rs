@@ -56,10 +56,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
     fn contractual_accrual_config(
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency: Some(self.cashflow_spec.frequency()),
-        })
+        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
     }
 
     fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {
@@ -201,6 +198,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
         self.default_pricing_model()
+    }
+
+    fn seed_metric_context(
+        &self,
+        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) {
+        context.notional = Some(self.notional);
     }
 
     fn metric_basis(
@@ -445,9 +451,9 @@ impl Bond {
     /// `MertonMcResult` without the valuation envelope.
     ///
     /// Extracts the coupon rate from the bond's `CashflowSpec` and drives the
-    /// simulation from the bond's own remaining coupon dates and accrual
-    /// fractions (on the coupon day-count clock, with the ACT/ACT (ICMA)
-    /// quasi-coupon context where needed). The full next coupon is paid, so
+    /// simulation on ACT/365F with the remaining coupon dates as exact knots.
+    /// Accrual fractions keep the contract's coupon day count and any required
+    /// ACT/ACT (ICMA) quasi-coupon context. The full next coupon is paid, so
     /// `dirty_price_pct` is the simulated PV and `clean_price_pct` subtracts
     /// the accrued interest at `as_of`.
     ///
@@ -468,11 +474,13 @@ impl Bond {
     ///   `instrument_pricing_overrides.model_config` (`mc_paths`,
     ///   `mc_antithetic`, `mc_seed_scenario`), with the registry
     ///   `merton_pik_bond` defaults.
-    /// * `discount_rate` - Flat annual continuously compounded risk-free rate
-    ///   as a decimal. It drives risk-neutral asset drift and discounts cashflows
-    ///   when `config.cashflow_dfs` is absent.
+    /// * `discount_rate` - Flat annual continuously compounded decimal rate
+    ///   for path and benchmark discounting when `config.cashflow_dfs` is absent.
+    ///   The Merton model supplies its own drift rate.
     /// * `as_of` - Valuation date from which remaining maturity and coupon times
     ///   are measured under the bond cashflow day-count convention.
+    /// * `capture` - Optional diagnostics on physical trajectories of the pricing run,
+    ///   independent of the PIK election and calibration streams.
     ///
     /// # Errors
     ///
@@ -486,12 +494,25 @@ impl Bond {
         config: &crate::MertonMcConfig,
         discount_rate: f64,
         as_of: finstack_quant_core::dates::Date,
+        capture: Option<&finstack_quant_models::capture::PathRequest>,
     ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcResult> {
-        let run = crate::bond::pricing::merton_mc::MertonMcRun::resolve(
+        let _capture_scope = finstack_quant_models::capture::enter_direct_price(capture.copied());
+        let run = self.merton_mc_run(capture.copied())?;
+        self.price_merton_mc_with_run(config, &run, discount_rate, as_of)
+    }
+
+    /// Resolve physical sampling and the reporting currency for the full
+    /// direct or registered Merton price. Calibration uses a separate run.
+    pub(crate) fn merton_mc_run(
+        &self,
+        capture: Option<finstack_quant_models::capture::PathRequest>,
+    ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcRun> {
+        let mut run = crate::bond::pricing::merton_mc::MertonMcRun::resolve(
             &self.id,
             &self.instrument_pricing_overrides.model_config,
         )?;
-        self.price_merton_mc_with_run(config, &run, discount_rate, as_of)
+        run.capture = capture.map(|request| (request, self.notional.currency()));
+        Ok(run)
     }
 
     /// Merton Monte Carlo price with explicit sampling settings.
@@ -536,6 +557,7 @@ impl Bond {
 
         let schedule = crate::bond::pricing::time_basis::bond_model_schedule(self, as_of)?;
         let terms = MertonBondTerms {
+            calendar: Some((as_of, &schedule)),
             notional,
             maturity_years: schedule.maturity_years,
             coupons: schedule

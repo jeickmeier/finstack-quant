@@ -149,7 +149,7 @@ fn normalization_preserves_units_and_rejects_foreign_sources_and_caps() {
         model_builder.build().unwrap()
     };
     let mut result = Evaluator::new().evaluate(&model).unwrap();
-    let invalid: NormalizationConfig = serde_json::from_value(json!({"target_node":"usd","output_node":"adjusted","adjustments":[{"id":"a","name":"a","value":{"type":"percentage_of_node","node_id":"eur","percentage":0.1}}]})).unwrap();
+    let invalid: NormalizationConfig = serde_json::from_value(json!({"target_node":"usd","output_node":"adjusted","adjustments":[{"id":"a","name":"a","value":{"type":"fraction_of_node","node_id":"eur","fraction":0.1}}]})).unwrap();
     assert!(normalize(&result, &invalid).is_err());
     let invalid_cap: NormalizationConfig = serde_json::from_value(json!({"target_node":"usd","output_node":"adjusted","adjustments":[{"id":"a","name":"a","value":{"type":"fixed","amounts":{"2025Q1":{"amount":"10","currency":"USD"}}},"cap":{"type":"reference","base_node":"eur","fraction":0.1}}]})).unwrap();
     assert!(normalize(&result, &invalid_cap).is_err());
@@ -252,7 +252,7 @@ fn amortizing_loan_model(periods: &str, currency: Currency) -> FinancialModelSpe
     use finstack_quant_statements::types::FinancialStatementInstrument;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
     let mut spec = serde_json::to_value(TermLoan::example().unwrap()).unwrap();
-    for (key,value) in json!({"id":"LOAN","currency":currency.to_string(),"notional_limit":{"amount":"1000000","currency":currency.to_string()},"issue_date":"2025-01-15","maturity":"2026-01-15","frequency":{"count":1,"unit":"months"},"rate":{"fixed":{"rate":0.12}},"business_day_convention":"unadjusted","amortization":{"percent_of_remaining_per_period":{"pct":0.1}}}).as_object().unwrap() {
+    for (key,value) in json!({"id":"LOAN","currency":currency.to_string(),"notional_limit":{"amount":"1000000","currency":currency.to_string()},"issue_date":"2025-01-15","maturity":"2026-01-15","frequency":{"count":1,"unit":"months"},"rate":{"fixed":{"rate":0.12}},"business_day_convention":"unadjusted","amortization":{"percent_of_remaining_per_period":{"fraction":"0.1"}}}).as_object().unwrap() {
         spec[key]=value.clone();
     }
     let loan = serde_json::from_value(spec).unwrap();

@@ -19,9 +19,8 @@ use finstack_quant_core::market_data::surfaces::{
     FxDeltaVolSurface, VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::money::fx::CurrencyPair;
-use finstack_quant_models::closed_form::{
-    bachelier_call, bachelier_put, black_call, black_put, bs_price_unchecked,
-};
+use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+use finstack_quant_models::closed_form::{bachelier_price, black76_price, bs_price};
 use finstack_quant_models::types::{OptionContractParams, OptionType};
 use finstack_quant_models::volatility::arbitrage::{
     ArbitrageCheckConfig, ArbitrageStatus, check_surface,
@@ -35,7 +34,7 @@ use finstack_quant_models::volatility::svi::{SviParams, calibrate_svi};
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_models::volatility::{
     delta_to_strike, get_fx_delta_pillar_vols, get_fx_delta_vol, get_surface_vol_clamped,
-    implied_vol_bachelier, implied_vol_black, materialize_fx_delta_surface,
+    materialize_fx_delta_surface,
 };
 use std::hint::black_box;
 
@@ -129,15 +128,20 @@ fn build_fx_delta_fixture() -> (FxDeltaVolSurface, Vec<f64>, Vec<f64>) {
     let bf_10d = [
         0.0040, 0.0045, 0.0050, 0.0056, 0.0062, 0.0068, 0.0074, 0.0080,
     ];
-    let surface = FxDeltaVolSurface::builder("EURUSD-DELTA", pair)
-        .expiries(&expiries)
-        .atm_vols(&atm_vols)
-        .rr_25d(&rr_25d)
-        .bf_25d(&bf_25d)
-        .rr_10d(&rr_10d)
-        .bf_10d(&bf_10d)
-        .build()
-        .expect("valid FX delta vol surface");
+    let surface = FxDeltaVolSurface::from_params(
+        finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+            id: "EURUSD-DELTA".into(),
+            pair,
+            expiries: expiries.to_vec(),
+            atm_vols: atm_vols.to_vec(),
+            rr_25d: rr_25d.to_vec(),
+            bf_25d: bf_25d.to_vec(),
+            rr_10d: Some(rr_10d.to_vec()),
+            bf_10d: Some(bf_10d.to_vec()),
+            expiry_clock: None,
+        },
+    )
+    .expect("valid FX delta vol surface");
     let delivery_forwards: Vec<f64> = expiries
         .iter()
         .map(|&t| 1.10 * ((0.03_f64 - 0.01_f64) * t).exp())
@@ -310,11 +314,11 @@ fn bench_svi_calibration(c: &mut Criterion) {
                     "SVI fit error at K={k}: {got} vs {target}"
                 );
             }
-            assert_eq!(fit1.a.to_bits(), fit2.a.to_bits());
-            assert_eq!(fit1.b.to_bits(), fit2.b.to_bits());
-            assert_eq!(fit1.rho.to_bits(), fit2.rho.to_bits());
-            assert_eq!(fit1.m.to_bits(), fit2.m.to_bits());
-            assert_eq!(fit1.sigma.to_bits(), fit2.sigma.to_bits());
+            assert_eq!(fit1.a().to_bits(), fit2.a().to_bits());
+            assert_eq!(fit1.b().to_bits(), fit2.b().to_bits());
+            assert_eq!(fit1.rho().to_bits(), fit2.rho().to_bits());
+            assert_eq!(fit1.m().to_bits(), fit2.m().to_bits());
+            assert_eq!(fit1.sigma().to_bits(), fit2.sigma().to_bits());
 
             b.iter(|| {
                 black_box(
@@ -336,6 +340,7 @@ fn bench_svi_calibration(c: &mut Criterion) {
 
 fn bench_implied_vol_batch(c: &mut Criterion) {
     let mut group = c.benchmark_group("implied_vol_batch");
+    let controls = IvControls::new(5.0, 1e-15, 150, 0.0, 1e-8).expect("controls");
     group.throughput(Throughput::Elements(64));
 
     group.bench_function("black_64", |b| {
@@ -350,9 +355,23 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
                 let sigma = 0.18 + 0.25 * m * m - 0.08 * m;
                 let is_call = i % 2 == 0;
                 let price = if is_call {
-                    black_call(forward, k, sigma, t)
+                    black76_price(
+                        forward,
+                        k,
+                        sigma,
+                        t,
+                        finstack_quant_models::types::OptionType::Call,
+                    )
+                    .expect("valid option inputs")
                 } else {
-                    black_put(forward, k, sigma, t)
+                    black76_price(
+                        forward,
+                        k,
+                        sigma,
+                        t,
+                        finstack_quant_models::types::OptionType::Put,
+                    )
+                    .expect("valid option inputs")
                 };
                 (price, k, is_call, sigma)
             })
@@ -362,7 +381,17 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
             items
                 .iter()
                 .map(|&(price, k, is_call, _)| {
-                    implied_vol_black(price, forward, k, t, is_call).expect("Black IV")
+                    implied_vol(
+                        &OptionModel::Black76 {
+                            forward,
+                            strike: k,
+                            expiry: t,
+                            is_call,
+                        },
+                        price,
+                        &controls,
+                    )
+                    .expect("Black IV")
                 })
                 .collect()
         };
@@ -372,9 +401,23 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
         for (&got, &(price, k, is_call, true_sigma)) in out1.iter().zip(&inputs) {
             assert!(got.is_finite() && (got - true_sigma).abs() < 1e-11);
             let repriced = if is_call {
-                black_call(forward, k, got, t)
+                black76_price(
+                    forward,
+                    k,
+                    got,
+                    t,
+                    finstack_quant_models::types::OptionType::Call,
+                )
+                .expect("valid option inputs")
             } else {
-                black_put(forward, k, got, t)
+                black76_price(
+                    forward,
+                    k,
+                    got,
+                    t,
+                    finstack_quant_models::types::OptionType::Put,
+                )
+                .expect("valid option inputs")
             };
             assert!((repriced - price).abs() < 1e-11);
         }
@@ -398,9 +441,23 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
                 let sigma_n = 0.006 + 0.002 * ((i % 5) as f64 / 4.0);
                 let is_call = i % 2 == 0;
                 let price = if is_call {
-                    bachelier_call(forward, k, sigma_n, t)
+                    bachelier_price(
+                        forward,
+                        k,
+                        sigma_n,
+                        t,
+                        finstack_quant_models::types::OptionType::Call,
+                    )
+                    .expect("valid option inputs")
                 } else {
-                    bachelier_put(forward, k, sigma_n, t)
+                    bachelier_price(
+                        forward,
+                        k,
+                        sigma_n,
+                        t,
+                        finstack_quant_models::types::OptionType::Put,
+                    )
+                    .expect("valid option inputs")
                 };
                 (price, k, is_call, sigma_n)
             })
@@ -410,7 +467,17 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
             items
                 .iter()
                 .map(|&(price, k, is_call, _)| {
-                    implied_vol_bachelier(price, forward, k, t, is_call).expect("Bachelier IV")
+                    implied_vol(
+                        &OptionModel::Bachelier {
+                            forward,
+                            strike: k,
+                            expiry: t,
+                            is_call,
+                        },
+                        price,
+                        &controls,
+                    )
+                    .expect("Bachelier IV")
                 })
                 .collect()
         };
@@ -420,9 +487,23 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
         for (&got, &(price, k, is_call, true_sigma)) in out1.iter().zip(&inputs) {
             assert!(got.is_finite() && (got - true_sigma).abs() < 1e-11);
             let repriced = if is_call {
-                bachelier_call(forward, k, got, t)
+                bachelier_price(
+                    forward,
+                    k,
+                    got,
+                    t,
+                    finstack_quant_models::types::OptionType::Call,
+                )
+                .expect("valid option inputs")
             } else {
-                bachelier_put(forward, k, got, t)
+                bachelier_price(
+                    forward,
+                    k,
+                    got,
+                    t,
+                    finstack_quant_models::types::OptionType::Put,
+                )
+                .expect("valid option inputs")
             };
             assert!((repriced - price).abs() < 1e-11);
         }
@@ -445,10 +526,18 @@ fn bench_local_vol_extract(c: &mut Criterion) {
     group.bench_function("10x25", |b| {
         let (expiries, strikes, forwards, surface) = ssvi_10x25_fixture();
 
-        let lv1 =
-            LocalVolSurface::from_implied_vol(&surface, &forwards).expect("local vol extract");
-        let lv2 = LocalVolSurface::from_implied_vol(&surface, &forwards)
-            .expect("local vol extract repeat");
+        let lv1 = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("local vol extract");
+        let lv2 = LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+        )
+        .expect("local vol extract repeat");
         assert_eq!(lv1.grid_shape(), (10, 25));
         assert_eq!(lv1.kind(), LocalVolGridKind::Pointwise);
         assert!(lv1.local_vols().iter().all(|&v| v.is_finite() && v > 0.0));
@@ -474,8 +563,12 @@ fn bench_local_vol_extract(c: &mut Criterion) {
 
         b.iter(|| {
             black_box(
-                LocalVolSurface::from_implied_vol(black_box(&surface), black_box(&forwards))
-                    .expect("bench: local vol extract"),
+                LocalVolSurface::from_implied_vol(
+                    black_box(&surface),
+                    black_box(&forwards),
+                    finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+                )
+                .expect("bench: local vol extract"),
             )
         });
     });
@@ -600,7 +693,9 @@ fn bench_vol_surface_arbitrage(c: &mut Criterion) {
         let forwards = vec![100.0_f64; expiries.len()];
         let surface = SKEWED_SSVI.surface(&expiries, &strikes, &forwards);
         let config = ArbitrageCheckConfig {
-            check_call_price_spreads: true,
+            price_abs_tol: Some(1e-8),
+            total_variance_abs_tol: Some(1e-10),
+            check_local_vol_density: true,
             forward_prices: Some(forwards),
             ..Default::default()
         };
@@ -672,15 +767,39 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             delta_to_strike(false, 0.10, fwd_1y, pillar_vols[3], t_1y).expect("10D put strike");
         let k_10c =
             delta_to_strike(true, 0.10, fwd_1y, pillar_vols[4], t_1y).expect("10D call strike");
-        assert!((get_surface_vol_clamped(&mat1, t_1y, k_25p) - pillar_vols[1]).abs() < 1e-12);
-        assert!((get_surface_vol_clamped(&mat1, t_1y, k_25c) - pillar_vols[2]).abs() < 1e-12);
-        assert!((get_surface_vol_clamped(&mat1, t_1y, k_10p) - pillar_vols[3]).abs() < 1e-12);
-        assert!((get_surface_vol_clamped(&mat1, t_1y, k_10c) - pillar_vols[4]).abs() < 1e-12);
+        assert!(
+            (get_surface_vol_clamped(&mat1, t_1y, k_25p).expect("valid volatility lookup")
+                - pillar_vols[1])
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (get_surface_vol_clamped(&mat1, t_1y, k_25c).expect("valid volatility lookup")
+                - pillar_vols[2])
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (get_surface_vol_clamped(&mat1, t_1y, k_10p).expect("valid volatility lookup")
+                - pillar_vols[3])
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (get_surface_vol_clamped(&mat1, t_1y, k_10c).expect("valid volatility lookup")
+                - pillar_vols[4])
+                .abs()
+                < 1e-12
+        );
         for &t in &expiries {
             for &k in mat1.secondary_values() {
                 assert_eq!(
-                    get_surface_vol_clamped(&mat1, t, k).to_bits(),
-                    get_surface_vol_clamped(&mat2, t, k).to_bits()
+                    get_surface_vol_clamped(&mat1, t, k)
+                        .expect("valid volatility lookup")
+                        .to_bits(),
+                    get_surface_vol_clamped(&mat2, t, k)
+                        .expect("valid volatility lookup")
+                        .to_bits()
                 );
             }
         }
@@ -781,21 +900,28 @@ fn bench_variance_replication(c: &mut Criterion) {
             let forward = spot * (r * t).exp();
             let strikes = linspace(40.0, 220.0, n);
             let svi = SviParams::new(0.02, 0.15, -0.30, 0.02, 0.25).expect("valid SVI");
-            let bs_fn =
-                |k: f64, v: f64, opt: OptionType| bs_price_unchecked(spot, k, r, q, v, t, opt);
+            let bs_fn = |k: f64, v: f64, opt: OptionType| {
+                bs_price(&finstack_quant_models::types::OptionMarketParams {
+                    spot,
+                    strike: k,
+                    rate: r,
+                    dividend_yield: q,
+                    volatility: v,
+                    time_to_expiry: t,
+                    option_type: opt,
+                })
+            };
 
             // Flat-vol analytical control: forward variance == sigma^2 == 0.04.
-            let flat_var = carr_madan_forward_variance(&strikes, forward, r, t, |_, _| 0.20, bs_fn)
-                .expect("flat Carr-Madan variance");
+            let flat_var =
+                carr_madan_forward_variance(&strikes, forward, r, t, |_, _| Ok(0.20), bs_fn)
+                    .expect("flat Carr-Madan variance");
             assert!(
                 (flat_var - 0.04).abs() < 1e-3,
                 "flat variance replication mismatch: {flat_var} vs 0.04"
             );
 
-            let svi_vol = |_t: f64, k: f64| {
-                svi.implied_vol((k / forward).ln(), t)
-                    .expect("valid SVI vol")
-            };
+            let svi_vol = |expiry: f64, k: f64| svi.implied_vol((k / forward).ln(), expiry);
             let var1 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
                 .expect("SVI Carr-Madan variance");
             let var2 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)

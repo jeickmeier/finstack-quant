@@ -47,7 +47,7 @@ def test_normalization_preserves_currency_and_rejects_foreign_adjustment() -> No
         "target_node": "usd",
         "output_node": "adjusted_usd",
         "adjustments": [
-            {"id": "a", "name": "a", "value": {"type": "percentage_of_node", "node_id": "eur", "percentage": 0.1}}
+            {"id": "a", "name": "a", "value": {"type": "fraction_of_node", "node_id": "eur", "fraction": 0.1}}
         ],
     }
     with pytest.raises(ValueError, match="different units"):

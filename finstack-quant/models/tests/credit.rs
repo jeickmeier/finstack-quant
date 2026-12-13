@@ -59,7 +59,8 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
 
     let ead = EadCalculator::new(60.0, 40.0, CreditConversionFactor::new(0.75).unwrap())
         .unwrap()
-        .ead();
+        .ead()
+        .expect("exposure");
     let workout = WorkoutLgd::builder()
         .collateral(CollateralPiece::new(WorkoutCollateralType::RealEstate, 75.0, 0.30).unwrap())
         .workout_years(2.0)
@@ -143,4 +144,66 @@ fn merton_model_json_rejects_unknown_fields() {
             .contains("unknown field `asset_volatility`"),
         "{error}"
     );
+}
+
+#[test]
+fn nonfinite_credit_inputs_cannot_be_serialized_as_missing_values() {
+    use finstack_quant_models::correlation::{CopulaSpec, CreditExposure, PortfolioLossConfig};
+    use finstack_quant_models::credit::pd::MasterScaleGrade;
+    use finstack_quant_models::credit::recovery_waterfall::RecoveryClaim;
+    use finstack_quant_models::credit::scoring::ZmijewskiInput;
+    use serde::Serialize;
+
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let claim = RecoveryClaim {
+            id: "A".into(),
+            seniority: "senior".into(),
+            priority: 1,
+            principal: 100.0,
+            accrued: 2.0,
+            penalties: 0.0,
+            collateral_value: Some(bad),
+            collateral_haircut: 0.1,
+        };
+        assert!(serde_json::to_string(&claim).is_err());
+        assert!(RecoveryClaim::serialize(&claim, serde_json::value::Serializer).is_err());
+        let unpledged = RecoveryClaim {
+            collateral_value: None,
+            ..claim
+        };
+        let wire = serde_json::to_string(&unpledged).unwrap();
+        assert_eq!(
+            serde_json::from_str::<RecoveryClaim>(&wire).unwrap(),
+            unpledged
+        );
+        let credit = CreditExposure {
+            id: "loan".into(),
+            notional: 10.0,
+            default_probability: 0.5,
+            lgd: 0.5,
+            factor_loadings: vec![0.1, bad],
+        };
+        assert!(serde_json::to_string(&credit).is_err());
+        let config = PortfolioLossConfig {
+            num_paths: 1,
+            seed: 1,
+            confidence: bad,
+            copula: CopulaSpec::gaussian(),
+            recovery_factor_index: None,
+        };
+        assert!(serde_json::to_string(&config).is_err());
+        let grade = MasterScaleGrade {
+            label: "A".into(),
+            upper_pd: 0.01,
+            central_pd: bad,
+        };
+        assert!(serde_json::to_string(&grade).is_err());
+        let ratios = ZmijewskiInput {
+            net_income_to_total_assets: bad,
+            total_liabilities_to_total_assets: 0.5,
+            current_assets_to_current_liabilities: 1.0,
+        };
+        assert!(serde_json::to_string(&ratios).is_err());
+        assert!(ZmijewskiInput::serialize(&ratios, serde_json::value::Serializer).is_err());
+    }
 }

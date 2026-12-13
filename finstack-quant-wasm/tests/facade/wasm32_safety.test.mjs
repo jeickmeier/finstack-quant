@@ -62,8 +62,11 @@ test('Merton path simulation rejects sizes that overflow or cannot be allocated'
   assert.equal(simulate(2, 4).assetValues.length, 2 * 5);
 });
 
-test('Student-t tail dependence propagates NaN instead of trapping', () => {
+test('Student-t tail dependence rejects invalid correlations and preserves the perfect limit', () => {
   const copula = models.correlation.CopulaSpec.studentT(5).build();
-  assert.ok(Number.isNaN(copula.tailDependence(NaN)));
+  for (const invalid of [NaN, Infinity, -Infinity, -0.1, 1.1]) {
+    assert.throws(() => copula.tailDependence(invalid), validation);
+  }
+  assert.equal(copula.tailDependence(1), 1);
   assert.ok(copula.tailDependence(0.5) > 0);
 });

@@ -191,6 +191,8 @@ class Compounding:
 
         Raises
         ------
+        TypeError
+            If *periods_per_year* is boolean or lacks a valid integer index.
         ValueError
             If ``periods_per_year`` is zero.
         OverflowError

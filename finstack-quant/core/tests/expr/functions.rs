@@ -83,6 +83,42 @@ mod elementwise_math {
     }
 
     #[test]
+    fn pow_with_one_literal_preserves_missing_values_and_reports_first_invalid_row() {
+        let ctx = SimpleContext::new(["x"]).unwrap();
+        for args in [
+            vec![Expr::column("x"), Expr::literal(0.0)],
+            vec![Expr::literal(1.0), Expr::column("x")],
+        ] {
+            let output = eval_call(Function::Pow, args, &[&[f64::NAN, 3.0]], &ctx);
+            assert!(output[0].is_nan());
+            assert_eq!(output[1], 1.0);
+        }
+        for (args, invalid) in [
+            (vec![Expr::column("x"), Expr::literal(0.5)], -1.0),
+            (vec![Expr::literal(-1.0), Expr::column("x")], 0.5),
+        ] {
+            let expr = CompiledExpr::new(Expr::call(Function::Pow, args)).unwrap();
+            for first in [4.0, f64::NAN] {
+                assert!(matches!(
+                    expr.eval(&ctx, &[&[first, invalid, invalid]], 3),
+                    Err(finstack_quant_core::Error::ExpressionEvaluation { row: 1, .. })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn shared_power_evaluates_across_arena_sizes() {
+        let ctx = SimpleContext::new(["x"]).unwrap();
+        let power = Expr::call(Function::Pow, vec![Expr::literal(2.0), Expr::column("x")]);
+        let expr = CompiledExpr::new(Expr::bin_op(BinOp::Add, power.clone(), power)).unwrap();
+        for rows in [256, 257, 1024, 1025] {
+            let data = vec![3.0; rows];
+            assert_eq!(expr.eval(&ctx, &[&data], rows).unwrap(), vec![16.0; rows]);
+        }
+    }
+
+    #[test]
     fn round_default_digits_ties_away_from_zero() {
         let ctx = SimpleContext::new(["x"]).expect("unique columns");
         let data = [vec![2.5, -2.5, 1.4, -1.4, f64::NAN]];

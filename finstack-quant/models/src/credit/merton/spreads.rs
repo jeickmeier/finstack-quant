@@ -210,15 +210,14 @@ impl MertonModel {
     /// Reduces to Black-Scholes for `GeometricBrownian` and to the Merton
     /// (1976) option series for `JumpDiffusion`.
     fn terminal_equity_value(&self, horizon: f64) -> Result<f64> {
-        let log_moneyness = (self.asset_value / self.debt_barrier).ln();
+        let log_moneyness = self.log_moneyness()?;
         let discount = (-self.risk_free_rate * horizon).exp();
-        self.terminal_log_components(self.log_drift(self.risk_free_rate), horizon)?
+        self.terminal_log_components(self.log_drift(self.risk_free_rate)?, horizon)?
             .into_iter()
-            .map(|(weight, mean, variance)| {
-                let std_dev = variance.sqrt();
+            .map(|(weight, mean, std_dev)| {
                 let d2 = (log_moneyness + mean) / std_dev;
                 let d1 = d2 + std_dev;
-                let forward = self.asset_value * (mean + 0.5 * variance).exp();
+                let forward = self.asset_value * (mean + 0.5 * std_dev * std_dev).exp();
                 Ok(weight
                     * discount
                     * forward.mul_add(norm_cdf(d1)?, -(self.debt_barrier * norm_cdf(d2)?)))

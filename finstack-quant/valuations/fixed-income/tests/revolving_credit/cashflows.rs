@@ -126,8 +126,7 @@ fn same_date_flows_use_the_canonical_cashflow_order() {
         let cash = Money::new(amount, Currency::USD).expect("valid money fixture");
         let row = CashFlowParams::new(payment_date, None, cash, kind, 0.0, None);
         if kind.is_principal_like() && kind.is_cash_settlement() {
-            row.with_principal_delta(cash.checked_neg())
-                .with_principal_date(payment_date)
+            row.with_principal(cash.checked_neg(), payment_date)
         } else {
             row
         }
@@ -144,8 +143,10 @@ fn same_date_flows_use_the_canonical_cashflow_order() {
             0.0,
             None,
         )
-        .with_principal_delta(Money::new(10.0, Currency::USD).expect("valid PIK delta"))
-        .with_principal_date(payment_date)
+        .with_principal(
+            Money::new(10.0, Currency::USD).expect("valid PIK delta"),
+            payment_date,
+        )
         .build()
         .expect("valid cashflow"),
         flow(CFKind::Fee, 1.0),

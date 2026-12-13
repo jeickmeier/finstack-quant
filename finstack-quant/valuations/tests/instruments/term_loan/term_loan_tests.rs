@@ -593,7 +593,7 @@ fn term_loan_amortizing_outstanding_path() {
         .discount_curve_id(CurveId::from("USD-OIS"))
         .amortization(
             finstack_quant_cashflows::builder::AmortizationSpec::PercentOfRemainingPerPeriod {
-                pct: 0.125,
+                fraction: rust_decimal::Decimal::new(125, 3),
             },
         ) // 12.5% per quarter
         .coupon_type(finstack_quant_cashflows::builder::CouponType::Cash)

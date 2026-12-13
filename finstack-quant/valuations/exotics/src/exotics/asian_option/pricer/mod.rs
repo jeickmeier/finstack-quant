@@ -3,14 +3,14 @@
 pub(crate) mod analytic;
 pub(super) mod inputs;
 mod mc;
-pub(crate) mod moments;
+pub(crate) mod schedule;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use analytic::{
     AsianOptionAnalyticalGeometricPricer, AsianOptionSemiAnalyticalTwPricer,
 };
-pub(super) use inputs::{expired_value, map_fixings_to_steps};
+pub(super) use inputs::{fixed_value, map_fixings_to_steps};
 pub(crate) use mc::{AsianMcSeed, AsianOptionMcPricer, compute_mc_fd_greeks};
 
 #[cfg(test)]

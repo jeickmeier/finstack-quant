@@ -14,7 +14,10 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
 from finstack_quant.statements._capital_structure import WaterfallSpec
+from finstack_quant.statements._coverage import MappingReport
 from finstack_quant.statements._registry import Registry
+from finstack_quant.statements._source import SourceMapping, SourceTable
+from finstack_quant.statements._taxonomy import Taxonomy
 from finstack_quant.statements._types.forecast import ForecastSpec
 from finstack_quant.statements._types.model import (
     FinancialModelSpec,
@@ -498,15 +501,26 @@ class ModelBuilder:
         """
         ...
 
-    def with_builtin_metrics(self) -> ModelBuilder:
+    def taxonomy(self, taxonomy: Taxonomy) -> ModelBuilder:
         """
-        Add all built-in statement metrics to the model.
+        Set the standard line-item taxonomy of the model.
 
-        The catalogue reads many input nodes and :meth:`build` resolves every
-        formula reference, so the model must define all of them. Use
-        :meth:`add_metric_from_registry` to add a subset. The import is
-        atomic. A node that already holds a metric's unchanged template is
-        shared.
+        :meth:`build` then completes the model from it, whatever the order of
+        the other builder calls. An item the model does not define, whose
+        derivation inputs all exist, is added as a calculated node (``ebitda``
+        from ``ebit`` and ``depreciation_amortization``), repeatedly, so one
+        derived item can feed the next. A node with an item's id that has only
+        a forecast takes the derivation as its formula, so the derived actuals
+        seed the forecast. A node with an item's id and no rollup method takes
+        the item's: ``"sum"`` for a flow, ``"period_end"`` for a balance. A
+        node the caller defined with values or a formula is never replaced.
+
+        Parameters
+        ----------
+        taxonomy:
+            Standard items for this model, typically
+            ``Taxonomy.load("corporate")``. A later call replaces an earlier
+            taxonomy.
 
         Returns
         -------
@@ -516,15 +530,105 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If a node with a built-in metric's name is already defined
-            differently. Import the metric first and change it with
-            :meth:`replace_node`.
+            If the builder has already been consumed or the taxonomy is
+            inconsistent. The builder is unchanged.
+        """
+        ...
+
+    def add_available_metrics(self, registry: Registry) -> ModelBuilder:
+        """
+        Add every metric of a registry that the finished model can compute.
+
+        The choice is made by :meth:`build`, on the complete model, so this
+        can be called before or after the nodes are defined. A metric is added
+        when every node its formula reads exists, counting the items a
+        :meth:`taxonomy` derives and the other metrics added this way. A
+        metric with a missing input is left out without an error; request it
+        with :meth:`add_metric_from_registry` to make its inputs mandatory. A
+        node the model already defines under a metric's id is kept.
+
+        Parameters
+        ----------
+        registry:
+            Metrics to offer, for example ``Registry.with_builtins()`` for the
+            ``fin.*`` catalogue. Their definitions are copied now. Calling
+            again with another registry offers its metrics as well.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def coverage(self, registry: Registry) -> MappingReport:
+        """
+        Report what the model covers, as it stands.
+
+        Says where each item of the :meth:`taxonomy` gets its figures and
+        which metrics of ``registry`` can be computed. The report is resolved
+        exactly as :meth:`build` resolves the model, on a copy: mapped items,
+        then derivations, then metrics. It can be asked for at any point and
+        does not change the builder. It also answers when :meth:`build` would
+        fail because a metric added with :meth:`add_metric_from_registry` is
+        missing an input; that metric is listed as blocked.
+
+        A builder made with :meth:`from_spec` reports the same coverage as
+        the builder the model came from once the taxonomy is set again: a
+        built item node records its source rows and derivation in
+        ``meta["taxonomy"]``.
+
+        Parameters
+        ----------
+        registry:
+            Metrics to report on, one entry each in registry order, for
+            example ``Registry.with_builtins()``. They are resolved together
+            with the metrics already offered through
+            :meth:`add_available_metrics`; the registry itself is not added
+            to the builder.
+
+        Returns
+        -------
+        MappingReport
+            Every taxonomy item with its status, source rows and the periods
+            its derivation fills; every metric as ``"available"``,
+            ``"blocked"`` with all of its undefined inputs, or ``"no_data"``;
+            the source rows kept with no standard item; and findings about
+            the imported rows.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed, or an item is mapped
+            from source rows and also defined by the model.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import ModelBuilder, Registry, Taxonomy
+        >>> builder = ModelBuilder("acme").periods("2025Q1..Q2")
+        >>> _ = builder.taxonomy(Taxonomy.load("corporate"))
+        >>> _ = builder.value("revenue", [("2025Q1", 100.0)]).value("cogs", [("2025Q1", 60.0)])
+        >>> report = builder.coverage(Registry.with_builtins())
+        >>> gross_profit = next(item for item in report.items if item["id"] == "gross_profit")
+        >>> gross_profit["status"], gross_profit["derivation"]
+        ('derived', 'revenue - cogs')
+        >>> next(m["status"] for m in report.metrics if m["id"] == "fin.gross_margin")
+        'available'
         """
         ...
 
     def add_metric_from_registry(self, qualified_id: str, registry: Registry) -> ModelBuilder:
         """
         Add one metric and its dependency closure from a metric registry.
+
+        The metric's inputs are mandatory: :meth:`build` fails, naming every
+        missing one, unless the model defines them or its :meth:`taxonomy`
+        derives them.
 
         The import is atomic, with dependencies first. A node that already
         holds the same unchanged template is shared; a node of that name with
@@ -737,7 +841,7 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If the builder was already consumed, the model has no node and no capital-structure instrument, or the model violates any rule above, including a formula that references an unknown node.
+            If the builder was already consumed, the model has no node and no capital-structure instrument, a metric added with :meth:`add_metric_from_registry` reads a node the model does not define (the message names every missing input), an item mapped by :meth:`import_mapped` is also defined by the model with values or a formula, or the model violates any rule above, including a formula that references an unknown node.
 
         """
         ...
@@ -797,6 +901,89 @@ class ModelBuilder:
             If the timeline is not set, a period label is invalid, repeated or outside the timeline, a node identifier is invalid, repeated or already defined, a cell is not numeric or is infinite, or the builder was consumed. Rejected input leaves the builder unchanged.
         KeyError
             If node_id_column names an absent frame column.
+        """
+        ...
+
+    def import_mapped(self, source: SourceTable, mapping: SourceMapping) -> ModelBuilder:
+        """Import a borrower's reported statements through a mapping onto the model's taxonomy.
+
+        Every source row the mapping does not ignore becomes a value node
+        ``src.<section>.<label>`` (``"Total net sales"`` becomes
+        ``src.income.total_net_sales``; a repeated label takes its occurrence,
+        ``src.income.other_2``, and a segment that does not start with a
+        letter a leading underscore, ``src.income._2024_bonus``), holding the reported figures times the
+        scale, named with the borrower's label and carrying its position in
+        ``meta["source"]``. The reported sign stays on the ``src.*`` node; the
+        mapping's ``sign`` is applied where the row enters its item.
+
+        A column the mapping gives the basis ``"ytd"`` or ``"ltm"`` does not
+        enter that series. Its figures land on a sibling value node,
+        ``src.<section>.<label>.ytd`` or ``.ltm``, at the period the column
+        ends on. A row reported only in such columns still has its
+        ``src.<section>.<label>`` node, with no observation.
+
+        Every mapped standard item becomes, at :meth:`build`, a formula over
+        its rows (``cogs = -src.income.product_costs - src.income.service_costs``); a
+        period in which one of those rows is blank has no sum, never a
+        partial one. When
+        the item also has a derivation whose inputs the finished model has,
+        the formula is ``coalesce(<source rows>, <derivation>)``: the
+        reported figure in each period that has one and the derivation in any
+        other, such as a forecast period. A node of the item's id that holds
+        only a forecast keeps the forecast and takes the formula.
+
+        A mapping with a currency sets it as the model's currency, as
+        :meth:`currency` does. Each figure read takes its column's
+        ``available_on``, or else the mapping's, as its availability date, on
+        the cumulative sibling nodes too; with neither it is not dated.
+
+        The model timeline and :meth:`taxonomy` must already be set. The
+        import is atomic.
+
+        Parameters
+        ----------
+        source:
+            The reported document. Every column and every row that holds a
+            cell must be covered by ``mapping``; nothing is dropped silently.
+            A heading row or spacer column with no cell needs no entry.
+            Numeric cells are taken as they are; text cells, from
+            :meth:`SourceTable.from_markdown`, are read strictly in the
+            mapping's number format.
+        mapping:
+            Period of each column, and for each row its standard item, a
+            kind for a row kept unmapped, or a reason to ignore it. Its
+            taxonomy must be the builder's. :class:`SourceMapping` describes
+            how a text cell is read.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder with one ``src.*`` node per imported row.
+
+        Raises
+        ------
+        ValueError
+            If the timeline is not set or the builder was consumed. Otherwise
+            one error lists every problem: no taxonomy or a different one; a
+            mapping currency that differs from the currency the model already
+            has; a section name the table does not have, or two sections with one
+            name; a column that holds a cell and has no entry, a header
+            entry with a period that names two columns of one section, a
+            column entry the table does not have (a position entry whose
+            stated header is not at that position among them), a period
+            outside the timeline, or two columns of one section with one
+            period and basis; a source row that holds a cell and is not
+            listed, a mapping row the table does not have, or a target that
+            is not a taxonomy item; a ``total_of`` child that is not a row
+            of the total's section, that the mapping ignores, that differs
+            from the total in unit or kind, or that maps to the total's own
+            item (as does a row beneath such a child through its own
+            ``total_of``); a text
+            cell that is not a number, a dash when the mapping states no
+            ``dash``, or a percentage on a row that is not ``scalar``; two
+            rows with one ``src.*`` id, a ``src.*`` id the model already
+            defines, or an item an earlier import already mapped. Rejected
+            input leaves the builder unchanged.
         """
         ...
 

@@ -668,7 +668,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
 }
 
 #[test]
-fn test_callable_bond_vega_is_registered_and_bumps_hw1f_sigma() {
+fn embedded_option_vega_is_the_signed_cash_derivative_of_the_paired_tree_prices() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 01);
@@ -696,7 +696,7 @@ fn test_callable_bond_vega_is_registered_and_bumps_hw1f_sigma() {
         puts: vec![],
     });
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-        .with_quoted_clean_price_pct(103.0)
+        .with_quoted_oas(0.003)
         .with_hw1f_sigma(0.02)
         .with_hw1f_mean_reversion(0.03);
 
@@ -712,20 +712,44 @@ fn test_callable_bond_vega_is_registered_and_bumps_hw1f_sigma() {
         .insert(curve)
         .expect("insert market curve");
 
+    let bump = 0.0025;
+    bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_vol_bump_decimal(bump);
     let result = bond
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Vega],
+            &[MetricId::EmbeddedOptionVega],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("callable bond vega should compute");
     let vega = *result
         .measures
-        .get("vega")
+        .get("embedded_option_vega")
         .expect("bond vega should be registered");
 
-    assert!(vega.is_finite(), "vega should be finite, got {vega}");
+    assert!(!result.measures.contains_key("vega"));
+    let option_cash = |sigma| {
+        let mut side = bond.clone();
+        side.instrument_pricing_overrides.model_config.hw1f_sigma = Some(sigma);
+        let live = price_from_oas(&side, &market, as_of, ModelKey::Tree, 0.003).unwrap();
+        side.call_put = None;
+        live - price_from_oas(&side, &market, as_of, ModelKey::Tree, 0.003).unwrap()
+    };
+    let (up, down) = (0.02 + bump, 0.02 - bump);
+    let expected = (option_cash(up) - option_cash(down)) / (up - down) * 0.01;
+    assert!(
+        (vega - expected).abs() < 1e-6,
+        "cash vega {vega} vs {expected}"
+    );
+    assert!(
+        bond.price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Vega],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .is_err()
+    );
     assert!(
         vega < 0.0,
         "callable bond holder-view vega should be negative because higher volatility increases issuer call value, got {vega}"
@@ -788,13 +812,13 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Oas, MetricId::Vega],
+            &[MetricId::Oas, MetricId::EmbeddedOptionVega],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("explicit BDT callable OAS and vega should compute");
 
     let oas = result.measures["oas"];
-    let vega = result.measures["vega"];
+    let vega = result.measures["embedded_option_vega"];
     assert!(oas.is_finite(), "BDT OAS should be finite, got {oas}");
     assert!(vega.is_finite(), "BDT vega should be finite, got {vega}");
     assert!(
@@ -818,11 +842,11 @@ fn test_callable_bond_vega_is_invariant_to_vol_bump_size() {
         bond.price_with_metrics(
             market,
             as_of,
-            &[MetricId::Vega],
+            &[MetricId::EmbeddedOptionVega],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("callable bond vega should compute")
-        .measures["vega"]
+        .measures["embedded_option_vega"]
     }
 
     let as_of = date!(2025 - 01 - 01);

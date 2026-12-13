@@ -139,7 +139,7 @@ impl<'a> CashflowEngine<'a> {
             draw_repay_events.push(DrawRepayEvent {
                 date: posting.effective_date,
                 amount: posting.delta.abs(),
-                is_draw: posting.delta.amount() > 0.0,
+                is_draw: posting.delta.amount_decimal() > Decimal::ZERO,
             });
         }
         draw_repay_events.extend(phase1_contract_events.iter().cloned());
@@ -626,12 +626,11 @@ impl<'a> CashflowEngine<'a> {
                     posting.effective_date,
                     None,
                     Money::from((0_i64, ccy)),
-                    CFKind::PrePayment,
+                    posting.get_kind(),
                     0.0,
                     None,
                 )
-                .with_principal_delta(posting.delta)
-                .with_principal_date(posting.effective_date)
+                .with_principal(posting.delta, posting.effective_date)
                 .build()?,
             );
         }
@@ -653,8 +652,7 @@ impl<'a> CashflowEngine<'a> {
             if cure_date > self.as_of && !cure_amt.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(cure_date, None, cure_amt, CFKind::PrePayment, 0.0, None)
-                        .with_principal_delta(cure_amt.checked_neg())
-                        .with_principal_date(cure_date)
+                        .with_principal(cure_amt.checked_neg(), cure_date)
                         .build()?,
                 );
             }
@@ -748,23 +746,15 @@ impl<'a> CashflowEngine<'a> {
             .amortization(term_out.amortization.clone());
 
         for posting in phase2_postings {
-            let _ = builder.add_principal_event_spec(PrincipalEventSpec {
-                date: posting.effective_date,
-                payment_date: posting.effective_date,
-                delta: posting.delta,
-                cash: Some(Money::from((0_i64, ccy))),
-                kind: CFKind::PrePayment,
-                cap_to_outstanding: false,
-                application_order: None,
-            });
+            let _ = builder.add_principal_event(posting.principal_event());
         }
         for event in phase2_repays {
             if !event.is_draw {
-                let _ = builder.add_principal_event_spec(PrincipalEventSpec {
+                let _ = builder.add_principal_event(PrincipalEventSpec {
                     date: event.date,
                     payment_date: event.date,
                     delta: event.amount.checked_neg(),
-                    cash: Some(event.amount),
+                    settlement_cash: None,
                     kind: CFKind::PrePayment,
                     cap_to_outstanding: true,
                     application_order: None,

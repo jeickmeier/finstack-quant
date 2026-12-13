@@ -98,9 +98,7 @@ pub fn cash_flow_get_balance_date(
 pub fn cash_flow_validate(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CashFlow")] flow: JsValue,
 ) -> Result<(), JsValue> {
-    js_wire::<CashFlow>(&flow, "flow")?
-        .validate()
-        .map_err(to_js_err)
+    js_wire::<CashFlow>(&flow, "flow").map(|_| ())
 }
 
 /// Associate a calculation slice with its original coupon quotation period.

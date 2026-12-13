@@ -80,69 +80,35 @@ pub fn ltm_window(target: PeriodId, plan: &PeriodPlan) -> crate::Result<LtmWindo
             crate::Error::Validation(format!("LTM target {target} is not a period of the plan"))
         })?;
     let target_period = &plan.periods[target_idx];
-    match target.kind() {
-        PeriodKind::Weekly => Err(crate::Error::Validation(format!(
-            "LTM is not defined for weekly period {target}: 52 weeks is 364 days and a fiscal \
-             week 53 may be short, so neither is twelve months"
-        ))),
+    let periods = &plan.periods[..=target_idx];
+    let (start, expected) = match target.kind() {
+        PeriodKind::Weekly => {
+            return Err(crate::Error::Validation(format!(
+                "LTM is not defined for weekly period {target}: 52 weeks is 364 days and a fiscal week 53 may be short, so neither is twelve months"
+            )));
+        }
         PeriodKind::Daily => {
             let end = target_period.end;
             let start = end.add_months(-12)?;
-            let mut row = plan.partition_point(|period| period.start < start);
-            let expected = (end - start).whole_days().max(0) as usize;
-            let mut slots =
-                Vec::with_capacity(expected.min(plan.periods.len().saturating_sub(row)));
-            let mut missing = 0;
-            let mut day = start;
-            while day < end {
-                if let Some(period) = plan.get(row).filter(|period| period.start == day) {
-                    slots.push(period.id);
-                    row += 1;
-                    day = period.end;
-                } else {
-                    missing += 1;
-                    day = day.next_day().ok_or_else(|| {
-                        crate::Error::Validation("daily LTM window exceeds supported dates".into())
-                    })?;
-                }
-            }
-            Ok(LtmWindow { slots, missing })
+            (
+                periods.partition_point(|period| period.start < start),
+                (end - start).whole_days() as u32,
+            )
         }
         kind => {
-            let count = i32::from(kind.capacity());
-            // Validate earliest slot in `plan.calendar` once; every slot between
-            // `first_slot` and `target` lies inside `[first_slot.year, target.year]`.
-            let first_slot = target.shift(-(count - 1), plan.calendar)?;
-            let mut pos =
-                plan.periods[..=target_idx].partition_point(|period| period.id < first_slot);
-            let mut window = LtmWindow {
-                slots: Vec::with_capacity(count as usize),
-                missing: 0,
-            };
-            let base = i64::from(target.year) * i64::from(count) + i64::from(target.index - 1);
-            let count_i64 = i64::from(count);
-            for back in (0..count).rev() {
-                let ord = base - i64::from(back);
-                let slot = PeriodId {
-                    year: ord.div_euclid(count_i64) as i32,
-                    index: (ord.rem_euclid(count_i64) + 1) as u16,
-                    kind,
-                    fiscal: target.fiscal,
-                };
-                if plan
-                    .periods
-                    .get(pos)
-                    .is_some_and(|period| period.id == slot)
-                {
-                    window.slots.push(slot);
-                    pos += 1;
-                } else {
-                    window.missing += 1;
-                }
-            }
-            Ok(window)
+            let count = kind.capacity();
+            let first = target.shift(1 - i32::from(count), plan.calendar)?;
+            (
+                periods.partition_point(|period| period.id < first),
+                u32::from(count),
+            )
         }
-    }
+    };
+    let window = &periods[start..];
+    Ok(LtmWindow {
+        slots: window.iter().map(|p| p.id).collect(),
+        missing: expected - window.len() as u32,
+    })
 }
 
 #[cfg(test)]

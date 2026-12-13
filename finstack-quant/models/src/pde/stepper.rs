@@ -9,6 +9,7 @@ use super::operator::{
     TridiagOperator, apply_lower_boundary_row, apply_upper_boundary_row, check_pivot, node_stencil,
 };
 use super::problem::PdeProblem1D;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::{Error, Result};
 use std::cell::RefCell;
 
@@ -155,7 +156,9 @@ impl ThetaStepper {
     /// # Errors
     ///
     /// Returns an internal error if the tridiagonal solve encounters a
-    /// degenerate pivot. A nonpositive or nonfinite step width is invalid.
+    /// degenerate pivot. A nonpositive or nonfinite step width, unsupported
+    /// or nonfinite boundary, or mismatched or nonfinite interior state is invalid.
+    /// A nonfinite solution fails without overwriting the input state.
     pub fn step<P: PdeProblem1D + ?Sized>(
         &self,
         problem: &P,
@@ -192,46 +195,63 @@ impl ThetaStepper {
     ///
     /// # Arguments
     ///
-    /// * `maturity` - Time to maturity in years, split into `n_steps` equal
-    ///   intervals.
-    pub fn time_levels(&self, maturity: f64) -> Vec<f64> {
-        backward_time_levels(maturity, self.n_steps)
+    /// * `maturity` - Finite positive time to maturity in years, split into
+    ///   `n_steps` equal intervals.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid maturity, zero steps, indistinguishable levels or a
+    /// grid exceeding 512,000,000 bytes. Allocation failure returns an error.
+    pub fn time_levels(&self, maturity: f64) -> Result<Vec<f64>> {
+        backward_time_levels(maturity, self.n_steps, false)
     }
 }
 
-/// Backward time levels equally spaced in the square root of time to
-/// maturity, with an exact final zero.
-///
-/// An American exercise boundary moves like the square root of time to
-/// maturity near expiry, so equal steps under-resolve the first part of the
-/// solve and leave the scheme first order in time. Levels at
-/// `maturity * (1 - (i/n)^2)` put the smallest steps there (Forsyth and
-/// Vetzal's timestep refinement) at the same step count.
-pub(super) fn sqrt_graded_time_levels(maturity: f64, n: usize) -> Vec<f64> {
-    if n == 0 {
-        return vec![maturity];
+/// Uniform backward levels, or square-root spacing in time to expiry
+/// to resolve the fast-moving American exercise boundary.
+pub(super) fn backward_time_levels(maturity: f64, n: usize, graded: bool) -> Result<Vec<f64>> {
+    const MAX_LEVELS: usize = MAX_WORKSPACE_BYTES / size_of::<f64>();
+    if !maturity.is_finite() || maturity <= 0.0 {
+        return Err(Error::Validation(format!(
+            "PDE solve requires a strictly positive maturity, got {maturity:e}"
+        )));
     }
-    let mut levels: Vec<f64> = (0..n)
-        .map(|i| {
-            let s = i as f64 / n as f64;
-            (maturity * (1.0 - s * s)).max(0.0)
-        })
-        .collect();
-    levels.push(0.0);
+    if n == 0 {
+        return Err(Error::Validation(
+            "PDE solve requires at least one time step, got n_steps = 0".into(),
+        ));
+    }
+    // Bound the count before adding the terminal level or converting to f64.
+    if n >= MAX_LEVELS {
+        return Err(Error::Validation(format!(
+            "PDE time levels exceed the {MAX_WORKSPACE_BYTES} byte workspace"
+        )));
+    }
+    if maturity.to_bits() < n as u64 {
+        return Err(Error::Validation("too few distinct PDE time levels".into()));
+    }
+    let mut levels = Vec::new();
     levels
-}
-
-/// Equally spaced backward time levels with an exact final zero.
-pub(super) fn backward_time_levels(maturity: f64, n: usize) -> Vec<f64> {
-    if n == 0 {
-        return vec![maturity];
-    }
+        .try_reserve_exact(n + 1)
+        .map_err(|e| Error::Internal(format!("cannot reserve PDE time levels: {e}")))?;
+    levels.push(maturity);
     let dt = maturity / n as f64;
-    let mut levels: Vec<f64> = (0..n)
-        .map(|i| (maturity - i as f64 * dt).max(0.0))
-        .collect();
+    for i in 1..n {
+        let t = if graded {
+            let s = i as f64 / n as f64;
+            maturity * (1.0 - s * s)
+        } else {
+            maturity - i as f64 * dt
+        };
+        if !(t > 0.0 && t < levels[i - 1]) {
+            return Err(Error::Validation(format!(
+                "invalid PDE time level at step {i}"
+            )));
+        }
+        levels.push(t);
+    }
     levels.push(0.0);
-    levels
+    Ok(levels)
 }
 
 /// Fused streaming assembly + exact-division Thomas solve for a fully implicit
@@ -368,15 +388,68 @@ pub(super) fn fused_implicit_step<P: PdeProblem1D + ?Sized>(
             y_fwd[n - 1] = y_last;
         }
 
-        // All pivots verified; back-substitute directly into `u` with exact division.
-        let mut x_next = y_fwd[n - 1] / d[n - 1];
-        u[n - 1] = x_next;
+        // Reuse the forward scratch so a nonfinite source or overflow
+        // cannot publish a partially solved state.
+        y_fwd[n - 1] /= d[n - 1];
         for k in (0..n - 1).rev() {
-            x_next = (y_fwd[k] - c_upper[k] * x_next) / d[k];
-            u[k] = x_next;
+            y_fwd[k] = (y_fwd[k] - c_upper[k] * y_fwd[k + 1]) / d[k];
         }
-        Ok(())
+        commit_step(u, y_fwd)
     })
+}
+
+fn commit_step(state: &mut [f64], solved: &[f64]) -> Result<()> {
+    if solved.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Validation("non-finite PDE step result".into()));
+    }
+    state.copy_from_slice(solved);
+    Ok(())
+}
+
+/// Shared admission for the standalone step and the full solver. Check both
+/// ends of each transition before any numerical kernel can mutate the state.
+pub(super) fn validate_step_inputs<P: PdeProblem1D + ?Sized>(
+    problem: &P,
+    grid: &Grid1D,
+    u: &[f64],
+    levels: &[f64],
+) -> Result<()> {
+    use super::boundary::BoundaryCondition;
+    if u.len() != grid.n_interior() {
+        return Err(Error::Validation(format!(
+            "PDE state has {} values for {} interior nodes",
+            u.len(),
+            grid.n_interior()
+        )));
+    }
+    if u.iter().any(|value| !value.is_finite()) {
+        return Err(Error::Validation(
+            "PDE interior values must be finite".into(),
+        ));
+    }
+    for &t in levels {
+        for (edge, bc) in [
+            ("lower", problem.lower_boundary(t)),
+            ("upper", problem.upper_boundary(t)),
+        ] {
+            match bc {
+                BoundaryCondition::Degenerate => {
+                    return Err(Error::Validation(format!(
+                        "degenerate boundary condition rejected on the {edge} edge: the 1D solver does not solve edge nodes"
+                    )));
+                }
+                BoundaryCondition::Dirichlet(g) | BoundaryCondition::Neumann(g)
+                    if !g.is_finite() =>
+                {
+                    return Err(Error::Validation(format!(
+                        "non-finite {edge} boundary at time {t}"
+                    )));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Execute a single theta-scheme time step from `t_from` to `t_to` (backward).
@@ -404,6 +477,7 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
         )));
     }
 
+    validate_step_inputs(problem, grid, u, &[t_from, t_to])?;
     let beta = (1.0 - theta) * dt;
     let alpha = theta * dt;
     let n = grid.n_interior();
@@ -429,8 +503,7 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
 
         op.add_implicit_corrections(alpha, rhs);
         op.solve_thomas_into(alpha, rhs, out, scratch)?;
-        u.copy_from_slice(out);
-        Ok(())
+        commit_step(u, out)
     })
 }
 
@@ -438,6 +511,29 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
 mod tests {
     use super::super::boundary::BoundaryCondition;
     use super::*;
+
+    #[test]
+    fn time_levels_reject_excessive_storage_and_unresolved_steps() {
+        use crate::pde::McsStepper;
+
+        // The final zero needs one more f64 than the number of steps.
+        for n in [0, 64_000_000, usize::MAX] {
+            assert!(ThetaStepper::implicit(n).time_levels(1.0).is_err());
+            assert!(McsStepper::new(n).time_levels(1.0).is_err());
+        }
+        for maturity in [0.0, -1.0, f64::INFINITY, f64::NAN, f64::from_bits(1)] {
+            assert!(ThetaStepper::implicit(2).time_levels(maturity).is_err());
+            assert!(McsStepper::new(2).time_levels(maturity).is_err());
+        }
+    }
+
+    #[test]
+    fn time_levels_preserve_exact_exercise_knots_and_endpoints() {
+        let uniform = ThetaStepper::implicit(4).time_levels(1.0).expect("uniform");
+        assert_eq!(uniform, [1.0, 0.75, 0.5, 0.25, 0.0]);
+        let graded = backward_time_levels(1.0, 4, true).expect("graded");
+        assert_eq!(graded, [1.0, 0.9375, 0.75, 0.4375, 0.0]);
+    }
 
     /// Heat equation: u_t = u_xx on [0, pi] with u(0,t) = u(pi,t) = 0
     /// Terminal: u(x, T) = sin(x)
@@ -469,6 +565,99 @@ mod tests {
     }
 
     #[test]
+    fn standalone_steps_reject_wrong_shape_and_unsupported_edges_before_mutation() {
+        struct InvalidEdge;
+        impl PdeProblem1D for InvalidEdge {
+            fn diffusion(&self, _: f64, _: f64) -> f64 {
+                1.0
+            }
+            fn convection(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn reaction(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn terminal_condition(&self, _: f64) -> f64 {
+                0.0
+            }
+            fn lower_boundary(&self, t: f64) -> BoundaryCondition {
+                if t == 0.0 {
+                    BoundaryCondition::Degenerate
+                } else {
+                    BoundaryCondition::Dirichlet(0.0)
+                }
+            }
+            fn upper_boundary(&self, _: f64) -> BoundaryCondition {
+                BoundaryCondition::Dirichlet(0.0)
+            }
+        }
+        let grid = Grid1D::uniform(0.0, 1.0, 4).unwrap();
+        for stepper in [ThetaStepper::implicit(1), ThetaStepper::crank_nicolson(1)] {
+            for length in [1, 3] {
+                let mut state = vec![1.0; length];
+                assert!(
+                    stepper
+                        .step(&HeatSinProblem, &grid, &mut state, 1.0, 0.0, 0)
+                        .is_err()
+                );
+                assert_eq!(state, vec![1.0; length]);
+            }
+            let mut invalid = [f64::INFINITY, 2.0];
+            assert!(
+                stepper
+                    .step(&HeatSinProblem, &grid, &mut invalid, 1.0, 0.0, 0)
+                    .is_err()
+            );
+            assert_eq!(invalid, [f64::INFINITY, 2.0]);
+            let mut state = [1.0, 2.0];
+            assert!(
+                stepper
+                    .step(&InvalidEdge, &grid, &mut state, 1.0, 0.0, 0)
+                    .is_err()
+            );
+            assert_eq!(state, [1.0, 2.0]);
+        }
+    }
+
+    #[test]
+    fn nonfinite_source_cannot_publish_or_overwrite_the_step_state() {
+        struct BadSource;
+        impl PdeProblem1D for BadSource {
+            fn diffusion(&self, _: f64, _: f64) -> f64 {
+                1.0
+            }
+            fn convection(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn reaction(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+            fn source(&self, _: f64, _: f64) -> f64 {
+                f64::NAN
+            }
+            fn terminal_condition(&self, _: f64) -> f64 {
+                1.0
+            }
+            fn lower_boundary(&self, _: f64) -> BoundaryCondition {
+                BoundaryCondition::Dirichlet(0.0)
+            }
+            fn upper_boundary(&self, _: f64) -> BoundaryCondition {
+                BoundaryCondition::Dirichlet(0.0)
+            }
+        }
+        let grid = Grid1D::uniform(0.0, 1.0, 4).expect("grid");
+        for stepper in [ThetaStepper::implicit(1), ThetaStepper::crank_nicolson(1)] {
+            let mut state = [1.0, 2.0];
+            assert!(
+                stepper
+                    .step(&BadSource, &grid, &mut state, 1.0, 0.0, 0)
+                    .is_err()
+            );
+            assert_eq!(state, [1.0, 2.0]);
+        }
+    }
+
+    #[test]
     fn heat_equation_implicit_converges() {
         let t_mat = 0.5;
         let problem = HeatSinProblem;
@@ -482,7 +671,7 @@ mod tests {
             .map(|&x| problem.terminal_condition(x))
             .collect();
 
-        let levels = stepper.time_levels(t_mat);
+        let levels = stepper.time_levels(t_mat).expect("valid time levels");
         for i in 0..n_time {
             stepper
                 .step(&problem, &grid, &mut u, levels[i], levels[i + 1], i)
@@ -514,7 +703,7 @@ mod tests {
             .map(|&x| problem.terminal_condition(x))
             .collect();
 
-        let levels = stepper.time_levels(t_mat);
+        let levels = stepper.time_levels(t_mat).expect("valid time levels");
         for i in 0..n_time {
             stepper
                 .step(&problem, &grid, &mut u, levels[i], levels[i + 1], i)

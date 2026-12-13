@@ -14,8 +14,7 @@
 //! # Pricing Methods
 //!
 //! - **Geometric average**: Exact closed-form (Kemna & Vorst 1990)
-//! - **Arithmetic average**: Turnbull-Wakeman approximation or Monte Carlo
-//! - See [`models::closed_form::geometric_asian_price`](finstack_quant_models::closed_form::geometric_asian_price) for formulas
+//! - **Arithmetic average**: Two-moment lognormal approximation or Monte Carlo
 //!
 //! # References
 //!
@@ -27,7 +26,7 @@
 //!
 //! - [`AsianOption`] for instrument struct
 //! - `AveragingMethod` for geometric vs arithmetic
-//! - [`models::closed_form::geometric_asian_price`](finstack_quant_models::closed_form::geometric_asian_price) for pricing formulas
+//! - [`models::closed_form::asian_option_price`](finstack_quant_models::closed_form::asian_option_price) for pricing formulas
 
 pub(crate) mod metrics;
 pub(crate) mod pricer;

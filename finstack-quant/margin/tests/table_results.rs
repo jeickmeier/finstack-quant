@@ -716,14 +716,14 @@ fn collateral_metric_tables_export_derived_values() {
             "collateral_value",
             "required_value",
             "excess",
-            "excess_percentage",
+            "excess_fraction",
             "has_excess",
             "has_shortfall",
             "currency",
         ]
     );
     assert_eq!(*data(&table, "excess"), f64s(&[-5.0]));
-    assert_eq!(*data(&table, "excess_percentage"), f64s(&[-0.05]));
+    assert_eq!(*data(&table, "excess_fraction"), f64s(&[-0.05]));
     assert_eq!(
         *data(&table, "has_excess"),
         TableColumnData::Boolean(vec![false])

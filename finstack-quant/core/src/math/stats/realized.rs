@@ -33,7 +33,7 @@ pub enum RealizedVarMethod {
 /// Displays the serde name (`close_to_close`, `yang_zhang`, ...).
 impl std::fmt::Display for RealizedVarMethod {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 

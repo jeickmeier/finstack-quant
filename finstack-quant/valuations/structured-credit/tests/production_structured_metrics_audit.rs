@@ -60,7 +60,12 @@ fn production_structured_metrics_unrequested_yield_reprices_the_cashflows() {
     // measures time in its Act/360 day count: an independent bisection on
     // the same flows reproduces the model dirty value.
     let ytm = result.ytm.expect("a performing note carries a yield");
-    let expected = quarterly_yield(&deal, &market, deal.closing_date, result.dirty_price_pct);
+    let expected = quarterly_yield(
+        &deal,
+        &market,
+        deal.closing_date,
+        result.dirty_price_pct.expect("positive current face"),
+    );
     assert!((ytm - expected).abs() < 1e-7, "{ytm} vs {expected}");
 }
 
@@ -204,15 +209,20 @@ fn production_structured_metrics_settlement_crosses_coupon_once() {
     let metrics =
         tranche_metrics(&deal, tranche_id, &market, as_of, Some(clean), &[]).expect("summary");
     assert!(metrics.z_spread_bp.abs() < 1e-6, "{}", metrics.z_spread_bp);
-    assert!((metrics.target_price_pct - clean).abs() < 1e-10);
+    assert!((metrics.target_price_pct.expect("positive current face") - clean).abs() < 1e-10);
     assert!((metrics.spread_duration + metrics.cs01 / (dirty * 1e-4)).abs() < 1e-10);
     let result =
         tranche_metrics(&deal, tranche_id, &market, as_of, None, &[]).expect("mandatory metrics");
     assert!((result.accrued - accrued).abs() < 1e-6);
     let ytm = result.ytm.expect("a performing note carries a yield");
-    let expected = quarterly_yield(&deal, &market, as_of, result.dirty_price_pct);
+    let expected = quarterly_yield(
+        &deal,
+        &market,
+        as_of,
+        result.dirty_price_pct.expect("positive current face"),
+    );
     assert!((ytm - expected).abs() < 1e-7, "{ytm} vs {expected}");
-    assert!((result.clean_price_pct - clean).abs() < 1e-9);
+    assert!((result.clean_price_pct.expect("positive current face") - clean).abs() < 1e-9);
     let oas = tranche_oas(
         &deal,
         tranche_id,
@@ -399,5 +409,5 @@ fn production_structured_metrics_deferred_coupon_is_not_current_accrual() {
         matured.ytm.is_none(),
         "matured notes have no meaningful yield and must not fabricate one"
     );
-    assert_eq!(matured.dirty_price_pct, 0.0);
+    assert_eq!(matured.dirty_price_pct, Some(0.0));
 }

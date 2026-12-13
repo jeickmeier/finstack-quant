@@ -499,6 +499,48 @@ fn single_fixed_metric_book(
         .unwrap()
 }
 
+#[test]
+fn quotes_and_ratios_stay_native_while_cash_scales_once() {
+    use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+        .unwrap();
+    let market = MarketContext::new().insert_fx(FxMatrix::new(provider, None));
+    let quotes = [
+        (MetricId::CleanPricePct, 99.5),
+        (MetricId::DirtyPricePct, 100.5),
+        (MetricId::ExpectedLoss, 0.075),
+        (MetricId::AbsChargeOff, 5.0),
+        (MetricId::FuturesPrice, 95.25),
+        (MetricId::Ytm, 0.05),
+    ];
+    let cash = [
+        (MetricId::CleanPrice, 995.0),
+        (MetricId::DirtyPrice, 1005.0),
+        (MetricId::EmbeddedOptionVega, -10.0),
+    ];
+    let measures = quotes.iter().chain(&cash).cloned().collect();
+    let portfolio = single_fixed_metric_book(Currency::USD, Currency::EUR, -3.0, measures);
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let metrics = finstack_quant_portfolio::metrics::aggregate_metrics(&valuation).unwrap();
+    let row = metrics.get_position_metrics("POS_FIXED").unwrap();
+    for (id, value) in quotes {
+        assert_eq!(row.metrics.get(id.as_str()), Some(&value));
+        assert_eq!(metrics.get_total(id.as_str()), None);
+    }
+    for (id, value) in cash {
+        assert_eq!(row.metrics.get(id.as_str()), Some(&(value * -3.0)));
+        assert_eq!(metrics.get_total(id.as_str()), Some(value * -3.0 * 1.25));
+    }
+}
+
 /// Re-aggregation must use the historical spot, even with no PV from
 /// which to infer it. A fresh valuation observes the revised quote.
 #[test]
