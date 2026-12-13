@@ -1,0 +1,2182 @@
+{
+ "description": "Python outputs of one synthetic curve fit, for the cross-host tests. Inputs are closed-form sequences rounded to four decimals; no market data.",
+ "as_of": "2026-06-30",
+ "spec": {
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+   "mode": "independent",
+   "column": "rating",
+   "levels": [
+    "A",
+    "BBB",
+    "BB",
+    "B"
+   ]
+  },
+  "response": {
+   "column": "spread",
+   "transform": "identity",
+   "unit": "bp"
+  },
+  "weights": {
+   "kind": "effective_sample_size",
+   "column": "weight"
+  },
+  "terms": [
+   {
+    "kind": "spline",
+    "name": "base",
+    "x": "duration",
+    "basis": "natural_cubic",
+    "knots": {
+     "kind": "fixed",
+     "values": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ]
+    },
+    "penalties": [
+     {
+      "kind": "curvature",
+      "weight": "lambda_s"
+     }
+    ]
+   },
+   {
+    "kind": "categorical",
+    "name": "sector",
+    "column": "sector",
+    "unseen": "zero",
+    "penalties": [
+     {
+      "kind": "ridge",
+      "weight": "lambda_a"
+     }
+    ]
+   }
+  ],
+  "loss": {
+   "kind": "huber",
+   "multiple": 1.345,
+   "floor": 0.5,
+   "burn_in": 5
+  },
+  "search": {
+   "kind": "fixed",
+   "values": {
+    "lambda_a": {
+     "scalar": 0.5
+    },
+    "lambda_s": {
+     "per_cohort": {
+      "A": 2.0,
+      "B": 1.0,
+      "BB": 1.0,
+      "BBB": 1.0
+     }
+    }
+   }
+  },
+  "control": {
+   "tolerance": 1e-08,
+   "max_iterations": 400,
+   "min_pivot": 1e-10
+  }
+ },
+ "strict_spec": {
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+   "mode": "independent",
+   "column": "rating",
+   "levels": [
+    "A",
+    "BBB",
+    "BB",
+    "B"
+   ]
+  },
+  "response": {
+   "column": "spread",
+   "transform": "identity",
+   "unit": "bp"
+  },
+  "weights": {
+   "kind": "effective_sample_size",
+   "column": "weight"
+  },
+  "terms": [
+   {
+    "kind": "spline",
+    "name": "base",
+    "x": "duration",
+    "basis": "natural_cubic",
+    "knots": {
+     "kind": "fixed",
+     "values": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ]
+    },
+    "penalties": [
+     {
+      "kind": "curvature",
+      "weight": "lambda_s"
+     }
+    ]
+   },
+   {
+    "kind": "categorical",
+    "name": "sector",
+    "column": "sector",
+    "unseen": "error",
+    "penalties": [
+     {
+      "kind": "ridge",
+      "weight": "lambda_a"
+     }
+    ]
+   }
+  ],
+  "loss": {
+   "kind": "huber",
+   "multiple": 1.345,
+   "floor": 0.5,
+   "burn_in": 5
+  },
+  "search": {
+   "kind": "fixed",
+   "values": {
+    "lambda_a": {
+     "scalar": 0.5
+    },
+    "lambda_s": {
+     "per_cohort": {
+      "A": 2.0,
+      "B": 1.0,
+      "BB": 1.0,
+      "BBB": 1.0
+     }
+    }
+   }
+  },
+  "control": {
+   "tolerance": 1e-08,
+   "max_iterations": 400,
+   "min_pivot": 1e-10
+  }
+ },
+ "data": {
+  "row_count": 87,
+  "columns": [
+   {
+    "name": "rating",
+    "data": {
+     "type": "string",
+     "values": [
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BBB",
+      "BB",
+      "BB",
+      "BB"
+     ]
+    }
+   },
+   {
+    "name": "duration",
+    "data": {
+     "type": "float64",
+     "values": [
+      0.6,
+      0.8298,
+      1.0596,
+      1.2894,
+      1.5191,
+      1.7489,
+      1.9787,
+      2.2085,
+      2.4383,
+      2.6681,
+      2.8979,
+      3.1277,
+      3.3574,
+      3.5872,
+      3.817,
+      4.0468,
+      4.2766,
+      4.5064,
+      4.7362,
+      4.966,
+      5.1957,
+      5.4255,
+      5.6553,
+      5.8851,
+      6.1149,
+      6.3447,
+      6.5745,
+      6.8043,
+      7.034,
+      7.2638,
+      7.4936,
+      7.7234,
+      7.9532,
+      8.183,
+      8.4128,
+      8.6426,
+      8.8723,
+      9.1021,
+      9.3319,
+      9.5617,
+      9.7915,
+      10.0213,
+      10.2511,
+      10.4809,
+      10.7106,
+      10.9404,
+      11.1702,
+      11.4,
+      1.5,
+      1.7,
+      1.9,
+      2.1,
+      2.3,
+      2.5,
+      2.7,
+      2.9,
+      3.1,
+      3.3,
+      3.5,
+      3.7,
+      3.9,
+      4.1,
+      4.3,
+      4.5,
+      4.7,
+      4.9,
+      5.1,
+      5.3,
+      5.5,
+      5.7,
+      5.9,
+      6.1,
+      6.3,
+      6.5,
+      6.7,
+      6.9,
+      7.1,
+      7.3,
+      7.5,
+      7.7,
+      7.9,
+      8.1,
+      8.3,
+      8.5,
+      4.0,
+      4.0,
+      4.0
+     ]
+    }
+   },
+   {
+    "name": "sector",
+    "data": {
+     "type": "string",
+     "values": [
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "FIN",
+      "TECH",
+      "UTIL"
+     ]
+    }
+   },
+   {
+    "name": "spread",
+    "data": {
+     "type": "float64",
+     "values": [
+      89.1601,
+      84.0363,
+      89.7398,
+      100.0598,
+      92.2036,
+      98.0004,
+      107.9772,
+      98.0694,
+      104.9275,
+      113.8326,
+      102.8229,
+      170.9459,
+      118.1491,
+      107.1538,
+      116.0795,
+      121.4114,
+      111.3977,
+      120.2439,
+      124.1144,
+      115.5923,
+      123.4206,
+      126.703,
+      119.564,
+      125.7505,
+      129.4782,
+      123.0527,
+      127.5298,
+      132.5285,
+      125.8431,
+      129.1363,
+      195.7286,
+      127.8741,
+      130.9149,
+      138.8074,
+      129.2779,
+      133.0656,
+      141.4617,
+      130.3466,
+      135.584,
+      143.4823,
+      131.436,
+      138.2735,
+      144.8379,
+      132.8419,
+      140.8242,
+      145.6955,
+      134.6982,
+      142.935,
+      171.6331,
+      158.8386,
+      174.3784,
+      166.0691,
+      183.8653,
+      169.5703,
+      185.8464,
+      177.2161,
+      192.9178,
+      178.2018,
+      195.5332,
+      186.018,
+      199.9563,
+      185.7277,
+      203.9184,
+      192.9803,
+      205.7683,
+      192.6517,
+      211.1434,
+      198.4927,
+      210.934,
+      199.1642,
+      217.2297,
+      202.9424,
+      215.856,
+      205.2474,
+      222.2077,
+      206.7288,
+      220.7563,
+      210.7695,
+      226.1873,
+      210.229,
+      225.6798,
+      215.5744,
+      229.3788,
+      213.7442,
+      300.0,
+      305.0,
+      310.0
+     ]
+    }
+   },
+   {
+    "name": "weight",
+    "data": {
+     "type": "float64",
+     "values": [
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      0.5,
+      1.25,
+      2.0,
+      2.75,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.5,
+      2.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  ]
+ },
+ "probe": {
+  "row_count": 6,
+  "columns": [
+   {
+    "name": "rating",
+    "data": {
+     "type": "string",
+     "values": [
+      "A",
+      "A",
+      "A",
+      "BBB",
+      "BBB",
+      "BBB"
+     ]
+    }
+   },
+   {
+    "name": "duration",
+    "data": {
+     "type": "float64",
+     "values": [
+      0.0,
+      4.25,
+      15.0,
+      1.0,
+      6.5,
+      9.75
+     ]
+    }
+   },
+   {
+    "name": "sector",
+    "data": {
+     "type": "string",
+     "values": [
+      "FIN",
+      "TECH",
+      "UTIL",
+      "FIN",
+      "TECH",
+      "UTIL"
+     ]
+    }
+   }
+  ]
+ },
+ "tolerance": {
+  "relative": 1e-12,
+  "reason": "Both hosts call one Rust implementation whose arithmetic is addition, multiplication, division and square root, so equal results are expected; the tolerance allows for a target that rounds a last bit differently."
+ },
+ "expected": {
+  "diagnostics": {
+   "cohorts": [
+    {
+     "cohort": "A",
+     "outcome": {
+      "status": "converged"
+     },
+     "observations": 48,
+     "weight_sum": 78.0,
+     "effective_sample_size": 37.90654205607476,
+     "iterations": 11,
+     "degrees_of_freedom": 6.186640343970115,
+     "scale": 1.5227553759510182,
+     "threshold": 2.0481059806541193,
+     "min_pivot": 0.6476815699004971,
+     "min_curve_value": 87.8366649998349,
+     "tabulation_error": 5.684341886080802e-14
+    },
+    {
+     "cohort": "BBB",
+     "outcome": {
+      "status": "converged"
+     },
+     "observations": 36,
+     "weight_sum": 54.0,
+     "effective_sample_size": 33.51724137931034,
+     "iterations": 6,
+     "degrees_of_freedom": 5.091898203540204,
+     "scale": 2.230804817110288,
+     "threshold": 3.000432479013337,
+     "min_pivot": 0.8224616996085358,
+     "min_curve_value": 164.17754967897403,
+     "tabulation_error": 5.684341886080802e-14
+    },
+    {
+     "cohort": "BB",
+     "outcome": {
+      "status": "unidentified",
+      "check": "distinct_x"
+     },
+     "observations": 3,
+     "weight_sum": 3.0,
+     "effective_sample_size": 3.0,
+     "iterations": 0,
+     "degrees_of_freedom": null,
+     "scale": null,
+     "threshold": null,
+     "min_pivot": null,
+     "min_curve_value": null,
+     "tabulation_error": null
+    },
+    {
+     "cohort": "B",
+     "outcome": {
+      "status": "no_data"
+     },
+     "observations": 0,
+     "weight_sum": 0.0,
+     "effective_sample_size": 0.0,
+     "iterations": 0,
+     "degrees_of_freedom": null,
+     "scale": null,
+     "threshold": null,
+     "min_pivot": null,
+     "min_curve_value": null,
+     "tabulation_error": null
+    }
+   ]
+  },
+  "published": {
+   "schema": "finstack_quant.curve_fit_published_curve/1",
+   "as_of": "2026-06-30",
+   "spec": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {
+     "mode": "independent",
+     "column": "rating",
+     "levels": [
+      "A",
+      "BBB",
+      "BB",
+      "B"
+     ]
+    },
+    "response": {
+     "column": "spread",
+     "transform": "identity",
+     "unit": "bp"
+    },
+    "weights": {
+     "kind": "effective_sample_size",
+     "column": "weight"
+    },
+    "terms": [
+     {
+      "kind": "spline",
+      "name": "base",
+      "x": "duration",
+      "basis": "natural_cubic",
+      "knots": {
+       "kind": "fixed",
+       "values": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ]
+      },
+      "penalties": [
+       {
+        "kind": "curvature",
+        "weight": "lambda_s"
+       }
+      ]
+     },
+     {
+      "kind": "categorical",
+      "name": "sector",
+      "column": "sector",
+      "unseen": "zero",
+      "penalties": [
+       {
+        "kind": "ridge",
+        "weight": "lambda_a"
+       }
+      ]
+     }
+    ],
+    "loss": {
+     "kind": "huber",
+     "multiple": 1.345,
+     "floor": 0.5,
+     "burn_in": 5
+    },
+    "search": {
+     "kind": "fixed",
+     "values": {
+      "lambda_a": {
+       "scalar": 0.5
+      },
+      "lambda_s": {
+       "per_cohort": {
+        "A": 2.0,
+        "B": 1.0,
+        "BB": 1.0,
+        "BBB": 1.0
+       }
+      }
+     }
+    },
+    "control": {
+     "tolerance": 1e-08,
+     "max_iterations": 400,
+     "min_pivot": 1e-10
+    }
+   },
+   "cohorts": [
+    {
+     "summary": {
+      "cohort": "A",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 48,
+      "weight_sum": 78.0,
+      "effective_sample_size": 37.90654205607476,
+      "iterations": 11,
+      "degrees_of_freedom": 6.186640343970115,
+      "scale": 1.5227553759510182,
+      "threshold": 2.0481059806541193,
+      "min_pivot": 0.6476815699004971,
+      "min_curve_value": 87.8366649998349,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     "curve": {
+      "x_min": 0.6,
+      "x_max": 11.4,
+      "nodes": [
+       {
+        "x": 0.6,
+        "value": 87.8366649998349
+       },
+       {
+        "x": 1.0,
+        "value": 91.72837900218882
+       },
+       {
+        "x": 3.0,
+        "value": 109.69761079339165
+       },
+       {
+        "x": 5.0,
+        "value": 121.32428892040967
+       },
+       {
+        "x": 7.0,
+        "value": 129.51462844965383
+       },
+       {
+        "x": 10.0,
+        "value": 138.17585719912472
+       },
+       {
+        "x": 11.4,
+        "value": 141.79125683686522
+       }
+      ],
+      "effects": [
+       {
+        "term": "sector",
+        "level": "FIN",
+        "value": 5.193095896575993
+       },
+       {
+        "term": "sector",
+        "level": "TECH",
+        "value": -5.198969314493948
+       },
+       {
+        "term": "sector",
+        "level": "UTIL",
+        "value": 0.005873417917955297
+       }
+      ]
+     }
+    },
+    {
+     "summary": {
+      "cohort": "BBB",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 36,
+      "weight_sum": 54.0,
+      "effective_sample_size": 33.51724137931034,
+      "iterations": 6,
+      "degrees_of_freedom": 5.091898203540204,
+      "scale": 2.230804817110288,
+      "threshold": 3.000432479013337,
+      "min_pivot": 0.8224616996085358,
+      "min_curve_value": 164.17754967897403,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     "curve": {
+      "x_min": 1.5,
+      "x_max": 8.5,
+      "nodes": [
+       {
+        "x": 1.0,
+        "value": 157.23135122835353
+       },
+       {
+        "x": 1.5,
+        "value": 164.17754967897403
+       },
+       {
+        "x": 3.0,
+        "value": 183.43639149926807
+       },
+       {
+        "x": 5.0,
+        "value": 202.0644261178364
+       },
+       {
+        "x": 7.0,
+        "value": 215.00670451966087
+       },
+       {
+        "x": 8.5,
+        "value": 222.18579286850553
+       },
+       {
+        "x": 10.0,
+        "value": 228.26161040260683
+       }
+      ],
+      "effects": [
+       {
+        "term": "sector",
+        "level": "FIN",
+        "value": 6.826784957047981
+       },
+       {
+        "term": "sector",
+        "level": "TECH",
+        "value": -6.826784957047983
+       }
+      ]
+     }
+    },
+    {
+     "summary": {
+      "cohort": "BB",
+      "outcome": {
+       "status": "unidentified",
+       "check": "distinct_x"
+      },
+      "observations": 3,
+      "weight_sum": 3.0,
+      "effective_sample_size": 3.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     },
+     "curve": null
+    },
+    {
+     "summary": {
+      "cohort": "B",
+      "outcome": {
+       "status": "no_data"
+      },
+      "observations": 0,
+      "weight_sum": 0.0,
+      "effective_sample_size": 0.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     },
+     "curve": null
+    }
+   ]
+  },
+  "predicted": [
+   93.02976089641089,
+   112.39198514982202,
+   141.79713025478318,
+   171.004334636022,
+   205.3549820110024,
+   222.18579286850553
+  ],
+  "queries": [
+   {
+    "query": {
+     "cohort": "A",
+     "x": -1.0,
+     "levels": {}
+    },
+    "value": 87.8366649998349
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": -1.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 93.02976089641089
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": -1.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 82.63769568534094
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": -1.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 87.84253841775285
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": -1.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 87.8366649998349
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 0.6,
+     "levels": {}
+    },
+    "value": 87.8366649998349
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 0.6,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 93.02976089641089
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 0.6,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 82.63769568534094
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 0.6,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 87.84253841775285
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 0.6,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 87.8366649998349
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 1.0,
+     "levels": {}
+    },
+    "value": 91.72837900218882
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 1.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 96.92147489876481
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 1.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 86.52940968769487
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 1.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 91.73425242010677
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 1.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 91.72837900218882
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 2.2,
+     "levels": {}
+    },
+    "value": 103.08182395360815
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 2.2,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 108.27491985018415
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 2.2,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 97.8828546391142
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 2.2,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 103.0876973715261
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 2.2,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 103.08182395360815
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 4.0,
+     "levels": {}
+    },
+    "value": 116.2139019828324
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 4.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 121.4069978794084
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 4.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 111.01493266833845
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 4.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 116.21977540075035
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 4.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 116.2139019828324
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 5.0,
+     "levels": {}
+    },
+    "value": 121.32428892040967
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 5.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 126.51738481698567
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 5.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 116.12531960591572
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 5.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 121.33016233832763
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 5.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 121.32428892040967
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 7.75,
+     "levels": {}
+    },
+    "value": 131.9798234501554
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 7.75,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 137.1729193467314
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 7.75,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 126.78085413566146
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 7.75,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 131.98569686807338
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 7.75,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 131.9798234501554
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 8.5,
+     "levels": {}
+    },
+    "value": 134.1879717536851
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 8.5,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 139.3810676502611
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 8.5,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 128.98900243919115
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 8.5,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 134.19384517160307
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 8.5,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 134.1879717536851
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 10.0,
+     "levels": {}
+    },
+    "value": 138.17585719912472
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 10.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 143.3689530957007
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 10.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 132.97688788463077
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 10.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 138.1817306170427
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 10.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 138.17585719912472
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 11.4,
+     "levels": {}
+    },
+    "value": 141.79125683686522
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 11.4,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 146.9843527334412
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 11.4,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 136.59228752237127
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 11.4,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 141.79713025478318
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 11.4,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 141.79125683686522
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 20.0,
+     "levels": {}
+    },
+    "value": 141.79125683686522
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 20.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 146.9843527334412
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 20.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 136.59228752237127
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 20.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 141.79713025478318
+   },
+   {
+    "query": {
+     "cohort": "A",
+     "x": 20.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 141.79125683686522
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": -1.0,
+     "levels": {}
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": -1.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 171.004334636022
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": -1.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 157.35076472192605
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": -1.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": -1.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 0.6,
+     "levels": {}
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 0.6,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 171.004334636022
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 0.6,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 157.35076472192605
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 0.6,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 0.6,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 1.0,
+     "levels": {}
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 1.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 171.004334636022
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 1.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 157.35076472192605
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 1.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 1.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 164.17754967897403
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 2.2,
+     "levels": {}
+    },
+    "value": 173.60144243743233
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 2.2,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 180.4282273944803
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 2.2,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 166.77465748038435
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 2.2,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 173.60144243743233
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 2.2,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 173.60144243743233
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 4.0,
+     "levels": {}
+    },
+    "value": 193.69608169030099
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 4.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 200.52286664734896
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 4.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 186.869296733253
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 4.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 193.69608169030099
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 4.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 193.69608169030099
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 5.0,
+     "levels": {}
+    },
+    "value": 202.0644261178364
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 5.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 208.89121107488438
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 5.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 195.23764116078843
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 5.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 202.0644261178364
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 5.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 202.0644261178364
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 7.75,
+     "levels": {}
+    },
+    "value": 218.80311197184758
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 7.75,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 225.62989692889556
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 7.75,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 211.9763270147996
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 7.75,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 218.80311197184758
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 7.75,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 218.80311197184758
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 8.5,
+     "levels": {}
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 8.5,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 229.0125778255535
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 8.5,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 215.35900791145755
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 8.5,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 8.5,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 10.0,
+     "levels": {}
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 10.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 229.0125778255535
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 10.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 215.35900791145755
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 10.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 10.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 11.4,
+     "levels": {}
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 11.4,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 229.0125778255535
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 11.4,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 215.35900791145755
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 11.4,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 11.4,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 20.0,
+     "levels": {}
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 20.0,
+     "levels": {
+      "sector": "FIN"
+     }
+    },
+    "value": 229.0125778255535
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 20.0,
+     "levels": {
+      "sector": "TECH"
+     }
+    },
+    "value": 215.35900791145755
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 20.0,
+     "levels": {
+      "sector": "UTIL"
+     }
+    },
+    "value": 222.18579286850553
+   },
+   {
+    "query": {
+     "cohort": "BBB",
+     "x": 20.0,
+     "levels": {
+      "sector": "ENERGY"
+     }
+    },
+    "value": 222.18579286850553
+   }
+  ],
+  "errors": {
+   "published": [
+    {
+     "query": {
+      "cohort": "CCC",
+      "x": 4.0,
+      "levels": {}
+     },
+     "exception": "KeyError",
+     "message": "Requested item not found: cohort 'CCC'"
+    },
+    {
+     "query": {
+      "cohort": "BB",
+      "x": 4.0,
+      "levels": {}
+     },
+     "exception": "ValueError",
+     "message": "Validation error: cohort 'BB' is not published (outcome: unidentified)"
+    },
+    {
+     "query": {
+      "cohort": "B",
+      "x": 4.0,
+      "levels": {}
+     },
+     "exception": "ValueError",
+     "message": "Validation error: cohort 'B' is not published (outcome: no_data)"
+    },
+    {
+     "query": {
+      "cohort": "A",
+      "x": 4.0,
+      "levels": {
+       "base": "FIN"
+      }
+     },
+     "exception": "KeyError",
+     "message": "Requested item not found: categorical term 'base'"
+    },
+    {
+     "query": {
+      "cohort": "A",
+      "x": 4.0,
+      "levels": {
+       "region": "EU"
+      }
+     },
+     "exception": "KeyError",
+     "message": "Requested item not found: categorical term 'region'"
+    }
+   ],
+   "strict": [
+    {
+     "query": {
+      "cohort": "A",
+      "x": 4.0,
+      "levels": {
+       "sector": "ENERGY"
+      }
+     },
+     "exception": "KeyError",
+     "message": "Requested item not found: level 'ENERGY' of term 'sector' in cohort 'A'"
+    },
+    {
+     "query": {
+      "cohort": "BBB",
+      "x": 4.0,
+      "levels": {
+       "sector": "UTIL"
+      }
+     },
+     "exception": "KeyError",
+     "message": "Requested item not found: level 'UTIL' of term 'sector' in cohort 'BBB'"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,159 @@
+/**
+ * Cross-host golden for the `curve_fit` namespace.
+ *
+ * Expected values come from
+ * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
+ * Python outputs of one synthetic fit and is asserted by
+ * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
+ * cross-host golden: both hosts call the same Rust entry point.
+ *
+ * Structure, order, strings and error kinds are compared exactly. Numbers
+ * are compared at the tolerance the file states.
+ *
+ * Requires the wasm-pack web build: npm run build (mise run wasm-build).
+ */
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import init, { curve_fit } from '../../index.js';
+
+await init({
+  module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
+});
+
+const GOLDEN = JSON.parse(
+  readFileSync(
+    new URL('../../../finstack-quant-py/tests/data/curve_fit_wasm_parity.json', import.meta.url),
+    'utf8'
+  )
+);
+const EXPECTED = GOLDEN.expected;
+const RELATIVE = GOLDEN.tolerance.relative;
+// The error kind each Python exception type corresponds to.
+const KINDS = { KeyError: 'not_found', ValueError: 'validation' };
+// A message without the prefix that names its kind.
+const core = (message) => message.replace(/^(Validation error|Requested item not found): /, '');
+
+/** Equal structure, order, strings and flags; numbers within the golden's tolerance. */
+function assertMatches(actual, expected, path = '$') {
+  if (Array.isArray(expected)) {
+    assert.ok(Array.isArray(actual) || ArrayBuffer.isView(actual), path);
+    assert.equal(actual.length, expected.length, path);
+    expected.forEach((value, index) => assertMatches(actual[index], value, `${path}[${index}]`));
+  } else if (expected !== null && typeof expected === 'object') {
+    assert.ok(actual !== null && typeof actual === 'object', path);
+    assert.deepEqual(Object.keys(actual), Object.keys(expected), path);
+    for (const [key, value] of Object.entries(expected)) {
+      assertMatches(actual[key], value, `${path}.${key}`);
+    }
+  } else if (typeof expected === 'number') {
+    assert.equal(typeof actual, 'number', path);
+    const bound = RELATIVE * Math.max(1, Math.abs(actual), Math.abs(expected));
+    assert.ok(Math.abs(actual - expected) <= bound, `${path}: ${actual} vs ${expected}`);
+  } else {
+    assert.equal(actual, expected, path);
+  }
+}
+
+const publish = (spec) => {
+  const model = curve_fit.fit(spec, GOLDEN.data);
+  try {
+    return model.publish(GOLDEN.as_of);
+  } finally {
+    model.free();
+  }
+};
+
+test('getDiagnostics returns the Python diagnostics', () => {
+  const model = curve_fit.fit(GOLDEN.spec, GOLDEN.data);
+  try {
+    assertMatches(model.getDiagnostics(), EXPECTED.diagnostics);
+    assert.deepEqual(
+      model.getDiagnostics().cohorts.map((cohort) => cohort.outcome),
+      [
+        { status: 'converged' },
+        { status: 'converged' },
+        { status: 'unidentified', check: 'distinct_x' },
+        { status: 'no_data' },
+      ]
+    );
+  } finally {
+    model.free();
+  }
+});
+
+test('publish returns the Python published curve', () => {
+  const curve = publish(GOLDEN.spec);
+  try {
+    assertMatches(JSON.parse(curve.toJson()), EXPECTED.published);
+    assertMatches(curve.cohorts, EXPECTED.published.cohorts);
+    assert.equal(curve.asOf, GOLDEN.as_of);
+    assert.deepEqual(curve.spec, GOLDEN.spec);
+  } finally {
+    curve.free();
+  }
+});
+
+test('predict returns the Python predictions', () => {
+  const model = curve_fit.fit(GOLDEN.spec, GOLDEN.data);
+  try {
+    assertMatches(model.predict(GOLDEN.probe), EXPECTED.predicted);
+    assertMatches(model.predict(JSON.stringify(GOLDEN.probe)), EXPECTED.predicted);
+  } finally {
+    model.free();
+  }
+});
+
+test('value returns the Python values for every query', () => {
+  const curve = publish(GOLDEN.spec);
+  try {
+    assert.equal(EXPECTED.queries.length, 110);
+    assert.ok(EXPECTED.queries.some(({ query }) => query.levels.sector === 'ENERGY'));
+    for (const { query, value } of EXPECTED.queries) {
+      assertMatches(curve.value(query), value, JSON.stringify(query));
+      assert.equal(curve.value(JSON.stringify(query)), curve.value(query));
+    }
+  } finally {
+    curve.free();
+  }
+});
+
+test('the stored golden curve loads and serves its queries', () => {
+  for (const input of [EXPECTED.published, JSON.stringify(EXPECTED.published)]) {
+    const stored = curve_fit.PublishedCurve.fromJson(input);
+    try {
+      for (const { query, value } of EXPECTED.queries) {
+        assertMatches(stored.value(query), value, JSON.stringify(query));
+      }
+    } finally {
+      stored.free();
+    }
+  }
+});
+
+test('value rejects what Python value rejects, with the matching kind', () => {
+  for (const [which, spec] of [
+    ['published', GOLDEN.spec],
+    ['strict', GOLDEN.strict_spec],
+  ]) {
+    const curve = publish(spec);
+    try {
+      const cases = EXPECTED.errors[which];
+      assert.ok(cases.length > 0);
+      for (const { query, exception, message } of cases) {
+        assert.throws(
+          () => curve.value(query),
+          (error) =>
+            error instanceof Error &&
+            error.name === 'FinstackError' &&
+            error.kind === KINDS[exception] &&
+            error.message.includes(core(message)),
+          `${which}: ${JSON.stringify(query)}`
+        );
+      }
+    } finally {
+      curve.free();
+    }
+  }
+});

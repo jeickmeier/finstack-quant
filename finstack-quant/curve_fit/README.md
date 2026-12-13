@@ -136,6 +136,32 @@ contaminated a small cohort is. The example above sets `max_iterations` to
 [`benches/README.md`](benches/README.md) needed 169 solves, and the budget
 is kept at no less than twice the largest count seen there.
 
+**The pivot threshold.** `min_pivot` is compared with the smallest pivot met
+when a cohort's penalized matrix is factored, after each coefficient is
+scaled so that the matrix has a unit diagonal. It has no unit and does not
+depend on how any one column of the design is scaled. The examples use
+`1e-10`. In the
+[calibration](../../docs/decisions/financial/curve-fit/05-penalized-solve-and-identifiability.md)
+every synthetic design that should fit reported a pivot of `1.6e-2` or more
+and every singular one a pivot at rounding level, so `1e-10` has at least
+five decades on either side of it. What the threshold decides are the
+designs in between:
+
+- A curvature penalty beyond about `1e10` times the data term is reported
+  `unidentified`, although its limit, a straight line, is well defined. Use
+  fewer knots, not an extreme penalty.
+- A coefficient that no row reaches is identified only through its penalty,
+  so a cohort can move from `converged` to `unidentified` as the penalty
+  fades, with no change in the data.
+- A cohort that passes close to the threshold is solved with few accurate
+  digits. Each cohort's diagnostics report the smallest pivot it met: read
+  it before moving the threshold. A higher threshold turns more of those
+  cohorts into `unidentified`; a lower one accepts solves that keep fewer
+  digits.
+
+The calibration covers synthetic designs of up to sixty coefficients. It has
+not been checked on real data.
+
 ## Publishing and serving
 
 `FittedModel::publish` gives a `PublishedCurve`: every declared cohort in

@@ -8,7 +8,7 @@ The crate fits penalized additive curves to a table: one natural cubic spline ca
 
 The records cover fitting, prediction, publishing and serving for independent and pooled cohorts on fixed knots: the spline basis with its curvature penalty and range rule, the categorical coding, the weight schemes, the Huber loop with its scale and threshold, the checked solve with its identifiability gate, and the tabulation of a fitted curve with the interpolation that serves it. The model spec and its structural rules select no numerical method and carry no record. Knots chosen from the data, joint fits and order constraints are not implemented and have no record.
 
-Reference evidence is in the crate's [fixture notes](../../../../finstack-quant/curve_fit/tests/data/reference/README.md): three fits compared with R (`mgcv` 1.9.4 on its own knot-value basis, a direct solve of the constrained system, and a second implementation of the Huber loop checked against a general minimizer), and one served curve compared with base R's natural spline interpolation. All other evidence is the crate's own tests on synthetic data.
+Reference evidence is in the crate's [fixture notes](../../../../finstack-quant/curve_fit/tests/data/reference/README.md): three fits compared with R (`mgcv` 1.9.4 on its own knot-value basis, a direct solve of the constrained system, and a second implementation of the Huber loop checked against a general minimizer), and one served curve compared with base R's natural spline interpolation. All other evidence is the crate's own tests on synthetic data. A cross-host golden pins the Python and WASM hosts to one synthetic fit; it shows that the hosts agree and adds no reference.
 
 ## Algorithm-level inventory
 

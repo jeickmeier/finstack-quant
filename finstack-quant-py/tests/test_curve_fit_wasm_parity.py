@@ -1,0 +1,304 @@
+"""Cross-host golden for the curve-fit toolkit.
+
+``tests/data/curve_fit_wasm_parity.json`` holds the inputs of one synthetic
+fit and what the Python host returns for them: the diagnostics, the published
+curve, predictions, a grid of queries and the errors a reader of the curve
+meets. This module pins Python to that file and
+``finstack-quant-wasm/tests/facade/curve_fit_parity.test.mjs`` pins the WASM
+``curve_fit`` namespace to the same file, so each case is a cross-host
+golden: both hosts call the same Rust entry point.
+
+Structure, order, strings and error types are compared exactly. Numbers are
+compared at the tolerance the file states. The tests read their inputs from
+the file, so they do not depend on the platform's ``log1p`` or ``sin``.
+
+Regenerate the file after an intentional change with
+``uv run --no-sync python finstack-quant-py/tests/test_curve_fit_wasm_parity.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from finstack_quant.curve_fit import CurveQuery, Diagnostics, FittedModel, ModelSpec, PublishedCurve, fit
+
+GOLDEN_PATH = Path(__file__).parent / "data" / "curve_fit_wasm_parity.json"
+AS_OF = "2026-06-30"
+SECTORS = ["FIN", "TECH", "UTIL"]
+OFFSET = {"FIN": 6.0, "TECH": -4.0, "UTIL": 1.0}
+EXCEPTIONS: dict[str, type[Exception]] = {"KeyError": KeyError, "ValueError": ValueError}
+QUERY_X = (-1.0, 0.6, 1.0, 2.2, 4.0, 5.0, 7.75, 8.5, 10.0, 11.4, 20.0)
+QUERY_LEVELS: tuple[dict[str, str], ...] = (
+    {},
+    {"sector": "FIN"},
+    {"sector": "TECH"},
+    {"sector": "UTIL"},
+    {"sector": "ENERGY"},
+)
+
+
+def spec(unseen: str) -> dict[str, Any]:
+    """The model: four declared cohorts, a spline, a sector effect, Huber loss."""
+    return {
+        "schema": "finstack_quant.curve_fit_spec/1",
+        "cohort": {"mode": "independent", "column": "rating", "levels": ["A", "BBB", "BB", "B"]},
+        "response": {"column": "spread", "transform": "identity", "unit": "bp"},
+        "weights": {"kind": "effective_sample_size", "column": "weight"},
+        "terms": [
+            {
+                "kind": "spline",
+                "name": "base",
+                "x": "duration",
+                "basis": "natural_cubic",
+                "knots": {"kind": "fixed", "values": [1.0, 3.0, 5.0, 7.0, 10.0]},
+                "penalties": [{"kind": "curvature", "weight": "lambda_s"}],
+            },
+            {
+                "kind": "categorical",
+                "name": "sector",
+                "column": "sector",
+                "unseen": unseen,
+                "penalties": [{"kind": "ridge", "weight": "lambda_a"}],
+            },
+        ],
+        "loss": {"kind": "huber", "multiple": 1.345, "floor": 0.5, "burn_in": 5},
+        "search": {
+            "kind": "fixed",
+            "values": {
+                "lambda_a": {"scalar": 0.5},
+                "lambda_s": {"per_cohort": {"A": 2.0, "B": 1.0, "BB": 1.0, "BBB": 1.0}},
+            },
+        },
+        "control": {"tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10},
+    }
+
+
+def training_columns() -> dict[str, list[Any]]:
+    """Closed-form synthetic rows, rounded to four decimals. No market data."""
+    rating: list[str] = []
+    duration: list[float] = []
+    sector: list[str] = []
+    spread: list[float] = []
+    weight: list[float] = []
+
+    def add(cohort: str, x: float, level: str, y: float, w: float) -> None:
+        rating.append(cohort)
+        duration.append(round(x, 4))
+        sector.append(level)
+        spread.append(round(y, 4))
+        weight.append(round(w, 4))
+
+    # Cohort A: 48 rows over [0.6, 11.4], three sectors, two rows moved off
+    # the curve.
+    for index in range(48):
+        x = round(0.6 + 10.8 * index / 47, 4)
+        level = SECTORS[index % 3]
+        y = 70.0 + 28.0 * math.log1p(x) + OFFSET[level] + 1.5 * math.sin(2.3 * index)
+        add("A", x, level, y + (60.0 if index in (11, 30) else 0.0), 0.5 + (index % 4) * 0.75)
+
+    # Cohort BBB: 36 rows over [1.5, 8.5], two of the three sectors.
+    for index in range(36):
+        x = round(1.5 + 7.0 * index / 35, 4)
+        level = SECTORS[index % 2]
+        y = 120.0 + 45.0 * math.log1p(x) + 1.4 * OFFSET[level] + 2.0 * math.cos(1.7 * index)
+        add("BBB", x, level, y, 1.0 + (index % 3) * 0.5)
+
+    # Cohort BB: three rows at one duration, which identify no curve.
+    for index in range(3):
+        add("BB", 4.0, SECTORS[index], 300.0 + 5.0 * index, 1.0)
+
+    # Cohort B is declared and has no rows.
+    return {"rating": rating, "duration": duration, "sector": sector, "spread": spread, "weight": weight}
+
+
+def envelope(columns: dict[str, list[Any]]) -> dict[str, Any]:
+    """Columns as a ``TableEnvelope`` wire dict, which the WASM host takes as is."""
+    return {
+        "row_count": len(next(iter(columns.values()))),
+        "columns": [
+            {
+                "name": name,
+                "data": {"type": "string" if isinstance(values[0], str) else "float64", "values": values},
+            }
+            for name, values in columns.items()
+        ],
+    }
+
+
+def frame(table: dict[str, Any]) -> pd.DataFrame:
+    """The columns of a ``TableEnvelope`` wire dict as a data frame."""
+    return pd.DataFrame({column["name"]: column["data"]["values"] for column in table["columns"]})
+
+
+def failure(curve: PublishedCurve, query: dict[str, Any]) -> dict[str, Any]:
+    """The exception a query raises, as the golden stores it."""
+    try:
+        curve.value(query)
+    except (KeyError, ValueError) as error:
+        return {"query": query, "exception": type(error).__name__, "message": error.args[0]}
+    raise AssertionError(query)
+
+
+def compute() -> dict[str, Any]:
+    """Inputs and Python outputs of the golden."""
+    data = envelope(training_columns())
+    probe = envelope({
+        "rating": ["A", "A", "A", "BBB", "BBB", "BBB"],
+        "duration": [0.0, 4.25, 15.0, 1.0, 6.5, 9.75],
+        "sector": ["FIN", "TECH", "UTIL", "FIN", "TECH", "UTIL"],
+    })
+    model = fit(ModelSpec(spec("zero")), frame(data))
+    published = model.publish(AS_OF)
+    strict = fit(ModelSpec(spec("error")), frame(data)).publish(AS_OF)
+    queries = [
+        {"query": query, "value": published.value(query)}
+        for cohort in ("A", "BBB")
+        for x in QUERY_X
+        for levels in QUERY_LEVELS
+        for query in [{"cohort": cohort, "x": x, "levels": levels}]
+    ]
+    return {
+        "description": (
+            "Python outputs of one synthetic curve fit, for the cross-host tests. Inputs are "
+            "closed-form sequences rounded to four decimals; no market data."
+        ),
+        "as_of": AS_OF,
+        "spec": spec("zero"),
+        "strict_spec": spec("error"),
+        "data": data,
+        "probe": probe,
+        "tolerance": {
+            "relative": 1e-12,
+            "reason": (
+                "Both hosts call one Rust implementation whose arithmetic is addition, multiplication, "
+                "division and square root, so equal results are expected; the tolerance allows for a "
+                "target that rounds a last bit differently."
+            ),
+        },
+        "expected": {
+            "diagnostics": json.loads(model.get_diagnostics().to_json()),
+            "published": json.loads(published.to_json()),
+            "predicted": model.predict(frame(probe)),
+            "queries": queries,
+            "errors": {
+                "published": [
+                    failure(published, {"cohort": "CCC", "x": 4.0, "levels": {}}),
+                    failure(published, {"cohort": "BB", "x": 4.0, "levels": {}}),
+                    failure(published, {"cohort": "B", "x": 4.0, "levels": {}}),
+                    failure(published, {"cohort": "A", "x": 4.0, "levels": {"base": "FIN"}}),
+                    failure(published, {"cohort": "A", "x": 4.0, "levels": {"region": "EU"}}),
+                ],
+                "strict": [
+                    failure(strict, {"cohort": "A", "x": 4.0, "levels": {"sector": "ENERGY"}}),
+                    failure(strict, {"cohort": "BBB", "x": 4.0, "levels": {"sector": "UTIL"}}),
+                ],
+            },
+        },
+    }
+
+
+def assert_matches(actual: Any, expected: Any, relative: float, path: str = "$") -> None:
+    """Equal structure, order, strings and flags; numbers within ``relative``."""
+    if isinstance(expected, dict):
+        assert isinstance(actual, dict), path
+        assert list(actual) == list(expected), path
+        for key, value in expected.items():
+            assert_matches(actual[key], value, relative, f"{path}.{key}")
+    elif isinstance(expected, list):
+        assert isinstance(actual, list), path
+        assert len(actual) == len(expected), path
+        for index, value in enumerate(expected):
+            assert_matches(actual[index], value, relative, f"{path}[{index}]")
+    elif isinstance(expected, (bool, str)) or expected is None:
+        assert type(actual) is type(expected), path
+        assert actual == expected, path
+    else:
+        assert isinstance(actual, (int, float)), path
+        assert not isinstance(actual, bool), path
+        assert abs(actual - expected) <= relative * max(1.0, abs(actual), abs(expected)), (path, actual, expected)
+
+
+@pytest.fixture(scope="module")
+def golden() -> dict[str, Any]:
+    return json.loads(GOLDEN_PATH.read_text())
+
+
+@pytest.fixture(scope="module")
+def model(golden: dict[str, Any]) -> FittedModel:
+    return fit(ModelSpec(golden["spec"]), frame(golden["data"]))
+
+
+@pytest.fixture(scope="module")
+def published(golden: dict[str, Any], model: FittedModel) -> PublishedCurve:
+    return model.publish(golden["as_of"])
+
+
+def test_the_golden_holds_every_kind_of_cohort(golden: dict[str, Any]) -> None:
+    outcomes = [cohort["outcome"] for cohort in golden["expected"]["diagnostics"]["cohorts"]]
+    assert outcomes == [
+        {"status": "converged"},
+        {"status": "converged"},
+        {"status": "unidentified", "check": "distinct_x"},
+        {"status": "no_data"},
+    ]
+    curves = [cohort["curve"] is not None for cohort in golden["expected"]["published"]["cohorts"]]
+    assert curves == [True, True, False, False]
+
+
+def test_diagnostics_match_the_shared_golden(golden: dict[str, Any], model: FittedModel) -> None:
+    relative = golden["tolerance"]["relative"]
+    diagnostics = model.get_diagnostics()
+    assert isinstance(diagnostics, Diagnostics)
+    assert_matches(json.loads(diagnostics.to_json()), golden["expected"]["diagnostics"], relative)
+    assert_matches(diagnostics.cohorts, golden["expected"]["diagnostics"]["cohorts"], relative)
+
+
+def test_the_published_curve_matches_the_shared_golden(golden: dict[str, Any], published: PublishedCurve) -> None:
+    relative = golden["tolerance"]["relative"]
+    assert_matches(json.loads(published.to_json()), golden["expected"]["published"], relative)
+    assert_matches(published.cohorts, golden["expected"]["published"]["cohorts"], relative)
+    assert published.as_of.isoformat() == golden["as_of"]
+    assert published.spec == ModelSpec(golden["spec"])
+
+
+def test_predictions_match_the_shared_golden(golden: dict[str, Any], model: FittedModel) -> None:
+    predicted = model.predict(frame(golden["probe"]))
+    assert_matches(predicted, golden["expected"]["predicted"], golden["tolerance"]["relative"])
+
+
+def test_queries_match_the_shared_golden(golden: dict[str, Any], published: PublishedCurve) -> None:
+    cases = golden["expected"]["queries"]
+    assert len(cases) == 2 * len(QUERY_X) * len(QUERY_LEVELS)
+    for case in cases:
+        query = case["query"]
+        assert_matches(published.value(query), case["value"], golden["tolerance"]["relative"], str(query))
+        typed = CurveQuery(query["cohort"], query["x"], query["levels"])
+        assert published.value(typed) == published.value(query)
+
+
+def test_the_stored_curve_loads_and_serves_its_queries(golden: dict[str, Any]) -> None:
+    stored = PublishedCurve.from_json(json.dumps(golden["expected"]["published"]))
+    for case in golden["expected"]["queries"]:
+        assert_matches(stored.value(case["query"]), case["value"], golden["tolerance"]["relative"], str(case["query"]))
+
+
+@pytest.mark.parametrize(("which", "spec_key"), [("published", "spec"), ("strict", "strict_spec")])
+def test_errors_match_the_shared_golden(golden: dict[str, Any], which: str, spec_key: str) -> None:
+    curve = fit(ModelSpec(golden[spec_key]), frame(golden["data"])).publish(golden["as_of"])
+    cases = golden["expected"]["errors"][which]
+    assert cases
+    for case in cases:
+        with pytest.raises(EXCEPTIONS[case["exception"]]) as raised:
+            curve.value(case["query"])
+        assert type(raised.value) is EXCEPTIONS[case["exception"]]
+        assert raised.value.args[0] == case["message"]
+
+
+if __name__ == "__main__":
+    GOLDEN_PATH.write_text(json.dumps(compute(), indent=1) + "\n")

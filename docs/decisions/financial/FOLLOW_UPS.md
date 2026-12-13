@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **656 review items across 32 source scopes with open items**
+This backlog consolidates **657 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,7 +19,7 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (32): a static implementation, contract, dispatch or
+- **Observed** (33): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 9 |
+| [Curve fit](#curve-fit) | 10 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1510,6 +1510,8 @@ product consequences remain in their product scope.
 - **Decision — Decide whether a published curve needs a prepared or batch read.** `PublishedCurve::value` rebuilds the interpolation basis of the cohort on every call, at a cost that grows between the square and the cube of the node count: about a microsecond at ten nodes and a tenth of a millisecond at sixty-six. The published curve is plain data equal to its stored form, with no prepared state. A consumer that reads many points from curves of many knots would want a reader prepared once per cohort or a read of a whole table; neither is built, and no consumer has asked for one. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
 
 - **Evidence — Serving has one independent reference, on one synthetic fit.** The served values are compared with base R's natural spline interpolation of an R fit, for one pooled cohort of five knots under the identity transform. The merge-tolerance table is one synthetic fit of four knots. Neither covers a transform other than identity, which the crate does not yet have, or knots far outside a cohort's data on real cohorts. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
+
+- **Observed — A non-finite `x` in a WASM query is a type error, not the validation error of the other hosts.** `PublishedCurve::value` reports a non-finite `x` as a validation error, and Python does the same. The WASM binding reads a query through the strict JSON path every WASM input takes, which rejects a number that is not finite as a `TypeError` of kind `invalid_type` before the query is built. The specification asks for one error identity across hosts. The choice is between accepting the difference as a property of the WASM input path and adding a check to the binding, which the binding layer's rule against logic outside Rust argues against. The [cross-host golden](../../../finstack-quant-py/tests/data/curve_fit_wasm_parity.json) covers every other error of `value`. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
 
 ## Arrow interchange
 

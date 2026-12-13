@@ -218,6 +218,7 @@ replication and VIX, commodity curves and spread options.
 | `risk_and_factor_analytics.ipynb` | VaR, factor regression, capture ratios, ruin estimation |
 | `factor_sensitivity.ipynb` | Factor sensitivities and risk decomposition for portfolio positions |
 | `feature_transforms.ipynb` | Cross-sectional ranking, time-series transforms, grouped normalization |
+| `curve_fitting.ipynb` | `curve_fit`: a spline and a sector effect per cohort, Huber loss, cohort outcomes, publishing and serving a fitted curve |
 | `breakeven_analysis.ipynb` | Spread and carry breakevens from `cs01`, `dv01`, and carry metrics |
 | `return_contribution.ipynb` | Single-period return contribution, group/factor decomposition, Brinson-Fachler, weighting modes |
 | `portfolio_returns_and_attribution.ipynb` | TWRR/MWRR, multi-period Brinson-Fachler, Carino linking |
