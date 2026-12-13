@@ -933,6 +933,50 @@ fn constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point
 }
 
 #[test]
+fn pins_too_close_for_the_solver_to_tell_apart_are_a_computation_error() {
+    let (x, y, w) = dipping();
+    let data = xyw(&x, &y, &w);
+    // The curve pinned to 50 at one point and to 51 at a point `apart`
+    // from it.
+    let pinned = |apart: f64| {
+        let pin = |name: &str, at: f64, value: f64| {
+            json!({
+                "kind": "compare", "name": name,
+                "high": row("ALL", json!([])), "low": constant(value),
+                "grid": fixed(&[at]), "relation": "eq", "gap": 0.0
+            })
+        };
+        let pins = json!([pin("first", 4.0, 50.0), pin("second", 4.0 + apart, 51.0)]);
+        fit(&spec(pooled_under(squared(), pins)), &data)
+    };
+
+    // A billionth apart the two rows read as one equality stated twice
+    // with two values, and the second is named.
+    let repeated = pinned(1e-9).expect_err("one point, two values");
+    assert_eq!(repeated.kind(), ErrorKind::Validation, "{repeated}");
+    assert!(repeated.to_string().contains("constraint 'second'"));
+
+    // A ten-millionth apart they are two rows, and a curve through both
+    // exists, but the solver calls them infeasible. There is no row to
+    // name, and the whole call fails.
+    let unresolved = pinned(1e-7).expect_err("the solver gives up on these");
+    assert_eq!(unresolved.kind(), ErrorKind::Computation, "{unresolved}");
+    assert!(
+        unresolved
+            .to_string()
+            .contains("independent equalities infeasible"),
+        "{unresolved}"
+    );
+
+    // A thousandth apart the curve climbs one between them.
+    let model = pinned(1e-3).expect("a fit");
+    let at = model
+        .predict(&table(vec![floats("x", &[4.0, 4.001])]))
+        .expect("predictions");
+    assert!((at[0] - 50.0).abs() <= FEASIBILITY && (at[1] - 51.0).abs() <= FEASIBILITY);
+}
+
+#[test]
 fn a_constrained_fit_publishes_and_reloads() {
     let rows = rows();
     let order = json!([ladder(&RATINGS, average(), union(0.5))]);

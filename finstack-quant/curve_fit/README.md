@@ -337,6 +337,13 @@ Limits, measured:
   `3.7e5`) a tolerance of `1e-9` left a row at `-1.1e-9`, and the fit failed
   with a computation error. That error fails the whole `fit` call, the
   other cohorts of an independent fit included.
+- **Equalities at nearly one point are one of three things.** Two pins to
+  values one apart, on a synthetic curve: a billionth apart in `x` they
+  read as one equality stated twice and the second is named in a
+  validation error; a ten-millionth apart the solver calls them infeasible,
+  which is the same computation error and names no row; a thousandth apart
+  the curve climbs one between them. Where each band ends depends on the
+  design.
 - **Close to the pivot threshold the reweighting can be slow.** The same
   design under binding rows met `tolerance` `1e-6` in 46 reweighted solves
   and `1e-8` in 79, and needed 7,745 for `1e-10`. A well-conditioned design
@@ -503,7 +510,7 @@ assert_eq!(PublishedCurve::from_slice_strict(&stored, &LoadLimits::default())?, 
 | Input longer or more deeply nested than the limits allow | `ContractError::LimitExceeded` |
 | A column the spec names is absent or has another type; a null, a non-finite number, a non-positive weight, an empty level or an undeclared cohort | `fit` returns `Error::Validation` naming the column and the first offending row |
 | No coefficients satisfy the constraints, or an equality contradicts the equalities before it; a stepped grid of more than 10,000 points | `fit` returns `Error::Validation` naming the constraint, its two sides and the grid point |
-| The constrained solve does not finish, or leaves a row outside `feasibility_tolerance` | `fit` returns `Error::Calibration` with the category `curve_fit_constrained_solve` |
+| The constrained solve does not finish, leaves a row outside `feasibility_tolerance`, or calls equalities infeasible that it cannot tell apart | `fit` returns `Error::Calibration` with the category `curve_fit_constrained_solve` |
 | A comparison that names a cohort with no converged fit or a level that cannot be served, or whose grid is empty | Not an error: a `ConstraintSummary` with the outcome `skipped` and its reason |
 | A row whose cohort has no converged fit, or a level its cohort did not see under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
 | A query for a cohort the curve does not list, a term that is not a categorical term of the spec, or a level its cohort did not see under `unseen: "error"` | `PublishedCurve::value` returns `InputError::NotFound` naming it |

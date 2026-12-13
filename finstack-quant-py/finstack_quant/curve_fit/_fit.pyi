@@ -613,11 +613,14 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
         the grid point; or if a stepped grid would have more than 10,000
         points.
     RuntimeError
-        If the constrained solve does not finish or leaves a row outside
-        ``control.feasibility_tolerance``. That tolerance is absolute; the
-        error is reached when it is below what the arithmetic resolves on a
-        problem close to the pivot threshold. It fails the whole call, the
-        other cohorts included.
+        If the constrained solve does not finish, leaves a row outside
+        ``control.feasibility_tolerance``, or calls equalities infeasible
+        that it cannot tell apart. That tolerance is absolute; the second
+        case is reached when it is below what the arithmetic resolves on a
+        problem close to the pivot threshold. The third is reached when two
+        equalities nearly repeat one another without being read as one,
+        such as two pins to different values at points a ten-millionth
+        apart. The error fails the whole call, the other cohorts included.
 
     Examples
     --------

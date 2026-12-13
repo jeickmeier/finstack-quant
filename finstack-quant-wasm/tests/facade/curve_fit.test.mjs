@@ -491,6 +491,26 @@ test('constraints no fit satisfies are an error naming the constraint and the po
   );
 });
 
+test('pins too close for the solver to tell apart are a computation error', () => {
+  const spec = referenceSpec();
+  const pin = {
+    ...floorAt('pin', 10),
+    relation: 'eq',
+    grid: { column: 'x', points: { kind: 'fixed', values: [5] }, pairing: 'same' },
+  };
+  // One apart in value, at a point a ten-millionth away: too far to be read
+  // as one equality stated twice, too close for the solver.
+  const other = { ...structuredClone(pin), name: 'other_pin' };
+  other.low.value = 11;
+  other.grid.points.values = [5 + 1e-7];
+  spec.constraints = [pin, other];
+  assert.throws(
+    () => curve_fit.fit(spec, referenceTable()),
+    (error) =>
+      error.kind === 'computation' && /independent equalities infeasible/.test(error.message)
+  );
+});
+
 test('fit names the column and the row it rejects', () => {
   const absent = referenceTable();
   absent.columns = absent.columns.filter((column) => column.name !== 'w');

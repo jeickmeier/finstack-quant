@@ -136,7 +136,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Splits the table into cohorts, applies the distinct-x check, chooses each cohort's knots and leaves out a cohort that keeps fewer than three, forms one problem per cohort or one for every fitted cohort of a joint fit, prepares shared terms on the pooled rows, plans each problem's constraint rows, solves under them, splits the degrees of freedom, tabulates each converged cohort, assembles the diagnostics with the report of every comparison, predicts from the row's own cohort and publishes the fit.",
-      "sha256": "f52b056ed7b08620425aad50855f5fe6e43a5fd7630751c29317c9c45bea93a4"
+      "sha256": "d53081fe64b1c4cf6ab8b36512f19b8c3c3ee3626014e7776a5d1440b69772f6"
     },
     {
       "path": "finstack-quant/curve_fit/src/index.rs",

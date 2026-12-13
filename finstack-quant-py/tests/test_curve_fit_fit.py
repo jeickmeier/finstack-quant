@@ -386,6 +386,21 @@ def test_constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the
         fit(ModelSpec(spec), frame)
 
 
+def test_pins_too_close_for_the_solver_to_tell_apart_are_a_runtime_error() -> None:
+    frame = pd.DataFrame(columns())
+    spec = spec_dict()
+    pin = floor_at("pin", 10.0)
+    pin.update(relation="eq", grid={"column": "x", "points": {"kind": "fixed", "values": [5.0]}, "pairing": "same"})
+    # One apart in value, at a point a ten-millionth away: too far to be read
+    # as one equality stated twice, too close for the solver.
+    other = {**copy.deepcopy(pin), "name": "other_pin"}
+    other["low"]["value"] = 11.0
+    other["grid"]["points"]["values"] = [5.0 + 1e-7]
+    spec["constraints"] = [pin, other]
+    with pytest.raises(RuntimeError, match=r"independent equalities infeasible"):
+        fit(ModelSpec(spec), frame)
+
+
 def test_a_fitted_model_has_no_wire_form() -> None:
     model = fit(ModelSpec(spec_dict()), pd.DataFrame(columns()))
     with pytest.raises(TypeError):

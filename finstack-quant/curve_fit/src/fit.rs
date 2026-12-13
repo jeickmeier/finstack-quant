@@ -134,9 +134,13 @@ struct Outputs {
 /// the grid point; or when a stepped grid would have more than 10,000
 /// points. Also fails when the normal equations of a solve overflow to a
 /// non-finite number, and with a computation error when the constrained
-/// solve does not finish or leaves a row outside
-/// `control.feasibility_tolerance`, which happens when that tolerance is
-/// below what the arithmetic of a nearly unidentified problem resolves.
+/// solve does not finish, leaves a row outside
+/// `control.feasibility_tolerance`, or calls equalities infeasible that it
+/// cannot tell apart. The second happens when that tolerance is below what
+/// the arithmetic of a nearly unidentified problem resolves. The third
+/// happens when two equalities nearly repeat one another without being
+/// read as one, such as two pins to different values at points a
+/// ten-millionth apart.
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
     let frame = Frame::training(spec, data)?;

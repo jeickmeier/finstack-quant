@@ -105,7 +105,7 @@ The active set as built formed its basis of held rows again each time it let a r
 
 ## Limitations and failure behavior
 
-- The computation error is asserted in Rust. By the hosts' general error mapping it is a `RuntimeError` in Python and an error of kind `computation` in WASM; no host test raises it.
+- The computation error is a `RuntimeError` in Python and an error of kind `computation` in WASM. A test in each host raises it through two pins a ten-millionth apart ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). The error of a tolerance below what the arithmetic resolves is asserted in Rust only, by a unit test that accepts either the error or a fit.
 - The library's tolerances are relative to the size of the program, while the feasibility tolerance is absolute on the fitting scale. No factor makes one imply the other; the check of step 6 is what holds the contract. A tolerance below what the arithmetic of the problem resolves is a computation error, not a looser answer.
 - The factor `1e-3`, the floor `1e-13` and the dependence threshold `sqrt(f64::EPSILON)` are each the one value tested. None was calibrated beyond the 31 problems.
 - The multipliers are not unique when rows that bind depend on one another, and the library returns one set of them. The minimizer and the slacks are unique.
@@ -126,7 +126,7 @@ The active set as built formed its basis of held rows again each time it let a r
 - The enumeration and the conditions of optimality are independent of the library and of the whitening. They share the unconstrained solve and the test's own assembly of `G`.
 - An outside solver, executed through `fit`: the [reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `constrained_fit.json` holds four fits whose programs are solved by `mgcv::pcls`, an active-set method that shares nothing with this function: 5 to 12 coefficients and 18 to 40 rows, with inequalities, a constant on either side, one equality, and in one program rows at their bound that depend on one another. The function's coefficients, slacks and binding rows agree with it to a few parts in `1e13`, and its multipliers to three parts in `1e11` where they are unique. The numbers are in CURVE-FIT-009.
 
-Not shown: real data; a published example; an outside solver's answer for a program of more than 12 coefficients, for an infeasible program or for one near the pivot threshold; any tolerance factor or floor but the ones chosen; a host raising the computation error; and a wasm32 host other than Node. Programs whose rows come from a spec's constraints, constrained robust fits and joint fits with constraints between cohorts are in CURVE-FIT-009.
+Not shown: real data; a published example; an outside solver's answer for a program of more than 12 coefficients, for an infeasible program or for one near the pivot threshold; any tolerance factor or floor but the ones chosen; and a wasm32 host other than Node. Programs whose rows come from a spec's constraints, constrained robust fits and joint fits with constraints between cohorts are in CURVE-FIT-009.
 
 ## Follow-up tracking
 
