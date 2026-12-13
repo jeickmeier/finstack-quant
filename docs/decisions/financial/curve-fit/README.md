@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. No record in this scope is accepted. The crate is built on the proposals of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md); its open decisions and notes are proposals until the owner confirms them, and each record here states which proposal it rests on.
 
-**Scope:** All **23 Rust source files** in `finstack-quant/curve_fit/src`, inventoried on 2026-12-13. There are **13 algorithm-bearing files**, **10 support files**, **9 decision records** and **19 algorithm-level inventory rows**. [coverage.json](coverage.json) holds each file's classification and SHA-256; the hashes are of the files at the commit that last changed the ledger.
+**Scope:** All **23 Rust source files** in `finstack-quant/curve_fit/src`, inventoried on 2026-12-13. There are **13 algorithm-bearing files**, **9 support files**, **1 dedicated test file**, **9 decision records** and **19 algorithm-level inventory rows**. [coverage.json](coverage.json) holds each file's classification and SHA-256; the hashes are of the files at the commit that last changed the ledger.
 
 The crate fits penalized additive curves to a table: one natural cubic spline carries the level, categorical terms add offsets, and a declarative model spec names every column, penalty and control. The scope is generic numeric data. It has no instrument, Money, currency, calendar or day-count model; the response unit is a label the spec carries and the crate never converts, and the one date of a published curve is a label nothing is computed from.
 

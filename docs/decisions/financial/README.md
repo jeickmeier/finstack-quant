@@ -61,8 +61,8 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows (Draft) | 23 | 9 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The classifications are **1392 algorithm-bearing**, **298 support**,
-**53 dedicated test**, and **4 generated** Rust files, as of the audit
+The classifications are **1392 algorithm-bearing**, **297 support**,
+**54 dedicated test**, and **4 generated** Rust files, as of the audit
 snapshot. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are

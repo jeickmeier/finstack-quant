@@ -166,9 +166,9 @@
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/fixtures.rs",
-      "classification": "support",
+      "classification": "test",
       "records": [],
-      "reason": "Test-only pseudo-random sequence shared by the solver's unit tests.",
+      "reason": "Dedicated test fixture: the pseudo-random sequence shared by the solver's unit tests, compiled for tests only; no runtime algorithm owner.",
       "sha256": "a38f022c68e4905eadd41e65e25505938afd6eceb4d88e4c64f932ec5a3395f5"
     },
     {
