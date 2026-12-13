@@ -52,6 +52,5 @@ pub use strategies::piecewise_quadratic::PiecewiseQuadraticForwardStrategy;
 pub use types::{ExtrapolationPolicy, InterpStyle};
 
 pub(crate) use types::Interp;
-pub(crate) use validation::{
-    exact_f64_eq, validate_finite_series, validate_knots, validate_positive_series,
-};
+pub use validation::validate_knots;
+pub(crate) use validation::{exact_f64_eq, validate_finite_series, validate_positive_series};

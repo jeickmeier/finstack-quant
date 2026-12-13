@@ -8,7 +8,8 @@
 //!
 //! - **Cholesky decomposition** (unpivoted): Factorize Σ = L L^T for positive definite
 //!   matrices. Used for solver normal equations via [`cholesky_decomposition`] and
-//!   [`cholesky_solve`].
+//!   [`cholesky_solve`]. The two triangular solves it is made of are
+//!   [`solve_lower_triangular`] and [`solve_lower_triangular_transpose`].
 //! - **Pivoted Cholesky for correlation matrices**: Numerically robust factorization via
 //!   [`cholesky_correlation`] using relative-tolerance diagonal pivoting. Handles
 //!   near-singular and positive-semidefinite correlation matrices safely. The permutation
@@ -73,7 +74,8 @@ mod tests;
 
 pub use cholesky::{
     apply_lower_triangular, apply_lower_triangular_many, cholesky_decomposition, cholesky_solve,
-    factor_correlation_matrix, flatten_square_matrix, rows_of, symmetric_eigen, unflatten_square,
+    factor_correlation_matrix, flatten_square_matrix, rows_of, solve_lower_triangular,
+    solve_lower_triangular_transpose, symmetric_eigen, unflatten_square,
     validate_correlation_matrix,
 };
 use errors::square_len;

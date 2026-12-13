@@ -8,6 +8,7 @@
 //! derivative is zero at both boundary knots, so the curve is a straight
 //! line beyond them.
 
+use finstack_quant_core::math::interp::validate_knots;
 use finstack_quant_core::math::linalg::{cholesky_decomposition, cholesky_solve};
 use finstack_quant_core::{Error, Result};
 
@@ -35,13 +36,9 @@ impl NaturalCubic {
                 "a natural cubic spline needs at least three knots, found {count}"
             )));
         }
-        if knots.iter().any(|knot| !knot.is_finite())
-            || knots.windows(2).any(|pair| pair[0] >= pair[1])
-        {
-            return Err(Error::Validation(
-                "spline knots must be finite and strictly increasing".to_string(),
-            ));
-        }
+        validate_knots(knots).map_err(|_| {
+            Error::Validation("spline knots must be finite and strictly increasing".to_string())
+        })?;
         let interior = count - 2;
         let mut r = vec![0.0; interior * interior];
         for column in 0..interior {

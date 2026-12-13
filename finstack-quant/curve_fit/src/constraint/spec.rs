@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use finstack_quant_core::validation::require_with;
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -630,13 +631,9 @@ impl OrderedLadder {
 }
 
 fn finite(name: &str, what: &str, value: f64) -> Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(invalid(format!(
-            "constraint '{name}': {what} must be finite, found {value}"
-        )))
-    }
+    require_with(value.is_finite(), || {
+        format!("curve-fit spec: constraint '{name}': {what} must be finite, found {value}")
+    })
 }
 
 fn invalid(message: String) -> Error {

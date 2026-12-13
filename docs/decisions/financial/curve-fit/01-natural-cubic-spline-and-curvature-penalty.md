@@ -47,7 +47,7 @@ The clamp is note N5 of the specification, which the owner confirmed on 2026-12-
 
 ## Evidence
 
-- Owning [spline](../../../../finstack-quant/curve_fit/src/terms/spline.rs): `NaturalCubic::new`, `row`, `penalty`, `SplineState`. Design rows are built in [design](../../../../finstack-quant/curve_fit/src/design.rs).
+- Owning [spline](../../../../finstack-quant/curve_fit/src/terms/spline.rs): `NaturalCubic::new`, `row`, `penalty`, `SplineState`. The knots are checked by core's `validate_knots`, and `R` is factored and solved by core's Cholesky routines. Design rows are built in [design](../../../../finstack-quant/curve_fit/src/design.rs).
 - Unit tests in the same file, executed: the basis is one at its own knot and zero at the others; it sums to one, tails included; a straight line is reproduced; the curve is twice continuously differentiable with zero second derivative at the boundary knots; it is linear beyond a boundary knot; the penalty equals numerical quadrature of the squared second derivative; the penalty is symmetric, spares constants and lines and has rank `K - 2`; the state clamps to the supported range.
 - [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `spline_fit.json`, executed: a penalized weighted fit equals `mgcv` 1.9.4 on its own `cr` basis and penalty at 1e-8 relative, in the fitted values on a grid, the knot values and the effective degrees of freedom. `mgcv` solves by pivoted QR; the crate by Cholesky.
 - [Fit tests](../../../../finstack-quant/curve_fit/tests/fit.rs), executed: predictions are flat outside the range the cohort was fitted on; a heavy penalty gives the weighted least-squares line.

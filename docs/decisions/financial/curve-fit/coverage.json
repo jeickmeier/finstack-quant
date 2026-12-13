@@ -86,7 +86,7 @@
         "CURVE-FIT-009"
       ],
       "reason": "Wire types of a constraint (comparison, side, template effect, grid, ladder), the structural rules a spec's constraints must meet, and the expansion of an ordered ladder into plain comparisons.",
-      "sha256": "4d5ba36dfd4d53b94416c20d60b67167a32070d9cae1daa4b4c109484351fbd4"
+      "sha256": "dd97058c491a83aad4ac0ce07b8389c299419582b534355f7d40a27dc34df75e"
     },
     {
       "path": "finstack-quant/curve_fit/src/data.rs",
@@ -207,7 +207,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "The minimum of a solved problem under linear equalities and inequalities: the unconstrained minimizer tried first, whitened rows, equalities reduced in order, the clarabel interior point solve at a tolerance tied to the feasibility tolerance, the check of its answer and the row an infeasible program names.",
-      "sha256": "2532c9db20043d9e7a3ddc514408a76e23ef4f30b8ececda850089f641081983"
+      "sha256": "c2b0522eb689852317b69568a50da5eed7302df0930b851c69ecdb02689ebeb8"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
@@ -227,7 +227,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate, effective degrees of freedom split by the owner of each coefficient, and the whitening maps the constrained minimum works in.",
-      "sha256": "3541859cf4ef54482e83d652e659a45c0a8903042b3ac85d549fe32672c76132"
+      "sha256": "e74836ed8aba9ad6451e946d4ddb4d9eacca8352d681c90e9b1a0b5c871d054f"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",
@@ -236,7 +236,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet, the cohort modes, term scopes, fixed and support knots and feasibility tolerance included; names the methods a spec can select and implements none.",
-      "sha256": "10f2beb2ba857f0fc64097c7002915540d0b93b6dcde4dbf81235e70ec477627"
+      "sha256": "6ac5c9b1aadd99541dce8c2a497bbff26c0c59df62d04f66c7f572635d959d8d"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/categorical.rs",
@@ -272,7 +272,7 @@
         "CURVE-FIT-006"
       ],
       "reason": "Natural cubic knot-value basis, its exact curvature penalty and the clamp to a cohort's supported range; the same basis interpolates a published curve through its nodes.",
-      "sha256": "fd2bd9a18a8a7b5a97ea21b32c44149df82b5106314987f10a1304e3872af299"
+      "sha256": "7b19bb604526f94858c795c11fc481bdb6058849bf6e01454c2037c4bbf37564"
     },
     {
       "path": "finstack-quant/curve_fit/src/weights.rs",

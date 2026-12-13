@@ -1049,6 +1049,63 @@ mod unit_tests {
         let mut x = [0.0];
         assert!(cholesky_solve(&[1.0e-160], &[1.0], &mut x).is_err());
     }
+
+    #[test]
+    fn the_two_triangular_solves_compose_to_the_cholesky_solve_bit_for_bit() {
+        let a = vec![4.0_f64, 2.0, 0.6, 2.0, 3.0, 0.4, 0.6, 0.4, 1.5];
+        let l = cholesky_decomposition(&a, 3).expect("positive definite");
+        let b = [8.0_f64, 7.0, -0.3];
+        let mut whole = [0.0; 3];
+        cholesky_solve(&l, &b, &mut whole).expect("whole solve");
+
+        let mut y = [0.0; 3];
+        solve_lower_triangular(&l, &b, &mut y).expect("forward half");
+        let mut x = [0.0; 3];
+        solve_lower_triangular_transpose(&l, &y, &mut x).expect("backward half");
+        assert_eq!(x, whole);
+
+        // L y = b and L^T x = y, entry by entry.
+        for i in 0..3 {
+            let forward: f64 = (0..=i).map(|j| l[i * 3 + j] * y[j]).sum();
+            let backward: f64 = (i..3).map(|j| l[j * 3 + i] * x[j]).sum();
+            assert!((forward - b[i]).abs() < 1e-12, "row {i}: {forward}");
+            assert!((backward - y[i]).abs() < 1e-12, "row {i}: {backward}");
+        }
+    }
+
+    #[test]
+    fn triangular_solves_reject_bad_shapes_singular_diagonals_and_non_finite_input() {
+        let identity = [1.0, 0.0, 0.0, 1.0];
+        let singular = [1.0_f64, 0.0, 0.0, 0.0];
+        type Solve = fn(&[f64], &[f64], &mut [f64]) -> crate::Result<()>;
+        for solve in [
+            solve_lower_triangular as Solve,
+            solve_lower_triangular_transpose as Solve,
+        ] {
+            let mut x = [0.0; 2];
+            assert!(solve(&identity, &[1.0], &mut x).is_err());
+            assert!(solve(&identity, &[1.0, 1.0], &mut x[..1]).is_err());
+            assert!(solve(&singular, &[1.0, 1.0], &mut x).is_err());
+            for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert!(solve(&identity, &[1.0, bad], &mut x).is_err());
+                assert!(solve(&[1.0, 0.0, bad, 1.0], &[1.0, 1.0], &mut x).is_err());
+            }
+            // An overflow from finite inputs is an error, not an infinity.
+            let mut one = [0.0];
+            assert!(solve(&[1.0e-160], &[1.0e160], &mut one).is_err());
+        }
+    }
+
+    #[test]
+    fn triangular_solves_ignore_the_upper_triangle() {
+        let l = [1.0, f64::NAN, 3.0, 2.0];
+        let mut y = [0.0; 2];
+        solve_lower_triangular(&l, &[2.0, 12.0], &mut y).expect("forward half");
+        assert_eq!(y, [2.0, 3.0]);
+        let mut x = [0.0; 2];
+        solve_lower_triangular_transpose(&l, &[11.0, 6.0], &mut x).expect("backward half");
+        assert_eq!(x, [2.0, 3.0]);
+    }
     #[test]
     fn apply_lower_triangular_reproduces_target_covariance() {
         // L L^T must equal the input matrix, i.e. applying L to each unit

@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use finstack_quant_core::contract::{ContractDescriptor, ContractError, LoadLimits};
+use finstack_quant_core::validation::require_with;
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -790,9 +791,7 @@ fn invalid(message: String) -> Error {
 }
 
 fn nonempty(what: &str, value: &str) -> Result<()> {
-    if value.is_empty() {
-        Err(invalid(format!("{what} is empty")))
-    } else {
-        Ok(())
-    }
+    require_with(!value.is_empty(), || {
+        format!("curve-fit spec: {what} is empty")
+    })
 }

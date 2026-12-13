@@ -549,6 +549,97 @@ pub(super) fn lower_triangular_mul(
 /// triangle is ignored. On a numerical error, `x` may contain a partial result
 /// and must not be used as a solution.
 pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
+    let singular_threshold = triangular_system_threshold(chol, b, x.len())?;
+    forward_substitute(chol, b, x, singular_threshold)?;
+    backward_substitute(chol, x)
+}
+
+/// Solve `L y = b` for a lower-triangular `L` by forward substitution.
+///
+/// This is the first half of [`cholesky_solve`], for callers that need the
+/// intermediate vector itself: with `A = L Lᵀ`, `y = L⁻¹ b` are the
+/// coordinates in which `A` is the identity.
+///
+/// # Arguments
+///
+/// * `l` - Lower-triangular factor `L` (n x n, row-major), typically a
+///   Cholesky factor. The upper triangle is ignored.
+/// * `b` - Right-hand side vector (length n); every entry must be finite.
+/// * `y` - Output solution vector (length n).
+///
+/// # Errors
+///
+/// Returns an error if `l.len() != b.len()²`, `y.len() != b.len()`, or a
+/// diagonal entry is too close to zero relative to the largest diagonal
+/// magnitude. Rejects non-finite entries in the consumed lower triangle and
+/// right-hand side, or a non-finite substitution result. On a numerical
+/// error, `y` may contain a partial result and must not be used as a
+/// solution.
+///
+/// # Example
+///
+/// ```
+/// use finstack_quant_core::math::linalg::solve_lower_triangular;
+///
+/// // L = [[2, 0], [1, 1]]
+/// let l = [2.0, 0.0, 1.0, 1.0];
+/// let mut y = [0.0; 2];
+/// solve_lower_triangular(&l, &[2.0, 3.0], &mut y).expect("triangular solve");
+/// assert_eq!(y, [1.0, 2.0]);
+/// ```
+pub fn solve_lower_triangular(l: &[f64], b: &[f64], y: &mut [f64]) -> Result<()> {
+    let singular_threshold = triangular_system_threshold(l, b, y.len())?;
+    forward_substitute(l, b, y, singular_threshold)
+}
+
+/// Solve `Lᵀ x = b` for a lower-triangular `L` by backward substitution.
+///
+/// This is the second half of [`cholesky_solve`], for callers that hold a
+/// vector in the coordinates `y = Lᵀ x` and need `x`.
+///
+/// # Arguments
+///
+/// * `l` - Lower-triangular factor `L` (n x n, row-major), typically a
+///   Cholesky factor. The upper triangle is ignored; the system solved is
+///   the transpose of the lower triangle.
+/// * `b` - Right-hand side vector (length n); every entry must be finite.
+/// * `x` - Output solution vector (length n).
+///
+/// # Errors
+///
+/// Returns an error if `l.len() != b.len()²`, `x.len() != b.len()`, or a
+/// diagonal entry is too close to zero relative to the largest diagonal
+/// magnitude. Rejects non-finite entries in the consumed lower triangle and
+/// right-hand side, or a non-finite substitution result. On a numerical
+/// error, `x` may contain a partial result and must not be used as a
+/// solution.
+///
+/// # Example
+///
+/// ```
+/// use finstack_quant_core::math::linalg::solve_lower_triangular_transpose;
+///
+/// // L = [[2, 0], [1, 1]], so Lᵀ = [[2, 1], [0, 1]]
+/// let l = [2.0, 0.0, 1.0, 1.0];
+/// let mut x = [0.0; 2];
+/// solve_lower_triangular_transpose(&l, &[4.0, 2.0], &mut x).expect("triangular solve");
+/// assert_eq!(x, [1.0, 2.0]);
+/// ```
+pub fn solve_lower_triangular_transpose(l: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
+    let singular_threshold = triangular_system_threshold(l, b, x.len())?;
+    let n = b.len();
+    if (0..n).any(|i| l[i * n + i].abs() < singular_threshold) {
+        return Err(singular_factor());
+    }
+    x.copy_from_slice(b);
+    backward_substitute(l, x)
+}
+
+/// Check a lower-triangular system before any substitution and return the
+/// magnitude below which a diagonal entry of the factor is singular.
+///
+/// `solution_len` is the length of the caller's output buffer.
+fn triangular_system_threshold(chol: &[f64], b: &[f64], solution_len: usize) -> Result<f64> {
     let n = b.len();
     if square_len(n) != Some(chol.len()) {
         return Err(crate::Error::Validation(format!(
@@ -557,10 +648,9 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
             square_len_label(n)
         )));
     }
-    if x.len() != n {
+    if solution_len != n {
         return Err(crate::Error::Validation(format!(
-            "solution buffer has length {} but the right-hand side has length {n}",
-            x.len()
+            "solution buffer has length {solution_len} but the right-hand side has length {n}"
         )));
     }
     for &value in b {
@@ -584,9 +674,25 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
         }
         diagonal_scale = diagonal_scale.max(row[i].abs());
     }
-    let singular_threshold = SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE);
+    Ok(SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE))
+}
 
-    // Forward substitution: Solve L y = b (contiguous row dot product).
+/// The error of a factor whose diagonal is singular.
+fn singular_factor() -> crate::Error {
+    crate::Error::Validation(
+        "Cholesky factor has a near-zero diagonal; the matrix is singular".to_string(),
+    )
+}
+
+/// Forward substitution: solve `L y = b` into `x` (contiguous row dot
+/// product). The system has passed [`triangular_system_threshold`].
+fn forward_substitute(
+    chol: &[f64],
+    b: &[f64],
+    x: &mut [f64],
+    singular_threshold: f64,
+) -> Result<()> {
+    let n = b.len();
     for i in 0..n {
         let row = &chol[i * n..=i * n + i];
         let mut sum = 0.0_f64;
@@ -595,9 +701,7 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
         }
         let diag = row[i];
         if diag.abs() < singular_threshold {
-            return Err(crate::Error::Validation(
-                "Cholesky factor has a near-zero diagonal; the matrix is singular".to_string(),
-            ));
+            return Err(singular_factor());
         }
         let yi = (b[i] - sum) / diag;
         if !yi.is_finite() {
@@ -608,8 +712,14 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
         }
         x[i] = yi;
     }
+    Ok(())
+}
 
-    // Backward substitution: Solve L^T x = y using unit-stride row-oriented axpy.
+/// Backward substitution: solve `L^T x = y` in place, with `y` in `x`, using
+/// a unit-stride row-oriented axpy. The diagonal has passed the singular
+/// threshold.
+fn backward_substitute(chol: &[f64], x: &mut [f64]) -> Result<()> {
+    let n = x.len();
     for i in (0..n).rev() {
         let row = &chol[i * n..=i * n + i];
         let xi = x[i] / row[i];
@@ -624,7 +734,6 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
             *xj -= l_ij * xi;
         }
     }
-
     Ok(())
 }
 /// Validate a flattened row-major correlation matrix with located diagnostics.

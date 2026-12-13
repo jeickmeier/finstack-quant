@@ -20,7 +20,10 @@
 //! every later one, so a singular matrix can show a last pivot of either
 //! sign and almost any size.
 
-use finstack_quant_core::math::linalg::{CholeskyError, cholesky_decomposition, cholesky_solve};
+use finstack_quant_core::math::linalg::{
+    CholeskyError, cholesky_decomposition, cholesky_solve, solve_lower_triangular,
+    solve_lower_triangular_transpose,
+};
 use finstack_quant_core::{Error, Result};
 
 /// The rows of one cohort in a [`System`].
@@ -297,38 +300,34 @@ impl Solution {
     /// elimination order, the whitened coordinates are `v = L' D^-1 theta`.
     /// In them the objective `1/2 theta' G theta - b' theta` is
     /// `1/2 |v - v0|^2` up to a constant, with `v0` this solution.
-    pub(super) fn whiten(&self, row: &[f64]) -> Vec<f64> {
-        let width = self.order.len();
-        let mut normal = vec![0.0; width];
-        for index in 0..width {
-            let from = self.order[index];
-            let mut value = self.scaling[from] * row[from];
-            for (earlier, solved) in normal.iter().enumerate().take(index) {
-                value -= self.factor[index * width + earlier] * solved;
-            }
-            normal[index] = value / self.factor[index * width + index];
-        }
-        normal
+    ///
+    /// Fails when `row` holds a non-finite entry or the substitution
+    /// overflows.
+    pub(super) fn whiten(&self, row: &[f64]) -> Result<Vec<f64>> {
+        let scaled: Vec<f64> = self
+            .order
+            .iter()
+            .map(|from| self.scaling[*from] * row[*from])
+            .collect();
+        let mut normal = vec![0.0; scaled.len()];
+        solve_lower_triangular(&self.factor, &scaled, &mut normal)?;
+        Ok(normal)
     }
 
     /// The change of the coefficients, in original units, that a change
     /// `step` of the whitened coordinates of [`whiten`](Self::whiten) is:
     /// `D L^-T step`.
-    pub(super) fn unwhiten(&self, step: &[f64]) -> Vec<f64> {
-        let width = self.order.len();
-        let mut ordered = vec![0.0; width];
-        for index in (0..width).rev() {
-            let mut value = step[index];
-            for (later, solved) in ordered.iter().enumerate().skip(index + 1) {
-                value -= self.factor[later * width + index] * solved;
-            }
-            ordered[index] = value / self.factor[index * width + index];
-        }
-        let mut change = vec![0.0; width];
+    ///
+    /// Fails when `step` holds a non-finite entry or the substitution
+    /// overflows.
+    pub(super) fn unwhiten(&self, step: &[f64]) -> Result<Vec<f64>> {
+        let mut ordered = vec![0.0; step.len()];
+        solve_lower_triangular_transpose(&self.factor, step, &mut ordered)?;
+        let mut change = vec![0.0; step.len()];
         for (value, to) in ordered.iter().zip(&self.order) {
             change[*to] = value * self.scaling[*to];
         }
-        change
+        Ok(change)
     }
 }
 

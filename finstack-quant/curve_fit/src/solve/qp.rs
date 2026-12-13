@@ -193,7 +193,7 @@ fn constrain_within(
     let normals: Vec<Vec<f64>> = rows
         .iter()
         .map(|row| solution.whiten(&row.coefficients))
-        .collect();
+        .collect::<Result<_>>()?;
 
     // The equalities the library is handed. Each one chosen is the one with
     // the largest share of its normal left once the normals of those
@@ -311,7 +311,11 @@ fn constrain_within(
     let found = &solver.solution;
     match found.status {
         SolverStatus::Solved => {
-            let change = solution.unwhiten(&found.x);
+            // A step the library reports as solved and that is not finite
+            // leaves every row outside the tolerance.
+            let Ok(change) = solution.unwhiten(&found.x) else {
+                return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
+            };
             let coefficients: Vec<f64> = solution
                 .coefficients
                 .iter()

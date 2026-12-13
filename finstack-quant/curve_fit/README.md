@@ -8,12 +8,43 @@ one fit path, not separate implementations.
 
 ## Position in the stack
 
-A bindings-facing leaf. Depends on `finstack-quant-core` (errors, the table
-envelope, the Cholesky factor and solve, the persisted-contract loader, the
-schema registry) plus `serde` / `serde_json` / `schemars`, and on `clarabel`
-for the constrained solve; no other domain crate depends on it. Its consumers are the
-umbrella crate, which re-exports it as `finstack_quant::curve_fit`, and the
-two binding crates `finstack-quant-py` and `finstack-quant-wasm`.
+A bindings-facing leaf. Depends on `finstack-quant-core` plus `serde` /
+`serde_json` / `schemars`, and on `clarabel` for the constrained solve; no
+other domain crate depends on it. Its consumers are the umbrella crate, which
+re-exports it as `finstack_quant::curve_fit`, and the two binding crates
+`finstack-quant-py` and `finstack-quant-wasm`.
+
+What comes from core, so that it is not written twice:
+
+- **Linear algebra** (`math::linalg`): the Cholesky factor and solve of the
+  normal equations and of the spline's banded system, and the two
+  triangular solves that take a constraint row to whitened coordinates and
+  a step back.
+- **Knot checks** (`math::interp::validate_knots`): a knot axis is finite
+  and strictly increasing by the rule the market curves use.
+- **Tables** (`table`): the envelope a fit reads and the row tables a
+  published curve returns.
+- **Persisted contracts** (`contract`): the marker, the strict loader and
+  its limits, for the spec and the published curve.
+- **Schemas** (`schema`), **dates** (`dates`, `wire`), **errors** and the
+  small `validation` helpers.
+
+What stays here, because core and the `features` crate have no equivalent:
+
+- The natural cubic basis in knot values and its curvature penalty. Core's
+  natural cubic is an interpolant of log discount factors; a fit needs the
+  basis as a matrix, and the published curve is served by the same code.
+- The order of diagonal pivoting and the pivot gate. Core's pivoted
+  factorization is built for correlation matrices: it truncates or rejects
+  at rounding level and returns the factor in the original order, where
+  the gate needs every pivot in elimination order.
+- The weighted median and the scale from it, the Kish effective sample
+  size, the Huber reweighting, and the constrained program. Core's median
+  is unweighted and interpolates; `features` computes an unweighted median
+  absolute deviation with the exact factor `1.482602...`, where the scale
+  here uses `1.4826` by its accepted rule.
+- The typed readers of table columns. No other crate reads a table as
+  input.
 
 There is no financial-domain type here: no `Money`, no currency, no day
 count. The spec names the columns it reads and carries the response's unit
