@@ -130,6 +130,7 @@ On the hosts' design a curve held equal to a constant at steps 0.5 and 0.05 is h
 - In the golden's ladder five adjacent binding rows lie on one knot interval and nearly depend on one another. Their multipliers moved by up to `6e-5` relative while their sum moved by `3e-13`: the multipliers are not unique there, as the limitations say.
 - The pin distances of the table above were measured again and the bands are the same.
 - Both targets again give the same bits for the eight programs that fit, 1,640 numbers, the same two refusals and the same failure.
+- Core's solves check the factor on every call. Timed in one session against the loops before, the benchmark's ordered joint fits took 3 percent more at 5 cohorts (4.29 ms against 4.16 ms) and the same at 20 (102 ms).
 
 ## Limitations and failure behavior
 

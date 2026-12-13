@@ -20,8 +20,11 @@ What comes from core, so that it is not written twice:
   normal equations and of the spline's banded system, and the two
   triangular solves that take a constraint row to whitened coordinates and
   a step back.
-- **Knot checks** (`math::interp::validate_knots`): a knot axis is finite
-  and strictly increasing by the rule the market curves use.
+- **The spline's knot check** (`math::interp::validate_knots`): the basis
+  takes knots that are finite and strictly increasing by the rule the
+  market curves use. The spec, a constraint's grid and a published curve
+  check their own axes, because they name the value at fault and allow
+  fewer than two points.
 - **Tables** (`table`): the envelope a fit reads and the row tables a
   published curve returns.
 - **Persisted contracts** (`contract`): the marker, the strict loader and
@@ -43,8 +46,9 @@ What stays here, because core and the `features` crate have no equivalent:
   is unweighted and interpolates; `features` computes an unweighted median
   absolute deviation with the exact factor `1.482602...`, where the scale
   here uses `1.4826` by its accepted rule.
-- The typed readers of table columns. No other crate reads a table as
-  input.
+- The typed readers of table columns. Core's table finds a column by name
+  and has no typed reader. The statements and analytics crates also match
+  on the column type themselves, each for one fixed layout of its own.
 
 There is no financial-domain type here: no `Money`, no currency, no day
 count. The spec names the columns it reads and carries the response's unit
@@ -400,8 +404,8 @@ Limits, measured:
   design under binding rows met `tolerance` `1e-6` in 46 reweighted solves
   and `1e-8` in 79, and needed 7,745 for `1e-10`. A well-conditioned design
   took 19, 26, 33 and 40 for `1e-6` to `1e-12`.
-- **Cost.** One constrained solve took about 3.4 ms at 43 coefficients and
-  104 rows and about 85 ms at 163 coefficients and 494 rows; under the Huber
+- **Cost.** One constrained solve took about 3.8 ms at 43 coefficients and
+  112 rows and about 97 ms at 163 coefficients and 532 rows; under the Huber
   loss there is one for each reweighting after the unconstrained fit
   ([`benches/README.md`](benches/README.md)).
 - **A published curve carries the spec, and so its constraints,** and for

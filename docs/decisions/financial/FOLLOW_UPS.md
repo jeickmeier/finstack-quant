@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **662 review items across 32 source scopes with open items**
+This backlog consolidates **663 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,7 +19,7 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (34): a static implementation, contract, dispatch or
+- **Observed** (35): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 15 |
+| [Curve fit](#curve-fit) | 16 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1512,6 +1512,8 @@ The owner accepted every record of the scope on 2026-12-13. That closed the entr
 - **Evidence — The fit is qualified on synthetic data only.** The identifiability threshold is calibrated on synthetic designs of up to sixty coefficients, and the iteration counts and burn-in table come from synthetic cohorts. Neither has been checked on real cohorts, whose knot placement, weight spread and contamination set the pivots and the solve counts. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md), [005](curve-fit/05-penalized-solve-and-identifiability.md).
 
 - **Evidence — Serving has one independent reference, on one synthetic fit.** The served values are compared with base R's natural spline interpolation of an R fit, for one pooled cohort of five knots under the identity transform. The merge-tolerance table is one synthetic fit of four knots. Neither covers a transform other than identity, which the crate does not yet have, or knots far outside a cohort's data on real cohorts. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
+
+- **Observed — Core's table has no typed column reader.** `TableEnvelope::column` finds a column by name. The curve-fit crate's `data.rs` reads a numeric or a text column, nullable or not, and reports a missing column, a wrong type, a null and a non-finite value by column and row. The statements crate reads its Monte Carlo path table in two places and the analytics crate checks its summary table in `validate_summary`; each matches on the column type itself, for one fixed layout. A typed reader in core would serve all three. Their error types and messages differ, so none was written in the reuse audit of 2026-12-13.
 
 - **Observed — The scale's consistency factor is not the features crate's.** The Huber scale multiplies the weighted median absolute deviation by `1.4826`, the factor of the accepted rule and of R's `mad`. The features crate's robust z-score and Hampel filter multiply an unweighted, interpolated median absolute deviation by `1 / Phi^-1(0.75) = 1.482602218505602`. The factors differ by 1.5 parts in a million and the medians by definition, so neither crate uses the other's code and core holds neither. One shared factor would move every robust fit and its R fixture, or every robust feature. Record: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
 
