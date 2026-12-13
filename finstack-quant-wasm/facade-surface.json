@@ -1934,7 +1934,7 @@
     "constructor": false,
     "statics": ["fromJson"],
     "methods": ["free", "getCurveRows", "getEffectRows", "toJson", "value"],
-    "getters": ["asOf", "cohorts", "sharedDegreesOfFreedom", "spec"]
+    "getters": ["asOf", "cohorts", "constraints", "sharedDegreesOfFreedom", "spec"]
   },
   "curve_fit.fit": {
     "kind": "function"

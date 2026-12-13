@@ -1,6 +1,6 @@
 # CURVE-FIT-007: Joint fits: one problem for the fitted cohorts, shared terms, and one residual scale per cohort
 
-**Decision status:** Draft. Built on the proposal of note N12 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed, and on rules that note does not cover and that are proposed here: items 3, 5, 6 and 9 below. The specification makes a decided N12 the entry condition of this work; it was built without one.
+**Decision status:** Accepted 2026-12-13 — joint fits, shared terms and one residual scale per cohort. The owner confirmed note N12 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and the rules this record adds where that note is silent: items 3, 5, 6 and 9 below. A failed constrained solve is, like a rejected pivot, the outcome of every fitted cohort ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed for `Cohort::Joint` with `per_cohort` and `shared` terms, under squared and Huber loss. Order constraints between cohorts, the frozen scale of a constrained robust fit (note N13) and the reference mix of a constraint template (note N10) are not implemented.
 
@@ -8,10 +8,10 @@
 
 **Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for joint fits and shared terms
 
 1. Under the `joint` cohort mode every declared cohort that has rows and at least two distinct `x` is fitted in one problem with one coefficient vector. A term of scope `per_cohort` has one block of coefficients per cohort. A term of scope `shared` has one block for all.
-2. A cohort with no rows, or with fewer than two distinct `x`, does not enter the problem. It is reported as `no_data` or `unidentified` (`distinct_x`), and its rows contribute to nothing, the shared terms included. A cohort whose rows support fewer than three candidate knots is left out the same way, with the check `knots` ([CURVE-FIT-010](10-support-based-knots.md)). The other cohorts are fitted as if those rows were not in the table (note N12's proposal).
+2. A cohort with no rows, or with fewer than two distinct `x`, does not enter the problem. It is reported as `no_data` or `unidentified` (`distinct_x`), and its rows contribute to nothing, the shared terms included. A cohort whose rows support fewer than three candidate knots is left out the same way, with the check `knots` ([CURVE-FIT-010](10-support-based-knots.md)). The other cohorts are fitted as if those rows were not in the table (note N12).
 3. The fitted cohorts have one matrix and one stop test. A zero scaled diagonal or a rejected pivot makes every one of them `unidentified` (`pivot`), and an exhausted iteration budget makes every one of them `not_converged`. Each reports the iteration count and the smallest pivot of the one solve.
 4. Each cohort's weights are rescaled by the spec's weight scheme on that cohort's rows, as in an independent fit ([CURVE-FIT-003](03-observation-weights.md)).
 5. A shared categorical term is prepared once, on the rows of every fitted cohort. Its levels are those any fitted cohort holds, its shares are shares of the fitting weights of all of them together, and its effects sum to zero over that pooled mix. `unseen` then refers to a level no fitted cohort holds. Every fitted cohort is predicted and published with the same effects.

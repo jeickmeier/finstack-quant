@@ -94,12 +94,12 @@ pub use constraint::{
 };
 pub use diagnostics::{
     CohortSummary, ConstraintOutcome, ConstraintRow, ConstraintSummary, Diagnostics,
-    IdentifiabilityCheck, Outcome, SkipReason,
+    IdentifiabilityCheck, Outcome, SkipReason, SolveFailure,
 };
 pub use fit::{FittedModel, fit};
 pub use publish::{
-    CohortCurve, CurvePoint, CurveQuery, Effect, PublishedCohort, PublishedCurve,
-    PublishedCurveSchema,
+    CohortCurve, CurvePoint, CurveQuery, Effect, PublishedCohort, PublishedConstraint,
+    PublishedCurve, PublishedCurveSchema,
 };
 pub use spec::{
     Basis, Cohort, Hyperparameter, Knots, Loss, ModelSpec, ModelSpecSchema, Penalty, ResponseSpec,

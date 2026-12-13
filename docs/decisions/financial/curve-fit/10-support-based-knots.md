@@ -1,14 +1,14 @@
 # CURVE-FIT-010: Knots chosen for each cohort by the support of its rows
 
-**Decision status:** Draft. The four points of note N1 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) were decided by the owner on 2026-12-13, as a rule this work proposed and the owner approved; they are items 1 to 4 below. Every other rule here is a proposal and is marked as one. The record stays a draft until the owner has reviewed the proposals and the limitations.
+**Decision status:** Accepted 2026-12-13 — knots chosen for each cohort by the support of its rows. The owner stated the four points of note N1 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) (items 1 to 4), confirmed the rules marked *Added here* (items 5 to 12), and decided one change, all on that day: each cohort's summary lists the knots it kept (item 13). The production candidate list and count are not chosen: the crate has no default, and the values in its example are illustrative. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. A spline term may state `support` knots, `fit` chooses each cohort's knots before the cohort enters a problem, and a cohort that keeps fewer than three is reported, in Rust, Python and WASM.
 
-**Validation status:** Checks executed on 2026-12-13: the crate's 210 tests, the Python and WASM host tests, and a cross-host golden that holds a fit on chosen knots and one where no cohort keeps three. The rule is checked against counts made by hand; it has no outside reference. See Evidence.
+**Validation status:** Checks executed on 2026-12-13: the crate's 219 tests, the Python and WASM host tests, and a cross-host golden that holds a fit on chosen knots and one where no cohort keeps three. The rule is checked against counts made by hand; it has no outside reference. See Evidence.
 
 **Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for knots chosen by support
 
 A spline term states `knots` as `fixed`, which is [CURVE-FIT-001](01-natural-cubic-spline-and-curvature-penalty.md), or as `support` with a list of `candidates` and a `min_count`. Both fields are required and neither has a default. Under `support` each cohort is fitted on the candidates its own training rows support.
 
@@ -19,16 +19,17 @@ Decided by the owner:
 3. **Every knot lies inside the data.** A candidate outside the smallest-to-largest `x` of the cohort's rows is dropped.
 4. **A candidate is kept when its interval holds at least `min_count` rows, and a cohort needs three.** A cohort that keeps fewer than three knots is reported as `unidentified`.
 
-Proposed, where the four points leave a choice:
+Added here, where the four points leave a choice, and confirmed by the owner on 2026-12-13:
 
-5. *Proposed:* **the intervals are cut once, from the whole candidate list.** A candidate that is dropped keeps its interval. The rows in it are not counted for a neighbor, and no candidate is reconsidered after another is dropped.
-6. *Proposed:* **the first interval has no lower end and the last has no upper end.** A row below the first midpoint counts for the first candidate and a row from the last midpoint up counts for the last.
-7. *Proposed:* **a row exactly on a midpoint counts for the candidate above.** Each interval holds its lower end and not its upper end.
-8. *Proposed:* **a candidate equal to the smallest or the largest `x` is inside the data.** Item 3 drops a candidate that is outside; one on the end is kept if its interval holds enough rows.
-9. *Proposed:* **the candidates are finite, strictly increasing and at least three, and `min_count` is at least one.** A spec that breaks one of these is refused before any data is read.
-10. *Proposed:* **support knots belong to a spline of scope `per_cohort`.** A `shared` spline is one curve on one set of knots, so a spec that gives it support knots is refused.
-11. *Proposed:* **the outcome of item 4 has its own check, `knots`.** It is decided after the `distinct_x` check of [CURVE-FIT-005](05-penalized-solve-and-identifiability.md) and before any solve. Such a cohort takes no part in a joint problem, as a cohort with no rows or one distinct `x` takes none ([CURVE-FIT-007](07-joint-fits-and-shared-terms.md)).
-12. *Proposed:* **a stepped constraint grid holds the knots of both sides' cohorts.** [CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md) asks for every knot strictly inside the span; with knots per cohort those are the knots of the high side's cohort and of the low side's, each once.
+5. *Added here:* **the intervals are cut once, from the whole candidate list.** A candidate that is dropped keeps its interval. The rows in it are not counted for a neighbor, and no candidate is reconsidered after another is dropped.
+6. *Added here:* **the first interval has no lower end and the last has no upper end.** A row below the first midpoint counts for the first candidate and a row from the last midpoint up counts for the last.
+7. *Added here:* **a row exactly on a midpoint counts for the candidate above.** Each interval holds its lower end and not its upper end.
+8. *Added here:* **a candidate equal to the smallest or the largest `x` is inside the data.** Item 3 drops a candidate that is outside; one on the end is kept if its interval holds enough rows.
+9. *Added here:* **the candidates are finite, strictly increasing and at least three, and `min_count` is at least one.** A spec that breaks one of these is refused before any data is read.
+10. *Added here:* **support knots belong to a spline of scope `per_cohort`.** A `shared` spline is one curve on one set of knots, so a spec that gives it support knots is refused.
+11. *Added here:* **the outcome of item 4 has its own check, `knots`.** It is decided after the `distinct_x` check of [CURVE-FIT-005](05-penalized-solve-and-identifiability.md) and before any solve. Such a cohort takes no part in a joint problem, as a cohort with no rows or one distinct `x` takes none ([CURVE-FIT-007](07-joint-fits-and-shared-terms.md)).
+12. *Added here:* **a stepped constraint grid holds the knots of both sides' cohorts.** [CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md) asks for every knot strictly inside the span; with knots per cohort those are the knots of the high side's cohort and of the low side's, each once.
+13. **The kept knots are listed** (the owner's decision of 2026-12-13). Each cohort's summary has `knots`, ascending, in the diagnostics and on the published curve: the candidates its rows support, or the spec's fixed knots as they are. A cohort refused by the `knots` check lists the fewer than three it kept, and a cohort with no rows lists none. On load, a converged cohort's knots number at least three and each is one of its curve's nodes ([CURVE-FIT-006](06-tabulation-node-merge-and-serving.md)).
 
 ## Scope and actual selection
 
@@ -112,7 +113,7 @@ On this table the kept knots change exactly when the removed row lies in an inte
 - **Counting rows ignores weight.** A cohort with many rows of small weight passes where one with few heavy rows does not. This is the decision of item 1.
 - **The count says nothing of where the rows lie in an interval.** All of them may share one `x`. The pivot gate of CURVE-FIT-005 remains the check of whether the kept knots are identified, and its threshold was calibrated on fixed-knot designs.
 - **The intervals depend on the whole list.** Adding a candidate narrows its neighbors' intervals and can drop them.
-- **The diagnostics do not list the kept knots.** They are read from the published curve, where a cohort's nodes are its knots and its range ends. A node equal to a range end may be either. An `unidentified` cohort reports its check and not how many candidates it kept.
+- **The summary lists the knots kept, not why the others fell short.** A cohort reports the candidates it kept; it does not report how many rows each dropped candidate's interval held, or whether the candidate lay outside the rows.
 - **A published curve embeds the spec, whose `knots` are the candidates.** A reader who takes the knots from the embedded spec gets the candidates, not the knots of any cohort.
 - **A cohort that keeps fewer than three is not fitted at all.** It is not fitted on fewer knots, on a line, or on the nearest three candidates.
 - **A spec that orders cohorts fitted on different knots** compares curves that can turn at different places. The grid holds both sides' knots; between grid points nothing holds the order, as before.
@@ -122,8 +123,8 @@ On this table the kept knots change exactly when the removed row lies in an inte
 ## Evidence
 
 - Owning code: the [rule](../../../../finstack-quant/curve_fit/src/terms/knots.rs) (`KnotPolicy`, `supported`); the [wire type and its rules](../../../../finstack-quant/curve_fit/src/spec.rs) (`Knots`); the [admission of a cohort](../../../../finstack-quant/curve_fit/src/fit.rs) (`admit`); the [check](../../../../finstack-quant/curve_fit/src/diagnostics.rs) (`IdentifiabilityCheck::Knots`); and the [constraint grid](../../../../finstack-quant/curve_fit/src/constraint/rows.rs).
-- Unit tests of the rule on hand-built rows, executed: a candidate kept at the count and dropped one below it; a row on a midpoint; a candidate outside the rows with a full interval; a candidate on an end of the range; row order; no rows; fewer than three kept; and fixed knots unchanged by the rows.
-- Integration tests on synthetic cohorts, executed: two cohorts keep different candidates, read from their published nodes, at two counts; a cohort with four rows is `unidentified` by the `knots` check while the others fit, and is not predicted; a fit on chosen knots equals, to the bit and in every summary field, the fit of the same rows on those knots stated as fixed; every node lies inside the served range and its first and last are the range ends, and `value` equals `predict` on a grid past both ends; a cohort without three knots takes no part in a joint fit, which then equals the fit of the table without its rows; a stepped grid holds the knots of both sides; the spec's rules and wire shape; and a spec and a published curve stored and reloaded.
+- Unit tests of the rule on hand-built rows, executed: a candidate kept at the count and dropped one below it; a row on a midpoint; a candidate outside the rows with a full interval; a candidate on an end of the range; row order; no rows; fewer than three kept, which are returned with no basis; and fixed knots unchanged by the rows.
+- Integration tests on synthetic cohorts, executed: two cohorts keep different candidates, read from the `knots` of their summaries in the diagnostics and on the published curve, at two counts; a refused cohort that kept no candidate lists none, and its published curve loads; a cohort with four rows is `unidentified` by the `knots` check while the others fit, and is not predicted; a fit on chosen knots equals, to the bit and in every summary field, the fit of the same rows on those knots stated as fixed; every node lies inside the served range and its first and last are the range ends, and `value` equals `predict` on a grid past both ends; a cohort without three knots takes no part in a joint fit, which then equals the fit of the table without its rows; a stepped grid holds the knots of both sides; the spec's rules and wire shape; and a spec and a published curve stored and reloaded.
 - The fixed-knot path, executed unchanged: every earlier fit test of the crate passes with its expected values unedited, the R reference fixtures among them, and every earlier block of the cross-host golden is identical after regeneration. The spec tests that edit the example's knots were pointed at a fixed variant, because the example now states support knots.
 - Hosts, executed: Python and WASM tests of the rule's outcome on three cohorts and of the spec's rules; the cross-host golden's fit on chosen knots and its fit where no cohort keeps three, compared at `1e-12` relative.
 - The leave-one-out table was produced by a script run through the Python host on the cross-host golden's rows; the script is not in the repository, and no test asserts its numbers.

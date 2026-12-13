@@ -138,7 +138,9 @@ the table as given, row order included.
 - **A thin cohort is an outcome, not an error.** Each declared cohort ends
   as `converged`, `not_converged` (the iteration budget ran out),
   `unidentified` (fewer than two distinct `x`, fewer than three supported
-  knots, or a scaled Cholesky pivot below `min_pivot`) or `no_data`. The other cohorts are fitted as usual.
+  knots, or a scaled Cholesky pivot below `min_pivot`), `no_data` or
+  `solve_failed` (the solve under the spec's constraints gave no fit that
+  holds them; see Constraints). The other cohorts are fitted as usual.
   Only a converged cohort is predicted.
 - **Range.** `predict` clamps `x` to the range of `x` the row's cohort was
   fitted on, so the curve is flat outside it. This is the crate's only
@@ -173,16 +175,18 @@ cohort from where its own rows lie.
 - **Support knots are per cohort.** Each cohort then has its own number of
   spline coefficients. A `shared` spline has one set of knots and takes
   `fixed` knots only.
-- **The kept knots are read from the published curve.** A cohort's nodes
-  are its knots and the two ends of its range. The diagnostics do not list
-  them.
+- **The kept knots are listed.** Each cohort's summary has `knots`, in the
+  diagnostics and on the published curve: the candidates its rows support,
+  or the `fixed` values. A cohort refused for fewer than three lists the
+  ones it kept, and a cohort with no rows lists none.
 
 The candidates and the count in the example spec are illustrative, not
-recommended values. The owner approved four points of this rule: rows are
+recommended values. The owner stated four points of this rule: rows are
 counted, a cell runs from midpoint to midpoint, a candidate outside the
 cohort's rows is dropped, and a candidate is kept at `min_count` rows, with
-fewer than three kept knots reported as `unidentified`. The other details
-are proposals; see
+fewer than three kept knots reported as `unidentified`. The owner confirmed
+the other details on 2026-12-13; the production candidates and count are
+not chosen. See
 [the record](../../docs/decisions/financial/curve-fit/10-support-based-knots.md).
 
 ### Joint fits
@@ -206,7 +210,8 @@ Huber loss; the mode exists for the terms the cohorts share.
   fitted as if those rows were not in the table.
 - **The fitted cohorts share one outcome.** One matrix is factored and one
   stop test is applied. A pivot below `min_pivot` makes every fitted cohort
-  `unidentified`, and an exhausted budget makes every one `not_converged`,
+  `unidentified`, an exhausted budget makes every one `not_converged`, and
+  a failed solve under the constraints makes every one `solve_failed`,
   whichever cohort caused it. Each reports the one count of reweighted
   solves and the one smallest pivot. With no shared term this is stricter
   than `independent`, which loses only the cohort at fault.
@@ -226,7 +231,7 @@ Huber loss; the mode exists for the terms the cohorts share.
   to a joint fit with no shared term and has not been calibrated for one
   with a shared term.
 
-These rules rest on a proposal the owner has not confirmed; see
+The owner confirmed these rules on 2026-12-13; see
 [the record](../../docs/decisions/financial/curve-fit/07-joint-fits-and-shared-terms.md).
 
 ### Constraints
@@ -311,17 +316,34 @@ What a fit does with them:
 - **Rows no fit satisfies are an error**, not an outcome: `fit` returns
   `Error::Validation` naming the constraint, its two sides and the grid
   point. The row named is the first inequality with no coefficients that its
-  bound leaves unsatisfied, or else the inequality with the largest weight
-  in the solver's certificate of infeasibility; for equalities, the first
-  one that contradicts the equalities before it.
+  bound leaves unsatisfied, or else the row the solver's certificate of
+  infeasibility leans on: the inequality with the largest weight, or, when
+  the certificate rests on equalities, the equality that comes closest to
+  repeating the others.
+- **Equalities that repeat one another are one equality.** The solver holds
+  equalities whose rows differ from one another by at least one part in
+  100,000, choosing each time the one farthest from those already chosen.
+  An equality that was not chosen has to be met, within
+  `feasibility_tolerance`, by the fit that holds the chosen ones; the first
+  that is not, in declared order, is the validation error above. A grid
+  with many more points than the curve has coefficients is therefore held
+  by a few well-separated rows, and an `eq` comparison on such a grid is
+  fitted whenever a curve meets it.
+- **A solve the constraints defeat is an outcome.** When the solver stops
+  without a fit and without a proof that none exists, or returns a fit that
+  leaves a row outside `feasibility_tolerance`, the cohorts of that problem
+  end as `solve_failed` with the failure (`stopped` or
+  `row_outside_tolerance`). They are not predicted or published, and
+  comparisons that name them are skipped. The other problems of an
+  `independent` fit are not affected.
 - **Between grid points nothing is held.** For every enforced comparison
   the diagnostics give each row's slack (`high - low - gap`), whether it
-  binds, and its multiplier, and `max_violation`: the largest miss on a
-  finer grid made of the comparison's points and both ends of each side's
-  range, with every interval cut into 8 equal steps. For an equality
-  held at a few fixed points that grid covers the rest of the range too, so
-  a pin that is met exactly reports how far the curve is from the pinned
-  value elsewhere.
+  binds, and its multiplier, and `max_violation`. For a `ge` comparison
+  that is the largest miss on a finer grid made of the comparison's points
+  and both ends of each side's range, with every interval cut into 8 equal
+  steps. For an `eq` comparison it is the largest miss at the comparison's
+  own points: an equality says nothing about the curve away from them, and
+  nothing is measured there.
 - **Multipliers are not unique** when binding rows depend on one another,
   which is the normal case on a grid denser than the spline. The solution
   and the slacks are. A row that does not bind reports a multiplier of zero.
@@ -334,16 +356,15 @@ Limits, measured:
 - **`feasibility_tolerance` is an absolute amount** on the fitting scale. It
   cannot sit below the rounding of the fitted values. On a synthetic design
   close to the pivot threshold (smallest pivot `5.6e-10`, coefficients near
-  `3.7e5`) a tolerance of `1e-9` left a row at `-1.1e-9`, and the fit failed
-  with a computation error. That error fails the whole `fit` call, the
-  other cohorts of an independent fit included.
-- **Equalities at nearly one point are one of three things.** Two pins to
-  values one apart, on a synthetic curve: a billionth apart in `x` they
-  read as one equality stated twice and the second is named in a
-  validation error; a ten-millionth apart the solver calls them infeasible,
-  which is the same computation error and names no row; a thousandth apart
-  the curve climbs one between them. Where each band ends depends on the
-  design.
+  `3.7e5`) a tolerance of `1e-9` left a row at `-1.1e-9`, and the cohort
+  ended as `solve_failed`.
+- **Two equalities closer than one part in 100,000 are read as one, even
+  when a curve could meet both.** Two pins on a synthetic curve with knots
+  at 1, 3, 5 and 10: up to `1e-5` apart in `x` the second is a validation
+  error, whether the two values are one apart or the same, because the fit
+  that holds the first is not within `1e-9` of the second; from `3e-5`
+  apart the curve passes through both. Where the band ends depends on the
+  design. State an equality once, or at points the curve can tell apart.
 - **Close to the pivot threshold the reweighting can be slow.** The same
   design under binding rows met `tolerance` `1e-6` in 46 reweighted solves
   and `1e-8` in 79, and needed 7,745 for `1e-10`. A well-conditioned design
@@ -352,18 +373,18 @@ Limits, measured:
   104 rows and about 85 ms at 163 coefficients and 494 rows; under the Huber
   loss there is one for each reweighting after the unconstrained fit
   ([`benches/README.md`](benches/README.md)).
-- **A published curve carries the spec, and so its constraints,** but not
-  the constraint diagnostics: which comparisons were skipped and which rows
-  bind are read from the fit.
+- **A published curve carries the spec, and so its constraints,** and for
+  each comparison whether it was enforced or why it was skipped, with its
+  `max_violation`. Which grid rows bind is read from the fit's diagnostics.
 
-These rules rest on proposals the owner has not confirmed; see the records
+The owner confirmed these rules on 2026-12-13; see the records
 of the [solver](../../docs/decisions/financial/curve-fit/08-constrained-minimum-and-solver-choice.md)
 and of the [constraints](../../docs/decisions/financial/curve-fit/09-comparisons-ladders-and-constrained-fits.md).
 
 ### Diagnostics
 
 The diagnostics of a cohort give its row count, weight sum, Kish effective
-sample size, reweighted solves, effective degrees of freedom, binding
+sample size, knots, reweighted solves, effective degrees of freedom, binding
 constraint rows, Huber scale and threshold, and the smallest scaled pivot
 met. A converged cohort also reports the smallest value of its published
 base curve and its tabulation error, both described under Publishing and
@@ -425,6 +446,12 @@ published under equal dates give equal bytes.
   sum to zero under the cohort's level shares, so that is the value at the
   cohort's weighted-average mix. An empty map asks for the base curve. A
   level the cohort did not see follows the term's `unseen` policy.
+- **Constraints.** `constraints` lists every comparison of the spec in
+  declared order, each ladder replaced by its comparisons, with its outcome
+  (`enforced`, or `skipped` with the reason) and its `max_violation`: the
+  entry of the fit's diagnostics without its grid rows. A reader of the
+  stored curve sees which comparisons the curves were held to. Serving does
+  not use it.
 - **Check grid.** At fit time every node interval is cut into 8 equal steps.
   `min_curve_value` is the smallest served base value on that grid, which
   flags a curve that goes below zero. `tabulation_error` is the largest
@@ -509,13 +536,14 @@ assert_eq!(PublishedCurve::from_slice_strict(&stored, &LoadLimits::default())?, 
 | Malformed JSON, a wrong or missing marker, an unknown field, or a broken rule in a persisted spec or published curve | `ModelSpec::from_slice_strict` or `PublishedCurve::from_slice_strict` returns `ContractError::Report` with one finding |
 | Input longer or more deeply nested than the limits allow | `ContractError::LimitExceeded` |
 | A column the spec names is absent or has another type; a null, a non-finite number, a non-positive weight, an empty level or an undeclared cohort | `fit` returns `Error::Validation` naming the column and the first offending row |
-| No coefficients satisfy the constraints, or an equality contradicts the equalities before it; a stepped grid of more than 10,000 points | `fit` returns `Error::Validation` naming the constraint, its two sides and the grid point |
-| The constrained solve does not finish, leaves a row outside `feasibility_tolerance`, or calls equalities infeasible that it cannot tell apart | `fit` returns `Error::Calibration` with the category `curve_fit_constrained_solve` |
+| No coefficients satisfy the constraints, or an equality repeats the other equalities and is not met where they are; a stepped grid of more than 10,000 points | `fit` returns `Error::Validation` naming the constraint, its two sides and the grid point |
+| The constrained solve does not finish, or leaves a row outside `feasibility_tolerance` | Not an error: the outcome `solve_failed` for the cohorts of that problem, with the failure |
+| The solver's library rejects the program it is handed, which no input is known to cause | `fit` returns `Error::Calibration` with the category `curve_fit_constrained_solve` |
 | A comparison that names a cohort with no converged fit or a level that cannot be served, or whose grid is empty | Not an error: a `ConstraintSummary` with the outcome `skipped` and its reason |
 | A row whose cohort has no converged fit, or a level its cohort did not see under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
 | A query for a cohort the curve does not list, a term that is not a categorical term of the spec, or a level its cohort did not see under `unseen: "error"` | `PublishedCurve::value` returns `InputError::NotFound` naming it |
 | A query with a non-finite `x`, or for a cohort listed without a curve | `PublishedCurve::value` returns `Error::Validation`, with the cohort's outcome in the message |
-| A cohort with no rows, one the data cannot identify, or one that runs out of iterations | Not an error: an `Outcome` in the diagnostics, and a published cohort with no curve |
+| A cohort with no rows, one the data cannot identify, one that runs out of iterations, or one whose constrained solve fails | Not an error: an `Outcome` in the diagnostics, and a published cohort with no curve |
 
 ## Schemas
 
@@ -533,9 +561,11 @@ solve with the calibration of `min_pivot`; the tabulation and serving of
 a published curve with the measured cost of the merge tolerance; joint fits
 and shared terms; the constrained minimum and the choice of its solver;
 comparisons, ladders and the constrained fit; and knots chosen by support.
-Every record there is a draft. The owner has approved four points of the
-support-knot rule; every other choice is a proposal that has not been
-confirmed.
+The owner accepted every record there on 2026-12-13. Acceptance is of the
+rules as built and of their evidence, which is synthetic: no record has been
+checked on real data, and the production values a spec would carry (ladder
+template and grid, knot candidates and count, Huber settings) are not chosen
+and have no default in the crate.
 
 Reference fits from R are described in
 [`tests/data/reference`](tests/data/reference/README.md), and timings and

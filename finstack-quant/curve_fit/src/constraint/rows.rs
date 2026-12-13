@@ -304,11 +304,23 @@ impl Problem<'_> {
             .sum()
     }
 
-    /// Largest amount by which the fitted curves miss `comparison` on the
-    /// finer grid: its own points and both ends of each side's supported
-    /// range, which span the union of the two ranges, every interval
-    /// between them in [`FINE_STEPS`] equal steps.
+    /// Largest amount by which the fitted curves miss `comparison`.
+    ///
+    /// An equality is measured at its own points. An inequality is measured
+    /// on the finer grid: its own points and both ends of each side's
+    /// supported range, which span the union of the two ranges, every
+    /// interval between them in [`FINE_STEPS`] equal steps.
     fn max_violation(&self, comparison: &Comparison, held: &Enforced, theta: &[f64]) -> f64 {
+        let difference = |high_x: f64, low_x: f64| {
+            self.value(&held.high, high_x, theta) - self.value(&held.low, low_x, theta)
+        };
+        if comparison.relation == Relation::Eq {
+            return held
+                .points
+                .iter()
+                .map(|(high_x, low_x)| (difference(*high_x, *low_x) - comparison.gap).abs())
+                .fold(0.0, f64::max);
+        }
         let mut nodes: Vec<f64> = held
             .points
             .iter()
@@ -326,14 +338,7 @@ impl Problem<'_> {
             })
             .collect();
         fine.extend(nodes.last());
-        let miss = |high_x: f64, low_x: f64, gap: f64| {
-            let difference =
-                self.value(&held.high, high_x, theta) - self.value(&held.low, low_x, theta);
-            match comparison.relation {
-                Relation::Ge => (gap - difference).max(0.0),
-                Relation::Eq => (difference - gap).abs(),
-            }
-        };
+        let miss = |high_x: f64, low_x: f64, gap: f64| (gap - difference(high_x, low_x)).max(0.0);
         match comparison.grid.pairing {
             Pairing::Same => fine
                 .iter()
@@ -476,7 +481,8 @@ impl Plan {
         let (row, what) = match refusal {
             Refusal::Inconsistent { row } => (
                 row,
-                "is an equality that contradicts the equalities before it",
+                "is an equality that contradicts the other equalities: its row repeats theirs \
+                 to within one part in 100,000, and the fit that holds them does not meet it",
             ),
             Refusal::Infeasible { row } => (
                 row,

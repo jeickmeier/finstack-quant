@@ -378,11 +378,6 @@ class OutcomeNoData(TypedDict):
 
     status: Literal["no_data"]
 
-Outcome: TypeAlias = OutcomeConverged | OutcomeNotConverged | OutcomeUnidentified | OutcomeNoData
-"""
-How a cohort's fit ended.
-"""
-
 Pairing: TypeAlias = Literal["same", "consecutive"]
 """
 Which point of the high side meets which point of the low side.
@@ -501,6 +496,11 @@ class SolveControl(TypedDict):
     coefficient change relative to the largest absolute coefficient.
     Strictly between zero and one.
     """
+
+SolveFailure: TypeAlias = Literal["stopped", "row_outside_tolerance"]
+"""
+What the solver of a constrained fit did when it gave no fit.
+"""
 
 class TemplateEffectAverage(TypedDict):
     """
@@ -659,93 +659,6 @@ class CohortCurve(TypedDict):
     `[x_min, x_max]`, so the curve is flat below it.
     """
 
-class CohortSummary(TypedDict):
-    """
-    What a fit recorded about one cohort.
-    """
-
-    binding_rows: NotRequired[int | None]
-    """
-    Number of constraint rows that bind at the fit of the cohort's
-    problem: its own fit, or the one fit of a joint spec, whose cohorts
-    all report the same count. `degrees_of_freedom` does not subtract
-    them, so it overstates the freedom of a fit this count is not zero
-    for. Zero when the spec has no constraint. Present only for a
-    converged cohort.
-    """
-    cohort: str
-    """
-    The cohort's label: a declared level, or the pooled label.
-    """
-    degrees_of_freedom: NotRequired[float | None]
-    """
-    Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
-    observation weights times the final robustness weights. In a joint
-    fit it is the part of that trace on the cohort's own coefficients;
-    the coefficients of shared terms are counted in
-    [`Diagnostics::shared_degrees_of_freedom`]. Present only for a
-    converged cohort.
-    """
-    effective_sample_size: float
-    """
-    Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's
-    weights; zero for a cohort with no rows.
-    """
-    iterations: int
-    """
-    Number of reweighted solves run. Zero under squared loss, and for a
-    cohort that was not solved. The cohorts of a joint fit share one
-    solve and report its count.
-    """
-    min_curve_value: NotRequired[float | None]
-    """
-    Smallest value of the served base curve over the check grid, in the
-    response's own units. The grid cuts every interval between two
-    neighboring nodes of the tabulated curve into eight equal steps. A
-    negative value flags a curve that goes below zero. Present only for
-    a converged cohort.
-    """
-    min_pivot: NotRequired[float | None]
-    """
-    Smallest Cholesky pivot of the penalized matrix, scaled to a unit
-    diagonal and eliminated with diagonal pivoting, over every solve of
-    the cohort. For an unidentified cohort it is the pivot that failed,
-    which is negative when the factorization met a negative diagonal.
-    The cohorts of a joint fit share one matrix and report its pivot.
-    Absent for a cohort that was not solved.
-    """
-    observations: int
-    """
-    Number of training rows in the cohort.
-    """
-    outcome: Outcome
-    """
-    How the cohort's fit ended.
-    """
-    scale: NotRequired[float | None]
-    """
-    Residual scale the Huber threshold was last set from, on the fitting
-    scale: 1.4826 times the weighted median absolute deviation. Absent
-    under squared loss and for a cohort whose first solve was rejected.
-    """
-    tabulation_error: NotRequired[float | None]
-    """
-    Largest absolute difference over the same check grid between the
-    served base curve, interpolated through the published nodes, and the
-    fitted one, in the response's own units. For the natural cubic basis
-    the tabulation is exact, so this is rounding error. Present only for
-    a converged cohort.
-    """
-    threshold: NotRequired[float | None]
-    """
-    Huber threshold `max(floor, multiple * scale)` on the fitting scale.
-    Absent whenever `scale` is.
-    """
-    weight_sum: float
-    """
-    Sum of the weight column over the cohort's rows, as given.
-    """
-
 class ConstraintOutcomeSkipped(TypedDict):
     """
     It gave no rows, and the fit does not answer for it.
@@ -792,20 +705,27 @@ GridPoints: TypeAlias = GridPointsFixed | GridPointsStepped
 Where the points of a grid come from.
 """
 
-class PublishedCohort(TypedDict):
+class OutcomeSolveFailed(TypedDict):
     """
-    One declared cohort of a [`PublishedCurve`].
+    The fit without the constraints converged, and the solve under them
+    gave no fit that can be shown to hold every constraint row within
+    `control.feasibility_tolerance`. The cohort is not predicted or
+    published, and the comparisons that name it are skipped. In a joint
+    fit every fitted cohort ends this way together. The constraints are
+    not shown to be impossible: rows no curve can meet are an error of
+    the whole fit, which names the constraint.
     """
 
-    curve: NotRequired[CohortCurve | None]
+    failure: SolveFailure
     """
-    The cohort's curve; present exactly when the outcome is `converged`.
+    What the solver did.
     """
-    summary: CohortSummary
-    """
-    What the fit recorded about the cohort; `summary.cohort` is its
-    label.
-    """
+    status: Literal["solve_failed"]
+
+Outcome: TypeAlias = OutcomeConverged | OutcomeNotConverged | OutcomeUnidentified | OutcomeNoData | OutcomeSolveFailed
+"""
+How a cohort's fit ended.
+"""
 
 class ResponseSpec(TypedDict):
     """
@@ -884,6 +804,102 @@ Term: TypeAlias = TermSpline | TermCategorical
 One additive component of the prediction.
 """
 
+class CohortSummary(TypedDict):
+    """
+    What a fit recorded about one cohort.
+    """
+
+    binding_rows: NotRequired[int | None]
+    """
+    Number of constraint rows that bind at the fit of the cohort's
+    problem: its own fit, or the one fit of a joint spec, whose cohorts
+    all report the same count. `degrees_of_freedom` does not subtract
+    them, so it overstates the freedom of a fit this count is not zero
+    for. Zero when the spec has no constraint. Present only for a
+    converged cohort.
+    """
+    cohort: str
+    """
+    The cohort's label: a declared level, or the pooled label.
+    """
+    degrees_of_freedom: NotRequired[float | None]
+    """
+    Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
+    observation weights times the final robustness weights. In a joint
+    fit it is the part of that trace on the cohort's own coefficients;
+    the coefficients of shared terms are counted in
+    [`Diagnostics::shared_degrees_of_freedom`]. Present only for a
+    converged cohort.
+    """
+    effective_sample_size: float
+    """
+    Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's
+    weights; zero for a cohort with no rows.
+    """
+    iterations: int
+    """
+    Number of reweighted solves run. Zero under squared loss, and for a
+    cohort that was not solved. The cohorts of a joint fit share one
+    solve and report its count.
+    """
+    knots: list[float]
+    """
+    The knots the cohort's rows give its spline, ascending and in the
+    units of the spline's `x` column: the spec's `fixed` knots as they
+    are, or the `support` candidates the rows support. Under `support`
+    knots a list of fewer than three is the outcome `unidentified` with
+    the check `knots`, and says which candidates were kept. Empty for a
+    cohort with no rows.
+    """
+    min_curve_value: NotRequired[float | None]
+    """
+    Smallest value of the served base curve over the check grid, in the
+    response's own units. The grid cuts every interval between two
+    neighboring nodes of the tabulated curve into eight equal steps. A
+    negative value flags a curve that goes below zero. Present only for
+    a converged cohort.
+    """
+    min_pivot: NotRequired[float | None]
+    """
+    Smallest Cholesky pivot of the penalized matrix, scaled to a unit
+    diagonal and eliminated with diagonal pivoting, over every solve of
+    the cohort. For an unidentified cohort it is the pivot that failed,
+    which is negative when the factorization met a negative diagonal.
+    The cohorts of a joint fit share one matrix and report its pivot.
+    Absent for a cohort that was not solved.
+    """
+    observations: int
+    """
+    Number of training rows in the cohort.
+    """
+    outcome: Outcome
+    """
+    How the cohort's fit ended.
+    """
+    scale: NotRequired[float | None]
+    """
+    Residual scale the Huber threshold was last set from, on the fitting
+    scale: 1.4826 times the weighted median absolute deviation. Absent
+    under squared loss and for a cohort whose first solve was rejected.
+    """
+    tabulation_error: NotRequired[float | None]
+    """
+    Largest absolute difference over the same check grid between the
+    served base curve, interpolated through the published nodes, and the
+    fitted one, in the response's own units. For the natural cubic basis
+    the tabulation is exact, so this is rounding error. Present only for
+    a converged cohort.
+    """
+    threshold: NotRequired[float | None]
+    """
+    Huber threshold `max(floor, multiple * scale)` on the fitting scale.
+    Absent whenever `scale` is.
+    """
+    weight_sum: float
+    """
+    Sum of the weight column over the cohort's rows, as given.
+    """
+
 class Grid(TypedDict):
     """
     The points a comparison is made at.
@@ -901,6 +917,21 @@ class Grid(TypedDict):
     points: GridPoints
     """
     Where the points come from.
+    """
+
+class PublishedCohort(TypedDict):
+    """
+    One declared cohort of a [`PublishedCurve`].
+    """
+
+    curve: NotRequired[CohortCurve | None]
+    """
+    The cohort's curve; present exactly when the outcome is `converged`.
+    """
+    summary: CohortSummary
+    """
+    What the fit recorded about the cohort; `summary.cohort` is its
+    label.
     """
 
 class Comparison(TypedDict):
@@ -1034,22 +1065,27 @@ class ConstraintSummary(TypedDict):
     """
     max_violation: NotRequired[float | None]
     """
-    Largest amount by which the fitted curves miss the comparison on a
-    finer grid, on the fitting scale: how far `high - low` falls short
-    of the gap under `ge`, how far it is from the gap under `eq`, and
-    zero when it is met everywhere. The finer grid is the comparison's
-    own points and both ends of each side's supported range, which span
-    the union of the two ranges, with every interval between them cut
-    into eight equal steps.
-    The fit holds the comparison at its own grid points only, so this is
-    what the grid misses: between its points, and from its ends to the
-    ends of the union. For an equality held at a few fixed points it
-    measures the rest of the range as well, where nothing holds the
-    curve to the gap. Under the `consecutive` pairing the finer points
-    are compared neighbor to neighbor with an eighth of the gap, which
-    is the grid's own requirement only when the gap is zero or the
-    finer points are the eighths of the grid's own intervals. Absent
-    when the comparison was skipped.
+    Largest amount by which the fitted curves miss the comparison, on
+    the fitting scale, and zero when it is met wherever it is measured.
+
+    Under `ge` it is how far `high - low` falls short of the gap on a
+    finer grid: the comparison's own points and both ends of each side's
+    supported range, which span the union of the two ranges, with every
+    interval between them cut into eight equal steps. The fit holds the
+    comparison at its own grid points only, so this is what the grid
+    misses: between its points, and from its ends to the ends of the
+    union. Under the `consecutive` pairing the finer points are compared
+    neighbor to neighbor with an eighth of the gap, which is the grid's
+    own requirement only when the gap is zero or the finer points are
+    the eighths of the grid's own intervals.
+
+    Under `eq` it is how far `high - low` is from the gap at the
+    comparison's own grid points, which is the largest absolute slack of
+    its rows and within `control.feasibility_tolerance`. An equality
+    says nothing about the curve away from its points, and nothing is
+    measured there.
+
+    Absent when the comparison was skipped.
     """
     outcome: ConstraintOutcome
     """
@@ -1129,6 +1165,36 @@ class ModelSpecDict(TypedDict):
     How the weight column becomes observation weights.
     """
 
+class PublishedConstraint(TypedDict):
+    """
+    What one comparison of the spec's constraints came to at the fit a
+    [`PublishedCurve`] holds.
+
+    It is the comparison's entry in the fit's
+    [`Diagnostics`](crate::Diagnostics) without its grid rows: a reader of
+    the stored curve learns which comparisons the curves were held to and
+    which were skipped, and why.
+    """
+
+    comparison: Comparison
+    """
+    The comparison: a declared one, or one of those a ladder stands for,
+    which carries the ladder's name.
+    """
+    max_violation: NotRequired[float | None]
+    """
+    Largest amount by which the fitted curves miss the comparison, on
+    the fitting scale, as
+    [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
+    measures it: on a finer grid over the union of the two ranges under
+    `ge`, and at the comparison's own points under `eq`. Present exactly
+    when the outcome is `enforced`.
+    """
+    outcome: ConstraintOutcome
+    """
+    Whether the fit was held to it.
+    """
+
 class PublishedCurveDict(TypedDict):
     """
     The curves of one fit as served and stored, with the spec that produced them.
@@ -1142,6 +1208,13 @@ class PublishedCurveDict(TypedDict):
     cohorts: list[PublishedCohort]
     """
     One entry per declared cohort, in the order the spec declares them.
+    """
+    constraints: list[PublishedConstraint]
+    """
+    Whether the fit was held to each comparison of the spec's
+    constraints: one entry per plain comparison, in declared order, with
+    each ladder replaced by the comparisons it stands for. Empty when
+    the spec has no constraint.
     """
     schema: PublishedCurveSchema
     """
@@ -1199,6 +1272,7 @@ __all__ = [
     "Pairing",
     "Penalty",
     "PublishedCohort",
+    "PublishedConstraint",
     "PublishedCurve",
     "PublishedCurveSchema",
     "Relation",
@@ -1208,6 +1282,7 @@ __all__ = [
     "Side",
     "SkipReason",
     "SolveControl",
+    "SolveFailure",
     "TemplateEffect",
     "Term",
     "Transform",

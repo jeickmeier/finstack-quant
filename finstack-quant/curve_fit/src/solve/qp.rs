@@ -23,27 +23,35 @@
 //!   whose coefficients are all zero asks nothing of the coefficients. It is
 //!   not handed to the library: the first one its bound leaves unsatisfied
 //!   is reported as infeasible, and the others keep a multiplier of zero.
-//! - **Which equalities are held.** The equalities are taken in the order
-//!   given. One that depends on those before it is not handed to the
-//!   library: it must agree with them within the tolerance, and the first
-//!   that does not is reported. A row depends on those before it when what
-//!   is left of its normal, once theirs are projected out, is shorter than
-//!   `sqrt(f64::EPSILON)` times the normal itself.
+//! - **Which equalities are held.** The library is handed equalities that
+//!   do not repeat one another. They are chosen one at a time: each time
+//!   the one with the largest share of its normal left once the normals of
+//!   those already chosen are projected out, the first in the order given
+//!   on a tie, until no equality has more than `1e-5` of its normal's
+//!   length left. An equality that was not chosen repeats those that were.
+//!   It is not handed to the library: it must agree with them within the
+//!   tolerance, and the first that does not, in the order given, is
+//!   reported. Choosing the largest share keeps the chosen rows far apart,
+//!   so a grid with many more points than the curve has coefficients is
+//!   decided by a few well-separated rows and not by its first few
+//!   neighbors. The threshold is the distance below which the library
+//!   itself stops telling two equalities apart.
 //! - **How closely the library runs.** Its gap and feasibility tolerances
 //!   are [`LIBRARY_FACTOR`] times the feasibility tolerance, and no less
 //!   than [`LIBRARY_FLOOR`]. An interior point leaves a binding row a slack
 //!   of the gap over the row's multiplier, so the library has to run closer
 //!   than the tolerance for a binding row to read as binding. Its answer is
 //!   then checked in original units, and a row left outside the tolerance is
-//!   a computation error.
+//!   a failed solve.
 //! - **Which row an infeasible program names.** The inequality with the
 //!   largest weight in the library's certificate of infeasibility, the first
-//!   in the order given on a tie. The weights depend on how the rows are
-//!   scaled: of two rows that ask for opposite things, the one with the
-//!   shorter normal is named. A program of equalities alone has no row to
-//!   name: those handed over are independent, so the verdict is rounding
-//!   and a computation error. The library gives it for equalities that are
-//!   independent by less than about one part in `1e5`.
+//!   in the order given on a tie, when that weight is at least half the
+//!   largest of any row. The weights depend on how the rows are scaled: of
+//!   two rows that ask for opposite things, the one with the shorter normal
+//!   is named. When no inequality has half the largest weight the
+//!   certificate rests on the equalities, and the row is the equality
+//!   chosen last among those with at least half of it: the one closest to
+//!   repeating the others.
 //!
 //! Inequalities that depend on one another need no rule. A grid with more
 //! points than the curve has coefficients gives them as a matter of course,
@@ -52,16 +60,18 @@
 //! of optimality.
 
 use super::system::Solution;
+use crate::diagnostics::SolveFailure;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
     DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT,
 };
 use finstack_quant_core::{Error, Result};
 
-/// Squared length, relative to a row's own, below which what is left of an
-/// equality's normal after those before it are projected out counts as
-/// nothing.
-const DEPENDENT: f64 = f64::EPSILON;
+/// Squared length, relative to a row's own, at or below which what is left
+/// of an equality's normal after those already chosen are projected out
+/// counts as nothing: a length of `1e-5`. The library calls infeasible two
+/// equalities that differ by less, when their bounds differ.
+const DEPENDENT: f64 = 1e-10;
 
 /// The library's gap and feasibility tolerances as a multiple of the
 /// feasibility tolerance.
@@ -71,6 +81,10 @@ const LIBRARY_FACTOR: f64 = 1e-3;
 /// Below it the library stops short of a solution on problems it solves at
 /// this value.
 const LIBRARY_FLOOR: f64 = 1e-13;
+
+/// The share of the largest weight in a certificate of infeasibility from
+/// which a row counts as one the certificate leans on.
+const LEANS_ON: f64 = 0.5;
 
 /// The iterations the library may take, which is its own default.
 const ITERATIONS: u32 = 200;
@@ -97,8 +111,9 @@ pub(crate) struct Constrained {
     pub(crate) slacks: Vec<f64>,
     /// Lagrange multiplier of each row: `G theta - b` is the sum of each
     /// row's coefficients times its multiplier. Not negative for an
-    /// inequality, and zero for an equality that depends on those before
-    /// it. Not unique when rows that bind depend on one another.
+    /// inequality, and zero for an equality that was not chosen because it
+    /// repeats those that were. Not unique when rows that bind depend on
+    /// one another.
     pub(crate) multipliers: Vec<f64>,
     /// Iterations the library took; `None` when the unconstrained
     /// minimizer satisfied every row and the library was not called. Zero
@@ -112,19 +127,22 @@ pub(crate) struct Constrained {
 pub(crate) enum Program {
     /// The minimizer under the rows.
     Solved(Constrained),
-    /// An equality that depends on the equalities before it and contradicts
-    /// them: the first such row in the order given.
+    /// An equality that repeats the equalities chosen and is not met where
+    /// they are: the first such row in the order given.
     Inconsistent {
         /// Position of the row.
         row: usize,
     },
     /// No point satisfies the rows. The row is the first inequality with no
-    /// coefficients that its bound leaves unsatisfied, or else the
-    /// inequality with the largest weight in the library's certificate.
+    /// coefficients that its bound leaves unsatisfied, or else the row the
+    /// library's certificate leans on.
     Infeasible {
         /// Position of the row.
         row: usize,
     },
+    /// The library gave no minimizer that the rows can be shown to hold
+    /// at, and no certificate that none exists.
+    Failed(SolveFailure),
 }
 
 /// Minimize the objective of `solution` under `rows`.
@@ -135,11 +153,12 @@ pub(crate) enum Program {
 /// zero. When `solution` already satisfies every row it is returned
 /// unchanged, to the bit.
 ///
-/// Fails with a computation error when the library stops without a solution
-/// or a certificate of infeasibility, when its solution leaves a row outside
-/// the tolerance, or when it finds independent equalities infeasible. The
-/// first two happen when the tolerance is below what the arithmetic of the
-/// problem resolves, the last when equalities are close to dependent.
+/// A library that stops without a solution or a certificate of
+/// infeasibility, and a solution that leaves a row outside the tolerance,
+/// are a [`Program::Failed`], not an error: both happen when the tolerance
+/// is below what the arithmetic of the problem resolves. Fails only when
+/// the library rejects the program it is handed, which no input is known
+/// to cause.
 pub(crate) fn constrain(solution: &Solution, rows: &[Row], tolerance: f64) -> Result<Program> {
     constrain_within(solution, rows, tolerance, ITERATIONS)
 }
@@ -176,29 +195,69 @@ fn constrain_within(
         .map(|row| solution.whiten(&row.coefficients))
         .collect();
 
-    // The equalities the library is handed, in the order given. `moved` is
-    // the shortest whitened step that satisfies them, at which an equality
-    // that depends on them is checked.
+    // The equalities the library is handed. Each one chosen is the one with
+    // the largest share of its normal left once the normals of those
+    // already chosen are projected out, the first in the order given on a
+    // tie, until no share is above [`DEPENDENT`]. `moved` is the shortest
+    // whitened step that satisfies the chosen ones.
+    let equal: Vec<usize> = (0..rows.len()).filter(|row| rows[*row].equality).collect();
+    let own: Vec<f64> = equal
+        .iter()
+        .map(|row| dot(&normals[*row], &normals[*row]))
+        .collect();
+    let mut rests: Vec<Vec<f64>> = equal.iter().map(|row| normals[*row].clone()).collect();
+    let mut chosen = vec![false; equal.len()];
     let mut order = Vec::new();
     let mut basis: Vec<Vec<f64>> = Vec::new();
     let mut moved = vec![0.0; width];
-    for row in (0..rows.len()).filter(|row| rows[*row].equality) {
-        let normal = &normals[row];
-        let current = start[row] + dot(normal, &moved);
-        let rest = remainder(&basis, normal);
-        let length = dot(&rest, &rest);
-        if length <= DEPENDENT * dot(normal, normal) {
-            if current.abs() > tolerance {
-                return Ok(Program::Inconsistent { row });
+    loop {
+        let mut next = None;
+        let mut largest = DEPENDENT;
+        for position in (0..equal.len()).filter(|position| !chosen[*position]) {
+            let share = dot(&rests[position], &rests[position]) / own[position];
+            // A row with no coefficients has no share, and is never chosen.
+            if share > largest {
+                largest = share;
+                next = Some(position);
             }
+        }
+        let Some(position) = next else {
+            break;
+        };
+        // What is left was taken out once as each row was chosen; taking it
+        // out again makes it orthogonal to them to rounding.
+        let rest = remainder(&basis, &rests[position]);
+        let length = dot(&rest, &rest);
+        if length <= DEPENDENT * own[position] {
+            rests[position] = rest;
             continue;
         }
+        let row = equal[position];
+        let current = start[row] + dot(&normals[row], &moved);
         for (value, direction) in moved.iter_mut().zip(&rest) {
             *value -= current / length * direction;
         }
         let norm = length.sqrt();
-        basis.push(rest.iter().map(|value| value / norm).collect());
+        let unit: Vec<f64> = rest.iter().map(|value| value / norm).collect();
+        chosen[position] = true;
+        for other in (0..equal.len()).filter(|other| !chosen[*other]) {
+            let part = dot(&unit, &rests[other]);
+            for (value, entry) in rests[other].iter_mut().zip(&unit) {
+                *value -= part * entry;
+            }
+        }
+        basis.push(unit);
         order.push(row);
+    }
+    // An equality that was not chosen depends on those that were, and has
+    // to agree with them.
+    if let Some(position) = (0..equal.len()).find(|position| {
+        !chosen[*position]
+            && (start[equal[*position]] + dot(&normals[equal[*position]], &moved)).abs() > tolerance
+    }) {
+        return Ok(Program::Inconsistent {
+            row: equal[position],
+        });
     }
     let equalities = order.len();
     order.extend((0..rows.len()).filter(|row| !rows[*row].equality && !empty(&rows[*row])));
@@ -260,15 +319,8 @@ fn constrain_within(
                 .map(|(start, change)| start + change)
                 .collect();
             let slacks: Vec<f64> = rows.iter().map(|row| slack(row, &coefficients)).collect();
-            if let Some(row) =
-                (0..rows.len()).find(|row| !satisfied(&rows[*row], slacks[*row], tolerance))
-            {
-                return Err(failure(format!(
-                    "the constrained solve left row {row} of {} at slack {:e}, outside the \
-                     feasibility tolerance {tolerance:e}",
-                    rows.len(),
-                    slacks[row]
-                )));
+            if (0..rows.len()).any(|row| !satisfied(&rows[row], slacks[row], tolerance)) {
+                return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             }
             // The library's multiplier `z` enters as `d + A' z = 0`.
             let mut multipliers = vec![0.0; rows.len()];
@@ -282,38 +334,38 @@ fn constrain_within(
                 iterations: Some(found.iterations as usize),
             }))
         }
-        SolverStatus::PrimalInfeasible => {
-            match heaviest(&order[equalities..], &found.z[equalities..]) {
-                Some(row) => Ok(Program::Infeasible { row }),
-                // The equalities handed over are independent, so a point
-                // satisfies them: the verdict is the library's rounding.
-                None => Err(failure(format!(
-                    "the constrained solve found {equalities} independent equalities \
-                     infeasible after {} iterations",
-                    found.iterations
-                ))),
-            }
-        }
-        status => Err(failure(format!(
-            "the constrained solve stopped with status {status:?} after {} iterations over {} rows",
-            found.iterations,
-            rows.len()
-        ))),
+        SolverStatus::PrimalInfeasible => Ok(Program::Infeasible {
+            row: named(&order, equalities, &found.z),
+        }),
+        _ => Ok(Program::Failed(SolveFailure::Stopped)),
     }
 }
 
-/// The row with the largest absolute weight, the first on a tie; `None`
-/// when there is no row. `rows` and `weights` run in step.
-fn heaviest(rows: &[usize], weights: &[f64]) -> Option<usize> {
-    let mut named = None;
-    let mut largest = f64::NEG_INFINITY;
-    for (row, weight) in rows.iter().zip(weights) {
-        if weight.abs() > largest {
-            largest = weight.abs();
-            named = Some(*row);
-        }
-    }
-    named
+/// The row an infeasible program names, from the weights the library's
+/// certificate gives the rows it was handed. `order` holds those rows, the
+/// first `equalities` of them the equalities in the order they were chosen,
+/// and `weights` runs in step with it.
+///
+/// The row is the inequality with the largest absolute weight, the first on
+/// a tie, when that weight is at least [`LEANS_ON`] times the largest of
+/// any row. Otherwise the certificate rests on the equalities, and the row
+/// is the one chosen last among the equalities with at least that share:
+/// the one closest to repeating the others.
+fn named(order: &[usize], equalities: usize, weights: &[f64]) -> usize {
+    // The first position of the largest absolute weight among `positions`.
+    let heaviest = |positions: std::ops::Range<usize>| {
+        positions.fold(None, |held: Option<usize>, position| match held {
+            Some(held) if weights[held].abs() >= weights[position].abs() => Some(held),
+            _ => Some(position),
+        })
+    };
+    let share = LEANS_ON * heaviest(0..order.len()).map_or(0.0, |position| weights[position].abs());
+    let position = heaviest(equalities..order.len())
+        .filter(|position| weights[*position].abs() >= share)
+        .or_else(|| (0..equalities).rfind(|position| weights[*position].abs() >= share));
+    // A certificate has a weight that is not zero, so a row is found; the
+    // last row stands in for one that is not.
+    order[position.unwrap_or(order.len() - 1)]
 }
 
 /// Whether a row with `slack` is satisfied within `tolerance`.
@@ -335,7 +387,7 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 /// A computation error of the constrained solve.
-pub(super) fn failure(message: String) -> Error {
+fn failure(message: String) -> Error {
     Error::Calibration {
         message,
         category: "curve_fit_constrained_solve".to_string(),
@@ -366,7 +418,6 @@ mod tests {
     use crate::solve::fixtures::Sequence;
     use crate::solve::system::{Block, Solve, System};
     use crate::terms::NaturalCubic;
-    use finstack_quant_core::ErrorKind;
     use nalgebra::{DMatrix, DVector};
 
     /// The feasibility tolerance every case is solved at.
@@ -791,12 +842,8 @@ mod tests {
 
         // Two orders of magnitude below what the arithmetic resolves, the
         // answer cannot be shown to satisfy the rows.
-        let error = constrain(&case.solution, &case.rows, 1e-12).expect_err("unresolved");
-        assert_eq!(error.kind(), ErrorKind::Computation, "{error}");
-        assert!(
-            error.to_string().contains("the constrained solve"),
-            "{error}"
-        );
+        let program = constrain(&case.solution, &case.rows, 1e-12).expect("a verdict");
+        assert!(matches!(program, Program::Failed(_)), "{program:?}");
     }
 
     #[test]
@@ -999,33 +1046,50 @@ mod tests {
     }
 
     #[test]
-    fn the_heaviest_row_is_the_first_of_the_largest_weights() {
-        assert_eq!(heaviest(&[], &[]), None);
-        assert_eq!(heaviest(&[4, 7, 9], &[0.5, -2.0, 2.0]), Some(7));
-        assert_eq!(heaviest(&[4, 7], &[0.0, 0.0]), Some(4));
+    fn an_infeasible_program_names_the_row_its_certificate_leans_on() {
+        // Rows 4 and 7 are equalities, in the order they were chosen; rows
+        // 9 and 2 are inequalities.
+        let order = [4, 7, 9, 2];
+        // The heaviest inequality, the first of the largest weights.
+        assert_eq!(named(&order, 2, &[0.5, -1.0, -2.0, 2.0]), 9);
+        // An inequality with half the largest weight still counts.
+        assert_eq!(named(&order, 2, &[2.0, -2.0, 0.1, 1.0]), 2);
+        // With less, the certificate rests on the equalities: the one
+        // chosen last among those with half the largest weight.
+        assert_eq!(named(&order, 2, &[2.0, -1.9, 0.1, 0.9]), 7);
+        assert_eq!(named(&order, 2, &[2.0, -0.9, 0.1, 0.9]), 4);
+        // Equalities alone, and inequalities alone.
+        assert_eq!(named(&[4, 7], 2, &[1.0, -1.0]), 7);
+        assert_eq!(named(&[9, 2], 0, &[0.0, 3.0]), 2);
     }
 
     #[test]
-    fn equalities_the_library_calls_infeasible_are_a_computation_error() {
+    fn equalities_that_all_but_repeat_one_another_have_to_agree() {
         // Two equalities that are independent by one part in ten million.
-        // A point satisfies both, with a coefficient of ten million; the
-        // library reports the pair as infeasible, and there is no
-        // inequality to name.
+        // A point satisfies both, with a coefficient of ten million. The
+        // second is read as the first again, and does not agree with it.
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)];
-        let error = constrain(&plane(rows.clone()).solution, &rows, TOLERANCE)
-            .expect_err("the library gives up on these");
-        assert_eq!(error.kind(), ErrorKind::Computation, "{error}");
-        assert!(
-            error
-                .to_string()
-                .contains("found 2 independent equalities infeasible"),
-            "{error}"
-        );
-        // Independent by one part in a hundred thousand, they are solved.
-        let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-5], 1.0)];
+        let program =
+            constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
+        assert_eq!(program, Program::Inconsistent { row: 1 });
+        // An inequality beside them changes nothing.
+        let mut rows = vec![at_least(&[0.0, 1.0], -5.0)];
+        rows.extend([equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)]);
+        let program =
+            constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
+        assert_eq!(program, Program::Inconsistent { row: 2 });
+        // When it agrees it is held with the first, and is not handed to
+        // the library.
+        let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1e-10)];
+        let constrained =
+            solved(constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("solved"));
+        assert_eq!(constrained.multipliers[1], 0.0);
+        assert!(largest(&constrained.slacks) <= TOLERANCE);
+        // Independent by one part in ten thousand, they are solved.
+        let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-4], 1.0)];
         let constrained =
             solved(constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).unwrap());
-        assert!((constrained.coefficients[1] - 1e5).abs() < 1e-6);
+        assert!((constrained.coefficients[1] - 1e4).abs() < 1e-6);
     }
 
     #[test]
@@ -1044,18 +1108,22 @@ mod tests {
     }
 
     #[test]
-    fn a_solve_the_library_does_not_finish_is_a_computation_error() {
+    fn a_solve_the_library_does_not_finish_is_a_failed_solve() {
         let rows = vec![at_least(&[0.0, 1.0], 1.0), at_least(&[0.1, 0.3], 0.4)];
         let plane = plane(rows);
-        let error = constrain_within(&plane.solution, &plane.rows, TOLERANCE, 1)
-            .expect_err("one iteration is too few");
-        assert_eq!(error.kind(), ErrorKind::Computation, "{error}");
-        assert!(
-            error.to_string().contains(
-                "the constrained solve stopped with status MaxIterations after 1 iterations \
-                 over 2 rows"
-            ),
-            "{error}"
-        );
+        let program = constrain_within(&plane.solution, &plane.rows, TOLERANCE, 1)
+            .expect("one iteration is too few, and that is a verdict");
+        assert_eq!(program, Program::Failed(SolveFailure::Stopped));
+    }
+
+    #[test]
+    fn a_minimizer_the_arithmetic_cannot_place_inside_the_tolerance_is_a_failed_solve() {
+        // Two equalities a ten-thousandth apart whose bounds differ by a
+        // million put a coefficient at ten billion, where a slack is known
+        // to about one part in a million.
+        let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-4], 1e6)];
+        let program =
+            constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
+        assert_eq!(program, Program::Failed(SolveFailure::RowOutsideTolerance));
     }
 }

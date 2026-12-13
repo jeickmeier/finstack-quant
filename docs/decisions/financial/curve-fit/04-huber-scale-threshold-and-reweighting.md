@@ -1,6 +1,6 @@
 # CURVE-FIT-004: Huber loss by iterative reweighting, with a weighted-MAD scale frozen after a burn-in
 
-**Decision status:** Draft. Built on proposals N3 and N4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The measurements below bear on N4 and are recorded for that decision.
+**Decision status:** Accepted 2026-12-13 — the Huber loss by iterative reweighting, its weighted-MAD scale and the freeze after a burn-in. The owner confirmed notes N3 and N4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. The values a production spec sets (`multiple`, `floor`, `burn_in`, `max_iterations`) are not chosen: the crate has no default for any of them, and the measurements below remain the input to that choice. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed under `Loss::Huber`. In a joint fit the loop runs once over every fitted cohort, with one scale and threshold per cohort and one stop test; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Constrained robust fits (note N13) are not implemented.
 
@@ -8,7 +8,7 @@
 
 **Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for the Huber loss by iterative reweighting
 
 1. Under `Loss::Huber` a cohort is fitted by penalized iteratively reweighted least squares, started from its squared-loss fit.
 2. The residual scale is 1.4826 times the weighted median of `|r - m|`, with `m` the weighted median of the residuals. Both medians use the cohort's observation weights, never the robustness weights.

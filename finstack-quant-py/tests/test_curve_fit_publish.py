@@ -223,10 +223,13 @@ def test_a_published_curve_round_trips_through_json_and_pickle() -> None:
     curve = by_rating()
     text = curve.to_json()
     document = json.loads(text)
-    assert list(document) == ["schema", "as_of", "spec", "cohorts", "shared_degrees_of_freedom"]
+    assert list(document) == ["schema", "as_of", "spec", "cohorts", "shared_degrees_of_freedom", "constraints"]
     # Cohorts fitted one at a time share no term.
     assert document["shared_degrees_of_freedom"] is None
     assert curve.shared_degrees_of_freedom is None
+    # A spec with no constraint has no comparison to report.
+    assert document["constraints"] == []
+    assert curve.constraints == []
     assert (document["schema"], document["as_of"]) == (MARKER, "2026-12-12")
     assert document["cohorts"] == curve.cohorts
     loaded = PublishedCurve.from_json(text)
@@ -239,6 +242,56 @@ def test_a_published_curve_round_trips_through_json_and_pickle() -> None:
     assert by_rating().to_json() == text
     with pytest.raises(TypeError):
         PublishedCurve()  # type: ignore[call-arg]
+
+
+def test_a_published_curve_says_what_each_comparison_came_to() -> None:
+    # `A` is held at or above a floor it clears; `BBB` has no rows, so the
+    # same floor on it cannot be compared.
+    def floor(name: str, cohort: str) -> dict[str, Any]:
+        return {
+            "kind": "compare",
+            "name": name,
+            "high": {"kind": "row", "cohort": cohort, "effects": [{"kind": "average", "term": "ccy"}]},
+            "low": {"kind": "constant", "value": -1000.0},
+            "grid": {
+                "column": "x",
+                "points": {"kind": "stepped", "over": "union", "step": 0.5},
+                "pairing": "same",
+            },
+            "relation": "ge",
+            "gap": 0.0,
+        }
+
+    spec = {
+        **spec_dict(),
+        "cohort": {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]},
+        "constraints": [floor("a_floor", "A"), floor("bbb_floor", "BBB")],
+    }
+    data = frame()
+    data["rating"] = "A"
+    model = fit(ModelSpec(spec), data)
+    curve = model.publish(AS_OF)
+
+    held, skipped = curve.constraints
+    assert set(held) == {"comparison", "outcome", "max_violation"}
+    assert {"kind": "compare", **held["comparison"]} == spec["constraints"][0]
+    assert held["outcome"] == {"status": "enforced"}
+    assert held["max_violation"] == 0.0
+    assert skipped["comparison"]["name"] == "bbb_floor"
+    assert skipped["outcome"] == {"status": "skipped", "reason": "cohort_not_fitted"}
+    assert skipped["max_violation"] is None
+    # Each entry is the diagnostics' entry without its grid rows.
+    for stored, summary in zip(curve.constraints, model.get_diagnostics().constraints, strict=True):
+        assert stored == {key: value for key, value in summary.items() if key != "rows"}
+
+    loaded = PublishedCurve.from_json(curve.to_json())
+    assert loaded == curve
+    assert loaded.constraints == curve.constraints
+    # The loader holds the list to the spec's comparisons.
+    document = json.loads(curve.to_json())
+    document["constraints"].pop()
+    with pytest.raises(ValueError, match=r"constraints must be the 2 comparisons"):
+        PublishedCurve.from_json(json.dumps(document))
 
 
 def changed(pointer: list[str | int], value: Any) -> str:

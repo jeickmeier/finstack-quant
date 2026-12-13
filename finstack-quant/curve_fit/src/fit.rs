@@ -12,7 +12,8 @@ use crate::diagnostics::{
 };
 use crate::index::CoefficientIndex;
 use crate::publish::{
-    CohortCurve, PublishedCohort, PublishedCurve, PublishedCurveSchema, tabulate,
+    CohortCurve, PublishedCohort, PublishedConstraint, PublishedCurve, PublishedCurveSchema,
+    tabulate,
 };
 use crate::solve::{Block, Fit, System, solve_problem};
 use crate::spec::{Knots, ModelSpec, Scope, Term};
@@ -100,8 +101,9 @@ struct Outputs {
 /// cohort with no rows, with fewer than two distinct `x`, or whose rows
 /// support fewer than three candidate knots never enters a solve, and the
 /// other cohorts are fitted as usual. In a joint fit the
-/// cohorts that do enter share one solve, so a rejected pivot or an
-/// exhausted budget is the outcome of all of them.
+/// cohorts that do enter share one solve, so a rejected pivot, an
+/// exhausted budget or a failed solve under the constraints is the outcome
+/// of all of them.
 ///
 /// The spec's constraints are held at their grid points. A problem is first
 /// fitted without them; when that fit already satisfies every row it is the
@@ -130,17 +132,18 @@ struct Outputs {
 /// null, non-finite, a non-positive weight, an empty level or an undeclared
 /// cohort, naming the column and the first offending row (counted from
 /// zero); when no coefficients satisfy the constraints, or an equality
-/// contradicts those before it, naming the constraint, its two sides and
-/// the grid point; or when a stepped grid would have more than 10,000
+/// repeats the other equalities and contradicts them, naming the
+/// constraint, its two sides and the grid point; or when a stepped grid
+/// would have more than 10,000
 /// points. Also fails when the normal equations of a solve overflow to a
-/// non-finite number, and with a computation error when the constrained
-/// solve does not finish, leaves a row outside
-/// `control.feasibility_tolerance`, or calls equalities infeasible that it
-/// cannot tell apart. The second happens when that tolerance is below what
-/// the arithmetic of a nearly unidentified problem resolves. The third
-/// happens when two equalities nearly repeat one another without being
-/// read as one, such as two pins to different values at points a
-/// ten-millionth apart.
+/// non-finite number, and with a computation error when the solver's
+/// library rejects the program it is handed, which no input is known to
+/// cause.
+///
+/// A constrained solve that does not finish, or that leaves a row outside
+/// `control.feasibility_tolerance`, is not an error: it is the outcome
+/// `solve_failed` of the cohorts of that problem, and the other cohorts are
+/// fitted as usual.
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
     let frame = Frame::training(spec, data)?;
@@ -218,7 +221,8 @@ struct Admitted {
 /// The summary a cohort starts with and, when its rows can carry a fit,
 /// what it is fitted with. A cohort with no rows, with fewer than two
 /// distinct `x`, or whose rows support fewer than three candidate knots
-/// gets its outcome here and never enters a solve.
+/// gets its outcome here and never enters a solve. Every cohort with rows
+/// gets its knots here.
 fn admit(
     spec: &ModelSpec,
     knots: &KnotPolicy<'_>,
@@ -234,6 +238,7 @@ fn admit(
         observations: rows.len(),
         weight_sum: weight_summary.sum,
         effective_sample_size: weight_summary.effective_sample_size,
+        knots: Vec::new(),
         iterations: 0,
         degrees_of_freedom: None,
         binding_rows: None,
@@ -246,6 +251,8 @@ fn admit(
     if rows.is_empty() {
         return Ok((summary, None));
     }
+    let chosen = knots.choose(rows.iter().map(|row| frame.x[*row]))?;
+    summary.knots = chosen.knots;
     // A curvature penalty leaves a straight line unpenalized, and a line
     // needs two distinct points.
     let (low, high) = rows
@@ -259,7 +266,7 @@ fn admit(
     if low >= high {
         return Ok((summary, None));
     }
-    let Some(basis) = knots.basis(rows.iter().map(|row| frame.x[*row]))? else {
+    let Some(basis) = chosen.basis else {
         summary.outcome = Outcome::Unidentified {
             check: IdentifiabilityCheck::Knots,
         };
@@ -525,15 +532,17 @@ impl FittedModel {
 
     /// What the fit recorded about every declared cohort, in declared order:
     /// its outcome, counts, iterations, degrees of freedom, robust scale and
-    /// threshold, smallest pivot, and the two check-grid numbers of its
-    /// tabulated curve.
+    /// knots, threshold, smallest pivot, and the two check-grid numbers of
+    /// its tabulated curve; and what each comparison of the spec's
+    /// constraints came to.
     pub fn get_diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }
 
     /// The fit as a [`PublishedCurve`]: every declared cohort in declared
-    /// order with its summary, and the tabulated curve and categorical
-    /// effects of each cohort that converged.
+    /// order with its summary, the tabulated curve and categorical effects
+    /// of each cohort that converged, and whether the fit was held to each
+    /// comparison of the spec's constraints.
     ///
     /// The result embeds the spec, so it is served and stored on its own.
     /// Equal fits published with equal dates serialize to equal bytes.
@@ -558,6 +567,16 @@ impl FittedModel {
                 })
                 .collect(),
             shared_degrees_of_freedom: self.diagnostics.shared_degrees_of_freedom,
+            constraints: self
+                .diagnostics
+                .constraints
+                .iter()
+                .map(|summary| PublishedConstraint {
+                    comparison: summary.comparison.clone(),
+                    outcome: summary.outcome,
+                    max_violation: summary.max_violation,
+                })
+                .collect(),
         }
     }
 }

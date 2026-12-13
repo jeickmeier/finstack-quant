@@ -156,6 +156,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "knots": {
+          "description": "The knots the cohort's rows give its spline, ascending and in the\nunits of the spline's `x` column: the spec's `fixed` knots as they\nare, or the `support` candidates the rows support. Under `support`\nknots a list of fewer than three is the outcome `unidentified` with\nthe check `knots`, and says which candidates were kept. Empty for a\ncohort with no rows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "min_curve_value": {
           "description": "Smallest value of the served base curve over the check grid, in the\nresponse's own units. The grid cuts every interval between two\nneighboring nodes of the tabulated curve into eight equal steps. A\nnegative value flags a curve that goes below zero. Present only for\na converged cohort.",
           "format": "double",
@@ -218,9 +226,88 @@
         "observations",
         "weight_sum",
         "effective_sample_size",
+        "knots",
         "iterations"
       ],
       "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "description": "One comparison: over the grid, `high - low` is at least `gap`, or equal\nto it.\n\n```text\npairing same:          value(high, x_j)   - value(low, x_j)  >= gap\npairing consecutive:   value(high, x_j+1) - value(low, x_j)  >= gap\n```\n\nA side's value is on the fitting scale and is what the fit serves: the\nspline is clamped to the supported range of the side's own cohort.",
+      "properties": {
+        "gap": {
+          "description": "The difference `high - low` asked for, on the fitting scale; finite.\nZero asks for an order with no margin.",
+          "format": "double",
+          "type": "number"
+        },
+        "grid": {
+          "$ref": "#/$defs/Grid",
+          "description": "The points the comparison is made at."
+        },
+        "high": {
+          "$ref": "#/$defs/Side",
+          "description": "The side that must not be smaller."
+        },
+        "low": {
+          "$ref": "#/$defs/Side",
+          "description": "The side that must not be larger."
+        },
+        "name": {
+          "description": "Name of the constraint, unique among the spec's constraints. Errors\nand diagnostics report it.",
+          "type": "string"
+        },
+        "relation": {
+          "$ref": "#/$defs/Relation",
+          "description": "Whether the difference is at least the gap or equal to it."
+        }
+      },
+      "required": [
+        "name",
+        "high",
+        "low",
+        "grid",
+        "relation",
+        "gap"
+      ],
+      "type": "object"
+    },
+    "ConstraintOutcome": {
+      "description": "Whether a fit was held to a comparison.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Its rows were part of the fit, which satisfies each of them within\n`control.feasibility_tolerance`.",
+          "properties": {
+            "status": {
+              "const": "enforced",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "It gave no rows, and the fit does not answer for it.",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/SkipReason",
+              "description": "Why it gave no rows."
+            },
+            "status": {
+              "const": "skipped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ConstraintSpec": {
       "description": "One constraint on the fitted curves.",
@@ -789,6 +876,25 @@
             "status"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The fit without the constraints converged, and the solve under them\ngave no fit that can be shown to hold every constraint row within\n`control.feasibility_tolerance`. The cohort is not predicted or\npublished, and the comparisons that name it are skipped. In a joint\nfit every fitted cohort ends this way together. The constraints are\nnot shown to be impossible: rows no curve can meet are an error of\nthe whole fit, which names the constraint.",
+          "properties": {
+            "failure": {
+              "$ref": "#/$defs/SolveFailure",
+              "description": "What the solver did."
+            },
+            "status": {
+              "const": "solve_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "failure"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -872,6 +978,33 @@
       },
       "required": [
         "summary"
+      ],
+      "type": "object"
+    },
+    "PublishedConstraint": {
+      "additionalProperties": false,
+      "description": "What one comparison of the spec's constraints came to at the fit a\n[`PublishedCurve`] holds.\n\nIt is the comparison's entry in the fit's\n[`Diagnostics`](crate::Diagnostics) without its grid rows: a reader of\nthe stored curve learns which comparisons the curves were held to and\nwhich were skipped, and why.",
+      "properties": {
+        "comparison": {
+          "$ref": "#/$defs/Comparison",
+          "description": "The comparison: a declared one, or one of those a ladder stands for,\nwhich carries the ladder's name."
+        },
+        "max_violation": {
+          "description": "Largest amount by which the fitted curves miss the comparison, on\nthe fitting scale, as\n[`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)\nmeasures it: on a finer grid over the union of the two ranges under\n`ge`, and at the comparison's own points under `eq`. Present exactly\nwhen the outcome is `enforced`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConstraintOutcome",
+          "description": "Whether the fit was held to it."
+        }
+      },
+      "required": [
+        "comparison",
+        "outcome"
       ],
       "type": "object"
     },
@@ -1008,6 +1141,26 @@
         }
       ]
     },
+    "SkipReason": {
+      "description": "Why a comparison gave no rows.",
+      "oneOf": [
+        {
+          "const": "cohort_not_fitted",
+          "description": "A cohort it names has no converged fit: it has no rows, the data\ndoes not identify it, its fit did not converge, with the constraints\nor before them, or the solve under the constraints failed. Its\nneighbors in a ladder are not compared with one another in its\nplace.",
+          "type": "string"
+        },
+        {
+          "const": "unseen_level",
+          "description": "It names a level that the term did not see in the rows it was fitted\non, and the term's `unseen` policy is `error`: the level cannot be\nserved for that cohort, so there is no value to compare. Under\n`unseen: zero` the level is compared at an effect of zero, as it is\nserved.",
+          "type": "string"
+        },
+        {
+          "const": "empty_grid",
+          "description": "Its stepped grid has no point, because the supported ranges of its\ntwo sides do not overlap, or has a single point under the\n`consecutive` pairing, because the span it covers is one point.",
+          "type": "string"
+        }
+      ]
+    },
     "SolveControl": {
       "additionalProperties": false,
       "description": "Numerical controls of a fit. None has a default.",
@@ -1041,6 +1194,21 @@
         "feasibility_tolerance"
       ],
       "type": "object"
+    },
+    "SolveFailure": {
+      "description": "What the solver of a constrained fit did when it gave no fit.",
+      "oneOf": [
+        {
+          "const": "stopped",
+          "description": "It stopped without a fit and without a proof that the constraints\ncannot hold: it used up its own iterations or lost its footing\nnumerically, or, under the Huber loss, called infeasible under new\nweights the rows it had satisfied before.",
+          "type": "string"
+        },
+        {
+          "const": "row_outside_tolerance",
+          "description": "Its fit left a constraint row outside\n`control.feasibility_tolerance`. That tolerance is an absolute\namount on the fitting scale, and this is the outcome when it is\nbelow what the arithmetic resolves: on a problem close to the pivot\nthreshold, or under constraints that force very large coefficients.",
+          "type": "string"
+        }
+      ]
     },
     "TemplateEffect": {
       "description": "How one categorical term enters a hypothetical observation.",
@@ -1329,6 +1497,11 @@
             "degrees_of_freedom": 3.4,
             "effective_sample_size": 96.4,
             "iterations": 0,
+            "knots": [
+              1.0,
+              5.0,
+              10.0
+            ],
             "min_curve_value": 62.0,
             "min_pivot": 0.31,
             "observations": 148,
@@ -1349,6 +1522,7 @@
             "degrees_of_freedom": null,
             "effective_sample_size": 0.0,
             "iterations": 0,
+            "knots": [],
             "min_curve_value": null,
             "min_pivot": null,
             "observations": 0,
@@ -1362,6 +1536,7 @@
           }
         }
       ],
+      "constraints": [],
       "schema": "finstack_quant.curve_fit_published_curve/1",
       "shared_degrees_of_freedom": null,
       "spec": {
@@ -1455,6 +1630,13 @@
       },
       "type": "array"
     },
+    "constraints": {
+      "description": "Whether the fit was held to each comparison of the spec's\nconstraints: one entry per plain comparison, in declared order, with\neach ladder replaced by the comparisons it stands for. Empty when\nthe spec has no constraint.",
+      "items": {
+        "$ref": "#/$defs/PublishedConstraint"
+      },
+      "type": "array"
+    },
     "schema": {
       "$ref": "#/$defs/PublishedCurveSchema",
       "description": "Contract marker; always\n`\"finstack_quant.curve_fit_published_curve/1\"`."
@@ -1476,7 +1658,8 @@
     "schema",
     "as_of",
     "spec",
-    "cohorts"
+    "cohorts",
+    "constraints"
   ],
   "title": "PublishedCurve",
   "type": "object"

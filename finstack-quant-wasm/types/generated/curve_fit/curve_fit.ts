@@ -66,11 +66,22 @@ export type Outcome =
     }
   | {
       status: "no_data";
+    }
+  | {
+      /**
+       * What the solver did.
+       */
+      failure: SolveFailure;
+      status: "solve_failed";
     };
 /**
  * An identifiability check a cohort can fail.
  */
 export type IdentifiabilityCheck = "distinct_x" | "pivot" | "knots";
+/**
+ * What the solver of a constrained fit did when it gave no fit.
+ */
+export type SolveFailure = "stopped" | "row_outside_tolerance";
 /**
  * Which point of the high side meets which point of the low side.
  */
@@ -545,6 +556,15 @@ export interface CohortSummary {
    */
   iterations: number;
   /**
+   * The knots the cohort's rows give its spline, ascending and in the
+   * units of the spline's `x` column: the spec's `fixed` knots as they
+   * are, or the `support` candidates the rows support. Under `support`
+   * knots a list of fewer than three is the outcome `unidentified` with
+   * the check `knots`, and says which candidates were kept. Empty for a
+   * cohort with no rows.
+   */
+  knots: number[];
+  /**
    * Smallest value of the served base curve over the check grid, in the
    * response's own units. The grid cuts every interval between two
    * neighboring nodes of the tabulated curve into eight equal steps. A
@@ -713,22 +733,27 @@ export interface ConstraintSummary {
    */
   comparison: Comparison;
   /**
-   * Largest amount by which the fitted curves miss the comparison on a
-   * finer grid, on the fitting scale: how far `high - low` falls short
-   * of the gap under `ge`, how far it is from the gap under `eq`, and
-   * zero when it is met everywhere. The finer grid is the comparison's
-   * own points and both ends of each side's supported range, which span
-   * the union of the two ranges, with every interval between them cut
-   * into eight equal steps.
-   * The fit holds the comparison at its own grid points only, so this is
-   * what the grid misses: between its points, and from its ends to the
-   * ends of the union. For an equality held at a few fixed points it
-   * measures the rest of the range as well, where nothing holds the
-   * curve to the gap. Under the `consecutive` pairing the finer points
-   * are compared neighbor to neighbor with an eighth of the gap, which
-   * is the grid's own requirement only when the gap is zero or the
-   * finer points are the eighths of the grid's own intervals. Absent
-   * when the comparison was skipped.
+   * Largest amount by which the fitted curves miss the comparison, on
+   * the fitting scale, and zero when it is met wherever it is measured.
+   *
+   * Under `ge` it is how far `high - low` falls short of the gap on a
+   * finer grid: the comparison's own points and both ends of each side's
+   * supported range, which span the union of the two ranges, with every
+   * interval between them cut into eight equal steps. The fit holds the
+   * comparison at its own grid points only, so this is what the grid
+   * misses: between its points, and from its ends to the ends of the
+   * union. Under the `consecutive` pairing the finer points are compared
+   * neighbor to neighbor with an eighth of the gap, which is the grid's
+   * own requirement only when the gap is zero or the finer points are
+   * the eighths of the grid's own intervals.
+   *
+   * Under `eq` it is how far `high - low` is from the gap at the
+   * comparison's own grid points, which is the largest absolute slack of
+   * its rows and within `control.feasibility_tolerance`. An equality
+   * says nothing about the curve away from its points, and nothing is
+   * measured there.
+   *
+   * Absent when the comparison was skipped.
    */
   max_violation?: number | null;
   /**
@@ -913,6 +938,35 @@ export interface PublishedCohort {
   summary: CohortSummary;
 }
 /**
+ * What one comparison of the spec's constraints came to at the fit a
+ * [`PublishedCurve`] holds.
+ *
+ * It is the comparison's entry in the fit's
+ * [`Diagnostics`](crate::Diagnostics) without its grid rows: a reader of
+ * the stored curve learns which comparisons the curves were held to and
+ * which were skipped, and why.
+ */
+export interface PublishedConstraint {
+  /**
+   * The comparison: a declared one, or one of those a ladder stands for,
+   * which carries the ladder's name.
+   */
+  comparison: Comparison;
+  /**
+   * Largest amount by which the fitted curves miss the comparison, on
+   * the fitting scale, as
+   * [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
+   * measures it: on a finer grid over the union of the two ranges under
+   * `ge`, and at the comparison's own points under `eq`. Present exactly
+   * when the outcome is `enforced`.
+   */
+  max_violation?: number | null;
+  /**
+   * Whether the fit was held to it.
+   */
+  outcome: ConstraintOutcome;
+}
+/**
  * The curves of one fit as served and stored, with the spec that produced them.
  */
 export interface PublishedCurve {
@@ -925,6 +979,13 @@ export interface PublishedCurve {
    * One entry per declared cohort, in the order the spec declares them.
    */
   cohorts: PublishedCohort[];
+  /**
+   * Whether the fit was held to each comparison of the spec's
+   * constraints: one entry per plain comparison, in declared order, with
+   * each ladder replaced by the comparisons it stands for. Empty when
+   * the spec has no constraint.
+   */
+  constraints: PublishedConstraint[];
   /**
    * Contract marker; always
    * `"finstack_quant.curve_fit_published_curve/1"`.

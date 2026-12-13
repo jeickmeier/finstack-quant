@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
-      "bytes": 28628,
+      "bytes": 31372,
       "kind": "output",
       "path": "schemas/curve_fit/1/diagnostics.schema.json",
       "summary": "Per-cohort outcomes and diagnostics of a curve fit.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
-      "bytes": 52202,
+      "bytes": 60350,
       "kind": "output",
       "path": "schemas/curve_fit/1/published_curve.schema.json",
       "summary": "The curves of one fit as served and stored, with the spec that produced them.",

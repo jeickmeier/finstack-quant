@@ -44,6 +44,13 @@ pub struct CohortSummary {
     /// Kish effective sample size `(sum w)^2 / sum w^2` of the cohort's
     /// weights; zero for a cohort with no rows.
     pub effective_sample_size: f64,
+    /// The knots the cohort's rows give its spline, ascending and in the
+    /// units of the spline's `x` column: the spec's `fixed` knots as they
+    /// are, or the `support` candidates the rows support. Under `support`
+    /// knots a list of fewer than three is the outcome `unidentified` with
+    /// the check `knots`, and says which candidates were kept. Empty for a
+    /// cohort with no rows.
+    pub knots: Vec<f64>,
     /// Number of reweighted solves run. Zero under squared loss, and for a
     /// cohort that was not solved. The cohorts of a joint fit share one
     /// solve and report its count.
@@ -111,6 +118,34 @@ pub enum Outcome {
     },
     /// The cohort is declared but the table holds no row for it.
     NoData {},
+    /// The fit without the constraints converged, and the solve under them
+    /// gave no fit that can be shown to hold every constraint row within
+    /// `control.feasibility_tolerance`. The cohort is not predicted or
+    /// published, and the comparisons that name it are skipped. In a joint
+    /// fit every fitted cohort ends this way together. The constraints are
+    /// not shown to be impossible: rows no curve can meet are an error of
+    /// the whole fit, which names the constraint.
+    SolveFailed {
+        /// What the solver did.
+        failure: SolveFailure,
+    },
+}
+
+/// What the solver of a constrained fit did when it gave no fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SolveFailure {
+    /// It stopped without a fit and without a proof that the constraints
+    /// cannot hold: it used up its own iterations or lost its footing
+    /// numerically, or, under the Huber loss, called infeasible under new
+    /// weights the rows it had satisfied before.
+    Stopped,
+    /// Its fit left a constraint row outside
+    /// `control.feasibility_tolerance`. That tolerance is an absolute
+    /// amount on the fitting scale, and this is the outcome when it is
+    /// below what the arithmetic resolves: on a problem close to the pivot
+    /// threshold, or under constraints that force very large coefficients.
+    RowOutsideTolerance,
 }
 
 /// An identifiability check a cohort can fail.
@@ -141,22 +176,27 @@ pub struct ConstraintSummary {
     /// One entry per grid row, in grid order. Empty when the comparison was
     /// skipped.
     pub rows: Vec<ConstraintRow>,
-    /// Largest amount by which the fitted curves miss the comparison on a
-    /// finer grid, on the fitting scale: how far `high - low` falls short
-    /// of the gap under `ge`, how far it is from the gap under `eq`, and
-    /// zero when it is met everywhere. The finer grid is the comparison's
-    /// own points and both ends of each side's supported range, which span
-    /// the union of the two ranges, with every interval between them cut
-    /// into eight equal steps.
-    /// The fit holds the comparison at its own grid points only, so this is
-    /// what the grid misses: between its points, and from its ends to the
-    /// ends of the union. For an equality held at a few fixed points it
-    /// measures the rest of the range as well, where nothing holds the
-    /// curve to the gap. Under the `consecutive` pairing the finer points
-    /// are compared neighbor to neighbor with an eighth of the gap, which
-    /// is the grid's own requirement only when the gap is zero or the
-    /// finer points are the eighths of the grid's own intervals. Absent
-    /// when the comparison was skipped.
+    /// Largest amount by which the fitted curves miss the comparison, on
+    /// the fitting scale, and zero when it is met wherever it is measured.
+    ///
+    /// Under `ge` it is how far `high - low` falls short of the gap on a
+    /// finer grid: the comparison's own points and both ends of each side's
+    /// supported range, which span the union of the two ranges, with every
+    /// interval between them cut into eight equal steps. The fit holds the
+    /// comparison at its own grid points only, so this is what the grid
+    /// misses: between its points, and from its ends to the ends of the
+    /// union. Under the `consecutive` pairing the finer points are compared
+    /// neighbor to neighbor with an eighth of the gap, which is the grid's
+    /// own requirement only when the gap is zero or the finer points are
+    /// the eighths of the grid's own intervals.
+    ///
+    /// Under `eq` it is how far `high - low` is from the gap at the
+    /// comparison's own grid points, which is the largest absolute slack of
+    /// its rows and within `control.feasibility_tolerance`. An equality
+    /// says nothing about the curve away from its points, and nothing is
+    /// measured there.
+    ///
+    /// Absent when the comparison was skipped.
     pub max_violation: Option<f64>,
 }
 
@@ -179,9 +219,10 @@ pub enum ConstraintOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum SkipReason {
     /// A cohort it names has no converged fit: it has no rows, the data
-    /// does not identify it, or its fit did not converge, with the
-    /// constraints or before them. Its neighbors in a ladder are not
-    /// compared with one another in its place.
+    /// does not identify it, its fit did not converge, with the constraints
+    /// or before them, or the solve under the constraints failed. Its
+    /// neighbors in a ladder are not compared with one another in its
+    /// place.
     CohortNotFitted,
     /// It names a level that the term did not see in the rows it was fitted
     /// on, and the term's `unseen` policy is `error`: the level cannot be
@@ -231,6 +272,7 @@ impl Outcome {
             Self::NotConverged {} => "not_converged",
             Self::Unidentified { .. } => "unidentified",
             Self::NoData {} => "no_data",
+            Self::SolveFailed { .. } => "solve_failed",
         }
     }
 }

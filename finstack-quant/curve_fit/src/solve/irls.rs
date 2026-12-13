@@ -53,10 +53,10 @@
 
 use finstack_quant_core::Result;
 
-use super::qp::{Program, Row, constrain, failure};
+use super::qp::{Program, Row, constrain};
 use super::scale::residual_scale;
 use super::system::{Solution, Solve, System};
-use crate::diagnostics::{IdentifiabilityCheck, Outcome};
+use crate::diagnostics::{IdentifiabilityCheck, Outcome, SolveFailure};
 use crate::spec::{Loss, SolveControl};
 
 /// What the fit of one problem produced.
@@ -102,7 +102,8 @@ pub(crate) enum Fit {
 /// Why the rows of a problem allow no point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// An equality contradicts the equalities before it.
+    /// An equality repeats the other equalities and is not met where they
+    /// are.
     Inconsistent {
         /// Position of the row.
         row: usize,
@@ -117,12 +118,12 @@ pub(crate) enum Refusal {
 
 /// Fit one problem under `rows`, which may be empty.
 ///
-/// Fails when a solve meets a non-finite number, or when the constrained
-/// solve does not finish, leaves a row outside the feasibility tolerance,
-/// or refuses under new weights rows it has already satisfied; what the
-/// data cannot identify, and a budget that runs out, are outcomes. Rows no
-/// point satisfies are a [`Fit::Refused`], decided by the first solve under
-/// them.
+/// Fails when a solve meets a non-finite number. What the data cannot
+/// identify and a budget that runs out are outcomes, and so is a
+/// constrained solve that does not finish, leaves a row outside the
+/// feasibility tolerance, or refuses under new weights rows it has already
+/// satisfied. Rows no point satisfies are a [`Fit::Refused`], decided by
+/// the first solve under them.
 /// A problem that does not converge without its rows is not tried with
 /// them.
 pub(crate) fn solve_problem(
@@ -218,6 +219,10 @@ fn constrained(
         Program::Solved(held) => held,
         Program::Inconsistent { row } => return Ok(Fit::Refused(Refusal::Inconsistent { row })),
         Program::Infeasible { row } => return Ok(Fit::Refused(Refusal::Infeasible { row })),
+        Program::Failed(failure) => {
+            fit.outcome = Outcome::SolveFailed { failure };
+            return Ok(Fit::Ended(Box::new(fit)));
+        }
     };
     // Under squared loss the one solve is the fit. Under the Huber loss it
     // is too when the rows changed nothing; otherwise the weights have to
@@ -247,12 +252,17 @@ fn constrained(
             // now is the arithmetic's, not the rows'.
             let next = match constrain(&solution, rows, tolerance)? {
                 Program::Solved(next) => next,
-                Program::Inconsistent { row } | Program::Infeasible { row } => {
-                    return Err(failure(format!(
-                        "reweighted solve {} refused row {row} of {}, which the solve before it satisfied",
-                        fit.iterations,
-                        rows.len()
-                    )));
+                Program::Failed(failure) => {
+                    fit.outcome = Outcome::SolveFailed { failure };
+                    fit.min_pivot = Some(min_pivot);
+                    return Ok(Fit::Ended(Box::new(fit)));
+                }
+                Program::Inconsistent { .. } | Program::Infeasible { .. } => {
+                    fit.outcome = Outcome::SolveFailed {
+                        failure: SolveFailure::Stopped,
+                    };
+                    fit.min_pivot = Some(min_pivot);
+                    return Ok(Fit::Ended(Box::new(fit)));
                 }
             };
             let moved = change(&held.coefficients, &next.coefficients);
@@ -872,29 +882,29 @@ mod tests {
     }
 
     #[test]
-    fn a_feasibility_tolerance_below_the_arithmetic_is_met_or_is_a_computation_error() {
+    fn a_feasibility_tolerance_below_the_arithmetic_is_met_or_is_a_failed_solve() {
         // With coefficients near 4e5, a slack is known to a few parts in
         // 1e10: a tolerance of 1e-9 is at the edge of what a solve can
         // show. On the target this was written on the solve leaves one row
-        // at -1.1e-9 and the fit fails; whichever way it falls, no fit is
+        // at -1.1e-9 and the solve fails; whichever way it falls, no fit is
         // returned with a row outside the tolerance.
         let held = collinear();
         for tolerance in [1e-6, 1e-8] {
             let (_, fit) = held.fits(&HUBER, &solve_control(tolerance, 400, 1e-9));
-            match fit {
-                Ok(fit) => {
-                    let Fit::Ended(fit) = fit else {
-                        panic!("the rows are feasible")
-                    };
-                    if let Some(rows) = fit.rows {
-                        assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9));
-                    }
-                }
-                Err(error) => {
-                    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Computation);
+            let Fit::Ended(fit) = fit.expect("an outcome") else {
+                panic!("the rows are feasible")
+            };
+            match fit.rows {
+                Some(rows) => assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9)),
+                None => {
+                    assert!(fit.solution.is_none());
                     assert!(
-                        error.to_string().contains("feasibility tolerance"),
-                        "{error}"
+                        matches!(
+                            fit.outcome,
+                            Outcome::SolveFailed { .. } | Outcome::NotConverged {}
+                        ),
+                        "{:?}",
+                        fit.outcome
                     );
                 }
             }

@@ -25,8 +25,9 @@ use finstack_quant_core::{Error, InputError, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::Comparison;
 use crate::design::{CohortDesign, TermState};
-use crate::diagnostics::{CohortSummary, Outcome};
+use crate::diagnostics::{CohortSummary, ConstraintOutcome, Outcome};
 use crate::spec::{ModelSpec, Term, Transform, Unseen};
 use crate::terms::{NaturalCubic, SplineState};
 
@@ -78,6 +79,35 @@ pub struct PublishedCurve {
     /// reports it. Present exactly when the cohort mode is `joint` and the
     /// fit converged.
     pub shared_degrees_of_freedom: Option<f64>,
+    /// Whether the fit was held to each comparison of the spec's
+    /// constraints: one entry per plain comparison, in declared order, with
+    /// each ladder replaced by the comparisons it stands for. Empty when
+    /// the spec has no constraint.
+    pub constraints: Vec<PublishedConstraint>,
+}
+
+/// What one comparison of the spec's constraints came to at the fit a
+/// [`PublishedCurve`] holds.
+///
+/// It is the comparison's entry in the fit's
+/// [`Diagnostics`](crate::Diagnostics) without its grid rows: a reader of
+/// the stored curve learns which comparisons the curves were held to and
+/// which were skipped, and why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedConstraint {
+    /// The comparison: a declared one, or one of those a ladder stands for,
+    /// which carries the ladder's name.
+    pub comparison: Comparison,
+    /// Whether the fit was held to it.
+    pub outcome: ConstraintOutcome,
+    /// Largest amount by which the fitted curves miss the comparison, on
+    /// the fitting scale, as
+    /// [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
+    /// measures it: on a finer grid over the union of the two ranges under
+    /// `ge`, and at the comparison's own points under `eq`. Present exactly
+    /// when the outcome is `enforced`.
+    pub max_violation: Option<f64>,
 }
 
 /// One declared cohort of a [`PublishedCurve`].
@@ -223,8 +253,29 @@ impl PublishedCurve {
         for cohort in &self.cohorts {
             let label = &cohort.summary.cohort;
             let outcome = cohort.summary.outcome;
+            let knots = &cohort.summary.knots;
+            if knots.iter().any(|knot| !knot.is_finite())
+                || knots.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err(invalid(format!(
+                    "cohort '{label}': knots must be finite and strictly ascending"
+                )));
+            }
             match (&cohort.curve, outcome) {
-                (Some(curve), Outcome::Converged {}) => curve.validate(&self.spec, label)?,
+                (Some(curve), Outcome::Converged {}) => {
+                    curve.validate(&self.spec, label)?;
+                    let node = |knot: &f64| {
+                        curve
+                            .nodes
+                            .iter()
+                            .any(|node| node.x.total_cmp(knot).is_eq())
+                    };
+                    if knots.len() < 3 || !knots.iter().all(node) {
+                        return Err(invalid(format!(
+                            "cohort '{label}': a curve has at least three knots, each of them one of its nodes"
+                        )));
+                    }
+                }
                 (None, Outcome::Converged {}) => {
                     return Err(invalid(format!(
                         "cohort '{label}' converged but has no curve"
@@ -237,6 +288,29 @@ impl PublishedCurve {
                     )));
                 }
                 (None, _) => {}
+            }
+        }
+        let comparisons = self.spec.comparisons();
+        let listed = self.constraints.iter().map(|held| &held.comparison);
+        if self.constraints.len() != comparisons.len()
+            || listed.zip(&comparisons).any(|(left, right)| left != right)
+        {
+            return Err(invalid(format!(
+                "constraints must be the {} comparisons of the spec's constraints in declared order",
+                comparisons.len()
+            )));
+        }
+        for held in &self.constraints {
+            let stated = match (held.outcome, held.max_violation) {
+                (ConstraintOutcome::Enforced {}, Some(value)) => value.is_finite() && value >= 0.0,
+                (ConstraintOutcome::Skipped { .. }, None) => true,
+                _ => false,
+            };
+            if !stated {
+                return Err(invalid(format!(
+                    "constraint '{}': max_violation must be a finite number that is not negative for an enforced comparison, and absent for a skipped one",
+                    held.comparison.name
+                )));
             }
         }
         // The cohorts of a joint fit converge together, so one curve means

@@ -30,6 +30,7 @@ SUMMARY_KEYS = {
     "observations",
     "weight_sum",
     "effective_sample_size",
+    "knots",
     "iterations",
     "degrees_of_freedom",
     "binding_rows",
@@ -177,6 +178,8 @@ def test_diagnostics_report_every_declared_cohort() -> None:
     assert fitted["observations"] == len(frame)
     assert fitted["weight_sum"] == pytest.approx(sum(INPUTS["weight"]))
     assert fitted["iterations"] == 0
+    # Fixed knots are every cohort's knots; a cohort with no rows has none.
+    assert fitted["knots"] == INPUTS["knots"]
     assert 2.0 < fitted["degrees_of_freedom"] < 6.0
     assert fitted["scale"] is None
     assert fitted["threshold"] is None
@@ -190,6 +193,7 @@ def test_diagnostics_report_every_declared_cohort() -> None:
         "observations": 0,
         "weight_sum": 0.0,
         "effective_sample_size": 0.0,
+        "knots": [],
         "iterations": 0,
         "degrees_of_freedom": None,
         "binding_rows": None,
@@ -382,23 +386,86 @@ def test_constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the
     other = {**copy.deepcopy(pin), "name": "other_pin"}
     other["low"]["value"] = 11.0
     spec["constraints"] = [pin, other]
-    with pytest.raises(ValueError, match=r"constraint 'other_pin' .* at x 5 is an equality that contradicts"):
+    with pytest.raises(ValueError, match=r"constraint 'other_pin' .* at x 5 is an equality that contradicts the other"):
         fit(ModelSpec(spec), frame)
 
 
-def test_pins_too_close_for_the_solver_to_tell_apart_are_a_runtime_error() -> None:
+def pin_at(name: str, at: float, value: float, cohort: str = "ALL") -> dict[str, Any]:
+    """Return ``cohort``'s curve held equal to ``value`` at the point ``at``."""
+    pin = floor_at(name, value, cohort)
+    pin.update(relation="eq", grid={"column": "x", "points": {"kind": "fixed", "values": [at]}, "pairing": "same"})
+    return pin
+
+
+def test_pins_too_close_to_hold_together_are_an_error_naming_the_second() -> None:
     frame = pd.DataFrame(columns())
     spec = spec_dict()
-    pin = floor_at("pin", 10.0)
-    pin.update(relation="eq", grid={"column": "x", "points": {"kind": "fixed", "values": [5.0]}, "pairing": "same"})
-    # One apart in value, at a point a ten-millionth away: too far to be read
-    # as one equality stated twice, too close for the solver.
-    other = {**copy.deepcopy(pin), "name": "other_pin"}
-    other["low"]["value"] = 11.0
-    other["grid"]["points"]["values"] = [5.0 + 1e-7]
-    spec["constraints"] = [pin, other]
-    with pytest.raises(RuntimeError, match=r"independent equalities infeasible"):
+    # One apart in value, at a point a ten-millionth away: the second repeats
+    # the first to within one part in 100,000 and asks for another value.
+    spec["constraints"] = [pin_at("pin", 5.0, 10.0), pin_at("other_pin", 5.0 + 1e-7, 11.0)]
+    with pytest.raises(
+        ValueError, match=r"constraint 'other_pin' .* at x 5\.0000001 is an equality that contradicts the other"
+    ):
         fit(ModelSpec(spec), frame)
+    # A thousandth apart the curve passes through both.
+    spec["constraints"] = [pin_at("pin", 5.0, 10.0), pin_at("other_pin", 5.001, 11.0)]
+    model = fit(ModelSpec(spec), frame)
+    assert [summary["outcome"] for summary in model.get_diagnostics().constraints] == [{"status": "enforced"}] * 2
+
+
+def test_an_equality_on_a_grid_denser_than_the_spline_is_held_and_measured_at_its_points() -> None:
+    frame = pd.DataFrame(columns())
+    spec = spec_dict()
+    held = floor_at("held", 10.0)
+    held["relation"] = "eq"
+    held["grid"]["points"]["step"] = 0.05
+    spec["constraints"] = [held]
+    model = fit(ModelSpec(spec), frame)
+    summary = model.get_diagnostics().constraints[0]
+    assert summary["outcome"] == {"status": "enforced"}
+    assert len(summary["rows"]) > 100
+    worst = max(abs(row["slack"]) for row in summary["rows"])
+    assert worst <= 1e-9
+    assert summary["max_violation"] == pytest.approx(worst, abs=1e-12)
+
+    # One pin is met at its point, and the rest of the curve is not measured
+    # against it.
+    spec["constraints"] = [pin_at("pin", 5.0, 10.0)]
+    pinned = fit(ModelSpec(spec), frame)
+    assert pinned.get_diagnostics().constraints[0]["max_violation"] <= 1e-9
+    assert max(abs(value - 10.0) for value in pinned.predict(frame)) > 1.0
+
+
+def test_a_solve_the_constraints_defeat_is_that_cohorts_outcome_and_the_others_are_fitted() -> None:
+    # Two cohorts with the same rows. `A` is pinned to zero at one point and
+    # to a billion a thousandth away, which puts coefficients near a trillion,
+    # where no slack can be shown to be within a billionth.
+    spec = spec_dict()
+    spec["cohort"] = {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]}
+    spec["constraints"] = [pin_at("low_pin", 5.0, 0.0, "A"), pin_at("high_pin", 5.001, 1e9, "A")]
+    rows = len(INPUTS["x"])
+    doubled = {name: values * 2 for name, values in columns().items()}
+    frame = pd.DataFrame({**doubled, "rating": ["A"] * rows + ["BBB"] * rows})
+    model = fit(ModelSpec(spec), frame)
+
+    diagnostics = model.get_diagnostics()
+    failed, fitted = diagnostics.cohorts
+    assert failed["outcome"] == {"status": "solve_failed", "failure": "row_outside_tolerance"}
+    assert failed["degrees_of_freedom"] is None
+    assert failed["binding_rows"] is None
+    assert fitted["outcome"] == {"status": "converged"}
+    assert [summary["outcome"] for summary in diagnostics.constraints] == [
+        {"status": "skipped", "reason": "cohort_not_fitted"}
+    ] * 2
+    assert repr(model) == "FittedModel(cohorts=2, converged=1)"
+
+    # The other cohort is the fit it would have been, and is served.
+    assert_matches_reference(model.predict(frame[frame["rating"] == "BBB"]))
+    with pytest.raises(ValueError, match=r"cohort 'A', which has no converged fit \(outcome: solve_failed\)"):
+        model.predict(frame)
+    curve = model.publish(dt.date(2026, 6, 30))
+    assert [cohort["curve"] is None for cohort in curve.cohorts] == [True, False]
+    assert PublishedCurve.from_json(curve.to_json()) == curve
 
 
 def test_a_fitted_model_has_no_wire_form() -> None:

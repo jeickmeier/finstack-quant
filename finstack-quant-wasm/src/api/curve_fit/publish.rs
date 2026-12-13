@@ -119,7 +119,7 @@ impl JsPublishedCurve {
 
     /// Serialize to the canonical JSON that `PublishedCurve.fromJson` loads.
     ///
-    /// @returns JSON text with the keys `schema`, `as_of` (an ISO `YYYY-MM-DD` date), `spec` and `cohorts`. Maps are written in key order and floats in their shortest exact form, so equal curves give equal text and loading it gives an equal curve.
+    /// @returns JSON text with the keys `schema`, `as_of` (an ISO `YYYY-MM-DD` date), `spec`, `cohorts`, `shared_degrees_of_freedom` and `constraints`. Maps are written in key order and floats in their shortest exact form, so equal curves give equal text and loading it gives an equal curve.
     /// @throws If the curve cannot be serialized.
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> Result<String, JsValue> {
@@ -161,6 +161,18 @@ impl JsPublishedCurve {
     #[wasm_bindgen(getter, js_name = sharedDegreesOfFreedom)]
     pub fn shared_degrees_of_freedom(&self) -> Option<f64> {
         self.inner.shared_degrees_of_freedom
+    }
+
+    /// Whether the fit was held to each comparison of the spec's constraints.
+    ///
+    /// @returns `PublishedConstraint` wire objects, one per plain comparison of the spec's constraints in declared order, with each ladder replaced by the comparisons it stands for; empty when the spec has no constraint. Each has `comparison` (the comparison itself: `name`, `high`, `low`, `grid`, `relation`, `gap`), `outcome` (`{ status: "enforced" }`, or `{ status: "skipped", reason }` with the reason `cohort_not_fitted`, `unseen_level` or `empty_grid`) and `max_violation`: the largest amount by which the fitted curves miss the comparison, on the fitting scale, measured on a finer grid over the union of the two ranges under `ge` and at the comparison's own points under `eq`; `null` for a skipped comparison. It is the comparison's entry in the fit's `Diagnostics` without its grid rows.
+    /// @throws If the entries cannot be serialized.
+    #[wasm_bindgen(
+        getter,
+        unchecked_return_type = "generated.curve_fit.PublishedConstraint[]"
+    )]
+    pub fn constraints(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.inner.constraints)
     }
 
     /// Read the curve at one point, in the response's own unit.

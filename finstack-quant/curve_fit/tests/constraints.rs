@@ -7,7 +7,7 @@ use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::table::TableEnvelope;
 use finstack_quant_curve_fit::{
     ConstraintOutcome, ConstraintSummary, CurveQuery, FittedModel, Outcome, PublishedCurve,
-    SkipReason, fit,
+    SkipReason, SolveFailure, fit,
 };
 use serde_json::{Value, json};
 
@@ -595,13 +595,13 @@ fn a_curve_is_held_monotone_not_negative_and_pinned() {
     assert!(positive.rows.iter().all(|row| !row.binding));
 
     // A curve that does not fall on the grid falls nowhere on the finer
-    // one by more than a hair. The finer grid of the pin runs over the whole
-    // range, where nothing holds the curve to the pinned value, so its
-    // number is how far the curve is from 70 at the short end.
+    // one by more than a hair. The pin is an equality and is measured at
+    // its own point, where it is met, however far the curve is from 70
+    // elsewhere.
     assert!(rising.max_violation.expect("enforced") < 1e-2);
     assert!(positive.max_violation.expect("enforced") < 1e-2);
-    let away = 70.0 - at(&held, 0.5);
-    assert!((pinned.max_violation.expect("enforced") - away).abs() < 1e-9);
+    assert!(70.0 - at(&held, 0.5) > 50.0);
+    assert!(pinned.max_violation.expect("enforced") <= FEASIBILITY);
 
     let summary = &held.get_diagnostics().cohorts[0];
     assert_eq!(summary.binding_rows, Some(binding(&held)));
@@ -903,7 +903,7 @@ fn constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point
         "{inconsistent}"
     );
     assert!(
-        inconsistent.contains("contradicts the equalities before it"),
+        inconsistent.contains("contradicts the other equalities"),
         "{inconsistent}"
     );
 
@@ -933,12 +933,12 @@ fn constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point
 }
 
 #[test]
-fn pins_too_close_for_the_solver_to_tell_apart_are_a_computation_error() {
+fn pins_too_close_to_hold_together_are_an_error_naming_the_second() {
     let (x, y, w) = dipping();
     let data = xyw(&x, &y, &w);
     // The curve pinned to 50 at one point and to 51 at a point `apart`
-    // from it.
-    let pinned = |apart: f64| {
+    // from it, with `others` beside the two pins.
+    let pinned = |apart: f64, others: Vec<Value>| {
         let pin = |name: &str, at: f64, value: f64| {
             json!({
                 "kind": "compare", "name": name,
@@ -946,34 +946,275 @@ fn pins_too_close_for_the_solver_to_tell_apart_are_a_computation_error() {
                 "grid": fixed(&[at]), "relation": "eq", "gap": 0.0
             })
         };
-        let pins = json!([pin("first", 4.0, 50.0), pin("second", 4.0 + apart, 51.0)]);
-        fit(&spec(pooled_under(squared(), pins)), &data)
+        let mut constraints = others;
+        constraints.extend([pin("first", 4.0, 50.0), pin("second", 4.0 + apart, 51.0)]);
+        fit(&spec(pooled_under(squared(), json!(constraints))), &data)
     };
 
     // A billionth apart the two rows read as one equality stated twice
-    // with two values, and the second is named.
-    let repeated = pinned(1e-9).expect_err("one point, two values");
+    // with two values.
+    let repeated = pinned(1e-9, Vec::new()).expect_err("one point, two values");
     assert_eq!(repeated.kind(), ErrorKind::Validation, "{repeated}");
-    assert!(repeated.to_string().contains("constraint 'second'"));
-
-    // A ten-millionth apart they are two rows, and a curve through both
-    // exists, but the solver calls them infeasible. There is no row to
-    // name, and the whole call fails.
-    let unresolved = pinned(1e-7).expect_err("the solver gives up on these");
-    assert_eq!(unresolved.kind(), ErrorKind::Computation, "{unresolved}");
     assert!(
-        unresolved
-            .to_string()
-            .contains("independent equalities infeasible"),
-        "{unresolved}"
+        repeated.to_string().contains(
+            "constraint 'second' (cohort 'ALL' against the constant 51) at x 4.000000001 \
+             is an equality that contradicts the other equalities"
+        ),
+        "{repeated}"
     );
 
+    // A ten-millionth apart they are two rows, and a curve through both
+    // exists, but the solver finds none. The pin that all but repeats the
+    // other is named, with or without a constraint that has nothing to do
+    // with the two.
+    let rising = json!({
+        "kind": "compare", "name": "rising",
+        "high": row("ALL", json!([])), "low": row("ALL", json!([])),
+        "grid": {
+            "column": "x",
+            "points": { "kind": "stepped", "over": "union", "step": 0.5 },
+            "pairing": "consecutive"
+        },
+        "relation": "ge", "gap": 0.0
+    });
+    for others in [Vec::new(), vec![rising]] {
+        let unresolved = pinned(1e-7, others).expect_err("the solver finds no curve");
+        assert_eq!(unresolved.kind(), ErrorKind::Validation, "{unresolved}");
+        assert!(
+            unresolved.to_string().contains(
+                "constraint 'second' (cohort 'ALL' against the constant 51) at x 4.0000001 \
+                 is an equality that contradicts the other equalities"
+            ),
+            "{unresolved}"
+        );
+    }
+
     // A thousandth apart the curve climbs one between them.
-    let model = pinned(1e-3).expect("a fit");
+    let model = pinned(1e-3, Vec::new()).expect("a fit");
     let at = model
         .predict(&table(vec![floats("x", &[4.0, 4.001])]))
         .expect("predictions");
     assert!((at[0] - 50.0).abs() <= FEASIBILITY && (at[1] - 51.0).abs() <= FEASIBILITY);
+}
+
+#[test]
+fn an_equality_on_a_grid_denser_than_the_spline_is_held_when_a_curve_meets_it() {
+    let (x, y, w) = dipping();
+    let data = xyw(&x, &y, &w);
+    let at = [0.5, 1.7, 3.0, 4.4, 6.0, 8.3, 10.0];
+    let queries = table(vec![floats("x", &at)]);
+    // The curve equal to 10 on the grid, and the curve equal to itself one
+    // grid point back. A constant curve meets either, and a grid with more
+    // points than the spline has coefficients repeats it many times over.
+    let cases = [
+        ("same", constant(10.0)),
+        ("consecutive", row("ALL", json!([]))),
+    ];
+    for step in [2.0, 0.5, 0.05, 0.01] {
+        for (pairing, low) in &cases {
+            let held = json!({
+                "kind": "compare", "name": "held",
+                "high": row("ALL", json!([])), "low": low,
+                "grid": {
+                    "column": "x",
+                    "points": { "kind": "stepped", "over": "union", "step": step },
+                    "pairing": pairing
+                },
+                "relation": "eq", "gap": 0.0
+            });
+            let model = fit(&spec(pooled_under(squared(), json!([held]))), &data)
+                .unwrap_or_else(|error| panic!("{pairing} at step {step}: {error}"));
+            let summary = &model.get_diagnostics().constraints[0];
+            assert!(enforced(summary), "{pairing} at step {step}");
+            assert!(
+                summary
+                    .rows
+                    .iter()
+                    .all(|row| row.slack.abs() <= FEASIBILITY),
+                "{pairing} at step {step}"
+            );
+            let values = model.predict(&queries).expect("predictions");
+            let level = if *pairing == "same" { 10.0 } else { values[0] };
+            for value in &values {
+                assert!(
+                    (value - level).abs() <= 1e-7,
+                    "{pairing} at step {step}: {value} against {level}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_solve_the_constraints_defeat_is_that_cohorts_outcome_and_the_others_are_fitted() {
+    let rows = rows();
+    // A is pinned to zero at one point and to a billion a thousandth away.
+    // A curve through both exists, with coefficients near a trillion, where
+    // no slack can be shown to be within a billionth. BBB is held above
+    // zero, which it is anyway.
+    let pin = |name: &str, at: f64, value: f64| {
+        json!({
+            "kind": "compare", "name": name,
+            "high": row("A", average()), "low": constant(value),
+            "grid": fixed(&[at]), "relation": "eq", "gap": 0.0
+        })
+    };
+    let constraints = json!([
+        pin("low_pin", 4.0, 0.0),
+        pin("high_pin", 4.001, 1e9),
+        compare(
+            "bbb_not_negative",
+            row("BBB", average()),
+            constant(0.0),
+            union(0.5)
+        ),
+    ]);
+    let free = fitted(rated("independent", squared(), json!([])), &rows);
+    let held = fitted(rated("independent", squared(), constraints.clone()), &rows);
+
+    let diagnostics = held.get_diagnostics();
+    let outcomes: Vec<Outcome> = diagnostics
+        .cohorts
+        .iter()
+        .map(|cohort| cohort.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            Outcome::SolveFailed {
+                failure: SolveFailure::RowOutsideTolerance
+            },
+            Outcome::Converged {},
+            Outcome::Converged {},
+        ]
+    );
+    // The failed cohort keeps what its solves recorded and has no fit.
+    let failed = &diagnostics.cohorts[0];
+    assert!(failed.min_pivot.is_some());
+    assert!(failed.degrees_of_freedom.is_none() && failed.binding_rows.is_none());
+    let [low_pin, high_pin, not_negative] = diagnostics.constraints.as_slice() else {
+        panic!("three constraints")
+    };
+    assert!(skipped(low_pin, SkipReason::CohortNotFitted));
+    assert!(skipped(high_pin, SkipReason::CohortNotFitted));
+    assert!(enforced(not_negative));
+
+    // The other cohorts are the fits they would have been, and are served.
+    let cohort =
+        |rating: &str| -> Vec<Row> { rows.iter().filter(|row| row.0 == rating).copied().collect() };
+    for rating in ["BBB", "BB"] {
+        let part = cohort(rating);
+        assert_eq!(predictions(&held, &part), predictions(&free, &part));
+    }
+    let error = held
+        .predict(&table_of(&cohort("A")))
+        .expect_err("no fit to predict from");
+    assert!(
+        error
+            .to_string()
+            .contains("cohort 'A', which has no converged fit (outcome: solve_failed)"),
+        "{error}"
+    );
+    let curve = published(&held);
+    curve.validate().expect("a curve the loader accepts");
+    assert!(curve.cohorts[0].curve.is_none());
+    assert!(curve.cohorts[1].curve.is_some() && curve.cohorts[2].curve.is_some());
+
+    // In a joint fit the cohorts share the solve, and its failure.
+    let joint = fitted(rated("joint", squared(), constraints), &rows);
+    for cohort in &joint.get_diagnostics().cohorts {
+        assert_eq!(
+            cohort.outcome,
+            Outcome::SolveFailed {
+                failure: SolveFailure::RowOutsideTolerance
+            }
+        );
+    }
+    assert!(
+        joint
+            .get_diagnostics()
+            .constraints
+            .iter()
+            .all(|summary| skipped(summary, SkipReason::CohortNotFitted))
+    );
+}
+
+#[test]
+fn an_equality_is_measured_at_its_own_points() {
+    let (x, y, w) = dipping();
+    // The curve pinned to 12 at two points. Between them nothing holds it
+    // to 12, and it is three away.
+    let pin = json!({
+        "kind": "compare", "name": "pin",
+        "high": row("ALL", json!([])), "low": constant(12.0),
+        "grid": fixed(&[2.0, 8.0]), "relation": "eq", "gap": 0.0
+    });
+    let model = fit(
+        &spec(pooled_under(squared(), json!([pin]))),
+        &xyw(&x, &y, &w),
+    )
+    .expect("a fit");
+    let summary = &model.get_diagnostics().constraints[0];
+    assert!(enforced(summary));
+    let worst = summary
+        .rows
+        .iter()
+        .fold(0.0_f64, |held, row| held.max(row.slack.abs()));
+    let reported = summary.max_violation.expect("a violation");
+    assert!(reported <= FEASIBILITY, "{reported}");
+    assert!(
+        (reported - worst).abs() <= 1e-12,
+        "{reported} against {worst}"
+    );
+    let at = model
+        .predict(&table(vec![floats("x", &[2.0, 5.0, 8.0])]))
+        .expect("predictions");
+    assert!((at[0] - 12.0).abs() <= FEASIBILITY && (at[2] - 12.0).abs() <= FEASIBILITY);
+    assert!((at[1] - 12.0).abs() > 1.0, "{}", at[1]);
+}
+
+#[test]
+fn a_published_curve_says_what_each_comparison_came_to() {
+    let rows: Vec<Row> = rows().into_iter().filter(|row| row.0 != "BB").collect();
+    // BBB above A, which binds nowhere or somewhere; BB above BBB, which
+    // cannot be compared because BB has no rows.
+    let constraints = json!([ladder(&RATINGS, average(), union(0.5))]);
+    let model = fitted(rated("joint", squared(), constraints), &rows);
+    let diagnostics = model.get_diagnostics();
+    let curve = published(&model);
+    curve.validate().expect("a curve the loader accepts");
+
+    assert_eq!(curve.constraints.len(), 2);
+    for (held, summary) in curve.constraints.iter().zip(&diagnostics.constraints) {
+        assert_eq!(held.comparison, summary.comparison);
+        assert_eq!(held.outcome, summary.outcome);
+        assert_eq!(held.max_violation, summary.max_violation);
+    }
+    assert_eq!(curve.constraints[0].outcome, ConstraintOutcome::Enforced {});
+    assert!(curve.constraints[0].max_violation.is_some());
+    assert_eq!(
+        curve.constraints[1].outcome,
+        ConstraintOutcome::Skipped {
+            reason: SkipReason::CohortNotFitted
+        }
+    );
+    assert!(curve.constraints[1].max_violation.is_none());
+
+    // The loader holds the list to the spec's comparisons and each entry to
+    // its outcome.
+    let bytes = serde_json::to_vec(&curve).expect("bytes");
+    let limits = finstack_quant_core::contract::LoadLimits::default();
+    let reloaded = PublishedCurve::from_slice_strict(&bytes, &limits).expect("reloads");
+    assert_eq!(reloaded, curve);
+    let mut short = curve.clone();
+    short.constraints.pop();
+    assert!(short.validate().is_err());
+    let mut unstated = curve.clone();
+    unstated.constraints[0].max_violation = None;
+    assert!(unstated.validate().is_err());
+    let mut overstated = curve;
+    overstated.constraints[1].max_violation = Some(0.0);
+    assert!(overstated.validate().is_err());
 }
 
 #[test]

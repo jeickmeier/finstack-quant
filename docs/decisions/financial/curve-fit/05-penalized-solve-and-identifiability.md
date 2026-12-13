@@ -1,6 +1,6 @@
 # CURVE-FIT-005: Penalized normal equations, symmetric scaling and the diagonal-pivoting identifiability gate
 
-**Decision status:** Draft. Built on proposals D5 and D6 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The elimination order below departs from the specification's unpivoted Cholesky pivot; the reason is measured in this record and the departure is itself unconfirmed.
+**Decision status:** Accepted 2026-12-13 — the scaled penalized solve and the identifiability gate. The owner confirmed open decisions D5 and D6 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and with them the elimination in diagonal-pivoting order, which departs from the specification's unpivoted Cholesky pivot for the reason measured in this record. The threshold stays a required field of the spec with no default; `1e-10` is the value the documentation's examples use, and where it cuts is in the calibration below. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. A joint fit is one such system over every fitted cohort, and the gate then speaks for all of them; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Inequality constraints are not implemented.
 
@@ -8,7 +8,7 @@
 
 **Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for the penalized solve and the identifiability gate
 
 1. Each cohort is solved densely from its penalized normal equations `(H' W Omega H + P) theta = H' W Omega z`, with `H` the design, `W` the fitting weights, `Omega` the robustness weights and `P` the penalty with its hyperparameters applied. Cohorts are fitted serially.
 2. The matrix is scaled symmetrically by the diagonal it has at unit robustness weights, once per system: per cohort, or once for the fitted cohorts of a joint fit.

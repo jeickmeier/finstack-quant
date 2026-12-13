@@ -4274,6 +4274,22 @@ quantity. Preserve owner lifecycle and product risk rules, and
 qualify price, risk and numerical domains independently.
 [Clause map M375–M378](docs/decisions/INVARIANT_MAP.md#1-money-and-model-numerics).
 
+### 1.95 Curve-fit supported range and served curve
+
+**Detailed decision:** [CURVE-FIT-001](docs/decisions/financial/curve-fit/01-natural-cubic-spline-and-curvature-penalty.md#accepted-decision-for-the-natural-cubic-spline-its-curvature-penalty-and-the-flat-range-rule) and [CURVE-FIT-006](docs/decisions/financial/curve-fit/06-tabulation-node-merge-and-serving.md#accepted-decision-for-tabulation-the-node-merge-and-serving) were accepted on 2026-12-13.
+
+Hold every evaluation of a fitted cohort's curve to the range of
+`x` of that cohort's training rows: in fitting, prediction,
+constraint rows and serving, a point outside the range reads the
+value at the nearer end. Do not extend the spline past its range.
+
+Serve a published curve through its stored nodes by the fit's own
+natural cubic basis. The served curve is then the fitted curve, not
+an approximation of it: `value` equals `predict` for a converged
+cohort to the tabulation error each cohort reports. Keep one
+interpolation routine, and do not rebuild a curve from its row tables.
+[Clause map M379–M380](docs/decisions/INVARIANT_MAP.md#1-money-and-model-numerics).
+
 ## 2. Determinism and floating point
 
 **Authority:** [ADR 0021](docs/decisions/standards/0021-reproducibility-guarantees.md)

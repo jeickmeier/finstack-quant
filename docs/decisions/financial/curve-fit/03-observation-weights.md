@@ -1,6 +1,6 @@
 # CURVE-FIT-003: Observation weights: raw, and rescaled to the Kish effective sample size
 
-**Decision status:** Draft. Built on proposal N2 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed.
+**Decision status:** Accepted 2026-12-13 — the two weight schemes, raw and rescaled to the Kish effective sample size. The owner confirmed note N2 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed for both schemes.
 
@@ -8,7 +8,7 @@
 
 **Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for observation weights
 
 1. A spec names one weight column and one of two schemes. `raw` fits each cohort with the column as given. `effective_sample_size` multiplies a cohort's weights by one factor so that they sum to the cohort's Kish effective sample size, `n_eff = (sum w)^2 / sum w^2`.
 2. The scheme is applied per cohort, from that cohort's rows alone.

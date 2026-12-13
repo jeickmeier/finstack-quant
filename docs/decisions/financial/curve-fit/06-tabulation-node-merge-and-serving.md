@@ -1,6 +1,6 @@
 # CURVE-FIT-006: Tabulation at the knots and range ends, the node-merge tolerance, and serving by the fit's own interpolant
 
-**Decision status:** Draft. Built on proposals N6, N9 and D7 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The specification says the tabulation error is at rounding level; measured, that holds except just outside the merge tolerance, where about five digits are lost. The measurement is in this record and the tolerance is unconfirmed.
+**Decision status:** Accepted 2026-12-13 — tabulation at the knots and range ends, the node-merge tolerance, serving by the fit's own interpolant, and the published contract. The owner confirmed notes N6 and N9 and open decision D7 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built; kept the merge tolerance at `1e-6` with the cost measured below, where the specification says the tabulation error is at rounding level; kept the type error a WASM query gives for an `x` that is not finite; and decided that no prepared or batch read is built. Two fields were added to the contract the same day, on the owner's decisions, and are in item 4: each cohort's summary lists its knots ([CURVE-FIT-010](10-support-based-knots.md)), and the curve lists what each comparison came to ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed under the identity transform, the only transform a spec can name. A cohort of a joint fit is tabulated and served as any other, with the effects of a shared term copied into its curve. The log transform is not implemented.
 
@@ -8,12 +8,12 @@
 
 **Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for tabulation, the node merge and serving
 
 1. A converged cohort is published as the values of its base curve at **nodes**: every knot of the spline, plus each end of the cohort's supported range that is farther than `1e-6` of the node span from a node already present. A cohort that did not converge is listed with its summary and no curve.
 2. The categorical effects are published as one value per level the cohort saw, in the term order of the spec and then ascending level order. They are the coding's level effects, so they sum to zero under the cohort's level shares ([CURVE-FIT-002](02-categorical-sum-to-zero-coding.md)).
 3. A served value is the natural cubic interpolant through the nodes at `x` clamped to the supported range, on the fitting scale, plus the effect of each level the query names, taken back through the inverse transform. The interpolation is the fit's own basis with the nodes as its knots. There is no second interpolation routine.
-4. The published curve embeds its spec and is served on its own. It is a persisted contract with the marker `finstack_quant.curve_fit_published_curve/1` and a strict loader that returns the value alone. The two row tables are views for stores that keep rows; the curve is not rebuilt from them.
+4. The published curve embeds its spec and is served on its own. It is a persisted contract with the marker `finstack_quant.curve_fit_published_curve/1` and a strict loader that returns the value alone. Beside the spec and each cohort's summary and curve it holds the shared degrees of freedom of a joint fit ([CURVE-FIT-007](07-joint-fits-and-shared-terms.md)), in each summary the knots of the cohort's spline, and for each comparison of the spec whether it was enforced or why it was skipped, with its largest violation. The marker was not changed for the two fields added on 2026-12-13: the crate is unreleased, and the stored curves in this repository's test data were written again. The two row tables are views for stores that keep rows; the curve is not rebuilt from them.
 5. Each converged cohort's summary reports two numbers measured at fit time on a check grid: the smallest served value of the base curve, and the largest difference between the served and the fitted base curve.
 
 ## Scope and actual selection
@@ -69,7 +69,7 @@ The relative error is about a tenth of machine epsilon divided by the gap fracti
 - With the tolerance at `1e-6` the worst relative error a published curve can carry from this cause is about `2e-11`, at a range end just outside the tolerance. That is five digits above rounding and far below anything a served value is read to.
 - The specification's statement that the tabulation error is at rounding level is true for a range end at a knot, inside the tolerance, or a hundredth of the span or more away. It is not true in between.
 - The reported tabulation error is the diagnostic for this: a cohort near the tolerance shows it.
-- A larger tolerance would hold more digits. It would not move any served value, since merging is exact. `1e-6` is the specification's proposal and has not been compared with alternatives beyond this table.
+- A larger tolerance would hold more digits. It would not move any served value, since merging is exact. `1e-6` is the specification's value, which the owner kept on 2026-12-13 with this table; it has not been compared with alternatives beyond it.
 
 ## Cost of a served value
 
@@ -87,7 +87,7 @@ Every call rebuilds the basis on the cohort's nodes, which factors a dense matri
 
 - A served value is the fit's value. Nothing here says the fit is right; a cohort that converged to a poor curve is published as it is.
 - The check grid has 8 steps per node interval. The smallest served value is the smallest on that grid, not a proven minimum of the curve.
-- The loader checks structure and the rules a curve must meet to be served (cohorts in declared order, a curve exactly for converged cohorts, a finite ascending range, at least three finite strictly ascending nodes, effects of declared categorical terms in order). It does not check that the node values came from a fit of the embedded spec: a hand-edited curve that meets the rules loads and is served.
+- The loader checks structure and the rules a curve must meet to be served (cohorts in declared order, a curve exactly for converged cohorts, a finite ascending range, at least three finite strictly ascending nodes, effects of declared categorical terms in order, finite strictly ascending knots in each summary that for a converged cohort number at least three and are each a node, and a list of comparisons equal to the spec's, in order, with a largest violation exactly for those enforced). It does not check that the node values came from a fit of the embedded spec: a hand-edited curve that meets the rules loads and is served.
 - Nodes closer than the merge tolerance are accepted by the loader. Only the tabulation applies the tolerance.
 - `value` reads one point per call. A missing cohort, term or level is reported as not found and never defaulted, apart from the `zero` policy the spec declares.
 - The hosts do not report a non-finite `x` alike. Rust and Python report the validation error of step 1. The WASM binding reads a query through its strict JSON path, where a number that is not finite is rejected before the query exists, as a `TypeError` of kind `invalid_type`. JSON text cannot hold such a number in any host. Every other error of `value` has the same kind and message in the three hosts.

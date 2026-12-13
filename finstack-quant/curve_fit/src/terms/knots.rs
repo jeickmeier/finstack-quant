@@ -43,27 +43,42 @@ impl<'a> KnotPolicy<'a> {
         })
     }
 
-    /// The basis of a cohort whose training rows hold the values `x` of the
-    /// spline's input; `None` when the rows support fewer than the three
-    /// knots a natural cubic spline needs.
+    /// The knots of a cohort whose training rows hold the values `x` of the
+    /// spline's input, and the basis on them.
     ///
     /// Fails with a validation error when the basis cannot be built on the
     /// knots the cohort keeps.
-    pub(crate) fn basis(&self, x: impl Iterator<Item = f64>) -> Result<Option<NaturalCubic>> {
+    pub(crate) fn choose(&self, x: impl Iterator<Item = f64>) -> Result<Chosen> {
         match self {
-            Self::Fixed(basis) => Ok(Some(basis.clone())),
+            Self::Fixed(basis) => Ok(Chosen {
+                knots: basis.knots().to_vec(),
+                basis: Some(basis.clone()),
+            }),
             Self::Support {
                 candidates,
                 min_count,
             } => {
-                let kept = supported(candidates, *min_count, x);
-                if kept.len() < 3 {
-                    return Ok(None);
-                }
-                NaturalCubic::new(&kept).map(Some)
+                let knots = supported(candidates, *min_count, x);
+                let basis = if knots.len() < 3 {
+                    None
+                } else {
+                    Some(NaturalCubic::new(&knots)?)
+                };
+                Ok(Chosen { knots, basis })
             }
         }
     }
+}
+
+/// The knots a cohort's rows give its spline.
+#[derive(Debug)]
+pub(crate) struct Chosen {
+    /// The knots, ascending: the spec's fixed knots, or the candidates the
+    /// rows support.
+    pub(crate) knots: Vec<f64>,
+    /// The basis on the knots; `None` when the rows support fewer than the
+    /// three a natural cubic spline needs.
+    pub(crate) basis: Option<NaturalCubic>,
 }
 
 /// The candidates a cohort keeps, ascending: those inside the range of `x`,
@@ -176,25 +191,20 @@ mod tests {
     }
 
     #[test]
-    fn fewer_than_three_kept_candidates_give_no_basis() {
+    fn fewer_than_three_kept_candidates_give_the_knots_and_no_basis() {
         let knots = Knots::Support {
             candidates: CANDIDATES.to_vec(),
             min_count: 2,
         };
         let policy = KnotPolicy::new(&knots).expect("a policy");
         let thin = rows(&[(1.0, 2), (2.0, 2), (3.0, 1)]);
-        assert!(
-            policy
-                .basis(thin.iter().copied())
-                .expect("no error")
-                .is_none()
-        );
+        let chosen = policy.choose(thin.iter().copied()).expect("no error");
+        assert_eq!(chosen.knots, [1.0, 2.0]);
+        assert!(chosen.basis.is_none());
         let enough = rows(&[(1.0, 2), (2.0, 2), (3.0, 2)]);
-        let basis = policy
-            .basis(enough.iter().copied())
-            .expect("no error")
-            .expect("three knots");
-        assert_eq!(basis.knots(), [1.0, 2.0, 3.0]);
+        let chosen = policy.choose(enough.iter().copied()).expect("no error");
+        assert_eq!(chosen.knots, [1.0, 2.0, 3.0]);
+        assert_eq!(chosen.basis.expect("three knots").knots(), [1.0, 2.0, 3.0]);
     }
 
     #[test]
@@ -203,10 +213,8 @@ mod tests {
             values: CANDIDATES.to_vec(),
         };
         let policy = KnotPolicy::new(&knots).expect("a policy");
-        let basis = policy
-            .basis([4.0, 4.5].into_iter())
-            .expect("no error")
-            .expect("a basis");
-        assert_eq!(basis.knots(), CANDIDATES);
+        let chosen = policy.choose([4.0, 4.5].into_iter()).expect("no error");
+        assert_eq!(chosen.knots, CANDIDATES);
+        assert_eq!(chosen.basis.expect("a basis").knots(), CANDIDATES);
     }
 }

@@ -165,6 +165,13 @@ fn each_cohort_keeps_the_candidates_its_own_rows_support() {
     let curve = published(&model);
     assert_eq!(nodes(&curve, "A"), [0.6, 1.0, 2.0, 3.0, 5.0, 5.8]);
     assert_eq!(nodes(&curve, "BBB"), [2.6, 3.0, 5.0, 7.0, 10.0, 12.0]);
+    // The diagnostics list the kept knots themselves, and the published
+    // curve carries them.
+    let kept =
+        |model: &FittedModel, cohort: usize| model.get_diagnostics().cohorts[cohort].knots.clone();
+    assert_eq!(kept(&model, 0), [1.0, 2.0, 3.0, 5.0]);
+    assert_eq!(kept(&model, 1), [3.0, 5.0, 7.0, 10.0]);
+    assert_eq!(curve.cohorts[0].summary.knots, [1.0, 2.0, 3.0, 5.0]);
 
     // A stricter count thins the knots: the cell of 3 holds six rows of
     // `BBB`, and without it `BBB` still keeps three.
@@ -185,7 +192,13 @@ fn a_cohort_that_keeps_fewer_than_three_knots_is_unidentified_and_the_others_fit
     assert_eq!(summary.iterations, 0);
     assert_eq!(summary.degrees_of_freedom, None);
     assert_eq!(summary.min_pivot, None);
-    assert!(published(&model).cohorts[2].curve.is_none());
+    // It has no curve to read its knots from, and the summary says which
+    // candidates it kept: none.
+    assert!(summary.knots.is_empty(), "{:?}", summary.knots);
+    let curve = published(&model);
+    assert!(curve.cohorts[2].curve.is_none());
+    assert_eq!(curve.cohorts[2].summary.knots, summary.knots);
+    curve.validate().expect("a curve the loader accepts");
 
     let error = model
         .predict(&table_of(&of(&rows(), &["BB"])))

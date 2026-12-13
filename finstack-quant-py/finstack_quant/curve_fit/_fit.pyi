@@ -44,6 +44,7 @@ class Diagnostics(_FactoryOnly):
     ...                 "observations": 0,
     ...                 "weight_sum": 0.0,
     ...                 "effective_sample_size": 0.0,
+    ...                 "knots": [],
     ...                 "iterations": 0,
     ...                 "degrees_of_freedom": None,
     ...                 "binding_rows": None,
@@ -83,11 +84,27 @@ class Diagnostics(_FactoryOnly):
             "knots" | "pivot"}`` when the data cannot identify the
             coefficients (``"distinct_x"``: fewer than two distinct ``x``;
             ``"knots"``: under ``support`` knots, the rows support fewer
-            than three candidates; ``"pivot"``: a solve was rejected), or
-            ``{"status": "no_data"}``); ``observations`` (training rows);
+            than three candidates; ``"pivot"``: a solve was rejected),
+            ``{"status": "no_data"}``, or ``{"status": "solve_failed",
+            "failure": "stopped" | "row_outside_tolerance"}`` when the fit
+            without the constraints converged and the solve under them gave
+            no fit that holds every constraint row within
+            ``control.feasibility_tolerance`` (``"stopped"``: the solver
+            ended without a fit and without a proof that the constraints
+            cannot hold; ``"row_outside_tolerance"``: its fit left a row
+            outside the tolerance, which is absolute and can be below what
+            the arithmetic resolves); a cohort with that outcome is not
+            predicted or published, the comparisons that name it are
+            skipped, and in a joint fit every fitted cohort has it);
+            ``observations`` (training rows);
             ``weight_sum`` (sum of the weight column as given);
             ``effective_sample_size`` (Kish ``(sum w)^2 / sum w^2``, zero for
-            no rows); ``iterations`` (reweighted solves run; zero under
+            no rows); ``knots`` (the knots the cohort's rows give its
+            spline, ascending: the spec's ``fixed`` knots as they are, or
+            the ``support`` candidates the rows support, of which fewer
+            than three is the outcome ``unidentified`` with the check
+            ``"knots"``; empty for a cohort with no rows);
+            ``iterations`` (reweighted solves run; zero under
             squared loss; the cohorts of a joint fit report the one count of
             their shared solve); ``degrees_of_freedom`` (effective degrees of
             freedom, ``None`` unless converged; in a joint fit the part on
@@ -182,17 +199,17 @@ class Diagnostics(_FactoryOnly):
             zero for a row that does not bind and not unique when binding
             rows depend on one another, as they do on a grid denser than the
             spline); and ``max_violation`` (the largest amount by which the
-            fitted curves miss the comparison on a finer grid, on the fitting
-            scale; ``None`` when skipped). The finer grid is the comparison's
-            own points and both ends of each side's supported range, which
-            span the union of the two ranges, with every interval cut into
-            eight equal steps; under the ``"consecutive"`` pairing its
-            neighboring points are compared with an eighth of the gap. It
-            shows what the grid misses, between its points and
-            beyond its ends. For an equality held at a few fixed points it
-            therefore measures the rest of the range too, where nothing
-            holds the curve to the gap: a pin that is met exactly reports
-            how far the curve is from the pinned value elsewhere.
+            fitted curves miss the comparison, on the fitting scale;
+            ``None`` when skipped). Under ``"ge"`` it is measured on a finer
+            grid: the comparison's own points and both ends of each side's
+            supported range, which span the union of the two ranges, with
+            every interval cut into eight equal steps; under the
+            ``"consecutive"`` pairing its neighboring points are compared
+            with an eighth of the gap. It shows what the grid misses,
+            between its points and beyond its ends. Under ``"eq"`` it is
+            measured at the comparison's own points, where it is the largest
+            absolute slack of its rows: an equality says nothing about the
+            curve away from its points, and nothing is measured there.
 
         Notes
         -----
@@ -608,19 +625,18 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
         value is missing, non-finite, a weight that is not positive, an
         empty level or an undeclared cohort. The message names the column
         and the first offending row, counted from zero. Also if no
-        coefficients satisfy the constraints, or an equality contradicts
-        the equalities before it, naming the constraint, its two sides and
-        the grid point; or if a stepped grid would have more than 10,000
-        points.
+        coefficients satisfy the constraints, or an equality repeats the
+        other equalities and contradicts them, naming the constraint, its
+        two sides and the grid point; or if a stepped grid would have more
+        than 10,000 points. Two equalities repeat one another when their
+        rows differ by less than one part in 100,000, as two pins at
+        points a ten-millionth apart do.
     RuntimeError
-        If the constrained solve does not finish, leaves a row outside
-        ``control.feasibility_tolerance``, or calls equalities infeasible
-        that it cannot tell apart. That tolerance is absolute; the second
-        case is reached when it is below what the arithmetic resolves on a
-        problem close to the pivot threshold. The third is reached when two
-        equalities nearly repeat one another without being read as one,
-        such as two pins to different values at points a ten-millionth
-        apart. The error fails the whole call, the other cohorts included.
+        If the solver's library rejects the program it is handed, which no
+        input is known to cause. A constrained solve that does not finish,
+        or that leaves a row outside ``control.feasibility_tolerance``, is
+        not an error: it is the outcome ``"solve_failed"`` of the cohorts
+        of that problem, and the other cohorts are fitted as usual.
 
     Examples
     --------

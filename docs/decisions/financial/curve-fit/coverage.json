@@ -77,7 +77,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Builds the rows of each comparison for one problem: resolves the sides, builds the fixed or stepped grid with its range ends, the knots of both sides' cohorts, merge tolerance and point cap, pairs its points, and reports each row's slack, binding flag and multiplier, the largest violation on the finer grid, the skip reasons and the error that names a refused row.",
-      "sha256": "dce1bfd0f4d06814bffbd0cbda75ed3a0cacf66990f7a899972f1198cb9143db"
+      "sha256": "5233fc5fa169fe3d4a45642ea8c1e269f5699263fac80c740dd6f2db72cfc47f"
     },
     {
       "path": "finstack-quant/curve_fit/src/constraint/spec.rs",
@@ -121,7 +121,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Wire types of the per-cohort outcomes and diagnostics, the three identifiability checks, the two check-grid numbers of a converged cohort, the shared part of a joint fit's degrees of freedom, the count of binding rows and the summary of each comparison with its rows included.",
-      "sha256": "de897554ee89b24a26db38e0e9369a1ae54e05b0ab7087f348826db1a521f068"
+      "sha256": "a052404599bca36fea2020157b4c14443d016954e65fb79ffc3dd7f76334fce2"
     },
     {
       "path": "finstack-quant/curve_fit/src/fit.rs",
@@ -136,7 +136,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Splits the table into cohorts, applies the distinct-x check, chooses each cohort's knots and leaves out a cohort that keeps fewer than three, forms one problem per cohort or one for every fitted cohort of a joint fit, prepares shared terms on the pooled rows, plans each problem's constraint rows, solves under them, splits the degrees of freedom, tabulates each converged cohort, assembles the diagnostics with the report of every comparison, predicts from the row's own cohort and publishes the fit.",
-      "sha256": "d53081fe64b1c4cf6ab8b36512f19b8c3c3ee3626014e7776a5d1440b69772f6"
+      "sha256": "382486180033006f1d8ae9764d755f00b3febdad17fdb682f68d50c59a4050e9"
     },
     {
       "path": "finstack-quant/curve_fit/src/index.rs",
@@ -152,7 +152,7 @@
       "classification": "support",
       "records": [],
       "reason": "Crate documentation and re-exports.",
-      "sha256": "e41ccfd3f45701ee552137a1249dd173cc4a581693c9b41c9b0e2bf33f43e83c"
+      "sha256": "8006de4f6cb19c6e03169f8860d500a17e851a42fa9cb5445c1f4917dc1348ce"
     },
     {
       "path": "finstack-quant/curve_fit/src/publish.rs",
@@ -164,14 +164,14 @@
         "CURVE-FIT-007"
       ],
       "reason": "Tabulates a converged cohort at its nodes with the merge tolerance and the check grid, serves a point by the natural cubic interpolant through the nodes plus the named effects, and defines the published-curve contract with its strict loader, rules (the shared degrees of freedom of a joint fit included) and table views. A stepped constraint grid reuses the merge tolerance.",
-      "sha256": "9b60d93cde98a063f34535cc006bf6f6baf592c3a60ea75f16112370db6a3e8e"
+      "sha256": "8858ca8f84656b100d196cd97ea26a8f75ca5391f01a9fea9af0ac9b0458edb0"
     },
     {
       "path": "finstack-quant/curve_fit/src/schema.rs",
       "classification": "support",
       "records": [],
       "reason": "Schema artifact registry and the published examples of the model spec, the diagnostics, the published curve and the curve query.",
-      "sha256": "42c0e37db3738bfdc4300b47d801099e992ae7796d22de8501b681bd2f9ce450"
+      "sha256": "29d07ba914973ac0e503bd41140cd407ab5abacff4f6851f6e8851d189bbbcb2"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/fixtures.rs",
@@ -191,7 +191,7 @@
         "CURVE-FIT-009"
       ],
       "reason": "Squared-loss solve and Huber iteratively reweighted least squares over the row blocks of a problem: the burn-in, one frozen scale and threshold per block, one stop test and the problem's outcome; and the fit under rows, which applies the constrained minimum to the unconstrained fit and reweights at the frozen thresholds within the one iteration budget.",
-      "sha256": "632d60c829adbc81ec25efb95635b5aeb68e9533d30eadfe0ea6ff1d986aa4ca"
+      "sha256": "23dd81739f14bd7bce2d6357e719b2128c62f64fe764e4aa4a7b4e837a6555dd"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/mod.rs",
@@ -207,7 +207,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "The minimum of a solved problem under linear equalities and inequalities: the unconstrained minimizer tried first, whitened rows, equalities reduced in order, the clarabel interior point solve at a tolerance tied to the feasibility tolerance, the check of its answer and the row an infeasible program names.",
-      "sha256": "f6302664b97f0733436b01a8ed9d1851e178b586468580889742cb71bffdf38b"
+      "sha256": "2532c9db20043d9e7a3ddc514408a76e23ef4f30b8ececda850089f641081983"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
@@ -255,7 +255,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Chooses a cohort's knots: the spec's fixed knots, or the candidates that lie inside the range of the cohort's rows and whose midpoint-to-midpoint interval holds at least the minimum count of rows; fewer than three kept gives no basis.",
-      "sha256": "087e6529028e37cd3c1c2a664ebcc73ab2f65689afdf2b4374e642a352ab61a9"
+      "sha256": "f228db803cb769af39b8083f6aac883a3a19fa675caa9a8c2a1a5e30f4dbf08c"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/mod.rs",

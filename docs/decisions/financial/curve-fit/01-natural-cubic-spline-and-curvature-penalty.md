@@ -1,6 +1,6 @@
 # CURVE-FIT-001: Natural cubic knot-value spline, curvature penalty and the flat range rule
 
-**Decision status:** Draft. Built on proposal N5 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed.
+**Decision status:** Accepted 2026-12-13 — the natural cubic knot-value basis, its exact curvature penalty and the flat range rule. The owner confirmed note N5 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built: every evaluation holds `x` to the range of the cohort's training rows. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. The basis, the penalty and the clamp are implemented on a cohort's knots. The knots are the spec's fixed knots, or those chosen for the cohort by support ([CURVE-FIT-010](10-support-based-knots.md)), which was added after this record was written.
 
@@ -8,7 +8,7 @@
 
 **Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
-## Proposed decision
+## Accepted decision for the natural cubic spline, its curvature penalty and the flat range rule
 
 1. The base curve of a cohort is a natural cubic spline on the cohort's knots, written in knot-value form: its coefficients are its values at the knots.
 2. Its roughness penalty is the exact integral of the squared second derivative over the knot span, `lambda * g' K g`, with no rescaling of `K`.
@@ -36,7 +36,7 @@ The basis row sums to one at every `x`, tails included, so the spline carries th
 
 A knot-value basis makes each coefficient a curve value, which is what a published curve tabulates, and it is the `cr` basis of `mgcv`, so an independent implementation exists to compare with. A B-spline basis with a difference penalty (a P-spline) is the common alternative; it was not implemented, and its penalty is not the integral above. The penalty is left unscaled so that `lambda` has a stated meaning. That meaning is not scale-free: `lambda` depends on the units of `x` and on the weight scheme.
 
-The clamp is proposal N5. The alternative is the linear extension the natural spline itself has beyond its boundary knots. A linear extension follows a slope estimated from the last few rows of a cohort; the clamp does not. Where the range ends inside the knot span, the clamp also keeps the curve from being read where no row informed it.
+The clamp is note N5 of the specification, which the owner confirmed on 2026-12-13. The alternative is the linear extension the natural spline itself has beyond its boundary knots. A linear extension follows a slope estimated from the last few rows of a cohort; the clamp does not. Where the range ends inside the knot span, the clamp also keeps the curve from being read where no row informed it.
 
 ## Limitations and failure behavior
 

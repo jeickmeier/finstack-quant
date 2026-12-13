@@ -36,6 +36,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "knots": {
+          "description": "The knots the cohort's rows give its spline, ascending and in the\nunits of the spline's `x` column: the spec's `fixed` knots as they\nare, or the `support` candidates the rows support. Under `support`\nknots a list of fewer than three is the outcome `unidentified` with\nthe check `knots`, and says which candidates were kept. Empty for a\ncohort with no rows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "min_curve_value": {
           "description": "Smallest value of the served base curve over the check grid, in the\nresponse's own units. The grid cuts every interval between two\nneighboring nodes of the tabulated curve into eight equal steps. A\nnegative value flags a curve that goes below zero. Present only for\na converged cohort.",
           "format": "double",
@@ -98,6 +106,7 @@
         "observations",
         "weight_sum",
         "effective_sample_size",
+        "knots",
         "iterations"
       ],
       "type": "object"
@@ -227,7 +236,7 @@
           "description": "The comparison: a declared one, or one of those a ladder stands for,\nwhich carries the ladder's name."
         },
         "max_violation": {
-          "description": "Largest amount by which the fitted curves miss the comparison on a\nfiner grid, on the fitting scale: how far `high - low` falls short\nof the gap under `ge`, how far it is from the gap under `eq`, and\nzero when it is met everywhere. The finer grid is the comparison's\nown points and both ends of each side's supported range, which span\nthe union of the two ranges, with every interval between them cut\ninto eight equal steps.\nThe fit holds the comparison at its own grid points only, so this is\nwhat the grid misses: between its points, and from its ends to the\nends of the union. For an equality held at a few fixed points it\nmeasures the rest of the range as well, where nothing holds the\ncurve to the gap. Under the `consecutive` pairing the finer points\nare compared neighbor to neighbor with an eighth of the gap, which\nis the grid's own requirement only when the gap is zero or the\nfiner points are the eighths of the grid's own intervals. Absent\nwhen the comparison was skipped.",
+          "description": "Largest amount by which the fitted curves miss the comparison, on\nthe fitting scale, and zero when it is met wherever it is measured.\n\nUnder `ge` it is how far `high - low` falls short of the gap on a\nfiner grid: the comparison's own points and both ends of each side's\nsupported range, which span the union of the two ranges, with every\ninterval between them cut into eight equal steps. The fit holds the\ncomparison at its own grid points only, so this is what the grid\nmisses: between its points, and from its ends to the ends of the\nunion. Under the `consecutive` pairing the finer points are compared\nneighbor to neighbor with an eighth of the gap, which is the grid's\nown requirement only when the gap is zero or the finer points are\nthe eighths of the grid's own intervals.\n\nUnder `eq` it is how far `high - low` is from the gap at the\ncomparison's own grid points, which is the largest absolute slack of\nits rows and within `control.feasibility_tolerance`. An equality\nsays nothing about the curve away from its points, and nothing is\nmeasured there.\n\nAbsent when the comparison was skipped.",
           "format": "double",
           "type": [
             "number",
@@ -428,6 +437,25 @@
             "status"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The fit without the constraints converged, and the solve under them\ngave no fit that can be shown to hold every constraint row within\n`control.feasibility_tolerance`. The cohort is not predicted or\npublished, and the comparisons that name it are skipped. In a joint\nfit every fitted cohort ends this way together. The constraints are\nnot shown to be impossible: rows no curve can meet are an error of\nthe whole fit, which names the constraint.",
+          "properties": {
+            "failure": {
+              "$ref": "#/$defs/SolveFailure",
+              "description": "What the solver did."
+            },
+            "status": {
+              "const": "solve_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "failure"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -518,7 +546,7 @@
       "oneOf": [
         {
           "const": "cohort_not_fitted",
-          "description": "A cohort it names has no converged fit: it has no rows, the data\ndoes not identify it, or its fit did not converge, with the\nconstraints or before them. Its neighbors in a ladder are not\ncompared with one another in its place.",
+          "description": "A cohort it names has no converged fit: it has no rows, the data\ndoes not identify it, its fit did not converge, with the constraints\nor before them, or the solve under the constraints failed. Its\nneighbors in a ladder are not compared with one another in its\nplace.",
           "type": "string"
         },
         {
@@ -529,6 +557,21 @@
         {
           "const": "empty_grid",
           "description": "Its stepped grid has no point, because the supported ranges of its\ntwo sides do not overlap, or has a single point under the\n`consecutive` pairing, because the span it covers is one point.",
+          "type": "string"
+        }
+      ]
+    },
+    "SolveFailure": {
+      "description": "What the solver of a constrained fit did when it gave no fit.",
+      "oneOf": [
+        {
+          "const": "stopped",
+          "description": "It stopped without a fit and without a proof that the constraints\ncannot hold: it used up its own iterations or lost its footing\nnumerically, or, under the Huber loss, called infeasible under new\nweights the rows it had satisfied before.",
+          "type": "string"
+        },
+        {
+          "const": "row_outside_tolerance",
+          "description": "Its fit left a constraint row outside\n`control.feasibility_tolerance`. That tolerance is an absolute\namount on the fitting scale, and this is the outcome when it is\nbelow what the arithmetic resolves: on a problem close to the pivot\nthreshold, or under constraints that force very large coefficients.",
           "type": "string"
         }
       ]
@@ -623,6 +666,14 @@
           "degrees_of_freedom": 5.2,
           "effective_sample_size": 96.4,
           "iterations": 12,
+          "knots": [
+            1.0,
+            2.0,
+            3.0,
+            5.0,
+            7.0,
+            10.0
+          ],
           "min_curve_value": 0.0,
           "min_pivot": 0.31,
           "observations": 148,
@@ -640,6 +691,7 @@
           "degrees_of_freedom": null,
           "effective_sample_size": 3.0,
           "iterations": 0,
+          "knots": [],
           "min_curve_value": null,
           "min_pivot": null,
           "observations": 3,
@@ -658,6 +710,7 @@
           "degrees_of_freedom": null,
           "effective_sample_size": 0.0,
           "iterations": 0,
+          "knots": [],
           "min_curve_value": null,
           "min_pivot": null,
           "observations": 0,

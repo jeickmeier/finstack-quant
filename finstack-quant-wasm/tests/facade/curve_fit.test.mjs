@@ -330,6 +330,8 @@ test('diagnostics report every declared cohort as a plain value', () => {
     assert.deepEqual(fitted.outcome, { status: 'converged' });
     assert.equal(fitted.observations, REFERENCE.inputs.x.length);
     assert.equal(fitted.iterations, 0);
+    // Fixed knots are every cohort's knots; a cohort with no rows has none.
+    assert.deepEqual(fitted.knots, REFERENCE.inputs.knots);
     assert.ok(fitted.degrees_of_freedom > 2 && fitted.degrees_of_freedom < 6);
     assert.equal(fitted.scale, null);
     assert.ok(fitted.min_pivot > 0 && fitted.min_pivot <= 1);
@@ -339,6 +341,7 @@ test('diagnostics report every declared cohort as a plain value', () => {
       observations: 0,
       weight_sum: 0,
       effective_sample_size: 0,
+      knots: [],
       iterations: 0,
       degrees_of_freedom: null,
       binding_rows: null,
@@ -487,28 +490,198 @@ test('constraints no fit satisfies are an error naming the constraint and the po
   spec.constraints = [pin, other];
   assert.throws(
     () => curve_fit.fit(spec, referenceTable()),
-    validation(/constraint 'other_pin' .* at x 5 is an equality that contradicts/)
+    validation(/constraint 'other_pin' .* at x 5 is an equality that contradicts the other/)
   );
 });
 
-test('pins too close for the solver to tell apart are a computation error', () => {
+const pinAt = (name, at, value, cohort = 'ALL') => ({
+  ...floorAt(name, value, cohort),
+  relation: 'eq',
+  grid: { column: 'x', points: { kind: 'fixed', values: [at] }, pairing: 'same' },
+});
+
+test('pins too close to hold together are an error naming the second', () => {
   const spec = referenceSpec();
-  const pin = {
-    ...floorAt('pin', 10),
-    relation: 'eq',
-    grid: { column: 'x', points: { kind: 'fixed', values: [5] }, pairing: 'same' },
-  };
-  // One apart in value, at a point a ten-millionth away: too far to be read
-  // as one equality stated twice, too close for the solver.
-  const other = { ...structuredClone(pin), name: 'other_pin' };
-  other.low.value = 11;
-  other.grid.points.values = [5 + 1e-7];
-  spec.constraints = [pin, other];
+  // One apart in value, at a point a ten-millionth away: the second repeats
+  // the first to within one part in 100,000 and asks for another value.
+  spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5 + 1e-7, 11)];
   assert.throws(
     () => curve_fit.fit(spec, referenceTable()),
-    (error) =>
-      error.kind === 'computation' && /independent equalities infeasible/.test(error.message)
+    validation(
+      /constraint 'other_pin' .* at x 5\.0000001 is an equality that contradicts the other/
+    )
   );
+  // A thousandth apart the curve passes through both.
+  spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5.001, 11)];
+  const model = curve_fit.fit(spec, referenceTable());
+  try {
+    assert.deepEqual(
+      model.getDiagnostics().constraints.map((summary) => summary.outcome),
+      [{ status: 'enforced' }, { status: 'enforced' }]
+    );
+  } finally {
+    model.free();
+  }
+});
+
+test('an equality on a grid denser than the spline is held and measured at its points', () => {
+  const spec = referenceSpec();
+  const held = floorAt('held', 10);
+  held.relation = 'eq';
+  held.grid.points.step = 0.05;
+  spec.constraints = [held];
+  const model = curve_fit.fit(spec, referenceTable());
+  try {
+    const [summary] = model.getDiagnostics().constraints;
+    assert.deepEqual(summary.outcome, { status: 'enforced' });
+    assert.ok(summary.rows.length > 100);
+    const worst = Math.max(...summary.rows.map((row) => Math.abs(row.slack)));
+    assert.ok(worst <= 1e-9);
+    assert.ok(Math.abs(summary.max_violation - worst) <= 1e-12);
+  } finally {
+    model.free();
+  }
+
+  // One pin is met at its point, and the rest of the curve is not measured
+  // against it.
+  spec.constraints = [pinAt('pin', 5, 10)];
+  const pinned = curve_fit.fit(spec, referenceTable());
+  try {
+    assert.ok(pinned.getDiagnostics().constraints[0].max_violation <= 1e-9);
+    const away = pinned.predict(referenceTable()).map((value) => Math.abs(value - 10));
+    assert.ok(Math.max(...away) > 1);
+  } finally {
+    pinned.free();
+  }
+});
+
+test("a solve the constraints defeat is that cohort's outcome and the others are fitted", () => {
+  // Two cohorts with the same rows. `A` is pinned to zero at one point and
+  // to a billion a thousandth away, which puts coefficients near a trillion,
+  // where no slack can be shown to be within a billionth.
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] };
+  spec.constraints = [pinAt('low_pin', 5, 0, 'A'), pinAt('high_pin', 5.001, 1e9, 'A')];
+  const rows = REFERENCE.inputs.x.length;
+  const twice = (values) => [...values, ...values];
+  const ratings = (rating) => REFERENCE.inputs.x.map(() => rating);
+  const columns = (rating) => [
+    floats('x', REFERENCE.inputs.x),
+    floats('y', REFERENCE.inputs.y),
+    floats('w', REFERENCE.inputs.weight),
+    strings('level', REFERENCE.inputs.level),
+    strings('rating', ratings(rating)),
+  ];
+  const both = {
+    row_count: 2 * rows,
+    columns: [
+      floats('x', twice(REFERENCE.inputs.x)),
+      floats('y', twice(REFERENCE.inputs.y)),
+      floats('w', twice(REFERENCE.inputs.weight)),
+      strings('level', twice(REFERENCE.inputs.level)),
+      strings('rating', [...ratings('A'), ...ratings('BBB')]),
+    ],
+  };
+  const model = curve_fit.fit(spec, both);
+  try {
+    const { cohorts, constraints } = model.getDiagnostics();
+    assert.deepEqual(cohorts[0].outcome, {
+      status: 'solve_failed',
+      failure: 'row_outside_tolerance',
+    });
+    assert.equal(cohorts[0].degrees_of_freedom, null);
+    assert.equal(cohorts[0].binding_rows, null);
+    assert.deepEqual(cohorts[1].outcome, { status: 'converged' });
+    assert.deepEqual(
+      constraints.map((summary) => summary.outcome),
+      [
+        { status: 'skipped', reason: 'cohort_not_fitted' },
+        { status: 'skipped', reason: 'cohort_not_fitted' },
+      ]
+    );
+
+    // The other cohort is the fit it would have been, and is served.
+    const predicted = model.predict({ row_count: rows, columns: columns('BBB') });
+    withinRelative(predicted, REFERENCE.expected.fitted, 1e-8, 'the other cohort');
+    assert.throws(
+      () => model.predict({ row_count: rows, columns: columns('A') }),
+      validation(/cohort 'A', which has no converged fit \(outcome: solve_failed\)/)
+    );
+    const curve = model.publish(AS_OF);
+    try {
+      assert.deepEqual(
+        curve.cohorts.map((cohort) => cohort.curve === null),
+        [true, false]
+      );
+      const loaded = curve_fit.PublishedCurve.fromJson(curve.toJson());
+      try {
+        assert.equal(loaded.toJson(), curve.toJson());
+      } finally {
+        loaded.free();
+      }
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
+});
+
+test('a published curve says what each comparison came to', () => {
+  // `A` is held at or above a floor it clears; `BBB` has no rows, so the same
+  // floor on it cannot be compared.
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'independent', column: 'rating', levels: ['A', 'BBB'] };
+  spec.constraints = [floorAt('a_floor', -1000, 'A'), floorAt('bbb_floor', -1000, 'BBB')];
+  const table = referenceTable();
+  table.columns.push(
+    strings(
+      'rating',
+      REFERENCE.inputs.x.map(() => 'A')
+    )
+  );
+  const model = curve_fit.fit(spec, table);
+  try {
+    const curve = model.publish(AS_OF);
+    try {
+      const [held, skipped] = curve.constraints;
+      assert.deepEqual(Object.keys(held), ['comparison', 'outcome', 'max_violation']);
+      assert.deepEqual({ kind: 'compare', ...held.comparison }, spec.constraints[0]);
+      assert.deepEqual(held.outcome, { status: 'enforced' });
+      assert.equal(held.max_violation, 0);
+      assert.equal(skipped.comparison.name, 'bbb_floor');
+      assert.deepEqual(skipped.outcome, { status: 'skipped', reason: 'cohort_not_fitted' });
+      assert.equal(skipped.max_violation, null);
+      // Each entry is the diagnostics' entry without its grid rows.
+      assert.deepEqual(
+        curve.constraints,
+        model.getDiagnostics().constraints.map((entry) => ({
+          comparison: entry.comparison,
+          outcome: entry.outcome,
+          max_violation: entry.max_violation,
+        }))
+      );
+
+      const document = JSON.parse(curve.toJson());
+      assert.deepEqual(document.constraints, curve.constraints);
+      const loaded = curve_fit.PublishedCurve.fromJson(document);
+      try {
+        assert.deepEqual(loaded.constraints, curve.constraints);
+      } finally {
+        loaded.free();
+      }
+      // The loader holds the list to the spec's comparisons.
+      document.constraints.pop();
+      assert.throws(
+        () => curve_fit.PublishedCurve.fromJson(document),
+        (error) => /constraints must be the 2 comparisons/.test(error.message)
+      );
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
 });
 
 test('fit names the column and the row it rejects', () => {
@@ -889,9 +1062,13 @@ test('a published curve lists every declared cohort and loads back to equal text
       'spec',
       'cohorts',
       'shared_degrees_of_freedom',
+      'constraints',
     ]);
     // Cohorts fitted one at a time share no term.
     assert.equal(document.shared_degrees_of_freedom, null);
+    // A spec with no constraint has no comparison to report.
+    assert.deepEqual(document.constraints, []);
+    assert.deepEqual(curve.constraints, []);
     assert.equal(document.schema, 'finstack_quant.curve_fit_published_curve/1');
     assert.equal(document.as_of, AS_OF);
     assert.deepEqual(document.cohorts, cohorts);

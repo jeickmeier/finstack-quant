@@ -370,6 +370,40 @@ class PublishedCurve(_FactoryOnly):
         """
         ...
 
+    @property
+    def constraints(self) -> list[dict[str, Any]]:
+        """
+        Whether the fit was held to each comparison of the spec's constraints.
+
+        Each entry is the comparison's entry in :attr:`Diagnostics.constraints`
+        without its grid rows, carried on the curve so that a reader of the
+        stored curve knows which comparisons the curves were held to and which
+        were skipped. It is a diagnostic: reading a value does not use it.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            One entry per plain comparison of the spec's constraints, in
+            declared order, with each ladder replaced by the comparisons it
+            stands for; empty when the spec has no constraint. Each entry has
+            the keys ``comparison`` (the comparison itself: ``name``, ``high``,
+            ``low``, ``grid``, ``relation`` and ``gap``), ``outcome``
+            (``{"status": "enforced"}``, or ``{"status": "skipped", "reason":
+            ...}`` with the reason ``"cohort_not_fitted"``, ``"unseen_level"``
+            or ``"empty_grid"``) and ``max_violation``: the largest amount by
+            which the fitted curves miss the comparison, on the fitting scale,
+            measured on a finer grid over the union of the two ranges under
+            ``"ge"`` and at the comparison's own points under ``"eq"``;
+            ``None`` for a skipped comparison.
+
+        Raises
+        ------
+        ValueError
+            If a value cannot be converted, which a curve built by a fit or
+            loaded by :meth:`from_json` does not cause.
+        """
+        ...
+
     def value(self, query: CurveQueryInput) -> float:
         """
         Read the curve at one point, in the response's own unit.
@@ -519,7 +553,8 @@ class PublishedCurve(_FactoryOnly):
         -------
         str
             JSON document with the keys ``schema``, ``as_of`` (an ISO
-            ``YYYY-MM-DD`` date), ``spec`` and ``cohorts``. Maps are written
+            ``YYYY-MM-DD`` date), ``spec``, ``cohorts``,
+            ``shared_degrees_of_freedom`` and ``constraints``. Maps are written
             in key order and floats in their shortest exact form, so equal
             curves give equal text and loading it gives an equal curve.
 

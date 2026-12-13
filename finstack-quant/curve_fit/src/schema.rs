@@ -142,6 +142,7 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
             observations,
             weight_sum: weight,
             effective_sample_size: weight,
+            knots: Vec::new(),
             iterations: 0,
             degrees_of_freedom: None,
             binding_rows: None,
@@ -159,6 +160,7 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
                 observations: 148,
                 weight_sum: 3250.5,
                 effective_sample_size: 96.4,
+                knots: vec![1.0, 2.0, 3.0, 5.0, 7.0, 10.0],
                 iterations: 12,
                 degrees_of_freedom: Some(5.2),
                 binding_rows: Some(1),
@@ -288,6 +290,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                     observations: 148,
                     weight_sum: 3250.5,
                     effective_sample_size: 96.4,
+                    knots: vec![1.0, 5.0, 10.0],
                     iterations: 0,
                     degrees_of_freedom: Some(3.4),
                     binding_rows: Some(0),
@@ -317,6 +320,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                     observations: 0,
                     weight_sum: 0.0,
                     effective_sample_size: 0.0,
+                    knots: Vec::new(),
                     iterations: 0,
                     degrees_of_freedom: None,
                     binding_rows: None,
@@ -330,6 +334,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
             },
         ],
         shared_degrees_of_freedom: None,
+        constraints: Vec::new(),
     };
     // Validate it so the published example is one the loader accepts.
     curve.validate()?;

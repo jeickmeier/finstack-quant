@@ -1440,6 +1440,13 @@
      "observations": 48,
      "weight_sum": 78.0,
      "effective_sample_size": 37.90654205607476,
+     "knots": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ],
      "iterations": 11,
      "degrees_of_freedom": 6.186640343970115,
      "binding_rows": 0,
@@ -1457,6 +1464,13 @@
      "observations": 36,
      "weight_sum": 54.0,
      "effective_sample_size": 33.51724137931034,
+     "knots": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ],
      "iterations": 6,
      "degrees_of_freedom": 5.091898203540204,
      "binding_rows": 0,
@@ -1475,6 +1489,13 @@
      "observations": 3,
      "weight_sum": 3.0,
      "effective_sample_size": 3.0,
+     "knots": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ],
      "iterations": 0,
      "degrees_of_freedom": null,
      "binding_rows": null,
@@ -1492,6 +1513,7 @@
      "observations": 0,
      "weight_sum": 0.0,
      "effective_sample_size": 0.0,
+     "knots": [],
      "iterations": 0,
      "degrees_of_freedom": null,
      "binding_rows": null,
@@ -1607,6 +1629,13 @@
       "observations": 48,
       "weight_sum": 78.0,
       "effective_sample_size": 37.90654205607476,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 11,
       "degrees_of_freedom": 6.186640343970115,
       "binding_rows": 0,
@@ -1677,6 +1706,13 @@
       "observations": 36,
       "weight_sum": 54.0,
       "effective_sample_size": 33.51724137931034,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 6,
       "degrees_of_freedom": 5.091898203540204,
       "binding_rows": 0,
@@ -1743,6 +1779,13 @@
       "observations": 3,
       "weight_sum": 3.0,
       "effective_sample_size": 3.0,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -1763,6 +1806,7 @@
       "observations": 0,
       "weight_sum": 0.0,
       "effective_sample_size": 0.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -1775,7 +1819,8 @@
      "curve": null
     }
    ],
-   "shared_degrees_of_freedom": null
+   "shared_degrees_of_freedom": null,
+   "constraints": []
   },
   "predicted": [
    93.02976089641089,
@@ -2931,6 +2976,13 @@
       "observations": 48,
       "weight_sum": 78.0,
       "effective_sample_size": 37.90654205607476,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 12,
       "degrees_of_freedom": 4.258133205854391,
       "binding_rows": 0,
@@ -2948,6 +3000,13 @@
       "observations": 36,
       "weight_sum": 54.0,
       "effective_sample_size": 33.51724137931034,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 12,
       "degrees_of_freedom": 4.121357629139836,
       "binding_rows": 0,
@@ -2966,6 +3025,13 @@
       "observations": 3,
       "weight_sum": 3.0,
       "effective_sample_size": 3.0,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -2983,6 +3049,7 @@
       "observations": 0,
       "weight_sum": 0.0,
       "effective_sample_size": 0.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -3098,6 +3165,13 @@
        "observations": 48,
        "weight_sum": 78.0,
        "effective_sample_size": 37.90654205607476,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 12,
        "degrees_of_freedom": 4.258133205854391,
        "binding_rows": 0,
@@ -3168,6 +3242,13 @@
        "observations": 36,
        "weight_sum": 54.0,
        "effective_sample_size": 33.51724137931034,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 12,
        "degrees_of_freedom": 4.121357629139836,
        "binding_rows": 0,
@@ -3239,6 +3320,13 @@
        "observations": 3,
        "weight_sum": 3.0,
        "effective_sample_size": 3.0,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -3259,6 +3347,7 @@
        "observations": 0,
        "weight_sum": 0.0,
        "effective_sample_size": 0.0,
+       "knots": [],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -3271,7 +3360,8 @@
       "curve": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9350745302057422
+    "shared_degrees_of_freedom": 1.9350745302057422,
+    "constraints": []
    },
    "predicted": [
     94.0321205227761,
@@ -3293,6 +3383,13 @@
       "observations": 48,
       "weight_sum": 78.0,
       "effective_sample_size": 37.90654205607476,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 30,
       "degrees_of_freedom": 4.174606212658421,
       "binding_rows": 6,
@@ -3310,6 +3407,13 @@
       "observations": 36,
       "weight_sum": 54.0,
       "effective_sample_size": 33.51724137931034,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 30,
       "degrees_of_freedom": 4.03203854464675,
       "binding_rows": 6,
@@ -3328,6 +3432,13 @@
       "observations": 3,
       "weight_sum": 3.0,
       "effective_sample_size": 3.0,
+      "knots": [
+       1.0,
+       3.0,
+       5.0,
+       7.0,
+       10.0
+      ],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -3345,6 +3456,7 @@
       "observations": 0,
       "weight_sum": 0.0,
       "effective_sample_size": 0.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4147,6 +4259,13 @@
        "observations": 48,
        "weight_sum": 78.0,
        "effective_sample_size": 37.90654205607476,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 30,
        "degrees_of_freedom": 4.174606212658421,
        "binding_rows": 6,
@@ -4217,6 +4336,13 @@
        "observations": 36,
        "weight_sum": 54.0,
        "effective_sample_size": 33.51724137931034,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 30,
        "degrees_of_freedom": 4.03203854464675,
        "binding_rows": 6,
@@ -4288,6 +4414,13 @@
        "observations": 3,
        "weight_sum": 3.0,
        "effective_sample_size": 3.0,
+       "knots": [
+        1.0,
+        3.0,
+        5.0,
+        7.0,
+        10.0
+       ],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -4308,6 +4441,7 @@
        "observations": 0,
        "weight_sum": 0.0,
        "effective_sample_size": 0.0,
+       "knots": [],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -4320,7 +4454,179 @@
       "curve": null
      }
     ],
-    "shared_degrees_of_freedom": 1.92959460603442
+    "shared_degrees_of_freedom": 1.92959460603442,
+    "constraints": [
+     {
+      "comparison": {
+       "name": "rating_order",
+       "high": {
+        "kind": "row",
+        "cohort": "BBB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 80.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "max_violation": 2.842170943040401e-14
+     },
+     {
+      "comparison": {
+       "name": "rating_order",
+       "high": {
+        "kind": "row",
+        "cohort": "BB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "BBB",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 80.0
+      },
+      "outcome": {
+       "status": "skipped",
+       "reason": "cohort_not_fitted"
+      },
+      "max_violation": null
+     },
+     {
+      "comparison": {
+       "name": "a_rises",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "FIN"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "stepped",
+         "over": "union",
+         "step": 0.5
+        },
+        "pairing": "consecutive"
+       },
+       "relation": "ge",
+       "gap": 0.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "max_violation": 0.0
+     },
+     {
+      "comparison": {
+       "name": "utility_premium",
+       "high": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "UTIL"
+         }
+        ]
+       },
+       "low": {
+        "kind": "row",
+        "cohort": "A",
+        "effects": [
+         {
+          "kind": "level",
+          "term": "sector",
+          "level": "TECH"
+         }
+        ]
+       },
+       "grid": {
+        "column": "duration",
+        "points": {
+         "kind": "fixed",
+         "values": [
+          4.0
+         ]
+        },
+        "pairing": "same"
+       },
+       "relation": "ge",
+       "gap": 8.0
+      },
+      "outcome": {
+       "status": "enforced"
+      },
+      "max_violation": 0.0
+     }
+    ]
    },
    "predicted": [
     90.21005861964153,
@@ -4346,6 +4652,15 @@
       "observations": 48,
       "weight_sum": 78.0,
       "effective_sample_size": 37.90654205607476,
+      "knots": [
+       1.0,
+       2.0,
+       3.0,
+       5.0,
+       7.0,
+       9.0,
+       11.0
+      ],
       "iterations": 11,
       "degrees_of_freedom": 6.790306472811489,
       "binding_rows": 0,
@@ -4363,6 +4678,12 @@
       "observations": 36,
       "weight_sum": 54.0,
       "effective_sample_size": 33.51724137931034,
+      "knots": [
+       2.0,
+       3.0,
+       5.0,
+       7.0
+      ],
       "iterations": 6,
       "degrees_of_freedom": 4.5811585928189995,
       "binding_rows": 0,
@@ -4381,6 +4702,7 @@
       "observations": 3,
       "weight_sum": 3.0,
       "effective_sample_size": 3.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4398,6 +4720,7 @@
       "observations": 0,
       "weight_sum": 0.0,
       "effective_sample_size": 0.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4516,6 +4839,15 @@
        "observations": 48,
        "weight_sum": 78.0,
        "effective_sample_size": 37.90654205607476,
+       "knots": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        7.0,
+        9.0,
+        11.0
+       ],
        "iterations": 11,
        "degrees_of_freedom": 6.790306472811489,
        "binding_rows": 0,
@@ -4594,6 +4926,12 @@
        "observations": 36,
        "weight_sum": 54.0,
        "effective_sample_size": 33.51724137931034,
+       "knots": [
+        2.0,
+        3.0,
+        5.0,
+        7.0
+       ],
        "iterations": 6,
        "degrees_of_freedom": 4.5811585928189995,
        "binding_rows": 0,
@@ -4656,6 +4994,7 @@
        "observations": 3,
        "weight_sum": 3.0,
        "effective_sample_size": 3.0,
+       "knots": [],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -4676,6 +5015,7 @@
        "observations": 0,
        "weight_sum": 0.0,
        "effective_sample_size": 0.0,
+       "knots": [],
        "iterations": 0,
        "degrees_of_freedom": null,
        "binding_rows": null,
@@ -4688,7 +5028,8 @@
       "curve": null
      }
     ],
-    "shared_degrees_of_freedom": null
+    "shared_degrees_of_freedom": null,
+    "constraints": []
    },
    "predicted": [
     92.85047101575657,
@@ -4709,6 +5050,10 @@
       "observations": 48,
       "weight_sum": 78.0,
       "effective_sample_size": 37.90654205607476,
+      "knots": [
+       5.0,
+       7.0
+      ],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4727,6 +5072,10 @@
       "observations": 36,
       "weight_sum": 54.0,
       "effective_sample_size": 33.51724137931034,
+      "knots": [
+       5.0,
+       7.0
+      ],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4745,6 +5094,7 @@
       "observations": 3,
       "weight_sum": 3.0,
       "effective_sample_size": 3.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,
@@ -4762,6 +5112,7 @@
       "observations": 0,
       "weight_sum": 0.0,
       "effective_sample_size": 0.0,
+      "knots": [],
       "iterations": 0,
       "degrees_of_freedom": null,
       "binding_rows": null,

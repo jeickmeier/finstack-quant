@@ -3568,12 +3568,15 @@ export interface CovenantsNamespace {
  * zero, a curve through a known value. Each constraint compares two
  * hypothetical observations over a grid of the spline's `x` and is held at the
  * grid points. The diagnostics report, for every comparison, each grid row's
- * slack and whether it binds, and the largest violation on a finer grid.
- * Constraints no fit satisfies are a validation error naming the constraint
- * and the grid point.
+ * slack and whether it binds, and the largest violation: on a finer grid for
+ * an order, at its own points for an equality. Constraints no fit satisfies
+ * are a validation error naming the constraint and the grid point. A solve
+ * under the constraints that does not finish is the outcome `solve_failed`
+ * of its cohorts.
  *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
- * tabulated at nodes, with the spec that produced it. It is the form that is
+ * tabulated at nodes, with the spec that produced it and what each of the
+ * spec's comparisons came to. It is the form that is
  * stored, loaded by `PublishedCurve.fromJson` and served: `value` reads one
  * point, named by a `CurveQuery` object, without the training data.
  * @example
@@ -3627,9 +3630,11 @@ export interface CurveFitNamespace {
    * What the data of one cohort cannot support is not an error. A cohort with
    * no rows, a cohort the data cannot identify and a cohort that runs out of
    * iterations each get an outcome in `FittedModel.getDiagnostics()`, and the
-   * other cohorts are fitted as usual. The cohorts of a joint fit share one
-   * solve, so a rejected pivot or an exhausted iteration budget is the outcome
-   * of all of them.
+   * other cohorts are fitted as usual. So does a cohort whose solve under the
+   * constraints does not finish or leaves a constraint row outside
+   * `control.feasibility_tolerance`: its outcome is `solve_failed`. The
+   * cohorts of a joint fit share one solve, so a rejected pivot, an exhausted
+   * iteration budget or a failed solve is the outcome of all of them.
    *
    * The spec's constraints are held at their grid points. A problem is first
    * fitted without them. When that fit already satisfies every row it is the
@@ -3647,7 +3652,7 @@ export interface CurveFitNamespace {
    * @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
    * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
    * @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
-   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when no coefficients satisfy the constraints or an equality contradicts the equalities before it, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. A `FinstackError` of kind `computation` when the constrained solve does not finish, leaves a row outside `control.feasibility_tolerance`, or calls equalities infeasible that it cannot tell apart. The tolerance is an absolute amount and fails this way when it is below what the arithmetic resolves on a problem close to the pivot threshold; equalities fail this way when two nearly repeat one another without being read as one, such as two pins to different values at points a ten-millionth apart. The error fails the whole call. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when no coefficients satisfy the constraints or an equality repeats the other equalities and contradicts them, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points; two equalities repeat one another when their rows differ by less than one part in 100,000, as two pins at points a ten-millionth apart do. A `FinstackError` of kind `computation` when the solver's library rejects the program it is handed, which no input is known to cause. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
    */
   readonly fit: typeof wasm.curveFit;
   /**

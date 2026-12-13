@@ -24,12 +24,15 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * zero, a curve through a known value. Each constraint compares two
  * hypothetical observations over a grid of the spline's `x` and is held at the
  * grid points. The diagnostics report, for every comparison, each grid row's
- * slack and whether it binds, and the largest violation on a finer grid.
- * Constraints no fit satisfies are a validation error naming the constraint
- * and the grid point.
+ * slack and whether it binds, and the largest violation: on a finer grid for
+ * an order, at its own points for an equality. Constraints no fit satisfies
+ * are a validation error naming the constraint and the grid point. A solve
+ * under the constraints that does not finish is the outcome `solve_failed`
+ * of its cohorts.
  *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
- * tabulated at nodes, with the spec that produced it. It is the form that is
+ * tabulated at nodes, with the spec that produced it and what each of the
+ * spec's comparisons came to. It is the form that is
  * stored, loaded by `PublishedCurve.fromJson` and served: `value` reads one
  * point, named by a `CurveQuery` object, without the training data.
  * @example
