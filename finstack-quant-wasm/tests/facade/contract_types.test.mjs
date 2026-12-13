@@ -405,6 +405,7 @@ test('namespace results match their published result types', () => {
         x: 'duration',
         basis: 'natural_cubic',
         knots: { kind: 'fixed', values: [1, 5, 10] },
+        scope: 'per_cohort',
         penalties: [{ kind: 'curvature', weight: 'lambda' }],
       },
       {
@@ -412,6 +413,7 @@ test('namespace results match their published result types', () => {
         name: 'currency',
         column: 'currency',
         unseen: 'zero',
+        scope: 'per_cohort',
         penalties: [{ kind: 'ridge', weight: 'ridge' }],
       },
     ],

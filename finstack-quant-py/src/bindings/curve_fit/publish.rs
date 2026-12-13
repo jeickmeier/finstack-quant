@@ -146,6 +146,7 @@ serde_getters!(
     ) | s
         | {
             cohorts = &s.inner.cohorts;
+            shared_degrees_of_freedom = &s.inner.shared_degrees_of_freedom;
         }
 );
 wire_methods!(

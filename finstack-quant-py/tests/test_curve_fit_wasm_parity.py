@@ -3,7 +3,8 @@
 ``tests/data/curve_fit_wasm_parity.json`` holds the inputs of one synthetic
 fit and what the Python host returns for them: the diagnostics, the published
 curve, predictions, a grid of queries and the errors a reader of the curve
-meets. This module pins Python to that file and
+meets. It also holds the same rows fitted jointly, with the sector effect
+shared by the cohorts. This module pins Python to that file and
 ``finstack-quant-wasm/tests/facade/curve_fit_parity.test.mjs`` pins the WASM
 ``curve_fit`` namespace to the same file, so each case is a cross-host
 golden: both hosts call the same Rust entry point.
@@ -57,6 +58,7 @@ def spec(unseen: str) -> dict[str, Any]:
                 "x": "duration",
                 "basis": "natural_cubic",
                 "knots": {"kind": "fixed", "values": [1.0, 3.0, 5.0, 7.0, 10.0]},
+                "scope": "per_cohort",
                 "penalties": [{"kind": "curvature", "weight": "lambda_s"}],
             },
             {
@@ -64,6 +66,7 @@ def spec(unseen: str) -> dict[str, Any]:
                 "name": "sector",
                 "column": "sector",
                 "unseen": unseen,
+                "scope": "per_cohort",
                 "penalties": [{"kind": "ridge", "weight": "lambda_a"}],
             },
         ],
@@ -77,6 +80,14 @@ def spec(unseen: str) -> dict[str, Any]:
         },
         "control": {"tolerance": 1e-8, "max_iterations": 400, "min_pivot": 1e-10},
     }
+
+
+def joint_spec() -> dict[str, Any]:
+    """The same model fitted jointly, with one sector effect for every cohort."""
+    joint = spec("error")
+    joint["cohort"]["mode"] = "joint"
+    joint["terms"][1]["scope"] = "shared"
+    return joint
 
 
 def training_columns() -> dict[str, list[Any]]:
@@ -156,6 +167,7 @@ def compute() -> dict[str, Any]:
     model = fit(ModelSpec(spec("zero")), frame(data))
     published = model.publish(AS_OF)
     strict = fit(ModelSpec(spec("error")), frame(data)).publish(AS_OF)
+    joint = fit(ModelSpec(joint_spec()), frame(data))
     queries = [
         {"query": query, "value": published.value(query)}
         for cohort in ("A", "BBB")
@@ -171,6 +183,7 @@ def compute() -> dict[str, Any]:
         "as_of": AS_OF,
         "spec": spec("zero"),
         "strict_spec": spec("error"),
+        "joint_spec": joint_spec(),
         "data": data,
         "probe": probe,
         "tolerance": {
@@ -198,6 +211,11 @@ def compute() -> dict[str, Any]:
                     failure(strict, {"cohort": "A", "x": 4.0, "levels": {"sector": "ENERGY"}}),
                     failure(strict, {"cohort": "BBB", "x": 4.0, "levels": {"sector": "UTIL"}}),
                 ],
+            },
+            "joint": {
+                "diagnostics": json.loads(joint.get_diagnostics().to_json()),
+                "published": json.loads(joint.publish(AS_OF).to_json()),
+                "predicted": joint.predict(frame(probe)),
             },
         },
     }
@@ -298,6 +316,31 @@ def test_errors_match_the_shared_golden(golden: dict[str, Any], which: str, spec
             curve.value(case["query"])
         assert type(raised.value) is EXCEPTIONS[case["exception"]]
         assert raised.value.args[0] == case["message"]
+
+
+def test_the_joint_fit_matches_the_shared_golden(golden: dict[str, Any]) -> None:
+    relative = golden["tolerance"]["relative"]
+    expected = golden["expected"]["joint"]
+    joint = fit(ModelSpec(golden["joint_spec"]), frame(golden["data"]))
+    diagnostics = joint.get_diagnostics()
+    assert_matches(json.loads(diagnostics.to_json()), expected["diagnostics"], relative)
+    assert_matches(
+        diagnostics.shared_degrees_of_freedom, expected["diagnostics"]["shared_degrees_of_freedom"], relative
+    )
+    assert_matches(json.loads(joint.publish(golden["as_of"]).to_json()), expected["published"], relative)
+    assert_matches(joint.predict(frame(golden["probe"])), expected["predicted"], relative)
+
+    # The golden's joint fit shares its sector effect: both fitted cohorts
+    # publish one set of effects, a sector only the first cohort holds among
+    # them, and the shared coefficients are counted once.
+    first, second = (cohort["curve"]["effects"] for cohort in expected["published"]["cohorts"][:2])
+    assert first == second
+    assert [effect["level"] for effect in first] == SECTORS
+    assert expected["diagnostics"]["shared_degrees_of_freedom"] > 0.0
+    assert golden["expected"]["diagnostics"]["shared_degrees_of_freedom"] is None
+    assert [cohort["outcome"] for cohort in expected["diagnostics"]["cohorts"]] == [
+        cohort["outcome"] for cohort in golden["expected"]["diagnostics"]["cohorts"]
+    ]
 
 
 if __name__ == "__main__":

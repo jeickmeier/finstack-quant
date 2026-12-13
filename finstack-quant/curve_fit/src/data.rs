@@ -80,7 +80,9 @@ impl<'a> Frame<'a> {
         // Resolve every column first, in a fixed order, so a missing or
         // mistyped column is reported before any value.
         let cohort_column = match &spec.cohort {
-            Cohort::Independent { column, levels } => Some((column, texts(table, column)?, levels)),
+            Cohort::Independent { column, levels } | Cohort::Joint { column, levels } => {
+                Some((column, texts(table, column)?, levels))
+            }
             Cohort::Pooled { .. } => None,
         };
         let outcome_columns = if training {

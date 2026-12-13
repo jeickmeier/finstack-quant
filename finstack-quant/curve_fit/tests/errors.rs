@@ -25,6 +25,7 @@ fn full_spec() -> Value {
     );
     value["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "ccy", "column": "level", "unseen": "error",
+        "scope": "per_cohort",
         "penalties": [{ "kind": "ridge", "weight": "ridge" }]
     }));
     value["search"]["values"]["ridge"] = json!({ "scalar": 0.5 });

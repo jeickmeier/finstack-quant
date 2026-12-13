@@ -417,3 +417,226 @@ local({
     )
   ))
 })
+
+# --------------------------------------------------------------------------
+# 5. A joint fit of two cohorts: a spline per cohort and one categorical
+#    effect shared by both, coded to sum to zero over the pooled weighted
+#    mix. Under squared loss, and under the Huber loss with one residual
+#    scale per cohort.
+# --------------------------------------------------------------------------
+local({
+  n <- 84
+  i <- seq_len(n)
+  cohort_names <- c("A", "B")
+  # Interleaved, so the rows of a cohort are not contiguous in the table.
+  cohort <- c("A", "B", "B", "A", "B", "A", "A")[((i - 1) %% 7) + 1]
+  rank_in <- ave(i, cohort, FUN = seq_along)
+  levels <- c("EUR", "GBP", "USD")
+  # GBP occurs in cohort B only.
+  level <- ifelse(
+    cohort == "A",
+    c("USD", "EUR", "USD")[((rank_in - 1) %% 3) + 1],
+    c("GBP", "USD", "EUR", "GBP", "USD")[((rank_in - 1) %% 5) + 1]
+  )
+  stopifnot(!any(level[cohort == "A"] == "GBP"), any(level[cohort == "B"] == "GBP"))
+  x <- ifelse(cohort == "A", 0.8 + 8.4 * golden(i + 3), 1.6 + 9.9 * golden(i + 17))
+  base <- ifelse(cohort == "A", 55 + 9 * sqrt(x), 95 + 14 * log1p(x))
+  effect <- c(EUR = -5, GBP = 8, USD = 1.5)
+  # Cohort B is five times as dispersed as cohort A.
+  noise <- ifelse(cohort == "A", 1.2, 6) * sin(1.9 * i)
+  y <- base + effect[level] + noise
+  w <- 0.5 + ((i * 5) %% 7) / 3
+  knots <- c(1, 3, 5, 10)
+  lambda_s <- c(A = 2, B = 0.7)
+  lambda_a <- 0.5
+
+  sm <- cr_smooth(x, knots)
+  K <- sm$S[[1]]
+  k <- length(knots)
+  in_a <- (cohort == "A") * 1
+  A <- outer(level, levels, "==") * 1
+  # Columns: cohort A's knot values, cohort B's knot values, the level effects.
+  M <- cbind(sm$X * in_a, sm$X * (1 - in_a), A)
+  p <- ncol(M)
+  own <- list(A = 1:k, B = (k + 1):(2 * k))
+  shared <- (2 * k + 1):p
+  P <- matrix(0, p, p)
+  P[own$A, own$A] <- lambda_s[["A"]] * K
+  P[own$B, own$B] <- lambda_s[["B"]] * K
+  P[shared, shared] <- lambda_a * diag(length(levels))
+  # The share of each level in the weight of both cohorts together.
+  share <- as.numeric(tapply(w, factor(level, levels), sum)) / sum(w)
+  constraint <- c(rep(0, 2 * k), share)
+
+  # Minimize  sum w omega (y - M beta)^2 + beta' P beta  subject to
+  # sum_l share_l alpha_l = 0, by its Karush-Kuhn-Tucker system.
+  solve_at <- function(response, omega) {
+    kkt <- rbind(
+      cbind(2 * (t(M) %*% (w * omega * M) + P), constraint),
+      c(constraint, 0)
+    )
+    solve(kkt, c(2 * t(M) %*% (w * omega * response), 0))[1:p]
+  }
+  beta <- solve_at(y, rep(1, n))
+  stopifnot(abs(sum(share * beta[shared])) < 1e-12)
+
+  # Effective degrees of freedom by block. The constraint is removed with
+  # an orthonormal basis Z of its null space, which changes coordinates
+  # inside the shared block only, so the diagonal of
+  # (Z'(M'WM + P)Z)^-1 Z'M'WMZ still sums by block to each block's part.
+  null_basis <- qr.Q(qr(matrix(share)), complete = TRUE)[, -1]
+  Z <- matrix(0, p, p - 1)
+  Z[1:(2 * k), 1:(2 * k)] <- diag(2 * k)
+  Z[shared, (2 * k + 1):(p - 1)] <- null_basis
+  gram <- t(Z) %*% t(M) %*% (w * M) %*% Z
+  influence <- diag(solve(gram + t(Z) %*% P %*% Z, gram))
+  edf <- list(
+    A = sum(influence[own$A]),
+    B = sum(influence[own$B]),
+    shared = sum(influence[(2 * k + 1):(p - 1)])
+  )
+  # Cross-check inside the generator: the reduced solve is the KKT solve.
+  reduced <- Z %*% solve(gram + t(Z) %*% P %*% Z, t(Z) %*% t(M) %*% (w * y))
+  stopifnot(max(abs(reduced - beta)) < 1e-9 * max(abs(beta)))
+
+  # The level effects seen from each cohort's base curve at one point.
+  grid <- seq(2, 9, length.out = 15)
+  grid_basis <- PredictMat(sm, data.frame(x = grid))
+
+  # ---- Huber loss, one residual scale per cohort ----
+  outliers <- c(9, 26, 41, 58, 73)
+  y_huber <- y
+  y_huber[outliers] <- y_huber[outliers] + c(70, -55, 90, -60, 75)
+  multiple <- 1.345
+  floor_value <- 0.01
+  burn_in <- 3
+  tolerance <- 1e-10
+  max_iterations <- 200
+
+  weighted_median <- function(values, weights) {
+    order_index <- order(values)
+    cumulative <- cumsum(weights[order_index])
+    half <- cumulative[length(cumulative)] / 2
+    values[order_index][which(cumulative >= half)[1]]
+  }
+  # One scale per cohort, from that cohort's residuals and weights alone.
+  scales_of <- function(residuals) {
+    sapply(cohort_names, function(name) {
+      rows <- cohort == name
+      centre <- weighted_median(residuals[rows], w[rows])
+      1.4826 * weighted_median(abs(residuals[rows] - centre), w[rows])
+    })
+  }
+  # pmax() keeps the attributes of its first argument, so the names are
+  # put back for indexing by cohort.
+  thresholds_of <- function(sigma) {
+    setNames(pmax(floor_value, multiple * sigma), names(sigma))
+  }
+  theta <- solve_at(y_huber, rep(1, n))
+  sigma <- scales_of(as.numeric(y_huber - M %*% theta))
+  iterations <- NA
+  for (step in seq_len(max_iterations)) {
+    r <- as.numeric(y_huber - M %*% theta)
+    delta <- thresholds_of(sigma)[cohort]
+    omega <- pmin(1, delta / abs(r))
+    theta_new <- solve_at(y_huber, omega)
+    if (step <= burn_in) {
+      sigma <- scales_of(as.numeric(y_huber - M %*% theta_new))
+    } else if (max(abs(theta_new - theta)) <= tolerance * max(abs(theta_new))) {
+      theta <- theta_new
+      iterations <- step
+      break
+    }
+    theta <- theta_new
+  }
+  stopifnot(!is.na(iterations))
+  thresholds <- thresholds_of(sigma)
+  stopifnot(sigma[["B"]] > 2 * sigma[["A"]])
+
+  # Independent of the loop: at the frozen thresholds the fixed point is a
+  # stationary point of the penalized Huber objective on the constraint.
+  delta <- thresholds[cohort]
+  r <- as.numeric(y_huber - M %*% theta)
+  gradient <- as.numeric(-t(M) %*% (w * pmax(-delta, pmin(delta, r))) + P %*% theta)
+  stopifnot(max(abs(t(Z) %*% gradient)) < 1e-6)
+  huber <- function(r) ifelse(abs(r) <= delta, r^2 / 2, delta * (abs(r) - delta / 2))
+  objective <- function(gamma) {
+    beta <- as.numeric(Z %*% gamma)
+    sum(w * huber(as.numeric(y_huber - M %*% beta))) + as.numeric(t(beta) %*% P %*% beta) / 2
+  }
+  slope <- function(gamma) {
+    beta <- as.numeric(Z %*% gamma)
+    r <- as.numeric(y_huber - M %*% beta)
+    as.numeric(t(Z) %*% (-t(M) %*% (w * pmax(-delta, pmin(delta, r))) + P %*% beta))
+  }
+  minimized <- optim(
+    as.numeric(t(Z) %*% solve_at(y_huber, rep(1, n))), objective, slope,
+    method = "BFGS", control = list(reltol = 1e-15, maxit = 5000)
+  )
+  stopifnot(minimized$convergence == 0)
+  minimizer <- as.numeric(Z %*% minimized$par)
+  stopifnot(max(abs(minimizer - theta)) < 1e-5 * max(abs(theta)))
+
+  write_fixture("joint_fit", list(
+    provenance = provenance(paste(
+      "mgcv::smoothCon builds the cr basis and penalty K at the knots. The",
+      "design has one block of knot values per cohort (zero on the other",
+      "cohort's rows) and one block of level indicators for both. The",
+      "squared-loss fit minimizes sum w (y - M beta)^2 + lambda_A theta_A' K",
+      "theta_A + lambda_B theta_B' K theta_B + lambda_a alpha' alpha subject",
+      "to sum_l share_l alpha_l = 0, with share the weighted share of each",
+      "level over both cohorts, by a direct solve of the Karush-Kuhn-Tucker",
+      "system with base R's solve(). degrees_of_freedom sums, by block, the",
+      "diagonal of (Z'(M'WM + P)Z)^-1 Z'M'WMZ with Z an orthonormal basis of",
+      "the constraint's null space inside the level block. The Huber values",
+      "come from a reimplementation in R of the reweighting loop with one",
+      "scale and one threshold per cohort, each from that cohort's residuals",
+      "and weights, and one stop test over every coefficient; the generator",
+      "requires stats::optim (BFGS) on the Huber objective at the frozen",
+      "thresholds to reach the same point within 1e-5."
+    )),
+    tolerance = list(
+      relative = 1e-8,
+      huber_relative = 1e-7,
+      rationale = paste(
+        "relative: a well-conditioned 12 by 12 Karush-Kuhn-Tucker system on",
+        "one side and a 10 by 10 Cholesky solve on the other, both in double",
+        "precision. huber_relative: the loop stops when coefficients move by",
+        "less than 1e-10 relative and each step contracts, so two",
+        "implementations of the same loop agree well inside 1e-7; the two",
+        "sides code the level effects differently, so their stop tests read",
+        "different coefficients and may stop one iteration apart."
+      )
+    ),
+    inputs = list(
+      cohort = cohort, x = x, y = y, y_huber = y_huber, weight = w, level = level,
+      cohorts = cohort_names, knots = knots,
+      lambda_spline = as.list(lambda_s), lambda_ridge = lambda_a,
+      multiple = multiple, floor = floor_value, burn_in = burn_in,
+      tolerance = tolerance, max_iterations = max_iterations
+    ),
+    expected = list(
+      levels = levels,
+      shares = share,
+      effects = beta[shared],
+      fitted = as.numeric(M %*% beta),
+      grid = grid,
+      base_grid_values = list(
+        A = as.numeric(grid_basis %*% beta[own$A]),
+        B = as.numeric(grid_basis %*% beta[own$B])
+      ),
+      degrees_of_freedom = edf,
+      huber = list(
+        scale = as.list(sigma),
+        threshold = as.list(thresholds),
+        iterations = iterations,
+        effects = theta[shared],
+        fitted = as.numeric(M %*% theta),
+        base_grid_values = list(
+          A = as.numeric(grid_basis %*% theta[own$A]),
+          B = as.numeric(grid_basis %*% theta[own$B])
+        )
+      )
+    )
+  ))
+})

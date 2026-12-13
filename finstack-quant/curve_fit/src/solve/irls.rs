@@ -1,25 +1,30 @@
-//! The fit of one cohort: one penalized solve under squared loss, penalized
+//! The fit of one problem: one penalized solve under squared loss, penalized
 //! iteratively reweighted least squares under the Huber loss.
 //!
+//! A problem is the rows of one cohort, or of every fitted cohort of a joint
+//! fit. The residual scale and the threshold belong to a cohort, so a joint
+//! fit carries one of each per block of rows; the coefficients, and so the
+//! stop test, belong to the problem.
+//!
 //! ```text
-//! theta  = solve(omega = 1)                      # squared-loss start
-//! sigma  = scale(z - H theta)
+//! theta   = solve(omega = 1)                     # squared-loss start
+//! sigma_c = scale(residuals of cohort c)         # one per cohort
 //!
 //! for k = 1 .. max_iterations:
-//!     r      = z - H theta
-//!     delta  = max(floor, multiple * sigma)
-//!     omega  = min(1, delta / |r|)
-//!     theta' = solve(omega)
+//!     r       = z - H theta
+//!     delta_c = max(floor, multiple * sigma_c)
+//!     omega   = min(1, delta_c / |r|)            # each row by its cohort
+//!     theta'  = solve(omega)
 //!     if k <= burn_in:
-//!         sigma = scale(z - H theta')            # still adapting
+//!         sigma_c = scale(residuals of cohort c at theta')   # still adapting
 //!     else if change(theta, theta') <= tolerance:
 //!         stop: converged
 //!     theta = theta'
 //! ```
 //!
-//! The scale is frozen after `burn_in` reweighted solves and the stop test
-//! runs only after the freeze. With the scale fixed the loop minimizes one
-//! convex function; re-estimating the scale at every iteration is not a
+//! The scales are frozen after `burn_in` reweighted solves and the stop test
+//! runs only after the freeze. With the scales fixed the loop minimizes one
+//! convex function; re-estimating a scale at every iteration is not a
 //! descent method and can cycle between two scales on a small cohort.
 
 use finstack_quant_core::Result;
@@ -29,35 +34,32 @@ use super::system::{Solution, Solve, System};
 use crate::diagnostics::{IdentifiabilityCheck, Outcome};
 use crate::spec::{Loss, SolveControl};
 
-/// What the fit of one cohort produced.
+/// What the fit of one problem produced.
 #[derive(Debug)]
-pub(crate) struct CohortSolve {
+pub(crate) struct ProblemSolve {
     /// How the fit ended.
     pub(crate) outcome: Outcome,
-    /// Coefficients in original units; present only when converged.
-    pub(crate) coefficients: Option<Vec<f64>>,
+    /// The final solve, with the coefficients in original units; present
+    /// only when converged.
+    pub(crate) solution: Option<Solution>,
     /// Number of reweighted solves run.
     pub(crate) iterations: u32,
-    /// Effective degrees of freedom at the final weights; present only when
-    /// converged.
-    pub(crate) degrees_of_freedom: Option<f64>,
-    /// Residual scale the threshold was last set from; Huber loss only.
-    pub(crate) scale: Option<f64>,
-    /// Huber threshold last used; Huber loss only.
-    pub(crate) threshold: Option<f64>,
+    /// For each block, the residual scale its threshold was last set from
+    /// and that threshold; Huber loss only.
+    pub(crate) scales: Option<Vec<(f64, f64)>>,
     /// Smallest scaled pivot over every solve, or the pivot that failed.
     pub(crate) min_pivot: Option<f64>,
 }
 
-/// Fit one cohort.
+/// Fit one problem.
 ///
 /// Fails only when a solve meets a non-finite number; what the data cannot
 /// identify, and a budget that runs out, are outcomes.
-pub(crate) fn solve_cohort(
+pub(crate) fn solve_problem(
     system: &System<'_>,
     loss: &Loss,
     control: &SolveControl,
-) -> Result<CohortSolve> {
+) -> Result<ProblemSolve> {
     let start = match system.solve(None)? {
         Solve::Solved(solution) => solution,
         Solve::Unidentified { pivot } => return Ok(unidentified(0, None, pivot)),
@@ -68,50 +70,72 @@ pub(crate) fn solve_cohort(
         burn_in,
     } = loss
     else {
-        return converged(start, 0, None);
+        return Ok(converged(start, 0, None));
     };
 
-    let weights = system.weights();
+    // Each block's scale with the threshold it gives.
+    let with_thresholds = |scales: &[f64]| -> Vec<(f64, f64)> {
+        scales
+            .iter()
+            .map(|scale| (*scale, floor.max(multiple * scale)))
+            .collect()
+    };
+    let block_scales = |coefficients: &[f64]| -> Vec<f64> {
+        system
+            .residuals(coefficients)
+            .iter()
+            .zip(system.blocks())
+            .map(|(residuals, block)| residual_scale(residuals, block.weights))
+            .collect()
+    };
     let mut min_pivot = start.min_pivot;
     let mut current = start.coefficients;
-    let mut scale = residual_scale(&system.residuals(&current), weights);
+    let mut scales = block_scales(&current);
     for iteration in 1..=control.max_iterations {
-        let threshold = floor.max(multiple * scale);
-        let robust: Vec<f64> = system
+        let robust: Vec<Vec<f64>> = system
             .residuals(&current)
             .iter()
-            .map(|residual| {
-                let size = residual.abs();
-                if size <= threshold {
-                    1.0
-                } else {
-                    threshold / size
-                }
+            .zip(&scales)
+            .map(|(residuals, scale)| {
+                let threshold = floor.max(multiple * scale);
+                residuals
+                    .iter()
+                    .map(|residual| {
+                        let size = residual.abs();
+                        if size <= threshold {
+                            1.0
+                        } else {
+                            threshold / size
+                        }
+                    })
+                    .collect()
             })
             .collect();
         let solution = match system.solve(Some(&robust))? {
             Solve::Solved(solution) => solution,
             Solve::Unidentified { pivot } => {
-                return Ok(unidentified(iteration, Some((scale, threshold)), pivot));
+                return Ok(unidentified(
+                    iteration,
+                    Some(with_thresholds(&scales)),
+                    pivot,
+                ));
             }
         };
         min_pivot = min_pivot.min(solution.min_pivot);
         if iteration <= *burn_in {
-            scale = residual_scale(&system.residuals(&solution.coefficients), weights);
+            scales = block_scales(&solution.coefficients);
         } else if change(&current, &solution.coefficients) <= control.tolerance {
-            let mut solve = converged(solution, iteration, Some((scale, threshold)))?;
+            let mut solve = converged(solution, iteration, Some(with_thresholds(&scales)));
             solve.min_pivot = Some(min_pivot);
             return Ok(solve);
         }
         current = solution.coefficients;
     }
-    Ok(CohortSolve {
+    Ok(ProblemSolve {
         outcome: Outcome::NotConverged {},
-        coefficients: None,
+        solution: None,
         iterations: control.max_iterations,
-        degrees_of_freedom: None,
-        scale: Some(scale),
-        threshold: Some(floor.max(multiple * scale)),
+        scales: Some(with_thresholds(&scales)),
         min_pivot: Some(min_pivot),
     })
 }
@@ -130,43 +154,31 @@ fn change(previous: &[f64], next: &[f64]) -> f64 {
     if moved == 0.0 { 0.0 } else { moved / largest }
 }
 
-fn converged(
-    solution: Solution,
-    iterations: u32,
-    scale_and_threshold: Option<(f64, f64)>,
-) -> Result<CohortSolve> {
-    let degrees_of_freedom = solution.degrees_of_freedom()?;
-    Ok(CohortSolve {
+fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>>) -> ProblemSolve {
+    ProblemSolve {
         outcome: Outcome::Converged {},
         min_pivot: Some(solution.min_pivot),
-        coefficients: Some(solution.coefficients),
+        solution: Some(solution),
         iterations,
-        degrees_of_freedom: Some(degrees_of_freedom),
-        scale: scale_and_threshold.map(|(scale, _)| scale),
-        threshold: scale_and_threshold.map(|(_, threshold)| threshold),
-    })
+        scales,
+    }
 }
 
-fn unidentified(
-    iterations: u32,
-    scale_and_threshold: Option<(f64, f64)>,
-    pivot: f64,
-) -> CohortSolve {
-    CohortSolve {
+fn unidentified(iterations: u32, scales: Option<Vec<(f64, f64)>>, pivot: f64) -> ProblemSolve {
+    ProblemSolve {
         outcome: Outcome::Unidentified {
             check: IdentifiabilityCheck::Pivot,
         },
-        coefficients: None,
+        solution: None,
         iterations,
-        degrees_of_freedom: None,
-        scale: scale_and_threshold.map(|(scale, _)| scale),
-        threshold: scale_and_threshold.map(|(_, threshold)| threshold),
+        scales,
         min_pivot: Some(pivot),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::system::Block;
     use super::*;
 
     fn control(max_iterations: u32) -> SolveControl {
@@ -177,15 +189,39 @@ mod tests {
         }
     }
 
+    /// One block that reaches every coefficient of its system in order.
+    fn dense<'a>(design: &'a [f64], response: &'a [f64], weights: &'a [f64]) -> Vec<Block<'a>> {
+        vec![Block {
+            design,
+            response,
+            weights,
+            columns: (0..design.len() / response.len()).collect(),
+        }]
+    }
+
     /// A constant fitted to `response` with unit weights and no penalty.
-    fn location(response: &[f64], loss: &Loss, control: &SolveControl) -> CohortSolve {
+    fn location(response: &[f64], loss: &Loss, control: &SolveControl) -> ProblemSolve {
         let design = vec![1.0; response.len()];
         let weights = vec![1.0; response.len()];
         let penalty = vec![0.0];
-        let system = System::new(&design, response, &weights, &penalty, control.min_pivot)
-            .expect("finite")
-            .expect("scaled");
-        solve_cohort(&system, loss, control).expect("finite")
+        let system = System::new(
+            dense(&design, response, &weights),
+            &penalty,
+            control.min_pivot,
+        )
+        .expect("finite")
+        .expect("scaled");
+        solve_problem(&system, loss, control).expect("finite")
+    }
+
+    /// The constant of a converged [`location`] fit.
+    fn constant(fit: &ProblemSolve) -> f64 {
+        fit.solution.as_ref().expect("converged").coefficients[0]
+    }
+
+    /// The scale and threshold of the single block of a [`location`] fit.
+    fn scale_and_threshold(fit: &ProblemSolve) -> (f64, f64) {
+        fit.scales.as_ref().expect("huber")[0]
     }
 
     #[test]
@@ -193,10 +229,14 @@ mod tests {
         let fit = location(&[1.0, 2.0, 6.0], &Loss::Squared {}, &control(10));
         assert_eq!(fit.outcome, Outcome::Converged {});
         assert_eq!(fit.iterations, 0);
-        assert!((fit.coefficients.expect("converged")[0] - 3.0).abs() < 1e-12);
-        assert!((fit.degrees_of_freedom.expect("converged") - 1.0).abs() < 1e-12);
-        assert_eq!(fit.scale, None);
-        assert_eq!(fit.threshold, None);
+        assert!((constant(&fit) - 3.0).abs() < 1e-12);
+        let trace = fit
+            .solution
+            .expect("converged")
+            .degrees_of_freedom(&[0], 1)
+            .expect("finite");
+        assert!((trace[0] - 1.0).abs() < 1e-12);
+        assert!(fit.scales.is_none());
     }
 
     #[test]
@@ -210,9 +250,9 @@ mod tests {
         let fit = location(&response, &loss, &control(200));
         assert_eq!(fit.outcome, Outcome::Converged {});
         assert!(fit.iterations > 3);
-        let theta = fit.coefficients.expect("converged")[0];
-        let threshold = fit.threshold.expect("huber");
-        assert!((threshold - 1.345 * fit.scale.expect("huber")).abs() < 1e-15);
+        let theta = constant(&fit);
+        let (scale, threshold) = scale_and_threshold(&fit);
+        assert!((threshold - 1.345 * scale).abs() < 1e-15);
         // sum of psi(r) = 0, with psi the residual clipped to the threshold.
         let score: f64 = response
             .iter()
@@ -235,7 +275,7 @@ mod tests {
         // The squared-loss fit is the mean, 11.2; the residuals are -11.2,
         // -10.2, -9.2, -8.2 and 38.8; their median is -9.2, and the median
         // absolute deviation from it is 1.0.
-        assert!((fit.scale.expect("huber") - 1.4826).abs() < 1e-12);
+        assert!((scale_and_threshold(&fit).0 - 1.4826).abs() < 1e-12);
         assert_eq!(fit.outcome, Outcome::Converged {});
     }
 
@@ -248,8 +288,7 @@ mod tests {
         };
         let fit = location(&[2.0, 2.0, 2.0, 2.0], &loss, &control(20));
         assert_eq!(fit.outcome, Outcome::Converged {});
-        assert_eq!(fit.scale, Some(0.0));
-        assert_eq!(fit.threshold, Some(0.25));
+        assert_eq!(scale_and_threshold(&fit), (0.0, 0.25));
         assert_eq!(fit.iterations, 3);
     }
 
@@ -264,9 +303,8 @@ mod tests {
         let fit = location(&response, &loss, &control(2));
         assert_eq!(fit.outcome, Outcome::NotConverged {});
         assert_eq!(fit.iterations, 2);
-        assert!(fit.coefficients.is_none());
-        assert!(fit.degrees_of_freedom.is_none());
-        assert!(fit.scale.is_some() && fit.threshold.is_some() && fit.min_pivot.is_some());
+        assert!(fit.solution.is_none());
+        assert!(fit.scales.is_some() && fit.min_pivot.is_some());
     }
 
     #[test]
@@ -275,18 +313,66 @@ mod tests {
         let response = vec![1.0, 2.0];
         let weights = vec![1.0; 2];
         let penalty = vec![0.0; 4];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
-        let fit = solve_cohort(&system, &Loss::Squared {}, &control(5)).expect("finite");
+        let fit = solve_problem(&system, &Loss::Squared {}, &control(5)).expect("finite");
         assert_eq!(
             fit.outcome,
             Outcome::Unidentified {
                 check: IdentifiabilityCheck::Pivot
             }
         );
-        assert!(fit.coefficients.is_none());
+        assert!(fit.solution.is_none());
         assert!(fit.min_pivot.expect("reported") < 1e-10);
+    }
+
+    #[test]
+    fn each_block_keeps_its_own_scale_and_threshold() {
+        // Two constants, one per block, with nothing in common: a quiet
+        // block and one a hundred times as dispersed. Fitted together, each
+        // has the scale and the estimate it has when fitted alone.
+        let quiet = [0.1, -0.3, 0.2, 0.05, -0.15, 0.4, -0.2, 9.0];
+        let loud: Vec<f64> = quiet.iter().map(|value| 100.0 * value + 7.0).collect();
+        let loss = Loss::Huber {
+            multiple: 1.345,
+            floor: 1e-6,
+            burn_in: 3,
+        };
+        let control = control(200);
+        let ones = vec![1.0; quiet.len()];
+        let penalty = vec![0.0; 4];
+        let blocks = vec![
+            Block {
+                design: &ones,
+                response: &quiet,
+                weights: &ones,
+                columns: vec![0],
+            },
+            Block {
+                design: &ones,
+                response: &loud,
+                weights: &ones,
+                columns: vec![1],
+            },
+        ];
+        let system = System::new(blocks, &penalty, control.min_pivot)
+            .expect("finite")
+            .expect("scaled");
+        let together = solve_problem(&system, &loss, &control).expect("finite");
+        assert_eq!(together.outcome, Outcome::Converged {});
+        let scales = together.scales.as_ref().expect("huber");
+        let coefficients = &together.solution.as_ref().expect("converged").coefficients;
+        for (block, response) in [quiet.as_slice(), loud.as_slice()].iter().enumerate() {
+            let alone = location(response, &loss, &control);
+            assert_eq!(scales[block], scale_and_threshold(&alone));
+            let size = constant(&alone).abs().max(1.0);
+            assert!(
+                (coefficients[block] - constant(&alone)).abs() < 1e-8 * size,
+                "block {block}"
+            );
+        }
+        assert!((scales[1].0 / scales[0].0 - 100.0).abs() < 1e-9);
     }
 
     #[test]

@@ -12,8 +12,8 @@ export type Basis = "natural_cubic";
 /**
  * How rows are grouped into cohorts.
  *
- * Every cohort is fitted on its own. Results, diagnostics and published
- * rows follow the declared order.
+ * Results, diagnostics and published rows follow the declared order in
+ * every mode.
  */
 export type Cohort =
   | {
@@ -27,6 +27,18 @@ export type Cohort =
        */
       levels: string[];
       mode: "independent";
+    }
+  | {
+      /**
+       * Name of the string column holding each row's cohort.
+       */
+      column: string;
+      /**
+       * Declared cohorts in output order: nonempty, unique, each nonempty.
+       * A value in the data that is not declared is an error.
+       */
+      levels: string[];
+      mode: "joint";
     }
   | {
       /**
@@ -129,6 +141,11 @@ export type Term =
        */
       penalties: Penalty[];
       /**
+       * Whether each cohort has its own curve or all cohorts share one.
+       * Each cohort is evaluated on its own supported range either way.
+       */
+      scope: Scope;
+      /**
        * Name of the numeric column the curve is a function of.
        */
       x: string;
@@ -148,7 +165,12 @@ export type Term =
        */
       penalties: Penalty[];
       /**
-       * What a level absent from a cohort's training rows means at
+       * Whether each cohort has its own effects or all cohorts share one
+       * set.
+       */
+      scope: Scope;
+      /**
+       * What a level absent from the term's training rows means at
        * prediction and serving.
        */
       unseen: Unseen;
@@ -177,7 +199,13 @@ export type Penalty =
       weight: string;
     };
 /**
- * What a categorical level absent from a cohort's training rows means.
+ * Whether a term's coefficients belong to one cohort or to all of them.
+ */
+export type Scope = "per_cohort" | "shared";
+/**
+ * What a categorical level absent from the term's training rows means: a
+ * cohort's rows under scope `per_cohort`, the rows of every fitted cohort
+ * under scope `shared`.
  */
 export type Unseen = "error" | "zero";
 /**
@@ -211,7 +239,10 @@ export type PublishedCurveSchema = "finstack_quant.curve_fit_published_curve/1";
 export interface CohortCurve {
   /**
    * Every level's effect in every categorical term, in term order and
-   * then in level order.
+   * then in level order. The levels of a term are those its training
+   * rows held: the cohort's own rows, or the rows of every fitted cohort
+   * for a `shared` term, whose effects each cohort repeats so that it is
+   * served on its own.
    */
   effects: Effect[];
   /**
@@ -256,7 +287,9 @@ export interface Effect {
 export interface CurvePoint {
   /**
    * The base curve at the node, in the response's own units: the value
-   * at the cohort's weighted-average mix of every categorical term.
+   * at the weighted-average mix of the rows each categorical term was
+   * fitted on (the cohort's own, or every fitted cohort's for a `shared`
+   * term).
    */
   value: number;
   /**
@@ -274,8 +307,11 @@ export interface CohortSummary {
   cohort: string;
   /**
    * Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
-   * observation weights times the final robustness weights. Present only
-   * for a converged cohort.
+   * observation weights times the final robustness weights. In a joint
+   * fit it is the part of that trace on the cohort's own coefficients;
+   * the coefficients of shared terms are counted in
+   * [`Diagnostics::shared_degrees_of_freedom`]. Present only for a
+   * converged cohort.
    */
   degrees_of_freedom?: number | null;
   /**
@@ -285,7 +321,8 @@ export interface CohortSummary {
   effective_sample_size: number;
   /**
    * Number of reweighted solves run. Zero under squared loss, and for a
-   * cohort that was not solved.
+   * cohort that was not solved. The cohorts of a joint fit share one
+   * solve and report its count.
    */
   iterations: number;
   /**
@@ -301,6 +338,7 @@ export interface CohortSummary {
    * diagonal and eliminated with diagonal pivoting, over every solve of
    * the cohort. For an unidentified cohort it is the pivot that failed,
    * which is negative when the factorization met a negative diagonal.
+   * The cohorts of a joint fit share one matrix and report its pivot.
    * Absent for a cohort that was not solved.
    */
   min_pivot?: number | null;
@@ -366,6 +404,14 @@ export interface Diagnostics {
    * One summary per declared cohort, in the order the spec declares them.
    */
   cohorts: CohortSummary[];
+  /**
+   * The part of a joint fit's effective degrees of freedom that lies on
+   * the coefficients of its `shared` terms, which no cohort owns. The
+   * cohorts' own `degrees_of_freedom` and this number add up to the trace
+   * of the joint fit. Zero when no term is shared. Present only for a
+   * joint fit that converged.
+   */
+  shared_degrees_of_freedom?: number | null;
 }
 /**
  * Where a spline's knots come from.
@@ -500,6 +546,14 @@ export interface PublishedCurve {
    * `"finstack_quant.curve_fit_published_curve/1"`.
    */
   schema: PublishedCurveSchema;
+  /**
+   * The part of a joint fit's effective degrees of freedom on the
+   * coefficients of its `shared` terms, as
+   * [`Diagnostics::shared_degrees_of_freedom`](crate::Diagnostics::shared_degrees_of_freedom)
+   * reports it. Present exactly when the cohort mode is `joint` and the
+   * fit converged.
+   */
+  shared_degrees_of_freedom?: number | null;
   /**
    * The spec the curves were fitted from. Serving reads the response
    * transform, the unit label and each term's `unseen` policy from it.

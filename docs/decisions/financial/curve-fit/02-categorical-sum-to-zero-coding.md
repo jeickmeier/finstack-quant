@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. Built on proposal N8 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed.
 
-**Implementation status:** Observed for independent and pooled cohorts. Joint fits, in which a term can be shared across cohorts, are not implemented.
+**Implementation status:** Observed. A term of a joint fit that is shared across cohorts uses this coding on the rows of every fitted cohort together; which rows those are, and what the shares then mean, is in [CURVE-FIT-007](07-joint-fits-and-shared-terms.md).
 
 **Validation status:** Checks executed on 2026-12-12: the crate's unit tests and the reference fixture pass. See Evidence.
 
@@ -50,7 +50,7 @@ An unweighted constraint, `sum_l alpha_l = 0`, would make the base curve the unw
 - [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `categorical_fit.json`, executed: fitted values, the base curve and the level effects equal a direct solve of the Karush-Kuhn-Tucker system in R at 1e-8 relative. The reference carries the constraint with a Lagrange multiplier and never forms `Z`.
 - [Fit tests](../../../../finstack-quant/curve_fit/tests/fit.rs) and [error tests](../../../../finstack-quant/curve_fit/tests/errors.rs), executed: effects sum to zero over the weighted mix; a single-level term has an effect of zero; an unseen level under `error` names the row.
 
-Not shown: joint fits and shared terms.
+Not shown here: shared terms, whose evidence is in [CURVE-FIT-007](07-joint-fits-and-shared-terms.md).
 
 ## Follow-up tracking
 

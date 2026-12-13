@@ -14,6 +14,7 @@
       "x": "duration",
       "basis": "natural_cubic",
       "knots": { "kind": "fixed", "values": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] },
+      "scope": "per_cohort",
       "penalties": [{ "kind": "curvature", "weight": "lambda_s" }]
     },
     {
@@ -21,6 +22,7 @@
       "name": "currency",
       "column": "currency",
       "unseen": "error",
+      "scope": "per_cohort",
       "penalties": [{ "kind": "ridge", "weight": "lambda_a" }]
     }
   ],

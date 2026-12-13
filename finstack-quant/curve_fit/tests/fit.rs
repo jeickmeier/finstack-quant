@@ -303,6 +303,7 @@ fn with_categorical(unseen: &str, ridge: f64) -> serde_json::Value {
     let mut value = pooled(&[1.0, 4.0, 8.0], 1.0);
     value["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "ccy", "column": "level", "unseen": unseen,
+        "scope": "per_cohort",
         "penalties": [{ "kind": "ridge", "weight": "ridge" }]
     }));
     value["search"]["values"]["ridge"] = json!({ "scalar": ridge });

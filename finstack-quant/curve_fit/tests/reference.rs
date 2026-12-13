@@ -134,6 +134,7 @@ fn a_categorical_fit_equals_a_direct_constrained_solve() {
     let mut value = pooled(&knots, number(&inputs["lambda_spline"]));
     value["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "ccy", "column": "level", "unseen": "zero",
+        "scope": "per_cohort",
         "penalties": [{ "kind": "ridge", "weight": "ridge" }]
     }));
     value["search"]["values"]["ridge"] = json!({ "scalar": number(&inputs["lambda_ridge"]) });
@@ -309,6 +310,7 @@ fn a_published_curve_is_served_as_an_independent_interpolation_serves_it() {
     let mut value = pooled(&knots, number(&inputs["lambda_spline"]));
     value["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "ccy", "column": "level", "unseen": "zero",
+        "scope": "per_cohort",
         "penalties": [{ "kind": "ridge", "weight": "ridge" }]
     }));
     value["search"]["values"]["ridge"] = json!({ "scalar": number(&inputs["lambda_ridge"]) });
@@ -438,4 +440,226 @@ fn a_published_curve_is_served_as_an_independent_interpolation_serves_it() {
         .tabulation_error
         .expect("converged");
     assert!(reported < 1e-11 * level_size, "{reported:e}");
+}
+
+/// The spec of `joint_fit.json`: two cohorts fitted jointly, a spline per
+/// cohort with its own curvature weight and one level effect for both.
+fn joint_spec(inputs: &Value, loss: Value) -> Value {
+    json!({
+        "schema": "finstack_quant.curve_fit_spec/1",
+        "cohort": { "mode": "joint", "column": "rating", "levels": inputs["cohorts"] },
+        "response": { "column": "y", "transform": "identity", "unit": "bp" },
+        "weights": { "kind": "raw", "column": "w" },
+        "terms": [
+            {
+                "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
+                "knots": { "kind": "fixed", "values": inputs["knots"] },
+                "scope": "per_cohort",
+                "penalties": [{ "kind": "curvature", "weight": "lambda" }]
+            },
+            {
+                "kind": "categorical", "name": "ccy", "column": "level", "unseen": "error",
+                "scope": "shared",
+                "penalties": [{ "kind": "ridge", "weight": "ridge" }]
+            }
+        ],
+        "loss": loss,
+        "search": { "kind": "fixed", "values": {
+            "lambda": { "per_cohort": inputs["lambda_spline"] },
+            "ridge": { "scalar": inputs["lambda_ridge"] }
+        } },
+        "control": {
+            "tolerance": inputs["tolerance"],
+            "max_iterations": inputs["max_iterations"],
+            "min_pivot": 1e-10
+        }
+    })
+}
+
+fn names(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|entry| entry.as_str().expect("a string").to_string())
+        .collect()
+}
+
+/// The rows of `joint_fit.json`, with the response read from `response`.
+fn joint_table(inputs: &Value, response: &str) -> TableEnvelope {
+    table(vec![
+        strings("rating", &names(&inputs["cohort"])),
+        floats("x", &numbers(&inputs["x"])),
+        floats("y", &numbers(&inputs[response])),
+        floats("w", &numbers(&inputs["weight"])),
+        strings("level", &names(&inputs["level"])),
+    ])
+}
+
+/// Compare a joint fit of `joint_fit.json` with the reference values in
+/// `part`: the fitted values, the shared effects and each cohort's base
+/// curve.
+fn assert_joint_fit(
+    model: &FittedModel,
+    data: &TableEnvelope,
+    fixture: &Value,
+    part: &Value,
+    relative: f64,
+) {
+    let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
+    let cohorts = names(&inputs["cohorts"]);
+    let diagnostics = model.get_diagnostics();
+    for cohort in &diagnostics.cohorts {
+        assert_eq!(cohort.outcome, Outcome::Converged {});
+    }
+    let fitted = numbers(&part["fitted"]);
+    assert_close(
+        &model.predict(data).expect("predict"),
+        &fitted,
+        relative,
+        "fitted value",
+    );
+    // Effects are small numbers found beside curves near `size`, so the
+    // tolerance is relative to the curves.
+    let size = fitted.iter().fold(0.0_f64, |size, v| size.max(v.abs()));
+
+    let published = model.publish(parse_iso_date("2026-06-30").expect("a date"));
+    let levels = names(&expected["levels"]);
+    let reference = numbers(&part["effects"]);
+    let first = &published.cohorts[0]
+        .curve
+        .as_ref()
+        .expect("a curve")
+        .effects;
+    for cohort in &published.cohorts {
+        let effects = &cohort.curve.as_ref().expect("a curve").effects;
+        // One set of effects, the same in every cohort.
+        assert_eq!(effects, first);
+        assert_eq!(effects.len(), levels.len());
+        for ((effect, level), reference) in effects.iter().zip(&levels).zip(&reference) {
+            assert_eq!((effect.term.as_str(), &effect.level), ("ccy", level));
+            assert!(
+                (effect.value - reference).abs() <= relative * size,
+                "effect of {level}: {} against {reference}",
+                effect.value
+            );
+        }
+    }
+    // Centred on the weighted mix of both cohorts together.
+    let centre: f64 = first
+        .iter()
+        .zip(numbers(&expected["shares"]))
+        .map(|(effect, share)| share * effect.value)
+        .sum();
+    assert!(centre.abs() <= relative * size, "{centre}");
+
+    // Each cohort's own base curve, read with no level named. The grid
+    // lies inside both cohorts' ranges.
+    let grid = numbers(&expected["grid"]);
+    for cohort in &cohorts {
+        let base: Vec<f64> = grid
+            .iter()
+            .map(|x| {
+                let query = CurveQuery {
+                    cohort: cohort.clone(),
+                    x: *x,
+                    levels: BTreeMap::new(),
+                };
+                published.value(&query).expect("a served value")
+            })
+            .collect();
+        assert_close(
+            &base,
+            &numbers(&part["base_grid_values"][cohort]),
+            relative,
+            "base grid value",
+        );
+    }
+
+    // `GBP` occurs in cohort `B` only, and cohort `A` is still predicted
+    // with it: its base curve plus the one effect.
+    let seen_by_a = names(&inputs["cohort"])
+        .iter()
+        .zip(names(&inputs["level"]))
+        .any(|(cohort, level)| cohort == "A" && level == "GBP");
+    assert!(!seen_by_a);
+    let at = grid[0];
+    let predicted = model
+        .predict(&table(vec![
+            strings("rating", &["A"]),
+            floats("x", &[at]),
+            strings("level", &["GBP"]),
+        ]))
+        .expect("predict")[0];
+    let position = levels.iter().position(|level| level == "GBP");
+    let reference =
+        numbers(&part["base_grid_values"]["A"])[0] + reference[position.expect("a level")];
+    assert!(
+        (predicted - reference).abs() <= relative * size,
+        "{predicted} against {reference}"
+    );
+}
+
+#[test]
+fn a_joint_fit_with_a_shared_effect_equals_a_direct_constrained_solve() {
+    let fixture = fixture(include_str!("data/reference/joint_fit.json"));
+    let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
+    let relative = number(&fixture["tolerance"]["relative"]);
+    let data = joint_table(inputs, "y");
+    let model = fit(
+        &spec(joint_spec(inputs, json!({ "kind": "squared" }))),
+        &data,
+    )
+    .expect("fit");
+    assert_joint_fit(&model, &data, &fixture, expected, relative);
+
+    // The degrees of freedom by owner: each cohort's own coefficients, and
+    // the shared effects counted once.
+    let diagnostics = model.get_diagnostics();
+    let reference = &expected["degrees_of_freedom"];
+    let total: f64 = ["A", "B", "shared"]
+        .iter()
+        .map(|part| number(&reference[*part]))
+        .sum();
+    for cohort in &diagnostics.cohorts {
+        let ours = cohort.degrees_of_freedom.expect("converged");
+        let theirs = number(&reference[cohort.cohort.as_str()]);
+        assert!((ours - theirs).abs() <= relative * total, "{ours} {theirs}");
+    }
+    let ours = diagnostics.shared_degrees_of_freedom.expect("joint");
+    let theirs = number(&reference["shared"]);
+    assert!((ours - theirs).abs() <= relative * total, "{ours} {theirs}");
+}
+
+#[test]
+fn a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does() {
+    let fixture = fixture(include_str!("data/reference/joint_fit.json"));
+    let inputs = &fixture["inputs"];
+    let expected = &fixture["expected"]["huber"];
+    let relative = number(&fixture["tolerance"]["huber_relative"]);
+    let data = joint_table(inputs, "y_huber");
+    let loss = json!({
+        "kind": "huber",
+        "multiple": inputs["multiple"],
+        "floor": inputs["floor"],
+        "burn_in": inputs["burn_in"]
+    });
+    let model = fit(&spec(joint_spec(inputs, loss)), &data).expect("fit");
+    assert_joint_fit(&model, &data, &fixture, expected, relative);
+
+    let cohorts = &model.get_diagnostics().cohorts;
+    for cohort in cohorts {
+        let name = cohort.cohort.as_str();
+        let (scale, threshold) = (
+            number(&expected["scale"][name]),
+            number(&expected["threshold"][name]),
+        );
+        let ours = cohort.scale.expect("huber");
+        assert!((ours - scale).abs() <= relative * scale, "{ours} {scale}");
+        let ours = cohort.threshold.expect("huber");
+        assert!((ours - threshold).abs() <= relative * threshold);
+    }
+    // The two cohorts are coupled through the shared effect and still do
+    // not share a threshold: `B` is several times as dispersed as `A`.
+    assert!(cohorts[1].scale.expect("huber") > 2.0 * cohorts[0].scale.expect("huber"));
 }

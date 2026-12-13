@@ -4,6 +4,11 @@
 //! spline's supported range and each categorical's levels and shares. After
 //! that, fitting and prediction build every design row through
 //! [`CohortDesign::row`], so calibration and prediction are one code path.
+//!
+//! A cohort addresses its coefficients locally, in term order, whether a
+//! term is its own or shared with other cohorts of a joint fit. Where those
+//! coefficients sit in the fit's one vector is the business of
+//! [`CoefficientIndex`](crate::index::CoefficientIndex).
 
 use finstack_quant_core::Result;
 
@@ -31,7 +36,7 @@ pub(crate) struct CohortDesign {
     width: usize,
 }
 
-/// A level a cohort's training rows did not hold, met under `unseen: error`.
+/// A level a term's training rows did not hold, met under `unseen: error`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnseenLevel {
     /// Index of the term in the spec.
@@ -41,16 +46,32 @@ pub(crate) struct UnseenLevel {
     pub(crate) categorical: usize,
 }
 
+impl TermState {
+    /// Number of coefficients of the term.
+    pub(crate) fn width(&self) -> usize {
+        match self {
+            Self::Spline(spline) => spline.basis().width(),
+            Self::Categorical(levels) => levels.width(),
+        }
+    }
+}
+
 impl CohortDesign {
     /// Prepare the terms of `spec` on the rows `rows` of `frame`, which are
     /// one cohort's training rows and carry the fitting weights `weights`.
     /// `rows` is not empty.
+    ///
+    /// `shared` has one entry per categorical term, in term order: the
+    /// state a shared term was prepared with on the rows of every cohort it
+    /// is shared by, or `None` for a term the cohort prepares from its own
+    /// rows.
     pub(crate) fn prepare(
         spec: &ModelSpec,
         basis: &NaturalCubic,
         frame: &Frame<'_>,
         rows: &[usize],
         weights: &[f64],
+        shared: &[Option<CategoricalState>],
     ) -> Self {
         let mut terms = Vec::with_capacity(spec.terms.len());
         let mut offsets = Vec::with_capacity(spec.terms.len());
@@ -68,20 +89,20 @@ impl CohortDesign {
                 }
                 Term::Categorical { unseen, .. } => {
                     let levels = &frame.levels[categorical];
+                    let state = shared[categorical].clone().unwrap_or_else(|| {
+                        CategoricalState::prepare(
+                            rows.iter()
+                                .zip(weights)
+                                .map(|(row, weight)| (levels[*row], *weight)),
+                            *unseen,
+                        )
+                    });
                     categorical += 1;
-                    TermState::Categorical(CategoricalState::prepare(
-                        rows.iter()
-                            .zip(weights)
-                            .map(|(row, weight)| (levels[*row], *weight)),
-                        *unseen,
-                    ))
+                    TermState::Categorical(state)
                 }
             };
             offsets.push(width);
-            width += match &state {
-                TermState::Spline(spline) => spline.basis().width(),
-                TermState::Categorical(levels) => levels.width(),
-            };
+            width += state.width();
             terms.push(state);
         }
         Self {

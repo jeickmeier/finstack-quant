@@ -61,6 +61,37 @@ test('an object of the wrong shape or breaking a rule is a validation error', ()
   assert.throws(() => curve_fit.modelSpecNew(burnIn), validation(/burn_in/));
 });
 
+test('a shared term belongs to a joint fit and takes one weight', () => {
+  const shared = example();
+  shared.terms[1].scope = 'shared';
+  assert.throws(
+    () => curve_fit.modelSpecNew(shared),
+    validation(/scope 'shared' needs the cohort mode 'joint'/)
+  );
+
+  // The same spec under the joint mode is accepted and keeps its scopes.
+  shared.cohort.mode = 'joint';
+  assert.deepEqual(curve_fit.modelSpecNew(shared), shared);
+
+  // A weight per cohort belongs to a term each cohort owns.
+  const spline = structuredClone(shared);
+  spline.terms[0].scope = 'shared';
+  assert.throws(
+    () => curve_fit.modelSpecNew(spline),
+    validation(/'lambda_s' weights a penalty of the shared term 'base'/)
+  );
+  spline.search.values.lambda_s = { scalar: 5 };
+  assert.deepEqual(curve_fit.modelSpecNew(spline), spline);
+
+  // A scope is one of two words, and every term states one.
+  const unknown = example();
+  unknown.terms[0].scope = 'global';
+  assert.throws(() => curve_fit.modelSpecNew(unknown), validation(/global/));
+  const missing = example();
+  delete missing.terms[1].scope;
+  assert.throws(() => curve_fit.modelSpecNew(missing), validation(/scope/));
+});
+
 test('JSON text goes through the strict loader and reports contract findings', () => {
   const newer = example();
   newer.schema = 'finstack_quant.curve_fit_spec/2';
@@ -115,6 +146,7 @@ const referenceSpec = () => ({
       x: 'x',
       basis: 'natural_cubic',
       knots: { kind: 'fixed', values: REFERENCE.inputs.knots },
+      scope: 'per_cohort',
       penalties: [{ kind: 'curvature', weight: 'lambda' }],
     },
     {
@@ -122,6 +154,7 @@ const referenceSpec = () => ({
       name: 'ccy',
       column: 'level',
       unseen: 'zero',
+      scope: 'per_cohort',
       penalties: [{ kind: 'ridge', weight: 'ridge' }],
     },
   ],
@@ -306,6 +339,118 @@ const publishByRating = (unseen) => {
   }
 };
 
+const JOINT = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/curve_fit/tests/data/reference/joint_fit.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+
+test('a joint fit equals the reference and counts its shared term once', () => {
+  const { inputs, expected } = JOINT;
+  const spec = referenceSpec();
+  spec.cohort = { mode: 'joint', column: 'rating', levels: inputs.cohorts };
+  spec.terms[0].knots.values = inputs.knots;
+  Object.assign(spec.terms[1], { scope: 'shared', unseen: 'error' });
+  spec.search.values = {
+    lambda: { per_cohort: inputs.lambda_spline },
+    ridge: { scalar: inputs.lambda_ridge },
+  };
+  Object.assign(spec.control, {
+    tolerance: inputs.tolerance,
+    max_iterations: inputs.max_iterations,
+  });
+  const table = (response) => ({
+    row_count: inputs.x.length,
+    columns: [
+      strings('rating', inputs.cohort),
+      floats('x', inputs.x),
+      floats('y', response),
+      floats('w', inputs.weight),
+      strings('level', inputs.level),
+    ],
+  });
+  const relative = JOINT.tolerance.relative;
+  const size = Math.max(...expected.fitted.map(Math.abs));
+  const model = curve_fit.fit(spec, table(inputs.y));
+  try {
+    model.predict(table(inputs.y)).forEach((value, index) => {
+      assert.ok(Math.abs(value - expected.fitted[index]) <= relative * size, `row ${index}`);
+    });
+
+    // The degrees of freedom are split: each cohort's own, and the shared
+    // term's once, beside them.
+    const diagnostics = model.getDiagnostics();
+    const edf = expected.degrees_of_freedom;
+    for (const cohort of diagnostics.cohorts) {
+      assert.deepEqual(cohort.outcome, { status: 'converged' });
+      withinRelative([cohort.degrees_of_freedom], [edf[cohort.cohort]], relative, cohort.cohort);
+    }
+    withinRelative([diagnostics.shared_degrees_of_freedom], [edf.shared], relative, 'shared');
+
+    // Every cohort publishes the one set of effects, and the curve carries
+    // the shared number through its stored form.
+    const curve = model.publish(AS_OF);
+    try {
+      const [first, second] = curve.cohorts.map((cohort) => cohort.curve.effects);
+      assert.deepEqual(first, second);
+      assert.deepEqual(
+        first.map((effect) => effect.level),
+        expected.levels
+      );
+      first.forEach((effect, index) => {
+        assert.ok(
+          Math.abs(effect.value - expected.effects[index]) <= relative * size,
+          effect.level
+        );
+      });
+      assert.equal(curve.sharedDegreesOfFreedom, diagnostics.shared_degrees_of_freedom);
+      const stored = curve_fit.PublishedCurve.fromJson(curve.toJson());
+      try {
+        assert.equal(stored.sharedDegreesOfFreedom, curve.sharedDegreesOfFreedom);
+      } finally {
+        stored.free();
+      }
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
+  }
+
+  // A joint fit that did not converge has no shared number, and a curve
+  // that claims one for it does not load.
+  spec.loss = { kind: 'huber', multiple: 1.345, floor: 0.01, burn_in: 1 };
+  spec.control.max_iterations = 2;
+  const stalled = curve_fit.fit(spec, table(inputs.y_huber));
+  try {
+    const diagnostics = stalled.getDiagnostics();
+    assert.deepEqual(
+      diagnostics.cohorts.map((cohort) => cohort.outcome),
+      [{ status: 'not_converged' }, { status: 'not_converged' }]
+    );
+    assert.equal(diagnostics.shared_degrees_of_freedom, null);
+    const curve = stalled.publish(AS_OF);
+    try {
+      assert.equal(curve.sharedDegreesOfFreedom, undefined);
+      const claimed = { ...JSON.parse(curve.toJson()), shared_degrees_of_freedom: 1 };
+      assert.throws(
+        () => curve_fit.PublishedCurve.fromJson(claimed),
+        (error) =>
+          contractError('contract/semantic-invalid')(error) &&
+          /shared_degrees_of_freedom/.test(error.message)
+      );
+    } finally {
+      curve.free();
+    }
+  } finally {
+    stalled.free();
+  }
+});
+
 test('the serving fixture fits the rows of the categorical fixture', () => {
   for (const key of ['x', 'y', 'weight', 'level', 'knots', 'lambda_spline', 'lambda_ridge']) {
     assert.deepEqual(SERVING.inputs[key], REFERENCE.inputs[key], key);
@@ -413,7 +558,15 @@ test('a published curve lists every declared cohort and loads back to equal text
 
     const text = curve.toJson();
     const document = JSON.parse(text);
-    assert.deepEqual(Object.keys(document), ['schema', 'as_of', 'spec', 'cohorts']);
+    assert.deepEqual(Object.keys(document), [
+      'schema',
+      'as_of',
+      'spec',
+      'cohorts',
+      'shared_degrees_of_freedom',
+    ]);
+    // Cohorts fitted one at a time share no term.
+    assert.equal(document.shared_degrees_of_freedom, null);
     assert.equal(document.schema, 'finstack_quant.curve_fit_published_curve/1');
     assert.equal(document.as_of, AS_OF);
     assert.deepEqual(document.cohorts, cohorts);

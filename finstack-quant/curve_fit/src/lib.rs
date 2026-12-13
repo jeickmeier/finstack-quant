@@ -2,7 +2,9 @@
 //!
 //! A generic curve model (a smooth base curve per cohort plus characteristic
 //! effects, fitted robustly) is a declarative [`ModelSpec`]. Alternative
-//! methodologies are configurations of one fit path.
+//! methodologies are configurations of one fit path. Cohorts are fitted one
+//! at a time, or together in one problem in which a term is each cohort's
+//! own or shared by all.
 //!
 //! # Module Guide
 //!
@@ -27,6 +29,7 @@
 //!   "terms": [{
 //!     "kind": "spline", "name": "base", "x": "duration", "basis": "natural_cubic",
 //!     "knots": { "kind": "fixed", "values": [1.0, 5.0, 10.0] },
+//!     "scope": "per_cohort",
 //!     "penalties": [{ "kind": "curvature", "weight": "lambda" }]
 //!   }],
 //!   "loss": { "kind": "squared" },
@@ -71,6 +74,7 @@ mod data;
 mod design;
 mod diagnostics;
 mod fit;
+mod index;
 mod publish;
 /// Schema registry: every root serde contract this crate publishes.
 pub mod schema;
@@ -87,7 +91,7 @@ pub use publish::{
 };
 pub use spec::{
     Basis, Cohort, Hyperparameter, Knots, Loss, ModelSpec, ModelSpecSchema, Penalty, ResponseSpec,
-    Search, SolveControl, Term, Transform, Unseen, Weights,
+    Scope, Search, SolveControl, Term, Transform, Unseen, Weights,
 };
 
 /// Compiles the crate `README.md` Rust samples as doctests.

@@ -11,10 +11,12 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
  * form.
  *
- * `fit` fits a spec to a `TableEnvelope`, one cohort at a time, and returns a
- * `FittedModel` handle that predicts and reports a `Diagnostics` entry for
- * every declared cohort. What the data of one cohort cannot support is an
- * outcome in those diagnostics, not an error.
+ * `fit` fits a spec to a `TableEnvelope` and returns a `FittedModel` handle
+ * that predicts and reports a `Diagnostics` entry for every declared cohort.
+ * Cohorts are fitted one at a time, or together under the `"joint"` cohort
+ * mode, where a term of scope `"shared"` has one set of coefficients for all
+ * of them. What the data of one cohort cannot support is an outcome in those
+ * diagnostics, not an error.
  *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
  * tabulated at nodes, with the spec that produced it. It is the form that is
@@ -36,6 +38,7 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *       x: "duration",
  *       basis: "natural_cubic",
  *       knots: { kind: "fixed", values: [1, 5, 10] },
+ *       scope: "per_cohort",
  *       penalties: [{ kind: "curvature", weight: "lambda" }],
  *     },
  *   ],

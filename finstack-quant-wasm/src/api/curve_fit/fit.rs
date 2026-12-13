@@ -55,6 +55,7 @@ fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
 ///         x: "duration",
 ///         basis: "natural_cubic",
 ///         knots: { kind: "fixed", values: [1, 5, 10] },
+///         scope: "per_cohort",
 ///         penalties: [{ kind: "curvature", weight: "lambda" }],
 ///       },
 ///     ],
@@ -95,9 +96,9 @@ impl JsFittedModel {
     /// cohort's training rows did not hold contributes zero when the term's
     /// `unseen` policy is `"zero"`.
     ///
-    /// @param data - Rows to predict, as a `TableEnvelope` object or its JSON text. The cohort column (when cohorts are independent), the spline's `x` and each categorical's column are read, with the column types `fit` takes. The response and weight columns are not needed, and other columns are ignored.
+    /// @param data - Rows to predict, as a `TableEnvelope` object or its JSON text. The cohort column (when cohorts are independent or joint), the spline's `x` and each categorical's column are read, with the column types `fit` takes. The response and weight columns are not needed, and other columns are ignored.
     /// @returns One prediction per row of `data`, in row order, in the response's unit.
-    /// @throws A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column is absent or has another type; a value is null, non-finite, an empty level or an undeclared cohort; a row's cohort has no converged fit; or a row holds a level its cohort did not see in a term whose `unseen` policy is `"error"`. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+    /// @throws A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column is absent or has another type; a value is null, non-finite, an empty level or an undeclared cohort; a row's cohort has no converged fit; or a row holds a level its term did not see in training (the cohort's own rows, or the rows of every fitted cohort for a `"shared"` term) and the term's `unseen` policy is `"error"`. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
     #[wasm_bindgen]
     pub fn predict(
         &self,
@@ -109,7 +110,7 @@ impl JsFittedModel {
 
     /// What the fit recorded about each declared cohort.
     ///
-    /// @returns `Diagnostics` with one summary per declared cohort, in declared order: its outcome (`converged`, `not_converged`, `unidentified` with the failed check, or `no_data`), row count, weight sum, Kish effective sample size, iteration count, effective degrees of freedom, Huber scale and threshold, and smallest scaled Cholesky pivot. A field that does not apply to the cohort is `null`.
+    /// @returns `Diagnostics` with one summary per declared cohort, in declared order: its outcome (`converged`, `not_converged`, `unidentified` with the failed check, or `no_data`), row count, weight sum, Kish effective sample size, iteration count, effective degrees of freedom, Huber scale and threshold, and smallest scaled Cholesky pivot. A field that does not apply to the cohort is `null`. Beside the summaries, `shared_degrees_of_freedom` is the part of a joint fit's degrees of freedom on the coefficients of its `"shared"` terms, which no cohort's own number counts: zero when no term is shared, and `null` unless the cohort mode is `"joint"` and the fit converged.
     /// @throws If the diagnostics cannot be serialized.
     #[wasm_bindgen(js_name = getDiagnostics, unchecked_return_type = "generated.curve_fit.Diagnostics")]
     pub fn get_diagnostics(&self) -> Result<JsValue, JsValue> {
@@ -141,20 +142,27 @@ impl JsFittedModel {
 /// Fit a model spec to a table, one cohort at a time.
 ///
 /// The spec and the whole table are checked before any cohort is fitted.
-/// Cohorts are then fitted in the order the spec declares them. The fit is a
-/// deterministic function of the rows as given, row order included. Nothing
-/// is dropped: clean the data before fitting.
+/// Under the `"independent"` and `"pooled"` cohort modes the cohorts are then
+/// fitted one at a time, in the order the spec declares them. Under `"joint"`
+/// every cohort with at least two distinct `x` is fitted in one problem: a
+/// `"per_cohort"` term has one set of coefficients per cohort and a
+/// `"shared"` term one set for all, estimated from the rows of every fitted
+/// cohort, while the Huber scale and threshold stay one per cohort. The fit
+/// is a deterministic function of the rows as given, row order included.
+/// Nothing is dropped: clean the data before fitting.
 ///
 /// What the data of one cohort cannot support is not an error. A cohort with
 /// no rows, a cohort the data cannot identify and a cohort that runs out of
 /// iterations each get an outcome in `FittedModel.getDiagnostics()`, and the
-/// other cohorts are fitted as usual.
+/// other cohorts are fitted as usual. The cohorts of a joint fit share one
+/// solve, so a rejected pivot or an exhausted iteration budget is the outcome
+/// of all of them.
 ///
 /// (Python takes a pandas or Polars DataFrame and converts the columns the
 /// spec names; here the caller supplies the typed table.)
 ///
 /// @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
-/// @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
+/// @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
 /// @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
 /// @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
 #[wasm_bindgen(js_name = curveFit)]

@@ -38,6 +38,7 @@
       10.0
      ]
     },
+    "scope": "per_cohort",
     "penalties": [
      {
       "kind": "curvature",
@@ -50,6 +51,7 @@
     "name": "sector",
     "column": "sector",
     "unseen": "zero",
+    "scope": "per_cohort",
     "penalties": [
      {
       "kind": "ridge",
@@ -123,6 +125,7 @@
       10.0
      ]
     },
+    "scope": "per_cohort",
     "penalties": [
      {
       "kind": "curvature",
@@ -135,6 +138,94 @@
     "name": "sector",
     "column": "sector",
     "unseen": "error",
+    "scope": "per_cohort",
+    "penalties": [
+     {
+      "kind": "ridge",
+      "weight": "lambda_a"
+     }
+    ]
+   }
+  ],
+  "loss": {
+   "kind": "huber",
+   "multiple": 1.345,
+   "floor": 0.5,
+   "burn_in": 5
+  },
+  "search": {
+   "kind": "fixed",
+   "values": {
+    "lambda_a": {
+     "scalar": 0.5
+    },
+    "lambda_s": {
+     "per_cohort": {
+      "A": 2.0,
+      "B": 1.0,
+      "BB": 1.0,
+      "BBB": 1.0
+     }
+    }
+   }
+  },
+  "control": {
+   "tolerance": 1e-08,
+   "max_iterations": 400,
+   "min_pivot": 1e-10
+  }
+ },
+ "joint_spec": {
+  "schema": "finstack_quant.curve_fit_spec/1",
+  "cohort": {
+   "mode": "joint",
+   "column": "rating",
+   "levels": [
+    "A",
+    "BBB",
+    "BB",
+    "B"
+   ]
+  },
+  "response": {
+   "column": "spread",
+   "transform": "identity",
+   "unit": "bp"
+  },
+  "weights": {
+   "kind": "effective_sample_size",
+   "column": "weight"
+  },
+  "terms": [
+   {
+    "kind": "spline",
+    "name": "base",
+    "x": "duration",
+    "basis": "natural_cubic",
+    "knots": {
+     "kind": "fixed",
+     "values": [
+      1.0,
+      3.0,
+      5.0,
+      7.0,
+      10.0
+     ]
+    },
+    "scope": "per_cohort",
+    "penalties": [
+     {
+      "kind": "curvature",
+      "weight": "lambda_s"
+     }
+    ]
+   },
+   {
+    "kind": "categorical",
+    "name": "sector",
+    "column": "sector",
+    "unseen": "error",
+    "scope": "shared",
     "penalties": [
      {
       "kind": "ridge",
@@ -770,7 +861,8 @@
      "min_curve_value": null,
      "tabulation_error": null
     }
-   ]
+   ],
+   "shared_degrees_of_freedom": null
   },
   "published": {
    "schema": "finstack_quant.curve_fit_published_curve/1",
@@ -812,6 +904,7 @@
         10.0
        ]
       },
+      "scope": "per_cohort",
       "penalties": [
        {
         "kind": "curvature",
@@ -824,6 +917,7 @@
       "name": "sector",
       "column": "sector",
       "unseen": "zero",
+      "scope": "per_cohort",
       "penalties": [
        {
         "kind": "ridge",
@@ -1033,7 +1127,8 @@
      },
      "curve": null
     }
-   ]
+   ],
+   "shared_degrees_of_freedom": null
   },
   "predicted": [
    93.02976089641089,
@@ -2176,6 +2271,357 @@
      "exception": "KeyError",
      "message": "Requested item not found: level 'UTIL' of term 'sector' in cohort 'BBB'"
     }
+   ]
+  },
+  "joint": {
+   "diagnostics": {
+    "cohorts": [
+     {
+      "cohort": "A",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 48,
+      "weight_sum": 78.0,
+      "effective_sample_size": 37.90654205607476,
+      "iterations": 12,
+      "degrees_of_freedom": 4.258133205854391,
+      "scale": 1.5018963656865258,
+      "threshold": 2.020050611848377,
+      "min_pivot": 0.5840436618969316,
+      "min_curve_value": 87.70547176060406,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     {
+      "cohort": "BBB",
+      "outcome": {
+       "status": "converged"
+      },
+      "observations": 36,
+      "weight_sum": 54.0,
+      "effective_sample_size": 33.51724137931034,
+      "iterations": 12,
+      "degrees_of_freedom": 4.121357629139836,
+      "scale": 2.2506763232017146,
+      "threshold": 3.027159654706306,
+      "min_pivot": 0.5840436618969316,
+      "min_curve_value": 164.23422998883746,
+      "tabulation_error": 5.684341886080802e-14
+     },
+     {
+      "cohort": "BB",
+      "outcome": {
+       "status": "unidentified",
+       "check": "distinct_x"
+      },
+      "observations": 3,
+      "weight_sum": 3.0,
+      "effective_sample_size": 3.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     },
+     {
+      "cohort": "B",
+      "outcome": {
+       "status": "no_data"
+      },
+      "observations": 0,
+      "weight_sum": 0.0,
+      "effective_sample_size": 0.0,
+      "iterations": 0,
+      "degrees_of_freedom": null,
+      "scale": null,
+      "threshold": null,
+      "min_pivot": null,
+      "min_curve_value": null,
+      "tabulation_error": null
+     }
+    ],
+    "shared_degrees_of_freedom": 1.9350745302057422
+   },
+   "published": {
+    "schema": "finstack_quant.curve_fit_published_curve/1",
+    "as_of": "2026-06-30",
+    "spec": {
+     "schema": "finstack_quant.curve_fit_spec/1",
+     "cohort": {
+      "mode": "joint",
+      "column": "rating",
+      "levels": [
+       "A",
+       "BBB",
+       "BB",
+       "B"
+      ]
+     },
+     "response": {
+      "column": "spread",
+      "transform": "identity",
+      "unit": "bp"
+     },
+     "weights": {
+      "kind": "effective_sample_size",
+      "column": "weight"
+     },
+     "terms": [
+      {
+       "kind": "spline",
+       "name": "base",
+       "x": "duration",
+       "basis": "natural_cubic",
+       "knots": {
+        "kind": "fixed",
+        "values": [
+         1.0,
+         3.0,
+         5.0,
+         7.0,
+         10.0
+        ]
+       },
+       "scope": "per_cohort",
+       "penalties": [
+        {
+         "kind": "curvature",
+         "weight": "lambda_s"
+        }
+       ]
+      },
+      {
+       "kind": "categorical",
+       "name": "sector",
+       "column": "sector",
+       "unseen": "error",
+       "scope": "shared",
+       "penalties": [
+        {
+         "kind": "ridge",
+         "weight": "lambda_a"
+        }
+       ]
+      }
+     ],
+     "loss": {
+      "kind": "huber",
+      "multiple": 1.345,
+      "floor": 0.5,
+      "burn_in": 5
+     },
+     "search": {
+      "kind": "fixed",
+      "values": {
+       "lambda_a": {
+        "scalar": 0.5
+       },
+       "lambda_s": {
+        "per_cohort": {
+         "A": 2.0,
+         "B": 1.0,
+         "BB": 1.0,
+         "BBB": 1.0
+        }
+       }
+      }
+     },
+     "control": {
+      "tolerance": 1e-08,
+      "max_iterations": 400,
+      "min_pivot": 1e-10
+     }
+    },
+    "cohorts": [
+     {
+      "summary": {
+       "cohort": "A",
+       "outcome": {
+        "status": "converged"
+       },
+       "observations": 48,
+       "weight_sum": 78.0,
+       "effective_sample_size": 37.90654205607476,
+       "iterations": 12,
+       "degrees_of_freedom": 4.258133205854391,
+       "scale": 1.5018963656865258,
+       "threshold": 2.020050611848377,
+       "min_pivot": 0.5840436618969316,
+       "min_curve_value": 87.70547176060406,
+       "tabulation_error": 5.684341886080802e-14
+      },
+      "curve": {
+       "x_min": 0.6,
+       "x_max": 11.4,
+       "nodes": [
+        {
+         "x": 0.6,
+         "value": 87.70547176060406
+        },
+        {
+         "x": 1.0,
+         "value": 91.61721505519188
+        },
+        {
+         "x": 3.0,
+         "value": 109.71726993495194
+        },
+        {
+         "x": 5.0,
+         "value": 121.55113190400807
+        },
+        {
+         "x": 7.0,
+         "value": 129.7783428202658
+        },
+        {
+         "x": 10.0,
+         "value": 138.30831458016618
+        },
+        {
+         "x": 11.4,
+         "value": 141.84607459506913
+        }
+       ],
+       "effects": [
+        {
+         "term": "sector",
+         "level": "FIN",
+         "value": 6.32664876217205
+        },
+        {
+         "term": "sector",
+         "level": "TECH",
+         "value": -6.26216580188053
+        },
+        {
+         "term": "sector",
+         "level": "UTIL",
+         "value": -0.1500074170625768
+        }
+       ]
+      }
+     },
+     {
+      "summary": {
+       "cohort": "BBB",
+       "outcome": {
+        "status": "converged"
+       },
+       "observations": 36,
+       "weight_sum": 54.0,
+       "effective_sample_size": 33.51724137931034,
+       "iterations": 12,
+       "degrees_of_freedom": 4.121357629139836,
+       "scale": 2.2506763232017146,
+       "threshold": 3.027159654706306,
+       "min_pivot": 0.5840436618969316,
+       "min_curve_value": 164.23422998883746,
+       "tabulation_error": 5.684341886080802e-14
+      },
+      "curve": {
+       "x_min": 1.5,
+       "x_max": 8.5,
+       "nodes": [
+        {
+         "x": 1.0,
+         "value": 157.32591877417687
+        },
+        {
+         "x": 1.5,
+         "value": 164.23422998883746
+        },
+        {
+         "x": 3.0,
+         "value": 183.4063790571005
+        },
+        {
+         "x": 5.0,
+         "value": 202.03043662189086
+        },
+        {
+         "x": 7.0,
+         "value": 214.9807371025966
+        },
+        {
+         "x": 8.5,
+         "value": 222.0569133685827
+        },
+        {
+         "x": 10.0,
+         "value": 227.96415935816958
+        }
+       ],
+       "effects": [
+        {
+         "term": "sector",
+         "level": "FIN",
+         "value": 6.32664876217205
+        },
+        {
+         "term": "sector",
+         "level": "TECH",
+         "value": -6.26216580188053
+        },
+        {
+         "term": "sector",
+         "level": "UTIL",
+         "value": -0.1500074170625768
+        }
+       ]
+      }
+     },
+     {
+      "summary": {
+       "cohort": "BB",
+       "outcome": {
+        "status": "unidentified",
+        "check": "distinct_x"
+       },
+       "observations": 3,
+       "weight_sum": 3.0,
+       "effective_sample_size": 3.0,
+       "iterations": 0,
+       "degrees_of_freedom": null,
+       "scale": null,
+       "threshold": null,
+       "min_pivot": null,
+       "min_curve_value": null,
+       "tabulation_error": null
+      },
+      "curve": null
+     },
+     {
+      "summary": {
+       "cohort": "B",
+       "outcome": {
+        "status": "no_data"
+       },
+       "observations": 0,
+       "weight_sum": 0.0,
+       "effective_sample_size": 0.0,
+       "iterations": 0,
+       "degrees_of_freedom": null,
+       "scale": null,
+       "threshold": null,
+       "min_pivot": null,
+       "min_curve_value": null,
+       "tabulation_error": null
+      },
+      "curve": null
+     }
+    ],
+    "shared_degrees_of_freedom": 1.9350745302057422
+   },
+   "predicted": [
+    94.0321205227761,
+    111.48570289846235,
+    141.69606717800656,
+    170.5608787510095,
+    205.90309799007213,
+    221.90690595152014
    ]
   }
  }

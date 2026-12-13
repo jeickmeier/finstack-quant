@@ -20,8 +20,12 @@ class Diagnostics(_FactoryOnly):
     not the cohort was fitted. What the data of one cohort cannot support is
     an outcome here, not an exception: a cohort with no rows, a cohort the
     data cannot identify and a cohort that ran out of iterations are each
-    reported, and the other cohorts are fitted as usual. Diagnostics compare
-    equal by value.
+    reported, and the other cohorts are fitted as usual. Under the ``joint``
+    cohort mode the cohorts with enough data share one solve, so a rejected
+    pivot or an exhausted iteration budget is the outcome of all of them; a
+    cohort with no rows, or with fewer than two distinct ``x``, is left out
+    of that solve and reported on its own. Diagnostics compare equal by
+    value.
 
     Construct via :meth:`FittedModel.get_diagnostics` or :meth:`from_json`.
 
@@ -46,11 +50,14 @@ class Diagnostics(_FactoryOnly):
     ...                 "min_curve_value": None,
     ...                 "tabulation_error": None,
     ...             }
-    ...         ]
+    ...         ],
+    ...         "shared_degrees_of_freedom": None,
     ...     })
     ... )
     >>> diagnostics.cohorts[0]["outcome"]
     {'status': 'no_data'}
+    >>> diagnostics.shared_degrees_of_freedom is None
+    True
     >>> diagnostics == Diagnostics.from_json(diagnostics.to_json())
     True
     """
@@ -72,15 +79,20 @@ class Diagnostics(_FactoryOnly):
             ``weight_sum`` (sum of the weight column as given);
             ``effective_sample_size`` (Kish ``(sum w)^2 / sum w^2``, zero for
             no rows); ``iterations`` (reweighted solves run; zero under
-            squared loss); ``degrees_of_freedom`` (effective degrees of
-            freedom, ``None`` unless converged); ``scale`` and ``threshold``
+            squared loss; the cohorts of a joint fit report the one count of
+            their shared solve); ``degrees_of_freedom`` (effective degrees of
+            freedom, ``None`` unless converged; in a joint fit the part on
+            the cohort's own coefficients, with the coefficients of shared
+            terms counted in :attr:`shared_degrees_of_freedom`); ``scale`` and
+            ``threshold``
             (the Huber residual scale, 1.4826 times the weighted median
             absolute deviation, and the threshold set from it, both on the
             fitting scale; ``None`` under squared loss and for a cohort
             whose first solve was rejected); ``min_pivot`` (the smallest
             Cholesky pivot of the penalized matrix scaled to a unit
             diagonal, over every solve; for an unidentified cohort the pivot
-            that failed; ``None`` for a cohort that was not solved);
+            that failed; the cohorts of a joint fit report the pivot of
+            their one matrix; ``None`` for a cohort that was not solved);
             ``min_curve_value`` (the smallest value of the served base curve
             over the check grid, which cuts every interval between two
             neighboring nodes of the published curve into eight equal steps,
@@ -97,6 +109,29 @@ class Diagnostics(_FactoryOnly):
         """
         ...
 
+    @property
+    def shared_degrees_of_freedom(self) -> float | None:
+        """
+        Degrees of freedom of a joint fit that lie on its shared terms.
+
+        A joint fit has one coefficient vector. Each cohort's
+        ``degrees_of_freedom`` counts the coefficients of its own
+        ``per_cohort`` terms; this number counts the coefficients of the
+        ``shared`` terms, which no cohort owns. Together they add up to the
+        effective degrees of freedom of the whole fit.
+
+        Returns
+        -------
+        float | None
+            The shared part, zero when the spec shares no term. ``None``
+            unless the cohort mode is ``joint`` and the fit converged.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
     def to_json(self) -> str:
         """
         Serialize to compact JSON that :meth:`from_json` loads.
@@ -104,7 +139,8 @@ class Diagnostics(_FactoryOnly):
         Returns
         -------
         str
-            JSON document with the single key ``cohorts``.
+            JSON document with the keys ``cohorts`` and
+            ``shared_degrees_of_freedom``.
 
         Raises
         ------
@@ -122,8 +158,8 @@ class Diagnostics(_FactoryOnly):
         ----------
         json : str
             JSON document in the ``Diagnostics`` wire shape: ``{"cohorts":
-            [...]}`` with every key of each summary present. An unknown key
-            is rejected.
+            [...], "shared_degrees_of_freedom": ...}`` with every key of
+            each summary present. An unknown key is rejected.
 
         Returns
         -------
@@ -191,6 +227,7 @@ class FittedModel(_FactoryOnly):
     ...             "x": "duration",
     ...             "basis": "natural_cubic",
     ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+    ...             "scope": "per_cohort",
     ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
     ...         }
     ...     ],
@@ -218,15 +255,17 @@ class FittedModel(_FactoryOnly):
         Each row is predicted from its own cohort's fit: the spline at the
         row's ``x``, clamped to the range of ``x`` the cohort was fitted on,
         plus the effect of the row's level in each categorical term. A level
-        the cohort's training rows did not hold contributes zero when the
-        term's ``unseen`` policy is ``"zero"``.
+        the term's training rows did not hold (the cohort's own rows, or the
+        rows of every fitted cohort for a ``"shared"`` term) contributes
+        zero when the term's ``unseen`` policy is ``"zero"``.
 
         Parameters
         ----------
         data : pd.DataFrame | pl.DataFrame | Any
             Rows to predict: a pandas DataFrame, a Polars DataFrame or an
-            Arrow table. The cohort column (when cohorts are independent),
-            the spline's ``x`` and each categorical's column are read, each
+            Arrow table. The cohort column (when cohorts are independent or
+            joint), the spline's ``x`` and each categorical's column are
+            read, each
             converted as :func:`fit` converts it. The response and weight
             columns are not needed, and other columns are ignored.
 
@@ -244,8 +283,9 @@ class FittedModel(_FactoryOnly):
         ValueError
             If a column is absent or has the wrong type; a value is missing,
             non-finite, an empty level or an undeclared cohort; a row's
-            cohort has no converged fit; or a row holds a level its cohort
-            did not see in a term whose ``unseen`` policy is ``"error"``.
+            cohort has no converged fit; or a row holds a level its term did
+            not see in training and the term's ``unseen`` policy is
+            ``"error"``.
             The message names the column and the first offending row,
             counted from zero.
 
@@ -265,6 +305,7 @@ class FittedModel(_FactoryOnly):
         ...             "x": "duration",
         ...             "basis": "natural_cubic",
         ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "scope": "per_cohort",
         ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
         ...         }
         ...     ],
@@ -313,6 +354,7 @@ class FittedModel(_FactoryOnly):
         ...             "x": "duration",
         ...             "basis": "natural_cubic",
         ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "scope": "per_cohort",
         ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
         ...         }
         ...     ],
@@ -382,6 +424,7 @@ class FittedModel(_FactoryOnly):
         ...             "x": "duration",
         ...             "basis": "natural_cubic",
         ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "scope": "per_cohort",
         ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
         ...         }
         ...     ],
@@ -420,6 +463,15 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     :meth:`FittedModel.get_diagnostics`, and the other cohorts are fitted as
     usual.
 
+    Under the ``"independent"`` and ``"pooled"`` cohort modes each cohort is
+    fitted on its own. Under ``"joint"`` every cohort with at least two
+    distinct ``x`` is fitted in one problem: a ``"per_cohort"`` term has one
+    set of coefficients per cohort and a ``"shared"`` term one set for all,
+    estimated from the rows of every fitted cohort. The Huber scale and
+    threshold stay one per cohort. Those cohorts share one solve, so a
+    rejected pivot or an exhausted iteration budget is the outcome of all of
+    them.
+
     Parameters
     ----------
     spec : ModelSpec
@@ -427,7 +479,8 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     data : pd.DataFrame | pl.DataFrame | Any
         Training rows: a pandas DataFrame, a Polars DataFrame or an Arrow
         table. Only the columns the spec names are read: the cohort column
-        (when cohorts are independent), the response, the weights, the
+        (when cohorts are independent or joint), the response, the weights,
+        the
         spline's ``x`` and each categorical's column. The response, weight
         and ``x`` columns must be numeric (an integer is read as a float);
         the cohort and categorical columns must be text. A missing number is
@@ -468,6 +521,7 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     ...             "x": "duration",
     ...             "basis": "natural_cubic",
     ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+    ...             "scope": "per_cohort",
     ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
     ...         }
     ...     ],

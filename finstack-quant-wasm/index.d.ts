@@ -3555,10 +3555,12 @@ export interface CovenantsNamespace {
  * plain object; `modelSpecNew` checks one in Rust and returns it in canonical
  * form.
  *
- * `fit` fits a spec to a `TableEnvelope`, one cohort at a time, and returns a
- * `FittedModel` handle that predicts and reports a `Diagnostics` entry for
- * every declared cohort. What the data of one cohort cannot support is an
- * outcome in those diagnostics, not an error.
+ * `fit` fits a spec to a `TableEnvelope` and returns a `FittedModel` handle
+ * that predicts and reports a `Diagnostics` entry for every declared cohort.
+ * Cohorts are fitted one at a time, or together under the `"joint"` cohort
+ * mode, where a term of scope `"shared"` has one set of coefficients for all
+ * of them. What the data of one cohort cannot support is an outcome in those
+ * diagnostics, not an error.
  *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
  * tabulated at nodes, with the spec that produced it. It is the form that is
@@ -3580,6 +3582,7 @@ export interface CovenantsNamespace {
  *       x: "duration",
  *       basis: "natural_cubic",
  *       knots: { kind: "fixed", values: [1, 5, 10] },
+ *       scope: "per_cohort",
  *       penalties: [{ kind: "curvature", weight: "lambda" }],
  *     },
  *   ],
@@ -3597,20 +3600,27 @@ export interface CurveFitNamespace {
    * Fit a model spec to a table, one cohort at a time.
    *
    * The spec and the whole table are checked before any cohort is fitted.
-   * Cohorts are then fitted in the order the spec declares them. The fit is a
-   * deterministic function of the rows as given, row order included. Nothing
-   * is dropped: clean the data before fitting.
+   * Under the `"independent"` and `"pooled"` cohort modes the cohorts are then
+   * fitted one at a time, in the order the spec declares them. Under `"joint"`
+   * every cohort with at least two distinct `x` is fitted in one problem: a
+   * `"per_cohort"` term has one set of coefficients per cohort and a
+   * `"shared"` term one set for all, estimated from the rows of every fitted
+   * cohort, while the Huber scale and threshold stay one per cohort. The fit
+   * is a deterministic function of the rows as given, row order included.
+   * Nothing is dropped: clean the data before fitting.
    *
    * What the data of one cohort cannot support is not an error. A cohort with
    * no rows, a cohort the data cannot identify and a cohort that runs out of
    * iterations each get an outcome in `FittedModel.getDiagnostics()`, and the
-   * other cohorts are fitted as usual.
+   * other cohorts are fitted as usual. The cohorts of a joint fit share one
+   * solve, so a rejected pivot or an exhausted iteration budget is the outcome
+   * of all of them.
    *
    * (Python takes a pandas or Polars DataFrame and converts the columns the
    * spec names; here the caller supplies the typed table.)
    *
    * @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
-   * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
+   * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
    * @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
    * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
    */

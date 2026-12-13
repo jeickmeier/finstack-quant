@@ -102,7 +102,7 @@ impl Cohort {
         for term in 0..self.terms {
             value["terms"].as_array_mut().expect("terms").push(json!({
                 "kind": "categorical", "name": format!("term{term}"), "column": "level",
-                "unseen": "zero", "penalties": [{ "kind": "ridge", "weight": "ridge" }]
+                "unseen": "zero", "scope": "per_cohort", "penalties": [{ "kind": "ridge", "weight": "ridge" }]
             }));
         }
         if self.terms > 0 {

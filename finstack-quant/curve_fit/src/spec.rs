@@ -53,13 +53,30 @@ pub struct ModelSpec {
 
 /// How rows are grouped into cohorts.
 ///
-/// Every cohort is fitted on its own. Results, diagnostics and published
-/// rows follow the declared order.
+/// Results, diagnostics and published rows follow the declared order in
+/// every mode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Cohort {
-    /// One fit per declared level of a string column.
+    /// One fit per declared level of a string column. Every cohort is
+    /// fitted on its own.
     Independent {
+        /// Name of the string column holding each row's cohort.
+        column: String,
+        /// Declared cohorts in output order: nonempty, unique, each nonempty.
+        /// A value in the data that is not declared is an error.
+        levels: Vec<String>,
+    },
+    /// One fit over every declared level of a string column, with one
+    /// coefficient vector. A term of scope `per_cohort` has one coefficient
+    /// block per cohort and a term of scope `shared` one block for all.
+    ///
+    /// A cohort with no rows, or with fewer than two distinct values of the
+    /// spline's `x`, is left out of the fit and reported with that outcome.
+    /// Every other cohort shares one solve and so one outcome, one iteration
+    /// count and one smallest pivot. The residual scale of a robust loss is
+    /// still estimated per cohort.
+    Joint {
         /// Name of the string column holding each row's cohort.
         column: String,
         /// Declared cohorts in output order: nonempty, unique, each nonempty.
@@ -128,22 +145,42 @@ pub enum Term {
         basis: Basis,
         /// Where the knots come from.
         knots: Knots,
+        /// Whether each cohort has its own curve or all cohorts share one.
+        /// Each cohort is evaluated on its own supported range either way.
+        scope: Scope,
         /// Penalties on this term; only `curvature` applies to a spline.
         penalties: Vec<Penalty>,
     },
     /// A level effect per value of a string column, centered so the
-    /// weighted effects of a cohort's training rows sum to zero.
+    /// weighted effects of the term's training rows sum to zero: a cohort's
+    /// rows under scope `per_cohort`, the rows of every fitted cohort under
+    /// scope `shared`.
     Categorical {
         /// Term name, unique within the spec.
         name: String,
         /// Name of the string column holding each row's level.
         column: String,
-        /// What a level absent from a cohort's training rows means at
+        /// What a level absent from the term's training rows means at
         /// prediction and serving.
         unseen: Unseen,
+        /// Whether each cohort has its own effects or all cohorts share one
+        /// set.
+        scope: Scope,
         /// Penalties on this term; only `ridge` applies to a categorical.
         penalties: Vec<Penalty>,
     },
+}
+
+/// Whether a term's coefficients belong to one cohort or to all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// One coefficient block per cohort, fitted from that cohort's rows.
+    PerCohort,
+    /// One coefficient block for every cohort of a `joint` fit. A
+    /// hyperparameter that weights a penalty of a shared term is a scalar.
+    /// Not valid under the `independent` and `pooled` cohort modes.
+    Shared,
 }
 
 /// Basis of a spline term.
@@ -188,13 +225,16 @@ pub enum Penalty {
     },
 }
 
-/// What a categorical level absent from a cohort's training rows means.
+/// What a categorical level absent from the term's training rows means: a
+/// cohort's rows under scope `per_cohort`, the rows of every fitted cohort
+/// under scope `shared`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Unseen {
     /// Predicting or serving the level is an error.
     Error,
-    /// The level has an effect of zero: the cohort's average mix.
+    /// The level has an effect of zero: the average mix of the term's
+    /// training rows.
     Zero,
 }
 
@@ -241,6 +281,8 @@ pub enum Hyperparameter {
     /// One value for every cohort.
     Scalar(f64),
     /// One value per cohort; the keys must be exactly the declared cohorts.
+    /// Not valid for a hyperparameter that weights a penalty of a `shared`
+    /// term.
     PerCohort(BTreeMap<String, f64>),
 }
 
@@ -304,10 +346,12 @@ impl ModelSpec {
     /// column name, cohort label, term name or unit; duplicate cohort levels
     /// or term names; no spline term or more than one; fixed knots that are
     /// not finite, not strictly increasing or fewer than three; a penalty
-    /// kind its term does not support; a hyperparameter that is negative,
-    /// not finite, named by a penalty but not supplied, or supplied but not
-    /// named; a per-cohort value whose keys are not exactly the declared
-    /// cohorts; a Huber `multiple` or `floor` that is not finite and
+    /// kind its term does not support; a `shared` term under a cohort mode
+    /// other than `joint`; a hyperparameter that is negative, not finite,
+    /// named by a penalty but not supplied, or supplied but not named; a
+    /// per-cohort value whose keys are not exactly the declared cohorts, or
+    /// that weights a penalty of a `shared` term; a Huber `multiple` or
+    /// `floor` that is not finite and
     /// positive; `burn_in` not below `max_iterations`; `max_iterations` of
     /// zero; a `tolerance` or `min_pivot` outside `(0, 1)`.
     pub fn validate(&self) -> Result<()> {
@@ -322,15 +366,15 @@ impl ModelSpec {
     }
 
     /// Names of the table columns the spec reads, without repeats: the
-    /// cohort column when cohorts are independent, the response, the
-    /// weights, then each term's column in term order.
+    /// cohort column when cohorts are independent or joint, the response,
+    /// the weights, then each term's column in term order.
     ///
     /// `fit` reads all of them. `predict` reads the same list less the
     /// response and the weights. A host that builds the table from a wider
     /// data frame converts these columns and no other.
     pub fn get_columns(&self) -> Vec<&str> {
         let mut columns = Vec::new();
-        if let Cohort::Independent { column, .. } = &self.cohort {
+        if let Cohort::Independent { column, .. } | Cohort::Joint { column, .. } = &self.cohort {
             columns.push(column.as_str());
         }
         columns.push(&self.response.column);
@@ -370,6 +414,11 @@ impl ModelSpec {
             if !names.insert(name) {
                 return Err(invalid(format!(
                     "term name '{name}' is used more than once"
+                )));
+            }
+            if term.scope() == Scope::Shared && !self.cohort.is_joint() {
+                return Err(invalid(format!(
+                    "term '{name}': scope 'shared' needs the cohort mode 'joint'"
                 )));
             }
             match term {
@@ -425,6 +474,14 @@ impl ModelSpec {
                         term.name()
                     )));
                 }
+                if term.scope() == Scope::Shared
+                    && matches!(values.get(key), Some(Hyperparameter::PerCohort(_)))
+                {
+                    return Err(invalid(format!(
+                        "hyperparameter '{key}' weights a penalty of the shared term '{}' and must be a scalar",
+                        term.name()
+                    )));
+                }
                 named.insert(key);
             }
         }
@@ -444,15 +501,22 @@ impl Cohort {
     /// The declared cohort labels, in output order.
     pub(crate) fn labels(&self) -> Vec<&str> {
         match self {
-            Self::Independent { levels, .. } => levels.iter().map(String::as_str).collect(),
+            Self::Independent { levels, .. } | Self::Joint { levels, .. } => {
+                levels.iter().map(String::as_str).collect()
+            }
             Self::Pooled { label } => vec![label.as_str()],
         }
+    }
+
+    /// Whether every cohort is fitted in one problem.
+    pub(crate) fn is_joint(&self) -> bool {
+        matches!(self, Self::Joint { .. })
     }
 
     /// The declared cohort labels, in output order, after checking them.
     fn validate(&self) -> Result<Vec<&str>> {
         match self {
-            Self::Independent { column, levels } => {
+            Self::Independent { column, levels } | Self::Joint { column, levels } => {
                 nonempty("cohort.column", column)?;
                 if levels.is_empty() {
                     return Err(invalid("cohort.levels declares no cohort".to_string()));
@@ -503,6 +567,14 @@ impl Term {
     pub(crate) fn name(&self) -> &str {
         match self {
             Self::Spline { name, .. } | Self::Categorical { name, .. } => name,
+        }
+    }
+
+    /// Whether the term has one coefficient block per cohort or one for
+    /// all.
+    pub(crate) fn scope(&self) -> Scope {
+        match self {
+            Self::Spline { scope, .. } | Self::Categorical { scope, .. } => *scope,
         }
     }
 

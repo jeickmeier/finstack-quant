@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. Built on proposals N6, N9 and D7 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The specification says the tabulation error is at rounding level; measured, that holds except just outside the merge tolerance, where about five digits are lost. The measurement is in this record and the tolerance is unconfirmed.
 
-**Implementation status:** Observed for independent and pooled cohorts under the identity transform, the only transform a spec can name. Joint fits and the log transform are not implemented.
+**Implementation status:** Observed under the identity transform, the only transform a spec can name. A cohort of a joint fit is tabulated and served as any other, with the effects of a shared term copied into its curve. The log transform is not implemented.
 
 **Validation status:** Checks executed on 2026-12-13: the crate's serving, contract and reference tests pass, and both hosts' tests pass. The independent evidence is one base R interpolation of one synthetic fit. See Evidence.
 

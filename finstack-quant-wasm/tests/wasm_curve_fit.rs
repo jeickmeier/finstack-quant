@@ -21,6 +21,7 @@ fn example() -> Value {
         "terms": [{
             "kind": "spline", "name": "base", "x": "duration", "basis": "natural_cubic",
             "knots": { "kind": "fixed", "values": [1.0, 5.0, 10.0] },
+            "scope": "per_cohort",
             "penalties": [{ "kind": "curvature", "weight": "lambda" }]
         }],
         "loss": { "kind": "squared" },
@@ -258,6 +259,7 @@ fn two_cohorts() -> (Value, Value) {
     spec["cohort"] = json!({ "mode": "independent", "column": "rating", "levels": ["A", "BBB"] });
     spec["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "currency", "column": "currency", "unseen": "error",
+        "scope": "per_cohort",
         "penalties": []
     }));
     let currency = ["USD", "EUR", "USD", "EUR", "USD", "EUR"];
@@ -358,6 +360,48 @@ fn publish_returns_the_curve_the_rust_crate_publishes() {
         expected.get_effect_rows().expect("the Rust rows")
     );
     assert_eq!(effect_rows["row_count"], json!(2));
+
+    // Fitted one at a time, the cohorts share no term.
+    assert_eq!(curve.shared_degrees_of_freedom(), None);
+}
+
+#[wasm_bindgen_test]
+fn a_joint_fit_returns_what_the_rust_crate_returns() {
+    let (mut spec, rows) = two_cohorts();
+    spec["cohort"]["mode"] = json!("joint");
+    spec["terms"][1]["scope"] = json!("shared");
+    let rust_model =
+        finstack_quant_curve_fit::fit(&typed(&spec), &typed(&rows)).expect("the Rust fit");
+    let expected = rust_model.publish(parse_iso_date("2026-12-12").expect("a date"));
+    let shared = expected
+        .shared_degrees_of_freedom
+        .expect("a joint fit that converged");
+    // One free currency coefficient with no penalty: a whole degree.
+    assert!((shared - 1.0).abs() < 1e-9, "{shared}");
+
+    let model = fit(crate::js_object(&spec), crate::js_object(&rows)).expect("a fit");
+    let diagnostics: Diagnostics =
+        serde_wasm_bindgen::from_value(model.get_diagnostics().expect("diagnostics"))
+            .expect("the Diagnostics wire shape");
+    assert_eq!(&diagnostics, rust_model.get_diagnostics());
+    assert_eq!(diagnostics.shared_degrees_of_freedom, Some(shared));
+    let curve = model
+        .publish(JsValue::from("2026-12-12"))
+        .expect("a published curve");
+    assert_eq!(
+        curve.to_json().expect("JSON"),
+        serde_json::to_string(&expected).expect("serialize")
+    );
+    assert_eq!(curve.shared_degrees_of_freedom(), Some(shared));
+
+    // The scope of a term is checked with the rest of the spec.
+    spec["cohort"]["mode"] = json!("independent");
+    let error = model_spec_new(crate::js_object(&spec)).expect_err("shared outside a joint fit");
+    assert_eq!(
+        error_name_and_kind(&error),
+        ("FinstackError".to_string(), "validation".to_string())
+    );
+    assert!(message(&error).contains("needs the cohort mode 'joint'"));
 }
 
 #[wasm_bindgen_test]

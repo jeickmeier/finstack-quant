@@ -1,10 +1,14 @@
-//! The penalized normal equations of one cohort and their checked solve.
+//! The penalized normal equations of one problem and their checked solve.
 //!
-//! The system is `(H' W Omega H + P) theta = H' W Omega z`, with `H` the
-//! dense design, `W` the observation weights, `Omega` the robustness weights
-//! and `P` the penalty with its hyperparameters applied. It is scaled
+//! A problem is the rows of one cohort, or of every fitted cohort of a joint
+//! fit. The system is `(H' W Omega H + P) theta = H' W Omega z`, with `H`
+//! the design, `W` the observation weights, `Omega` the robustness weights
+//! and `P` the penalty with its hyperparameters applied. `H` is stored as
+//! one dense [`Block`] per cohort: a row of a block has an entry for each
+//! coefficient the cohort's rows reach, and the block names the position of
+//! each of those coefficients in the system. The system is scaled
 //! symmetrically by the diagonal of the penalized matrix at unit robustness
-//! weights, once per cohort, and factored with core's Cholesky routine. No
+//! weights, once per problem, and factored with core's Cholesky routine. No
 //! jitter and no pseudo-inverse are applied: a matrix the data cannot
 //! identify is reported, not repaired.
 //!
@@ -19,23 +23,34 @@
 use finstack_quant_core::math::linalg::{CholeskyError, cholesky_decomposition, cholesky_solve};
 use finstack_quant_core::{Error, Result};
 
-/// The penalized least-squares problem of one cohort.
+/// The rows of one cohort in a [`System`].
+#[derive(Debug)]
+pub(crate) struct Block<'a> {
+    /// Design, row-major: one row per observation, with one entry per
+    /// coefficient the cohort's rows reach.
+    pub(crate) design: &'a [f64],
+    /// Response on the fitting scale, one per observation.
+    pub(crate) response: &'a [f64],
+    /// Observation weights, one per observation.
+    pub(crate) weights: &'a [f64],
+    /// Position in the system of each column of `design`: at least one, and
+    /// none repeated.
+    pub(crate) columns: Vec<usize>,
+}
+
+/// The penalized least-squares problem of the cohorts solved together.
 #[derive(Debug)]
 pub(crate) struct System<'a> {
-    /// Design, row-major, one row per observation and `width` columns.
-    design: &'a [f64],
-    /// Response on the fitting scale, one per observation.
-    response: &'a [f64],
-    /// Observation weights, one per observation.
-    weights: &'a [f64],
+    /// The rows, one block per cohort.
+    blocks: Vec<Block<'a>>,
     /// Penalty with hyperparameters applied, row-major and symmetric.
     penalty: &'a [f64],
     /// Number of coefficients.
     width: usize,
     /// `1 / sqrt` of the diagonal of the penalized matrix at unit robustness
-    /// weights. Kept for every later solve of the cohort.
+    /// weights. Kept for every later solve of the problem.
     scaling: Vec<f64>,
-    /// Smallest scaled pivot the cohort accepts.
+    /// Smallest scaled pivot the problem accepts.
     min_pivot: f64,
 }
 
@@ -65,13 +80,15 @@ pub(crate) struct Solution {
     /// The scaled data part `D H' W Omega H D`, row-major, in the same
     /// order as `factor`.
     gram: Vec<f64>,
+    /// The coefficient eliminated at each step.
+    order: Vec<usize>,
 }
 
 impl<'a> System<'a> {
     /// Assemble the system and fix its scaling.
     ///
-    /// `design` holds one row of `width` entries per observation, and
-    /// `penalty` is `width` by `width`, with `width` at least one.
+    /// `penalty` is `width` by `width`, with `width` at least one, and every
+    /// column a block names is below `width`.
     ///
     /// Returns `None` when a coefficient has neither data nor penalty behind
     /// it (a zero on the diagonal at unit robustness weights), which no
@@ -79,17 +96,13 @@ impl<'a> System<'a> {
     /// entry is not finite, which validated input can produce by overflow
     /// alone.
     pub(crate) fn new(
-        design: &'a [f64],
-        response: &'a [f64],
-        weights: &'a [f64],
+        blocks: Vec<Block<'a>>,
         penalty: &'a [f64],
         min_pivot: f64,
     ) -> Result<Option<Self>> {
         let width = penalty.len().isqrt();
         let mut system = Self {
-            design,
-            response,
-            weights,
+            blocks,
             penalty,
             width,
             scaling: Vec::new(),
@@ -121,33 +134,39 @@ impl<'a> System<'a> {
         self.width
     }
 
-    /// Residuals `z - H theta`, one per observation.
-    pub(crate) fn residuals(&self, coefficients: &[f64]) -> Vec<f64> {
-        self.response
+    /// The rows, one block per cohort.
+    pub(crate) fn blocks(&self) -> &[Block<'a>] {
+        &self.blocks
+    }
+
+    /// Residuals `z - H theta`: for each block, one per observation.
+    pub(crate) fn residuals(&self, coefficients: &[f64]) -> Vec<Vec<f64>> {
+        self.blocks
             .iter()
-            .zip(self.design.chunks_exact(self.width))
-            .map(|(response, row)| {
-                let fitted: f64 = row
+            .map(|block| {
+                block
+                    .response
                     .iter()
-                    .zip(coefficients)
-                    .map(|(entry, coefficient)| entry * coefficient)
-                    .sum();
-                response - fitted
+                    .zip(block.design.chunks_exact(block.columns.len()))
+                    .map(|(response, row)| {
+                        let fitted: f64 = row
+                            .iter()
+                            .zip(&block.columns)
+                            .map(|(entry, column)| entry * coefficients[*column])
+                            .sum();
+                        response - fitted
+                    })
+                    .collect()
             })
             .collect()
     }
 
-    /// The observation weights.
-    pub(crate) fn weights(&self) -> &[f64] {
-        self.weights
-    }
-
-    /// Solve at the robustness weights `robust`, or at unit robustness
-    /// weights when it is `None`.
+    /// Solve at the robustness weights `robust`, one vector per block, or at
+    /// unit robustness weights when it is `None`.
     ///
     /// Fails only when the matrix holds a non-finite entry, which validated
     /// input can produce by overflow alone.
-    pub(crate) fn solve(&self, robust: Option<&[f64]>) -> Result<Solve> {
+    pub(crate) fn solve(&self, robust: Option<&[Vec<f64>]>) -> Result<Solve> {
         let width = self.width;
         let (gram, moment) = self.normal_equations(robust);
         let scaled = |row: usize, column: usize, value: f64| {
@@ -204,23 +223,32 @@ impl<'a> System<'a> {
             min_pivot,
             factor,
             gram: ordered_gram,
+            order,
         }))
     }
 
-    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z`.
-    fn normal_equations(&self, robust: Option<&[f64]>) -> (Vec<f64>, Vec<f64>) {
+    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z`, accumulated
+    /// block by block and, within a block, in row order.
+    fn normal_equations(&self, robust: Option<&[Vec<f64>]>) -> (Vec<f64>, Vec<f64>) {
         let width = self.width;
         let mut gram = vec![0.0; width * width];
         let mut moment = vec![0.0; width];
-        for (observation, row) in self.design.chunks_exact(width).enumerate() {
-            let weight =
-                self.weights[observation] * robust.map_or(1.0, |robust| robust[observation]);
-            let response = self.response[observation];
-            for (index, entry) in row.iter().enumerate() {
-                let weighted = weight * entry;
-                moment[index] += weighted * response;
-                for (other, value) in row.iter().enumerate().skip(index) {
-                    gram[index * width + other] += weighted * value;
+        for (position, block) in self.blocks.iter().enumerate() {
+            let columns = &block.columns;
+            for (observation, row) in block.design.chunks_exact(columns.len()).enumerate() {
+                let weight = block.weights[observation]
+                    * robust.map_or(1.0, |robust| robust[position][observation]);
+                let response = block.response[observation];
+                for (index, entry) in row.iter().enumerate() {
+                    let weighted = weight * entry;
+                    moment[columns[index]] += weighted * response;
+                    for (other, value) in row.iter().enumerate().skip(index) {
+                        // The upper triangle, wherever the two coefficients
+                        // sit in the system.
+                        let low = columns[index].min(columns[other]);
+                        let high = columns[index].max(columns[other]);
+                        gram[low * width + high] += weighted * value;
+                    }
                 }
             }
         }
@@ -235,19 +263,25 @@ impl<'a> System<'a> {
 
 impl Solution {
     /// Effective degrees of freedom `trace((H' W~ H + P)^-1 H' W~ H)` at the
-    /// weights of this solve, by one triangular solve per coefficient
-    /// against the factor; no inverse is formed.
-    pub(crate) fn degrees_of_freedom(&self) -> Result<f64> {
+    /// weights of this solve, split by who owns each coefficient: entry `k`
+    /// of the result is the sum of the trace's diagonal over the
+    /// coefficients `owners` assigns to `k`, and the entries add up to the
+    /// trace. `owners` has one entry per coefficient, each below `parts`.
+    ///
+    /// One triangular solve per coefficient against the factor; no inverse
+    /// is formed. The diagonal does not depend on the scaling or on the
+    /// elimination order.
+    pub(crate) fn degrees_of_freedom(&self, owners: &[usize], parts: usize) -> Result<Vec<f64>> {
         let width = self.coefficients.len();
         let mut column = vec![0.0; width];
         let mut solved = vec![0.0; width];
-        let mut trace = 0.0;
-        for index in 0..width {
+        let mut trace = vec![0.0; parts];
+        for (index, coefficient) in self.order.iter().enumerate() {
             for (row, value) in column.iter_mut().enumerate() {
                 *value = self.gram[row * width + index];
             }
             cholesky_solve(&self.factor, &column, &mut solved)?;
-            trace += solved[index];
+            trace[owners[*coefficient]] += solved[index];
         }
         Ok(trace)
     }
@@ -293,6 +327,22 @@ fn pivot_order(matrix: &[f64], width: usize) -> Vec<usize> {
 mod tests {
     use super::*;
 
+    /// One block that reaches every coefficient of its system in order.
+    fn dense<'a>(design: &'a [f64], response: &'a [f64], weights: &'a [f64]) -> Vec<Block<'a>> {
+        vec![Block {
+            design,
+            response,
+            weights,
+            columns: (0..design.len() / response.len()).collect(),
+        }]
+    }
+
+    /// The whole trace of a solve.
+    fn trace(solution: &Solution) -> f64 {
+        let owners = vec![0; solution.coefficients.len()];
+        solution.degrees_of_freedom(&owners, 1).expect("finite")[0]
+    }
+
     /// A design of a constant and a slope over five points.
     fn line_design() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
         let x = [0.0, 1.0, 2.0, 3.0, 4.0];
@@ -312,17 +362,16 @@ mod tests {
     fn an_exact_line_is_recovered_with_two_degrees_of_freedom() {
         let (design, response, weights) = line_design();
         let penalty = vec![0.0; 4];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
         assert_eq!(system.width(), 2);
         let solution = solved(system.solve(None).expect("finite"));
         assert!((solution.coefficients[0] - 2.0).abs() < 1e-12);
         assert!((solution.coefficients[1] - 0.5).abs() < 1e-12);
-        assert!((solution.degrees_of_freedom().expect("finite") - 2.0).abs() < 1e-12);
+        assert!((trace(&solution) - 2.0).abs() < 1e-12);
         assert!(
-            system
-                .residuals(&solution.coefficients)
+            system.residuals(&solution.coefficients)[0]
                 .iter()
                 .all(|r| r.abs() < 1e-12)
         );
@@ -333,12 +382,10 @@ mod tests {
     fn a_penalty_lowers_the_degrees_of_freedom() {
         let (design, response, weights) = line_design();
         let penalty = vec![0.0, 0.0, 0.0, 50.0];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
-        let edf = solved(system.solve(None).expect("finite"))
-            .degrees_of_freedom()
-            .expect("finite");
+        let edf = trace(&solved(system.solve(None).expect("finite")));
         assert!(edf > 1.0 && edf < 2.0, "{edf}");
     }
 
@@ -372,7 +419,7 @@ mod tests {
         let penalty_matrix = difference.transpose() * &difference * lambda;
         let penalty: Vec<f64> = penalty_matrix.transpose().iter().copied().collect();
 
-        let system = System::new(&design, &response, &weights, &penalty, 1e-12)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-12)
             .expect("finite")
             .expect("scaled");
         let solution = solved(system.solve(None).expect("finite"));
@@ -411,7 +458,7 @@ mod tests {
         let (design, response, weights) = line_design();
         let penalty = vec![0.0; 4];
         let base = solved(
-            System::new(&design, &response, &weights, &penalty, 1e-10)
+            System::new(dense(&design, &response, &weights), &penalty, 1e-10)
                 .expect("finite")
                 .expect("scaled")
                 .solve(None)
@@ -423,7 +470,7 @@ mod tests {
             .flat_map(|row| [row[0], row[1] * 1e6])
             .collect();
         let other = solved(
-            System::new(&rescaled, &response, &weights, &penalty, 1e-10)
+            System::new(dense(&rescaled, &response, &weights), &penalty, 1e-10)
                 .expect("finite")
                 .expect("scaled")
                 .solve(None)
@@ -442,7 +489,7 @@ mod tests {
         let response = vec![1.0, 2.0, 3.0, 4.0];
         let weights = vec![1.0; 4];
         let penalty = vec![0.0; 4];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
         match system.solve(None).expect("finite") {
@@ -458,13 +505,13 @@ mod tests {
         let weights = vec![1.0; 3];
         let penalty = vec![0.0; 4];
         assert!(
-            System::new(&design, &response, &weights, &penalty, 1e-10)
+            System::new(dense(&design, &response, &weights), &penalty, 1e-10)
                 .expect("finite")
                 .is_none()
         );
         // A penalty on that coefficient identifies it.
         let penalty = vec![0.0, 0.0, 0.0, 1.0];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
         let solution = solved(system.solve(None).expect("finite"));
@@ -504,7 +551,7 @@ mod tests {
         let response: Vec<f64> = (0..40).map(|row| f64::from(row % 7)).collect();
         let weights = vec![1.0; 40];
         let penalty = vec![0.0; width * width];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
         match system.solve(None).expect("finite") {
@@ -518,15 +565,84 @@ mod tests {
         let (design, mut response, weights) = line_design();
         response[4] += 100.0;
         let penalty = vec![0.0; 4];
-        let system = System::new(&design, &response, &weights, &penalty, 1e-10)
+        let system = System::new(dense(&design, &response, &weights), &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
         // Removing the outlier through a zero robustness weight recovers the
         // line the other four points lie on.
-        let robust = [1.0, 1.0, 1.0, 1.0, 0.0];
+        let robust = vec![vec![1.0, 1.0, 1.0, 1.0, 0.0]];
         let solution = solved(system.solve(Some(&robust)).expect("finite"));
         assert!((solution.coefficients[0] - 2.0).abs() < 1e-10);
         assert!((solution.coefficients[1] - 0.5).abs() < 1e-10);
-        assert_eq!(system.weights(), &[1.0; 5]);
+        assert_eq!(system.blocks()[0].weights, &[1.0; 5]);
+    }
+
+    #[test]
+    fn two_blocks_that_share_a_coefficient_solve_as_the_stacked_rows_do() {
+        // Two cohorts with a level each and one slope in common. As one
+        // dense design the columns are (level 1, level 2, slope); as blocks
+        // each cohort holds (its level, slope), and the second block names
+        // the slope before its level.
+        let x = [0.0, 1.0, 2.0, 3.0];
+        let first: Vec<f64> = x.iter().flat_map(|x| [1.0, *x]).collect();
+        let second: Vec<f64> = x.iter().flat_map(|x| [*x, 1.0]).collect();
+        let first_response: Vec<f64> = x.iter().map(|x| 1.0 + 0.5 * x + 0.1 * x * x).collect();
+        let second_response: Vec<f64> = x.iter().map(|x| 4.0 + 0.7 * x - 0.2 * x * x).collect();
+        let first_weights = vec![1.0, 2.0, 1.0, 0.5];
+        let second_weights = vec![0.5, 1.0, 3.0, 1.0];
+        let penalty = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.25];
+        let blocks = vec![
+            Block {
+                design: &first,
+                response: &first_response,
+                weights: &first_weights,
+                columns: vec![0, 2],
+            },
+            Block {
+                design: &second,
+                response: &second_response,
+                weights: &second_weights,
+                columns: vec![2, 1],
+            },
+        ];
+        let system = System::new(blocks, &penalty, 1e-10)
+            .expect("finite")
+            .expect("scaled");
+        let joint = solved(system.solve(None).expect("finite"));
+
+        let stacked: Vec<f64> = x
+            .iter()
+            .flat_map(|x| [1.0, 0.0, *x])
+            .chain(x.iter().flat_map(|x| [0.0, 1.0, *x]))
+            .collect();
+        let response: Vec<f64> = first_response
+            .iter()
+            .chain(&second_response)
+            .copied()
+            .collect();
+        let weights: Vec<f64> = first_weights
+            .iter()
+            .chain(&second_weights)
+            .copied()
+            .collect();
+        let dense_system = System::new(dense(&stacked, &response, &weights), &penalty, 1e-10)
+            .expect("finite")
+            .expect("scaled");
+        let reference = solved(dense_system.solve(None).expect("finite"));
+        for (ours, theirs) in joint.coefficients.iter().zip(&reference.coefficients) {
+            assert!((ours - theirs).abs() < 1e-12, "{ours} {theirs}");
+        }
+        let residuals = system.residuals(&joint.coefficients);
+        let stacked_residuals = &dense_system.residuals(&reference.coefficients)[0];
+        for (ours, theirs) in residuals.iter().flatten().zip(stacked_residuals) {
+            assert!((ours - theirs).abs() < 1e-12, "{ours} {theirs}");
+        }
+        // The trace splits by owner and the parts add up to the whole. Only
+        // the slope is penalized, so each level keeps a whole degree of
+        // freedom and the slope less than one.
+        let parts = joint.degrees_of_freedom(&[0, 1, 2], 3).expect("finite");
+        assert!((parts.iter().sum::<f64>() - trace(&reference)).abs() < 1e-12);
+        assert!((parts[0] - 1.0).abs() < 1e-12 && (parts[1] - 1.0).abs() < 1e-12);
+        assert!(parts[2] > 0.0 && parts[2] < 1.0 - 1e-6, "{}", parts[2]);
     }
 }

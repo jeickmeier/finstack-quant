@@ -90,8 +90,10 @@ fn map_order_in_the_input_does_not_reach_the_output() {
               "terms": [
                 {{ "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
                    "knots": {{ "kind": "fixed", "values": [1.0, 2.0, 3.0] }},
+                   "scope": "per_cohort",
                    "penalties": [{{ "kind": "curvature", "weight": "b" }}] }},
                 {{ "kind": "categorical", "name": "group", "column": "g", "unseen": "zero",
+                   "scope": "per_cohort",
                    "penalties": [{{ "kind": "ridge", "weight": "a" }}] }}
               ],
               "loss": {{ "kind": "squared" }},
@@ -310,6 +312,40 @@ fn every_invalid_spec_is_a_validation_error() {
             with("/cohort/levels", json!([])),
             "no cohort",
         ),
+        (
+            "a shared term when cohorts are fitted apart",
+            with("/terms/1/scope", json!("shared")),
+            "needs the cohort mode 'joint'",
+        ),
+        (
+            "a shared spline in a pooled fit",
+            {
+                let mut value = with("/cohort", json!({ "mode": "pooled", "label": "ALL" }));
+                value["terms"][0]["scope"] = json!("shared");
+                value["search"]["values"]["lambda_s"] = json!({ "scalar": 3.0 });
+                value
+            },
+            "needs the cohort mode 'joint'",
+        ),
+        (
+            "a per-cohort weight on a shared term",
+            {
+                // The example gives the spline's weight per cohort.
+                let mut value = with("/cohort/mode", json!("joint"));
+                value["terms"][0]["scope"] = json!("shared");
+                value
+            },
+            "must be a scalar",
+        ),
+        (
+            "a joint fit with a cohort declared twice",
+            {
+                let mut value = with("/cohort/mode", json!("joint"));
+                value["cohort"]["levels"] = json!(["AAA", "AA", "AAA"]);
+                value
+            },
+            "more than once",
+        ),
     ];
     for (name, value, fragment) in cases {
         let spec: ModelSpec = serde_json::from_value(value.clone())
@@ -349,6 +385,27 @@ fn a_pooled_spec_takes_per_cohort_values_keyed_by_its_label() {
         .expect("lambda_s") = json!({ "per_cohort": { "AAA": 3.0 } });
     let error = load(&value).expect_err("the label is the only cohort");
     assert_eq!(first_code(&error), "contract/semantic-invalid");
+}
+
+#[test]
+fn a_joint_spec_shares_a_term_and_keeps_its_own_values_for_the_rest() {
+    // The example fitted jointly: the spline per cohort with its weight per
+    // cohort, the currency effect shared under its scalar weight.
+    let mut value = with("/cohort/mode", json!("joint"));
+    value["terms"][1]["scope"] = json!("shared");
+    let spec = load(&value).expect("a joint spec loads");
+    assert_eq!(
+        spec.get_columns(),
+        ["rating", "spread", "weight", "duration", "currency"]
+    );
+    // It serializes back to what was loaded.
+    assert_eq!(serde_json::to_value(&spec).expect("serialize"), value);
+
+    // An unknown scope is a shape error, not a default.
+    value["terms"][1]["scope"] = json!("global");
+    assert!(load(&value).is_err());
+    let missing = without_key("/terms/0", "scope");
+    assert!(load(&missing).is_err());
 }
 
 #[test]

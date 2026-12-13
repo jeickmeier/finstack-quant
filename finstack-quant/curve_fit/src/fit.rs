@@ -7,12 +7,13 @@ use finstack_quant_core::{Error, Result};
 use crate::data::Frame;
 use crate::design::{CohortDesign, UnseenLevel};
 use crate::diagnostics::{CohortSummary, Diagnostics, IdentifiabilityCheck, Outcome};
+use crate::index::CoefficientIndex;
 use crate::publish::{
     CohortCurve, PublishedCohort, PublishedCurve, PublishedCurveSchema, tabulate,
 };
-use crate::solve::{System, solve_cohort};
-use crate::spec::{Knots, ModelSpec, Term};
-use crate::terms::NaturalCubic;
+use crate::solve::{Block, System, solve_problem};
+use crate::spec::{Knots, ModelSpec, Scope, Term};
+use crate::terms::{CategoricalState, NaturalCubic};
 use crate::weights::{fitting_weights, summarize};
 
 /// A spec fitted to a table: per-cohort term states, coefficients and
@@ -21,7 +22,8 @@ use crate::weights::{fitting_weights, summarize};
 /// Built by [`fit`]. It predicts for any rows whose cohort converged, and
 /// reports what happened to every declared cohort through
 /// [`Self::get_diagnostics`]. It is an in-memory result, not a persisted
-/// contract.
+/// contract. Whatever the cohort mode, each cohort holds its own prepared
+/// terms and coefficients, a shared term's among them.
 #[derive(Debug, Clone)]
 pub struct FittedModel {
     spec: ModelSpec,
@@ -35,35 +37,64 @@ pub struct FittedModel {
 #[derive(Debug, Clone)]
 struct FittedCohort {
     design: CohortDesign,
-    /// One coefficient per design column, on the fitting scale.
+    /// One coefficient per design column, on the fitting scale. The
+    /// coefficients of a shared term are the same in every cohort.
     coefficients: Vec<f64>,
     /// The cohort's curve as it is published.
     curve: CohortCurve,
 }
 
-/// Fit `spec` to `data`, one cohort at a time.
+/// A declared cohort whose rows can carry a fit.
+#[derive(Debug)]
+struct Member<'a> {
+    /// Position among the declared cohorts.
+    cohort: usize,
+    /// The cohort's training rows, as row indices of the frame.
+    rows: &'a [usize],
+    /// The weights the cohort is fitted with.
+    weights: Vec<f64>,
+}
+
+/// What every problem of a fit reads.
+#[derive(Debug)]
+struct Inputs<'a> {
+    spec: &'a ModelSpec,
+    basis: &'a NaturalCubic,
+    frame: &'a Frame<'a>,
+    /// The declared cohort labels.
+    labels: &'a [&'a str],
+}
+
+/// Fit `spec` to `data`.
 ///
-/// The spec and the whole table are checked before any cohort is fitted.
-/// Cohorts are then fitted serially in the order the spec declares them. The
-/// fit is a deterministic function of the table as given, row order
-/// included: row order fixes the order of floating-point accumulation and
-/// breaks ties in the weighted median.
+/// The spec and the whole table are checked before anything is fitted.
+/// Under the `independent` and `pooled` cohort modes each cohort is then
+/// fitted on its own, serially and in the order the spec declares them.
+/// Under the `joint` mode every cohort with enough data is fitted in one
+/// problem with one coefficient vector: a `per_cohort` term has a block of
+/// coefficients per cohort and a `shared` term one block for all. The fit is
+/// a deterministic function of the table as given, row order included: row
+/// order fixes the order of floating-point accumulation and breaks ties in
+/// the weighted median.
 ///
 /// What the data of one cohort cannot support is not an error. A cohort with
-/// no rows, a cohort the data cannot identify and a cohort that runs out of
-/// iterations each get an outcome in [`FittedModel::get_diagnostics`], and
-/// the other cohorts are fitted as usual.
+/// no rows, a cohort the data cannot identify and a fit that runs out of
+/// iterations each get an outcome in [`FittedModel::get_diagnostics`]. A
+/// cohort with no rows or with fewer than two distinct `x` never enters a
+/// solve, and the other cohorts are fitted as usual. In a joint fit the
+/// cohorts that do enter share one solve, so a rejected pivot or an
+/// exhausted budget is the outcome of all of them.
 ///
 /// # Arguments
 ///
 /// * `spec` - The model to fit. It must pass [`ModelSpec::validate`].
 /// * `data` - Training rows. The spec names every column read: the cohort
-///   column (when cohorts are independent), the response, the weights, the
-///   spline's `x` and each categorical's column. A numeric column is
-///   `Float64` or `NullableFloat64`; a cohort or categorical column is
-///   `String` or `NullableString`. Other columns are ignored. Nothing is
-///   dropped: a null, a non-finite number, a weight that is not positive, an
-///   empty level or an undeclared cohort value is an error.
+///   column (when cohorts are independent or joint), the response, the
+///   weights, the spline's `x` and each categorical's column. A numeric
+///   column is `Float64` or `NullableFloat64`; a cohort or categorical
+///   column is `String` or `NullableString`. Other columns are ignored.
+///   Nothing is dropped: a null, a non-finite number, a weight that is not
+///   positive, an empty level or an undeclared cohort value is an error.
 ///
 /// # Errors
 ///
@@ -71,7 +102,7 @@ struct FittedCohort {
 /// column the spec names is absent or has another type; or when a value is
 /// null, non-finite, a non-positive weight, an empty level or an undeclared
 /// cohort, naming the column and the first offending row (counted from
-/// zero). Also fails when a cohort's normal equations overflow to a
+/// zero). Also fails when the normal equations of a solve overflow to a
 /// non-finite number.
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
@@ -82,28 +113,57 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     for (row, cohort) in frame.cohort.iter().enumerate() {
         rows[*cohort].push(row);
     }
-    let mut cohorts = Vec::with_capacity(labels.len());
     let mut summaries = Vec::with_capacity(labels.len());
-    for (label, rows) in labels.iter().zip(&rows) {
-        let (summary, fitted) = fit_cohort(spec, &basis, &frame, label, rows)?;
+    let mut members = Vec::new();
+    for (cohort, (label, rows)) in labels.iter().zip(&rows).enumerate() {
+        let (summary, weights) = admit(spec, &frame, label, rows);
         summaries.push(summary);
-        cohorts.push(fitted);
+        if let Some(weights) = weights {
+            members.push(Member {
+                cohort,
+                rows,
+                weights,
+            });
+        }
+    }
+
+    let inputs = Inputs {
+        spec,
+        basis: &basis,
+        frame: &frame,
+        labels: &labels,
+    };
+    let mut cohorts: Vec<Option<FittedCohort>> = labels.iter().map(|_| None).collect();
+    let mut shared_degrees_of_freedom = None;
+    if spec.cohort.is_joint() {
+        if !members.is_empty() {
+            shared_degrees_of_freedom =
+                fit_problem(&inputs, &members, &mut summaries, &mut cohorts)?;
+        }
+    } else {
+        for member in members.chunks(1) {
+            fit_problem(&inputs, member, &mut summaries, &mut cohorts)?;
+        }
     }
     Ok(FittedModel {
         spec: spec.clone(),
         cohorts,
-        diagnostics: Diagnostics { cohorts: summaries },
+        diagnostics: Diagnostics {
+            cohorts: summaries,
+            shared_degrees_of_freedom,
+        },
     })
 }
 
-/// Fit the cohort `label`, whose training rows are `rows` of `frame`.
-fn fit_cohort(
+/// The summary a cohort starts with and, when its rows can carry a fit, the
+/// weights it is fitted with. A cohort with no rows, or with fewer than two
+/// distinct `x`, gets its outcome here and never enters a solve.
+fn admit(
     spec: &ModelSpec,
-    basis: &NaturalCubic,
     frame: &Frame<'_>,
     label: &str,
     rows: &[usize],
-) -> Result<(CohortSummary, Option<FittedCohort>)> {
+) -> (CohortSummary, Option<Vec<f64>>) {
     let raw: Vec<f64> = rows.iter().map(|row| frame.weights[*row]).collect();
     let weight_summary = summarize(&raw);
     let mut summary = CohortSummary {
@@ -121,7 +181,7 @@ fn fit_cohort(
         tabulation_error: None,
     };
     if rows.is_empty() {
-        return Ok((summary, None));
+        return (summary, None);
     }
     // A curvature penalty leaves a straight line unpenalized, and a line
     // needs two distinct points.
@@ -130,62 +190,153 @@ fn fit_cohort(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), row| {
             (low.min(frame.x[*row]), high.max(frame.x[*row]))
         });
+    summary.outcome = Outcome::Unidentified {
+        check: IdentifiabilityCheck::DistinctX,
+    };
     if low >= high {
-        summary.outcome = Outcome::Unidentified {
-            check: IdentifiabilityCheck::DistinctX,
-        };
-        return Ok((summary, None));
+        return (summary, None);
     }
-
     let weights = fitting_weights(&spec.weights, &raw, weight_summary);
-    let design = CohortDesign::prepare(spec, basis, frame, rows, &weights);
-    let width = design.width();
-    let mut matrix = vec![0.0; rows.len() * width];
-    for (row, out) in rows.iter().zip(matrix.chunks_exact_mut(width)) {
-        // Every training level was seen when the terms were prepared.
-        design
-            .row(frame.x[*row], |term| frame.levels[term][*row], out)
-            .map_err(|unseen| unseen_level(spec, frame, unseen, *row))?;
-    }
-    let response: Vec<f64> = rows
-        .iter()
-        .map(|row| spec.response.transform.forward(frame.response[*row]))
-        .collect();
-    let penalty = design.penalty(spec, label)?;
+    (summary, Some(weights))
+}
 
-    let Some(system) = System::new(
-        &matrix,
-        &response,
-        &weights,
-        &penalty,
-        spec.control.min_pivot,
-    )?
-    else {
-        summary.outcome = Outcome::Unidentified {
-            check: IdentifiabilityCheck::Pivot,
+/// Fit the cohorts `problem` in one solve, writing each one's outcome into
+/// its summary and, when the solve converged, its fit into `cohorts`.
+///
+/// Returns the part of the effective degrees of freedom on the coefficients
+/// of shared terms when the solve converged.
+fn fit_problem(
+    inputs: &Inputs<'_>,
+    problem: &[Member<'_>],
+    summaries: &mut [CohortSummary],
+    cohorts: &mut [Option<FittedCohort>],
+) -> Result<Option<f64>> {
+    let Inputs {
+        spec,
+        basis,
+        frame,
+        labels,
+    } = *inputs;
+    let shared = shared_levels(spec, frame, problem);
+    let designs: Vec<CohortDesign> = problem
+        .iter()
+        .map(|member| {
+            CohortDesign::prepare(spec, basis, frame, member.rows, &member.weights, &shared)
+        })
+        .collect();
+    let index = CoefficientIndex::new(spec, &designs);
+
+    let mut matrices = Vec::with_capacity(problem.len());
+    let mut responses = Vec::with_capacity(problem.len());
+    for (member, design) in problem.iter().zip(&designs) {
+        let width = design.width();
+        let mut matrix = vec![0.0; member.rows.len() * width];
+        for (row, out) in member.rows.iter().zip(matrix.chunks_exact_mut(width)) {
+            // Every training level was seen when the terms were prepared.
+            design
+                .row(frame.x[*row], |term| frame.levels[term][*row], out)
+                .map_err(|unseen| unseen_level(spec, frame, unseen, *row))?;
+        }
+        matrices.push(matrix);
+        let response: Vec<f64> = member
+            .rows
+            .iter()
+            .map(|row| spec.response.transform.forward(frame.response[*row]))
+            .collect();
+        responses.push(response);
+    }
+    let labelled: Vec<(&str, &CohortDesign)> = problem
+        .iter()
+        .zip(&designs)
+        .map(|(member, design)| (labels[member.cohort], design))
+        .collect();
+    let penalty = index.penalty(spec, &labelled)?;
+    let blocks = problem
+        .iter()
+        .enumerate()
+        .map(|(position, member)| Block {
+            design: &matrices[position],
+            response: &responses[position],
+            weights: &member.weights,
+            columns: index.columns(position).to_vec(),
+        })
+        .collect();
+
+    let Some(system) = System::new(blocks, &penalty, spec.control.min_pivot)? else {
+        for member in problem {
+            let summary = &mut summaries[member.cohort];
+            summary.outcome = Outcome::Unidentified {
+                check: IdentifiabilityCheck::Pivot,
+            };
+            summary.min_pivot = Some(0.0);
+        }
+        return Ok(None);
+    };
+    let solve = solve_problem(&system, &spec.loss, &spec.control)?;
+    for (position, member) in problem.iter().enumerate() {
+        let summary = &mut summaries[member.cohort];
+        summary.outcome = solve.outcome;
+        summary.iterations = solve.iterations;
+        summary.min_pivot = solve.min_pivot;
+        if let Some(scales) = &solve.scales {
+            let (scale, threshold) = scales[position];
+            summary.scale = Some(scale);
+            summary.threshold = Some(threshold);
+        }
+    }
+    let Some(solution) = solve.solution else {
+        return Ok(None);
+    };
+    let trace = solution.degrees_of_freedom(index.owners(), problem.len() + 1)?;
+    for (position, (member, design)) in problem.iter().zip(designs).enumerate() {
+        let coefficients: Vec<f64> = index
+            .columns(position)
+            .iter()
+            .map(|column| solution.coefficients[*column])
+            .collect();
+        let tabulated = tabulate(spec, &design, &coefficients)?;
+        let summary = &mut summaries[member.cohort];
+        summary.degrees_of_freedom = Some(trace[position]);
+        summary.min_curve_value = Some(tabulated.min_value);
+        summary.tabulation_error = Some(tabulated.tabulation_error);
+        cohorts[member.cohort] = Some(FittedCohort {
+            design,
+            coefficients,
+            curve: tabulated.curve,
+        });
+    }
+    Ok(Some(trace[problem.len()]))
+}
+
+/// The state of each categorical term that is shared, prepared on the rows
+/// of every cohort of `problem` in cohort order and then row order; `None`
+/// for a term each cohort prepares from its own rows. One entry per
+/// categorical term, in term order.
+fn shared_levels(
+    spec: &ModelSpec,
+    frame: &Frame<'_>,
+    problem: &[Member<'_>],
+) -> Vec<Option<CategoricalState>> {
+    let mut states = Vec::new();
+    for term in &spec.terms {
+        let Term::Categorical { unseen, scope, .. } = term else {
+            continue;
         };
-        summary.min_pivot = Some(0.0);
-        return Ok((summary, None));
-    };
-    let solve = solve_cohort(&system, &spec.loss, &spec.control)?;
-    summary.outcome = solve.outcome;
-    summary.iterations = solve.iterations;
-    summary.degrees_of_freedom = solve.degrees_of_freedom;
-    summary.scale = solve.scale;
-    summary.threshold = solve.threshold;
-    summary.min_pivot = solve.min_pivot;
-    let Some(coefficients) = solve.coefficients else {
-        return Ok((summary, None));
-    };
-    let tabulated = tabulate(spec, &design, &coefficients)?;
-    summary.min_curve_value = Some(tabulated.min_value);
-    summary.tabulation_error = Some(tabulated.tabulation_error);
-    let fitted = FittedCohort {
-        design,
-        coefficients,
-        curve: tabulated.curve,
-    };
-    Ok((summary, Some(fitted)))
+        let levels = &frame.levels[states.len()];
+        states.push((*scope == Scope::Shared).then(|| {
+            CategoricalState::prepare(
+                problem.iter().flat_map(|member| {
+                    member
+                        .rows
+                        .iter()
+                        .zip(&member.weights)
+                        .map(|(row, weight)| (levels[*row], *weight))
+                }),
+                *unseen,
+            )
+        }));
+    }
+    states
 }
 
 impl FittedModel {
@@ -204,13 +355,15 @@ impl FittedModel {
     /// Each row is predicted from its own cohort's fit: the spline at the
     /// row's `x`, clamped to the range of `x` the cohort was fitted on, plus
     /// the effect of the row's level in each categorical term. A level the
-    /// cohort's training rows did not hold contributes zero when the term's
-    /// `unseen` policy is `zero` and is an error when it is `error`.
+    /// term's training rows did not hold (the cohort's own rows, or the rows
+    /// of every fitted cohort for a `shared` term) contributes zero when the
+    /// term's `unseen` policy is `zero` and is an error when it is `error`.
     ///
     /// # Arguments
     ///
     /// * `data` - Rows to predict. The cohort column (when cohorts are
-    ///   independent), the spline's `x` and each categorical's column are
+    ///   independent or joint), the spline's `x` and each categorical's
+    ///   column are
     ///   read, with the same column types as [`fit`] takes. The response and
     ///   weight columns are not read and may be absent.
     ///
@@ -219,9 +372,9 @@ impl FittedModel {
     /// Returns [`Error::Validation`] when a column is absent or has another
     /// type; when a value is null, non-finite, an empty level or an
     /// undeclared cohort; when a row's cohort has no converged fit; or when
-    /// a row holds a level its cohort did not see in a term whose `unseen`
-    /// policy is `error`. The message names the column and the first
-    /// offending row, counted from zero.
+    /// a row holds a level its term did not see in training and the term's
+    /// `unseen` policy is `error`. The message names the column and the
+    /// first offending row, counted from zero.
     pub fn predict(&self, data: &TableEnvelope) -> Result<Vec<f64>> {
         let frame = Frame::prediction(&self.spec, data)?;
         let mut values = Vec::with_capacity(frame.rows());
@@ -290,6 +443,7 @@ impl FittedModel {
                     curve: fitted.as_ref().map(|fitted| fitted.curve.clone()),
                 })
                 .collect(),
+            shared_degrees_of_freedom: self.diagnostics.shared_degrees_of_freedom,
         }
     }
 }
@@ -321,7 +475,11 @@ fn unseen_level(spec: &ModelSpec, frame: &Frame<'_>, unseen: UnseenLevel, row: u
         Term::Spline { name, x, .. } => (name.as_str(), x.as_str()),
     };
     let level = frame.levels[unseen.categorical][row];
+    let seen_by = match spec.terms[unseen.term].scope() {
+        Scope::PerCohort => "in the row's cohort",
+        Scope::Shared => "in any fitted cohort",
+    };
     Error::Validation(format!(
-        "column '{column}' holds '{level}' at row {row}, a level term '{name}' did not see in the row's cohort; the term's unseen policy is 'error'"
+        "column '{column}' holds '{level}' at row {row}, a level term '{name}' did not see {seen_by}; the term's unseen policy is 'error'"
     ))
 }

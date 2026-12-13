@@ -46,9 +46,10 @@ use wasm_bindgen::prelude::*;
 ///         x: "duration",
 ///         basis: "natural_cubic",
 ///         knots: { kind: "fixed", values: [1, 5, 10] },
+///         scope: "per_cohort",
 ///         penalties: [{ kind: "curvature", weight: "lambda" }],
 ///       },
-///       { kind: "categorical", name: "currency", column: "currency", unseen: "zero", penalties: [] },
+///       { kind: "categorical", name: "currency", column: "currency", unseen: "zero", scope: "per_cohort", penalties: [] },
 ///     ],
 ///     loss: { kind: "squared" },
 ///     search: { kind: "fixed", values: { lambda: { scalar: 1 } } },
@@ -139,7 +140,7 @@ impl JsPublishedCurve {
 
     /// One entry per declared cohort, in the order the spec declares them.
     ///
-    /// @returns `PublishedCohort` wire objects: each has `summary` (the cohort's diagnostics entry, with the label under `cohort`) and `curve`, which is `null` unless the cohort converged. A curve has `x_min` and `x_max` (the range of `x` the cohort was fitted on, outside which the curve is flat), `nodes` (`{ x, value }` in ascending `x`: the base curve in the response's unit at the cohort's weighted-average mix of every categorical term) and `effects` (`{ term, level, value }` in term order and then level order: each level's offset from the base curve on the fitting scale).
+    /// @returns `PublishedCohort` wire objects: each has `summary` (the cohort's diagnostics entry, with the label under `cohort`) and `curve`, which is `null` unless the cohort converged. A curve has `x_min` and `x_max` (the range of `x` the cohort was fitted on, outside which the curve is flat), `nodes` (`{ x, value }` in ascending `x`: the base curve in the response's unit at the weighted-average mix of the rows each categorical term was fitted on) and `effects` (`{ term, level, value }` in term order and then level order: each level's offset from the base curve on the fitting scale).
     /// @throws If the cohorts cannot be serialized.
     #[wasm_bindgen(
         getter,
@@ -147,6 +148,14 @@ impl JsPublishedCurve {
     )]
     pub fn cohorts(&self) -> Result<JsValue, JsValue> {
         to_js_value(&self.inner.cohorts)
+    }
+
+    /// Degrees of freedom of a joint fit that lie on its shared terms.
+    ///
+    /// @returns The number the fit's `Diagnostics` report as `shared_degrees_of_freedom`: the part of the effective degrees of freedom on the coefficients of `shared` terms, which no cohort's summary counts, and zero when the spec shares no term. `undefined` unless the cohort mode is `joint` and the fit converged; the JSON form holds `null` there. It is a diagnostic: reading a value does not use it. (Python returns `None` where this returns `undefined`.)
+    #[wasm_bindgen(getter, js_name = sharedDegreesOfFreedom)]
+    pub fn shared_degrees_of_freedom(&self) -> Option<f64> {
+        self.inner.shared_degrees_of_freedom
     }
 
     /// Read the curve at one point, in the response's own unit.
@@ -161,9 +170,9 @@ impl JsPublishedCurve {
     /// cost that grows with the cube of the node count: about a microsecond
     /// for ten nodes and a tenth of a millisecond for sixty.
     ///
-    /// @param query - `CurveQuery` wire object `{ cohort, x, levels }` with all three keys present, or the same as JSON text. A term `levels` omits contributes zero, so the value is at the cohort's weighted-average mix of that term; `{}` asks for the base curve. A level the cohort did not see contributes zero when its term's `unseen` policy is `"zero"`.
+    /// @param query - `CurveQuery` wire object `{ cohort, x, levels }` with all three keys present, or the same as JSON text. A term `levels` omits contributes zero, so the value is at the weighted-average mix of the rows that term was fitted on; `{}` asks for the base curve. A level the cohort's curve lists no effect for contributes zero when its term's `unseen` policy is `"zero"`.
     /// @returns The curve's value, in the response's unit.
-    /// @throws A `FinstackError` of kind `not_found` when the curve lists no cohort of that label; the query names a term that is not a categorical term of the spec; or it names a level the cohort did not see in a term whose `unseen` policy is `"error"`. A `FinstackError` of kind `validation` when the cohort is listed without a curve because it did not converge, with its outcome in the message; or `query` does not have the `CurveQuery` shape, an unknown key included. A `TypeError` (kind `invalid_type`) when `query` is neither a string nor a plain object, or holds a value JSON cannot carry, a non-finite `x` included.
+    /// @throws A `FinstackError` of kind `not_found` when the curve lists no cohort of that label; the query names a term that is not a categorical term of the spec; or it names a level the cohort's curve lists no effect for, in a term whose `unseen` policy is `"error"`. A `FinstackError` of kind `validation` when the cohort is listed without a curve because it did not converge, with its outcome in the message; or `query` does not have the `CurveQuery` shape, an unknown key included. A `TypeError` (kind `invalid_type`) when `query` is neither a string nor a plain object, or holds a value JSON cannot carry, a non-finite `x` included.
     #[wasm_bindgen]
     pub fn value(
         &self,

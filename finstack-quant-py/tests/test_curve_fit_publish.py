@@ -41,6 +41,7 @@ def spec_dict(unseen: str = "zero") -> dict[str, Any]:
                 "x": "x",
                 "basis": "natural_cubic",
                 "knots": {"kind": "fixed", "values": INPUTS["knots"]},
+                "scope": "per_cohort",
                 "penalties": [{"kind": "curvature", "weight": "lambda"}],
             },
             {
@@ -48,6 +49,7 @@ def spec_dict(unseen: str = "zero") -> dict[str, Any]:
                 "name": "ccy",
                 "column": "level",
                 "unseen": unseen,
+                "scope": "per_cohort",
                 "penalties": [{"kind": "ridge", "weight": "ridge"}],
             },
         ],
@@ -215,7 +217,10 @@ def test_a_published_curve_round_trips_through_json_and_pickle() -> None:
     curve = by_rating()
     text = curve.to_json()
     document = json.loads(text)
-    assert list(document) == ["schema", "as_of", "spec", "cohorts"]
+    assert list(document) == ["schema", "as_of", "spec", "cohorts", "shared_degrees_of_freedom"]
+    # Cohorts fitted one at a time share no term.
+    assert document["shared_degrees_of_freedom"] is None
+    assert curve.shared_degrees_of_freedom is None
     assert (document["schema"], document["as_of"]) == (MARKER, "2026-12-12")
     assert document["cohorts"] == curve.cohorts
     loaded = PublishedCurve.from_json(text)

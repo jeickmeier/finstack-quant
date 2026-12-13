@@ -44,6 +44,7 @@ pub(crate) fn pooled(knots: &[f64], lambda: f64) -> Value {
         "terms": [{
             "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
             "knots": { "kind": "fixed", "values": knots },
+            "scope": "per_cohort",
             "penalties": [{ "kind": "curvature", "weight": "lambda" }]
         }],
         "loss": { "kind": "squared" },
@@ -58,6 +59,7 @@ pub(crate) fn pooled_with_levels(knots: &[f64], lambda: f64, unseen: &str, ridge
     let mut value = pooled(knots, lambda);
     value["terms"].as_array_mut().expect("terms").push(json!({
         "kind": "categorical", "name": "ccy", "column": "level", "unseen": unseen,
+        "scope": "per_cohort",
         "penalties": [{ "kind": "ridge", "weight": "ridge" }]
     }));
     value["search"]["values"]["ridge"] = json!({ "scalar": ridge });

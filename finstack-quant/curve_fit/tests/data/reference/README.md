@@ -1,6 +1,6 @@
 # Reference fixtures for the fit
 
-Four fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
+Five fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
 `mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
 expected result that this crate did not compute.
 [`../../reference.rs`](../../reference.rs) reads the inputs from each
@@ -20,6 +20,7 @@ and no seed is involved.
 | `spline_fit.json` | `mgcv::gam` on the `cr` basis and penalty of `mgcv::smoothCon`, with prior weights and a fixed smoothing parameter | The natural cubic basis, the curvature penalty, the penalized weighted solve and the effective degrees of freedom | 1e-8 relative |
 | `categorical_fit.json` | A direct solve of the Karush-Kuhn-Tucker system in base R, with the sum-to-zero constraint carried by a Lagrange multiplier | The weighted sum-to-zero coding, the ridge on level effects and the base curve of a fit with a categorical term | 1e-8 relative |
 | `huber_fit.json` | The reweighting loop written again in R, and `stats::optim` (BFGS with an analytic gradient) minimizing the Huber objective at the frozen threshold | The scale, the threshold and the fixed point of the Huber loop | 1e-7 relative for the loop, 1e-4 for the minimizer |
+| `joint_fit.json` | A direct solve of the Karush-Kuhn-Tucker system of two cohorts with a spline each and one shared level effect, the degrees of freedom by block through a null-space basis, and the reweighting loop written again in R with one scale per cohort, checked by `stats::optim` at the frozen thresholds | The layout of a joint fit, the shared coding on the pooled fitting weights, the single entry of the shared penalty, the split of the degrees of freedom and the per-cohort Huber scale | 1e-8 relative under squared loss, 1e-7 for the loop |
 | `serving_curve.json` | The constrained solve of `categorical_fit.json`, then base R `stats::splinefun(method = "natural")` through the fitted curve's values at the nodes, clamped to the range | The natural cubic interpolation that serves a published curve, the flat range rule in serving, and the tabulation at the knots and range ends | 1e-12 relative for the interpolation of stored node values; 1e-8 relative for the crate's own fit served |
 
 ## What each comparison shows, and what it does not
@@ -47,6 +48,22 @@ and no seed is involved.
   tabulation. `splinefun` solves the tridiagonal system of the interpolating
   spline; the crate evaluates its knot-value basis on the nodes. The fixture
   is one pooled cohort of five knots under the identity transform.
+- **Joint fit.** Cohorts `A` and `B` each have a `cr` spline with its own
+  smoothing parameter and share one level effect; the level `GBP` occurs in
+  `B` only. The reference keeps one effect per level and one multiplier for
+  the constraint that the effects sum to zero over the pooled fitting
+  weights, and solves the whole system at once. It never forms the crate's
+  coefficient layout, its row blocks or its contrast matrix, so agreement is
+  evidence for all three, for the shared penalty being entered once, and for
+  `GBP` being served in `A` at the shared value. The degrees of freedom are
+  the diagonal of the influence matrix in a basis of the constraint's null
+  space, summed over each cohort's spline and over the shared effects; a
+  sum over a term's block does not depend on the basis chosen inside it.
+  Under the Huber loss the R loop keeps one scale per cohort, as the crate
+  does, and the same qualification applies as for the Huber fit below: it is
+  a second implementation of one written procedure, and the minimizer is
+  evidence for the fixed point at the frozen thresholds, not for the scales.
+  The fixture is two cohorts; it says nothing about many.
 - **Huber fit.** The loop in R follows the same written procedure as the
   crate (the scale as 1.4826 times the weighted median absolute deviation,
   re-estimated for the first `burn_in` solves and frozen after), so on its

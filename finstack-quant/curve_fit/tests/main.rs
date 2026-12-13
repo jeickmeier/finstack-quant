@@ -15,6 +15,8 @@ mod errors;
 mod fit;
 #[path = "identifiability.rs"]
 mod identifiability;
+#[path = "joint.rs"]
+mod joint;
 #[path = "reference.rs"]
 mod reference;
 #[path = "robust.rs"]

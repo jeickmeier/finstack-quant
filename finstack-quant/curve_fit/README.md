@@ -29,9 +29,9 @@ curve carries one date as a label, and nothing is computed from it. Errors are
 | `ModelSpec::from_slice_strict` | Load a persisted spec under resource limits, rejecting unknown fields and a wrong marker, then validate it |
 | `ModelSpec::validate` | Check every rule of a spec built in memory that does not depend on the data |
 | `ModelSpec::get_columns` | The table columns the spec reads, for a host that builds the table from a wider data frame |
-| `fit` | Fit a spec to a `TableEnvelope`, one cohort at a time |
+| `fit` | Fit a spec to a `TableEnvelope`: one cohort at a time, or every cohort in one problem under the `joint` mode |
 | `FittedModel::predict` | One predicted value per row, from the row's own cohort |
-| `FittedModel::get_diagnostics` | `Diagnostics`: one `CohortSummary` per declared cohort, with its `Outcome` |
+| `FittedModel::get_diagnostics` | `Diagnostics`: one `CohortSummary` per declared cohort, with its `Outcome`, and the part of a joint fit's degrees of freedom that lies on shared terms |
 | `FittedModel::get_spec` | The spec the model was fitted from |
 | `FittedModel::publish` | `PublishedCurve`: the form that is stored and served, under a date label |
 | `PublishedCurve::value` | The curve at one `CurveQuery`: a cohort, an `x` and the levels to add |
@@ -51,8 +51,10 @@ curve carries one date as a label, and nothing is computed from it. Errors are
   "terms": [
     { "kind": "spline", "name": "base", "x": "duration", "basis": "natural_cubic",
       "knots": { "kind": "fixed", "values": [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] },
+      "scope": "per_cohort",
       "penalties": [{ "kind": "curvature", "weight": "lambda_s" }] },
     { "kind": "categorical", "name": "currency", "column": "currency", "unseen": "error",
+      "scope": "per_cohort",
       "penalties": [{ "kind": "ridge", "weight": "lambda_a" }] }
   ],
   "loss": { "kind": "huber", "multiple": 1.345, "floor": 2.0, "burn_in": 5 },
@@ -69,10 +71,10 @@ The column names and numbers above are illustrative, not a calibrated model.
 | Field | Meaning |
 |-------|---------|
 | `schema` | Contract marker; exactly `"finstack_quant.curve_fit_spec/1"` |
-| `cohort` | `independent`: one fit per declared level of a string column, in the declared order. `pooled`: one fit over every row, named by `label` |
+| `cohort` | `independent`: one fit per declared level of a string column, in the declared order. `joint`: the same cohorts fitted in one problem, so that a term can be `shared`. `pooled`: one fit over every row, named by `label` |
 | `response` | The numeric response column, its transform to the fitting scale (`identity`), and a unit label carried to the outputs |
 | `weights` | `raw`: the weight column as given. `effective_sample_size`: rescaled per cohort to sum to the Kish effective sample size |
-| `terms` | Exactly one `spline` (natural cubic, knot-value coefficients, carries the level) and any number of `categorical` effects |
+| `terms` | Exactly one `spline` (natural cubic, knot-value coefficients, carries the level) and any number of `categorical` effects. Each states its `scope`: `per_cohort` for coefficients of the cohort's own, `shared` for one set every cohort of a joint fit uses |
 | `loss` | `squared`, or `huber` with threshold `max(floor, multiple * scale)` and the scale frozen after `burn_in` reweighted solves |
 | `search` | `fixed`: the value of every hyperparameter a penalty names, as one `scalar` or one value `per_cohort` |
 | `control` | Convergence `tolerance`, `max_iterations`, and the smallest scaled Cholesky pivot `min_pivot` |
@@ -87,6 +89,8 @@ Rules checked before any data is read:
 - Every hyperparameter a penalty names is supplied, and no other. Each value
   is finite and not negative; zero switches the penalty off. A `per_cohort`
   value has exactly the declared cohorts as keys.
+- A `shared` term needs the `joint` cohort mode, and a hyperparameter that
+  weights one of its penalties is a `scalar`.
 - Huber `multiple` and `floor` are finite and positive; `burn_in` is below
   `max_iterations`.
 - `tolerance` and `min_pivot` lie strictly between 0 and 1; `max_iterations`
@@ -98,7 +102,7 @@ are ordered by key, so equal specs serialize to equal bytes.
 ## Fitting
 
 `fit` checks the spec and the whole table, then fits the cohorts serially in
-the order the spec declares them. The result is a deterministic function of
+the order the spec declares them, or all at once under the `joint` mode. The result is a deterministic function of
 the table as given, row order included.
 
 - **Columns.** The response, the weights and the spline's `x` are `Float64`
@@ -122,6 +126,52 @@ the table as given, row order included.
 - **Units.** A penalty weight is not scale-free: it depends on the weight
   scheme and on the units of `x`. The response is fitted in the unit it is
   given in.
+
+### Joint fits
+
+Under `"mode": "joint"` the cohorts are fitted in one problem. With every
+term `per_cohort` the result is the independent fits again, to rounding
+under squared loss and within a small multiple of `tolerance` under the
+Huber loss; the mode exists for the terms the cohorts share.
+
+- **A shared categorical** is one set of effects for every cohort. Its
+  levels are those any fitted cohort holds, and the effects sum to zero over
+  the fitting weights of all the fitted cohorts together. Each cohort
+  publishes the same effects, so a level one cohort never held is served in
+  it at the value the others gave it. `unseen` then refers to a level no
+  fitted cohort held.
+- **A shared spline** is one curve for every cohort. Each cohort is still
+  served on the range of its own `x`, flat beyond it.
+- **A cohort without enough data is left out.** A cohort with no rows, or
+  with fewer than two distinct `x`, gets its outcome and takes no part in
+  the problem: its rows do not move a shared term, and the other cohorts are
+  fitted as if those rows were not in the table.
+- **The fitted cohorts share one outcome.** One matrix is factored and one
+  stop test is applied. A pivot below `min_pivot` makes every fitted cohort
+  `unidentified`, and an exhausted budget makes every one `not_converged`,
+  whichever cohort caused it. Each reports the one count of reweighted
+  solves and the one smallest pivot. With no shared term this is stricter
+  than `independent`, which loses only the cohort at fault.
+- **The Huber scale stays per cohort.** Each cohort's threshold comes from
+  its own residuals, so one cohort's dispersion does not set another's.
+- **Degrees of freedom are split.** A cohort's `degrees_of_freedom` counts
+  its own coefficients. The coefficients of shared terms are counted once,
+  in `shared_degrees_of_freedom` on the diagnostics and on the published
+  curve. That field is absent unless the fit is joint and converged, and
+  zero when no term is shared.
+- **Cost.** A joint fit solves one dense system over every coefficient, and
+  its time grew five- to sixfold when the coefficients doubled: about 34 ms
+  for 20 cohorts and 163 coefficients under the Huber loss, and 168 ms for
+  40 cohorts and 323, against 7 ms and 15 ms for the independent fits
+  ([`benches/README.md`](benches/README.md)).
+- **The pivot threshold** was calibrated on single cohorts. It carries over
+  to a joint fit with no shared term and has not been calibrated for one
+  with a shared term.
+
+These rules rest on a proposal the owner has not confirmed; see
+[the record](../../docs/decisions/financial/curve-fit/07-joint-fits-and-shared-terms.md).
+
+### Diagnostics
 
 The diagnostics of a cohort give its row count, weight sum, Kish effective
 sample size, reweighted solves, effective degrees of freedom, Huber scale
@@ -214,6 +264,7 @@ let json = r#"{
   "terms": [{
     "kind": "spline", "name": "base", "x": "duration", "basis": "natural_cubic",
     "knots": { "kind": "fixed", "values": [1.0, 5.0, 10.0] },
+    "scope": "per_cohort",
     "penalties": [{ "kind": "curvature", "weight": "lambda" }]
   }],
   "loss": { "kind": "squared" },

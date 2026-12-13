@@ -31,6 +31,7 @@ class ModelSpec:
     ...             "x": "duration",
     ...             "basis": "natural_cubic",
     ...             "knots": {"kind": "fixed", "values": [1.0, 3.0, 5.0, 10.0]},
+    ...             "scope": "per_cohort",
     ...             "penalties": [{"kind": "curvature", "weight": "lambda_s"}],
     ...         },
     ...         {
@@ -38,6 +39,7 @@ class ModelSpec:
     ...             "name": "currency",
     ...             "column": "currency",
     ...             "unseen": "zero",
+    ...             "scope": "per_cohort",
     ...             "penalties": [{"kind": "ridge", "weight": "lambda_a"}],
     ...         },
     ...     ],
@@ -66,20 +68,26 @@ class ModelSpec:
             :class:`ModelSpec`. Required keys: ``schema`` (exactly
             ``"finstack_quant.curve_fit_spec/1"``); ``cohort`` (``{"mode":
             "independent", "column", "levels"}`` for one fit per declared
-            level of a string column, or ``{"mode": "pooled", "label"}`` for
-            one fit over every row); ``response`` (``column``, ``transform``
+            level of a string column, ``{"mode": "joint", "column",
+            "levels"}`` for one fit of every declared level together, or
+            ``{"mode": "pooled", "label"}`` for one fit over every row);
+            ``response`` (``column``, ``transform``
             ``"identity"``, and a ``unit`` label carried to the outputs
             unchanged); ``weights`` (``{"kind": "raw" |
             "effective_sample_size", "column"}``); ``terms`` (exactly one
             ``"spline"`` with ``name``, ``x``, ``basis`` ``"natural_cubic"``,
-            ``knots`` ``{"kind": "fixed", "values"}`` and ``curvature``
-            penalties, plus any number of ``"categorical"`` terms with
-            ``name``, ``column``, ``unseen`` ``"error" | "zero"`` and
-            ``ridge`` penalties); ``loss`` (``{"kind": "squared"}`` or
+            ``knots`` ``{"kind": "fixed", "values"}``, ``scope`` and
+            ``curvature`` penalties, plus any number of ``"categorical"``
+            terms with ``name``, ``column``, ``unseen`` ``"error" |
+            "zero"``, ``scope`` and ``ridge`` penalties; ``scope`` is
+            ``"per_cohort"`` for one set of coefficients per cohort or
+            ``"shared"`` for one set for every cohort of a joint fit);
+            ``loss`` (``{"kind": "squared"}`` or
             ``{"kind": "huber", "multiple", "floor", "burn_in"}``, with
             ``floor`` on the fitting scale); ``search`` (``{"kind": "fixed",
             "values"}`` giving each hyperparameter a penalty names as
-            ``{"scalar": x}`` or ``{"per_cohort": {cohort: x}}``); and
+            ``{"scalar": x}`` or ``{"per_cohort": {cohort: x}}``, the
+            latter not for a penalty of a ``"shared"`` term); and
             ``control`` (``tolerance`` and ``min_pivot`` strictly between 0
             and 1, ``max_iterations`` at least 1). No key has a default and
             an unknown key is rejected. A string is read as a string value,
@@ -93,9 +101,11 @@ class ModelSpec:
             or the spec breaks a rule: an empty name; duplicate cohort levels
             or term names; no spline term or more than one; fixed knots that
             are not strictly increasing or fewer than three; a penalty kind
-            its term does not take; a hyperparameter that is negative, named
+            its term does not take; a ``"shared"`` term under a cohort mode
+            other than ``"joint"``; a hyperparameter that is negative, named
             but not supplied, or supplied but not named; per-cohort values
-            whose keys are not exactly the declared cohorts; a Huber
+            whose keys are not exactly the declared cohorts, or that weight
+            a penalty of a ``"shared"`` term; a Huber
             ``multiple`` or ``floor`` that is not positive; ``burn_in`` not
             below ``max_iterations``; ``max_iterations`` of zero; or a
             ``tolerance`` or ``min_pivot`` outside ``(0, 1)``.

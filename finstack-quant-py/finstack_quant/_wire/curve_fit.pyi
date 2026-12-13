@@ -25,7 +25,8 @@ Basis of a spline term.
 
 class CohortIndependent(TypedDict):
     """
-    One fit per declared level of a string column.
+    One fit per declared level of a string column. Every cohort is
+    fitted on its own.
     """
 
     column: str
@@ -39,6 +40,30 @@ class CohortIndependent(TypedDict):
     """
     mode: Literal["independent"]
 
+class CohortJoint(TypedDict):
+    """
+    One fit over every declared level of a string column, with one
+    coefficient vector. A term of scope `per_cohort` has one coefficient
+    block per cohort and a term of scope `shared` one block for all.
+
+    A cohort with no rows, or with fewer than two distinct values of the
+    spline's `x`, is left out of the fit and reported with that outcome.
+    Every other cohort shares one solve and so one outcome, one iteration
+    count and one smallest pivot. The residual scale of a robust loss is
+    still estimated per cohort.
+    """
+
+    column: str
+    """
+    Name of the string column holding each row's cohort.
+    """
+    levels: list[str]
+    """
+    Declared cohorts in output order: nonempty, unique, each nonempty.
+    A value in the data that is not declared is an error.
+    """
+    mode: Literal["joint"]
+
 class CohortPooled(TypedDict):
     """
     One fit over every row.
@@ -50,12 +75,12 @@ class CohortPooled(TypedDict):
     """
     mode: Literal["pooled"]
 
-Cohort: TypeAlias = CohortIndependent | CohortPooled
+Cohort: TypeAlias = CohortIndependent | CohortJoint | CohortPooled
 """
 How rows are grouped into cohorts.
 
-Every cohort is fitted on its own. Results, diagnostics and published
-rows follow the declared order.
+Results, diagnostics and published rows follow the declared order in
+every mode.
 """
 
 class CurvePoint(TypedDict):
@@ -66,7 +91,9 @@ class CurvePoint(TypedDict):
     value: float
     """
     The base curve at the node, in the response's own units: the value
-    at the cohort's weighted-average mix of every categorical term.
+    at the weighted-average mix of the rows each categorical term was
+    fitted on (the cohort's own, or every fitted cohort's for a `shared`
+    term).
     """
     x: float
     """
@@ -123,6 +150,8 @@ class HyperparameterScalar(TypedDict):
 class HyperparameterPerCohort(TypedDict):
     """
     One value per cohort; the keys must be exactly the declared cohorts.
+    Not valid for a hyperparameter that weights a penalty of a `shared`
+    term.
     """
 
     per_cohort: dict[str, float]
@@ -203,14 +232,18 @@ class OutcomeConverged(TypedDict):
 
 class OutcomeNotConverged(TypedDict):
     """
-    The iteration budget ran out before the stop test passed.
+    The iteration budget ran out before the stop test passed. In a joint
+    fit one stop test covers every fitted cohort, so all of them end
+    this way together.
     """
 
     status: Literal["not_converged"]
 
 class OutcomeUnidentified(TypedDict):
     """
-    The data cannot identify the cohort's coefficients.
+    The data cannot identify the cohort's coefficients. A joint fit has
+    one matrix, so a failed pivot check is the outcome of every cohort
+    in it.
     """
 
     check: IdentifiabilityCheck
@@ -266,6 +299,11 @@ another.
 PublishedCurveSchema: TypeAlias = Literal["finstack_quant.curve_fit_published_curve/1"]
 """
 Exact schema marker of a persisted [`PublishedCurve`].
+"""
+
+Scope: TypeAlias = Literal["per_cohort", "shared"]
+"""
+Whether a term's coefficients belong to one cohort or to all of them.
 """
 
 class Search(TypedDict):
@@ -326,6 +364,11 @@ class TermSpline(TypedDict):
     """
     Penalties on this term; only `curvature` applies to a spline.
     """
+    scope: Scope
+    """
+    Whether each cohort has its own curve or all cohorts share one.
+    Each cohort is evaluated on its own supported range either way.
+    """
     x: str
     """
     Name of the numeric column the curve is a function of.
@@ -338,7 +381,9 @@ Transform of the response from the published scale to the fitting scale.
 
 Unseen: TypeAlias = Literal["error", "zero"]
 """
-What a categorical level absent from a cohort's training rows means.
+What a categorical level absent from the term's training rows means: a
+cohort's rows under scope `per_cohort`, the rows of every fitted cohort
+under scope `shared`.
 """
 
 class WeightsRaw(TypedDict):
@@ -379,7 +424,10 @@ class CohortCurve(TypedDict):
     effects: list[Effect]
     """
     Every level's effect in every categorical term, in term order and
-    then in level order.
+    then in level order. The levels of a term are those its training
+    rows held: the cohort's own rows, or the rows of every fitted cohort
+    for a `shared` term, whose effects each cohort repeats so that it is
+    served on its own.
     """
     nodes: list[CurvePoint]
     """
@@ -411,8 +459,11 @@ class CohortSummary(TypedDict):
     degrees_of_freedom: NotRequired[float | None]
     """
     Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the
-    observation weights times the final robustness weights. Present only
-    for a converged cohort.
+    observation weights times the final robustness weights. In a joint
+    fit it is the part of that trace on the cohort's own coefficients;
+    the coefficients of shared terms are counted in
+    [`Diagnostics::shared_degrees_of_freedom`]. Present only for a
+    converged cohort.
     """
     effective_sample_size: float
     """
@@ -422,7 +473,8 @@ class CohortSummary(TypedDict):
     iterations: int
     """
     Number of reweighted solves run. Zero under squared loss, and for a
-    cohort that was not solved.
+    cohort that was not solved. The cohorts of a joint fit share one
+    solve and report its count.
     """
     min_curve_value: NotRequired[float | None]
     """
@@ -438,6 +490,7 @@ class CohortSummary(TypedDict):
     diagonal and eliminated with diagonal pivoting, over every solve of
     the cohort. For an unidentified cohort it is the pivot that failed,
     which is negative when the factorization met a negative diagonal.
+    The cohorts of a joint fit share one matrix and report its pivot.
     Absent for a cohort that was not solved.
     """
     observations: int
@@ -481,6 +534,14 @@ class DiagnosticsDict(TypedDict):
     """
     One summary per declared cohort, in the order the spec declares them.
     """
+    shared_degrees_of_freedom: NotRequired[float | None]
+    """
+    The part of a joint fit's effective degrees of freedom that lies on
+    the coefficients of its `shared` terms, which no cohort owns. The
+    cohorts' own `degrees_of_freedom` and this number add up to the trace
+    of the joint fit. Zero when no term is shared. Present only for a
+    joint fit that converged.
+    """
 
 class PublishedCohort(TypedDict):
     """
@@ -519,7 +580,9 @@ class ResponseSpec(TypedDict):
 class TermCategorical(TypedDict):
     """
     A level effect per value of a string column, centered so the
-    weighted effects of a cohort's training rows sum to zero.
+    weighted effects of the term's training rows sum to zero: a cohort's
+    rows under scope `per_cohort`, the rows of every fitted cohort under
+    scope `shared`.
     """
 
     column: str
@@ -535,9 +598,14 @@ class TermCategorical(TypedDict):
     """
     Penalties on this term; only `ridge` applies to a categorical.
     """
+    scope: Scope
+    """
+    Whether each cohort has its own effects or all cohorts share one
+    set.
+    """
     unseen: Unseen
     """
-    What a level absent from a cohort's training rows means at
+    What a level absent from the term's training rows means at
     prediction and serving.
     """
 
@@ -603,6 +671,14 @@ class PublishedCurveDict(TypedDict):
     Contract marker; always
     `"finstack_quant.curve_fit_published_curve/1"`.
     """
+    shared_degrees_of_freedom: NotRequired[float | None]
+    """
+    The part of a joint fit's effective degrees of freedom on the
+    coefficients of its `shared` terms, as
+    [`Diagnostics::shared_degrees_of_freedom`](crate::Diagnostics::shared_degrees_of_freedom)
+    reports it. Present exactly when the cohort mode is `joint` and the
+    fit converged.
+    """
     spec: ModelSpec
     """
     The spec the curves were fitted from. Serving reads the response
@@ -639,6 +715,7 @@ __all__ = [
     "PublishedCurve",
     "PublishedCurveSchema",
     "ResponseSpec",
+    "Scope",
     "Search",
     "SolveControl",
     "Term",

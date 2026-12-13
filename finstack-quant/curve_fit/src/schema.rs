@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::{
     Basis, Cohort, CohortCurve, CohortSummary, CurvePoint, CurveQuery, Diagnostics, Effect,
     Hyperparameter, IdentifiabilityCheck, Knots, Loss, ModelSpec, ModelSpecSchema, Outcome,
-    Penalty, PublishedCohort, PublishedCurve, PublishedCurveSchema, ResponseSpec, Search,
+    Penalty, PublishedCohort, PublishedCurve, PublishedCurveSchema, ResponseSpec, Scope, Search,
     SolveControl, Term, Transform, Unseen, Weights,
 };
 
@@ -49,6 +49,7 @@ fn example_spec() -> ModelSpec {
                 knots: Knots::Fixed {
                     values: vec![1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0],
                 },
+                scope: Scope::PerCohort,
                 penalties: vec![Penalty::Curvature {
                     weight: "lambda_s".into(),
                 }],
@@ -57,6 +58,7 @@ fn example_spec() -> ModelSpec {
                 name: "currency".into(),
                 column: "currency".into(),
                 unseen: Unseen::Error,
+                scope: Scope::PerCohort,
                 penalties: vec![Penalty::Ridge {
                     weight: "lambda_a".into(),
                 }],
@@ -97,9 +99,9 @@ fn model_spec_examples() -> Result<Vec<Value>> {
     example(&spec)
 }
 
-/// Diagnostics of a fit of three declared cohorts under a Huber loss: one
-/// that converged, one whose rows share a single `x`, and one with no rows.
-/// The numbers are illustrative.
+/// Diagnostics of an independent fit of three declared cohorts under a
+/// Huber loss: one that converged, one whose rows share a single `x`, and
+/// one with no rows. The numbers are illustrative.
 fn diagnostics_examples() -> Result<Vec<Value>> {
     let unsolved =
         |cohort: &str, outcome: Outcome, observations: usize, weight: f64| CohortSummary {
@@ -142,6 +144,7 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
             ),
             unsolved("BB", Outcome::NoData {}, 0, 0.0),
         ],
+        shared_degrees_of_freedom: None,
     })
 }
 
@@ -172,6 +175,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                 knots: Knots::Fixed {
                     values: vec![1.0, 5.0, 10.0],
                 },
+                scope: Scope::PerCohort,
                 penalties: vec![Penalty::Curvature {
                     weight: "lambda_s".into(),
                 }],
@@ -180,6 +184,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                 name: "currency".into(),
                 column: "currency".into(),
                 unseen: Unseen::Zero,
+                scope: Scope::PerCohort,
                 penalties: vec![Penalty::Ridge {
                     weight: "lambda_a".into(),
                 }],
@@ -255,6 +260,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                 curve: None,
             },
         ],
+        shared_degrees_of_freedom: None,
     };
     // Validate it so the published example is one the loader accepts.
     curve.validate()?;

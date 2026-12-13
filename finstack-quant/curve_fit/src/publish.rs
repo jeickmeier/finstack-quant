@@ -71,6 +71,12 @@ pub struct PublishedCurve {
     pub spec: ModelSpec,
     /// One entry per declared cohort, in the order the spec declares them.
     pub cohorts: Vec<PublishedCohort>,
+    /// The part of a joint fit's effective degrees of freedom on the
+    /// coefficients of its `shared` terms, as
+    /// [`Diagnostics::shared_degrees_of_freedom`](crate::Diagnostics::shared_degrees_of_freedom)
+    /// reports it. Present exactly when the cohort mode is `joint` and the
+    /// fit converged.
+    pub shared_degrees_of_freedom: Option<f64>,
 }
 
 /// One declared cohort of a [`PublishedCurve`].
@@ -100,7 +106,10 @@ pub struct CohortCurve {
     /// node only; the curve is never served there.
     pub nodes: Vec<CurvePoint>,
     /// Every level's effect in every categorical term, in term order and
-    /// then in level order.
+    /// then in level order. The levels of a term are those its training
+    /// rows held: the cohort's own rows, or the rows of every fitted cohort
+    /// for a `shared` term, whose effects each cohort repeats so that it is
+    /// served on its own.
     pub effects: Vec<Effect>,
 }
 
@@ -111,7 +120,9 @@ pub struct CurvePoint {
     /// Position of the node, in the units of the spline's `x` column.
     pub x: f64,
     /// The base curve at the node, in the response's own units: the value
-    /// at the cohort's weighted-average mix of every categorical term.
+    /// at the weighted-average mix of the rows each categorical term was
+    /// fitted on (the cohort's own, or every fitted cohort's for a `shared`
+    /// term).
     pub value: f64,
 }
 
@@ -191,8 +202,10 @@ impl PublishedCurve {
     /// not finite with `x_min` below `x_max`; fewer than three nodes, or
     /// nodes that are not finite and strictly ascending in `x`; an effect
     /// that names no categorical term of the spec, has an empty level or a
-    /// value that is not finite; or effects that are not in term order and
-    /// then strictly ascending level order.
+    /// value that is not finite; effects that are not in term order and
+    /// then strictly ascending level order; or a
+    /// `shared_degrees_of_freedom` that is absent from a joint fit with a
+    /// curve, present on any other fit, or not finite.
     pub fn validate(&self) -> Result<()> {
         self.spec.validate()?;
         let labels = self.spec.cohort.labels();
@@ -224,7 +237,23 @@ impl PublishedCurve {
                 (None, _) => {}
             }
         }
-        Ok(())
+        // The cohorts of a joint fit converge together, so one curve means
+        // the fit converged.
+        let joint =
+            self.spec.cohort.is_joint() && self.cohorts.iter().any(|cohort| cohort.curve.is_some());
+        match self.shared_degrees_of_freedom {
+            None if joint => Err(invalid(
+                "a joint fit that converged must state shared_degrees_of_freedom".to_string(),
+            )),
+            Some(_) if !joint => Err(invalid(
+                "shared_degrees_of_freedom is stated, but only a joint fit that converged has one"
+                    .to_string(),
+            )),
+            Some(value) if !value.is_finite() => Err(invalid(format!(
+                "shared_degrees_of_freedom must be finite, got {value}"
+            ))),
+            _ => Ok(()),
+        }
     }
 
     /// The curve's value at one point, in the response's own units.
@@ -233,15 +262,15 @@ impl PublishedCurve {
     /// cohort's supported range, by natural cubic interpolation through the
     /// nodes on the fitting scale. The effect of each level the query names
     /// is added, and the result is taken back to the response's scale. A
-    /// level the cohort did not see contributes zero when its term's
-    /// `unseen` policy is `zero`.
+    /// level the cohort's curve lists no effect for contributes zero when
+    /// its term's `unseen` policy is `zero`.
     ///
     /// # Arguments
     ///
     /// * `query` - The cohort, the point `x` and the level of each
     ///   categorical term to add. A term the query omits contributes zero:
-    ///   the value is then at the cohort's weighted-average mix of that
-    ///   term.
+    ///   the value is then at the weighted-average mix of the rows that
+    ///   term was fitted on.
     ///
     /// # Errors
     ///
@@ -251,8 +280,8 @@ impl PublishedCurve {
     ///   [`Self::validate`].
     /// * [`InputError::NotFound`] when the curve lists no cohort of that
     ///   label; when the query names a term that is not a categorical term
-    ///   of the spec; or when it names a level the cohort did not see in a
-    ///   term whose `unseen` policy is `error`.
+    ///   of the spec; or when it names a level the cohort's curve lists no
+    ///   effect for, in a term whose `unseen` policy is `error`.
     pub fn value(&self, query: &CurveQuery) -> Result<f64> {
         if !query.x.is_finite() {
             return Err(Error::Validation(format!(

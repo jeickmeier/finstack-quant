@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.curve_fit import Diagnostics, FittedModel, ModelSpec, fit
+from finstack_quant.curve_fit import Diagnostics, FittedModel, ModelSpec, PublishedCurve, fit
 
 REFERENCE_PATH = (
     Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/reference/categorical_fit.json"
@@ -53,6 +53,7 @@ def spec_dict() -> dict[str, Any]:
                 "x": "x",
                 "basis": "natural_cubic",
                 "knots": {"kind": "fixed", "values": INPUTS["knots"]},
+                "scope": "per_cohort",
                 "penalties": [{"kind": "curvature", "weight": "lambda"}],
             },
             {
@@ -60,6 +61,7 @@ def spec_dict() -> dict[str, Any]:
                 "name": "ccy",
                 "column": "level",
                 "unseen": "zero",
+                "scope": "per_cohort",
                 "penalties": [{"kind": "ridge", "weight": "ridge"}],
             },
         ],
@@ -187,6 +189,8 @@ def test_diagnostics_report_every_declared_cohort() -> None:
     }
     assert fitted["min_curve_value"] > 0.0
     assert 0.0 <= fitted["tabulation_error"] < 1e-11 * max(EXPECTED["fitted"])
+    # No term is shared by cohorts that are fitted one at a time.
+    assert diagnostics.shared_degrees_of_freedom is None
 
 
 def test_diagnostics_are_a_value_with_a_wire_form() -> None:
@@ -205,6 +209,69 @@ def test_diagnostics_are_a_value_with_a_wire_form() -> None:
         Diagnostics.from_json('{"cohorts": [], "extra": 1}')
     with pytest.raises(TypeError):
         Diagnostics()  # type: ignore[call-arg]
+
+
+def test_a_joint_fit_equals_the_reference_and_counts_its_shared_term_once() -> None:
+    reference = json.loads((REFERENCE_PATH.parent / "joint_fit.json").read_text())
+    inputs, expected = reference["inputs"], reference["expected"]
+    spec = spec_dict()
+    spec["cohort"] = {"mode": "joint", "column": "rating", "levels": inputs["cohorts"]}
+    spec["terms"][0]["knots"]["values"] = inputs["knots"]
+    spec["terms"][1].update(scope="shared", unseen="error")
+    spec["search"]["values"] = {
+        "lambda": {"per_cohort": inputs["lambda_spline"]},
+        "ridge": {"scalar": inputs["lambda_ridge"]},
+    }
+    spec["control"].update(tolerance=inputs["tolerance"], max_iterations=inputs["max_iterations"])
+    frame = pd.DataFrame({
+        "rating": inputs["cohort"],
+        "x": inputs["x"],
+        "y": inputs["y"],
+        "w": inputs["weight"],
+        "level": inputs["level"],
+    })
+    model = fit(ModelSpec(spec), frame)
+    relative = reference["tolerance"]["relative"]
+    size = max(abs(value) for value in expected["fitted"])
+    assert model.predict(frame) == pytest.approx(expected["fitted"], rel=0, abs=relative * size)
+
+    # The degrees of freedom are split: each cohort's own, and the shared
+    # term's once, beside them.
+    diagnostics = model.get_diagnostics()
+    edf = expected["degrees_of_freedom"]
+    assert [cohort["cohort"] for cohort in diagnostics.cohorts] == inputs["cohorts"]
+    for cohort in diagnostics.cohorts:
+        assert cohort["outcome"] == {"status": "converged"}
+        assert cohort["degrees_of_freedom"] == pytest.approx(edf[cohort["cohort"]], rel=relative)
+    assert diagnostics.shared_degrees_of_freedom == pytest.approx(edf["shared"], rel=relative)
+    again = Diagnostics.from_json(diagnostics.to_json())
+    assert again == diagnostics
+    assert again.shared_degrees_of_freedom == diagnostics.shared_degrees_of_freedom
+
+    # Every cohort publishes the one set of effects, and the curve carries
+    # the shared number through its stored form.
+    published = model.publish(dt.date(2026, 6, 30))
+    first, second = (cohort["curve"]["effects"] for cohort in published.cohorts)
+    assert first == second
+    assert [effect["level"] for effect in first] == expected["levels"]
+    assert [effect["value"] for effect in first] == pytest.approx(expected["effects"], rel=0, abs=relative * size)
+    assert published.shared_degrees_of_freedom == diagnostics.shared_degrees_of_freedom
+    stored = PublishedCurve.from_json(published.to_json())
+    assert stored.shared_degrees_of_freedom == published.shared_degrees_of_freedom
+
+    # A joint fit that did not converge has no shared number, and a curve
+    # that claims one for it does not load.
+    spec["loss"] = {"kind": "huber", "multiple": 1.345, "floor": 0.01, "burn_in": 1}
+    spec["control"]["max_iterations"] = 2
+    stalled = fit(ModelSpec(spec), frame.assign(y=inputs["y_huber"]))
+    assert [cohort["outcome"] for cohort in stalled.get_diagnostics().cohorts] == [{"status": "not_converged"}] * 2
+    assert stalled.get_diagnostics().shared_degrees_of_freedom is None
+    unpublished = stalled.publish(dt.date(2026, 6, 30))
+    assert unpublished.shared_degrees_of_freedom is None
+    claimed = json.loads(unpublished.to_json())
+    claimed["shared_degrees_of_freedom"] = 1.0
+    with pytest.raises(ValueError, match="shared_degrees_of_freedom"):
+        PublishedCurve.from_json(json.dumps(claimed))
 
 
 def test_a_fitted_model_has_no_wire_form() -> None:

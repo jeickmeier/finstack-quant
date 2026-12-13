@@ -164,6 +164,7 @@ fn a_small_heavily_contaminated_cohort_needs_a_budget_in_the_hundreds() {
             "terms": [{
                 "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
                 "knots": { "kind": "fixed", "values": [1.0, 22.0 / 3.0, 41.0 / 3.0, 20.0] },
+                "scope": "per_cohort",
                 "penalties": [{ "kind": "curvature", "weight": "lambda" }]
             }],
             "loss": { "kind": "huber", "multiple": 1.345, "floor": 0.5, "burn_in": 5 },

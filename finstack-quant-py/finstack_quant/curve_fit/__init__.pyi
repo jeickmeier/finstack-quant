@@ -37,6 +37,7 @@ Examples
 ...             "x": "duration",
 ...             "basis": "natural_cubic",
 ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+...             "scope": "per_cohort",
 ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
 ...         }
 ...     ],

@@ -2,7 +2,7 @@
 
 **Decision status:** Draft. Built on proposals N3 and N4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md), which the owner has not confirmed. The measurements below bear on N4 and are recorded for that decision.
 
-**Implementation status:** Observed for independent and pooled cohorts under `Loss::Huber`. Constrained and joint robust fits (note N13) are not implemented.
+**Implementation status:** Observed under `Loss::Huber`. In a joint fit the loop runs once over every fitted cohort, with one scale and threshold per cohort and one stop test; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Constrained robust fits (note N13) are not implemented.
 
 **Validation status:** Checks executed on 2026-12-12: the crate's unit and robust-loss tests and the reference fixture pass. The reference loop is a second implementation of this procedure; only its minimizer is independent. See Evidence.
 
@@ -19,7 +19,7 @@
 
 ## Scope and actual selection
 
-`Loss::Squared` is one solve and involves none of this. Under `Loss::Huber` the loop below runs for each cohort separately. The diagnostics report the scale and threshold last used, the number of reweighted solves and the outcome.
+`Loss::Squared` is one solve and involves none of this. Under `Loss::Huber` the loop below runs for each cohort separately in the `independent` and `pooled` modes. A joint fit runs it once, with `sigma` and the threshold held per cohort. The diagnostics report the scale and threshold last used, the number of reweighted solves and the outcome.
 
 ## Ordered computation
 
@@ -81,7 +81,7 @@ The starting scale comes from the squared-loss residuals, which gross outliers i
 
 ## Evidence
 
-- Owning [scale](../../../../finstack-quant/curve_fit/src/solve/scale.rs): `weighted_median`, `residual_scale`. Owning [loop](../../../../finstack-quant/curve_fit/src/solve/irls.rs): `solve_cohort`, `change`.
+- Owning [scale](../../../../finstack-quant/curve_fit/src/solve/scale.rs): `weighted_median`, `residual_scale`. Owning [loop](../../../../finstack-quant/curve_fit/src/solve/irls.rs): `solve_problem`, `change`.
 - Unit tests in those files, executed: unit weights give the lower median; the weighted median follows the cumulative weight; row order does not change a median of distinct values; the scale equals a hand-computed weighted MAD; the scale is zero when most of the weight fits exactly; the Huber fixed point solves its estimating equation at the frozen scale; a zero burn-in takes the scale from the squared-loss residuals; the floor bounds the threshold when the fit is exact; a budget that runs out is an outcome without coefficients; the change is relative to the largest coefficient.
 - [Robust-loss tests](../../../../finstack-quant/curve_fit/tests/robust.rs), executed: the scale against a weighted median written in the test; the estimating equation at the fixed point; gross outliers move the robust curve by less than the threshold while the squared-loss curve moves with the outlier; a scale frozen before it settles keeps the contamination (the first table's limitation, pinned); clean data inside the threshold gives the squared-loss fit; moderately contaminated cohorts converge in tens of solves; a small heavily contaminated cohort needs a budget in the hundreds.
 - [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `huber_fit.json`, executed: the scale, threshold and knot values equal the same loop written in R at 1e-7 relative, and the fixed point equals a BFGS minimization of the Huber objective at the frozen threshold at 1e-4. The R loop follows this record, so it is not independent evidence for the procedure; the minimizer is independent evidence for the fixed point and not for the scale.

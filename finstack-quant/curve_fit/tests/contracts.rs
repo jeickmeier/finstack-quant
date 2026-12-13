@@ -311,6 +311,10 @@ fn a_curve_no_fit_can_have_published_is_a_semantic_finding() {
             "effects out of level order",
             with("/cohorts/0/curve/effects", json!(effects)),
         ),
+        (
+            "shared degrees of freedom on a fit that is not joint",
+            with("/shared_degrees_of_freedom", json!(1.5)),
+        ),
     ];
     for (name, value) in cases {
         let error = load(&value).expect_err(name);
@@ -319,6 +323,72 @@ fn a_curve_no_fit_can_have_published_is_a_semantic_finding() {
         let in_memory: PublishedCurve = serde_json::from_value(value).expect(name);
         assert!(in_memory.validate().is_err(), "{name}");
     }
+}
+
+/// The rows of [`published`] fitted jointly, with the level effect shared.
+fn published_jointly() -> PublishedCurve {
+    let mut value = by_rating_with_levels(&RATINGS, &KNOTS, "zero");
+    value["cohort"]["mode"] = json!("joint");
+    value["terms"][1]["scope"] = json!("shared");
+    fit(&spec(value), &table_of(&rows()))
+        .expect("fit")
+        .publish(parse_iso_date("2026-12-12").expect("a date"))
+}
+
+#[test]
+fn a_joint_fit_publishes_what_its_cohorts_share() {
+    let curve = published_jointly();
+    // `AA` and `BBB` were fitted together; `A` and `BB` were left out.
+    let outcomes: Vec<Outcome> = curve.cohorts.iter().map(|c| c.summary.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [
+            Outcome::Converged {},
+            Outcome::NoData {},
+            Outcome::Converged {},
+            Outcome::Unidentified {
+                check: IdentifiabilityCheck::DistinctX
+            },
+        ]
+    );
+    // Three levels are two free effects under a ridge.
+    let shared = curve.shared_degrees_of_freedom.expect("a joint fit");
+    assert!(shared > 0.0 && shared < 2.0, "{shared}");
+    // Each fitted cohort carries the one set of effects, so each is served
+    // on its own.
+    let effects = |cohort: usize| {
+        &curve.cohorts[cohort]
+            .curve
+            .as_ref()
+            .expect("a curve")
+            .effects
+    };
+    assert_eq!(effects(0).len(), 3);
+    assert_eq!(effects(0), effects(2));
+
+    let loaded =
+        PublishedCurve::from_slice_strict(&bytes(&curve), &LoadLimits::default()).expect("loads");
+    assert_eq!(loaded, curve);
+    assert_eq!(bytes(&loaded), bytes(&curve));
+
+    // The number is stated by a joint fit that converged, and is a number.
+    let mut missing = serde_json::to_value(&curve).expect("serialize");
+    missing["shared_degrees_of_freedom"] = Value::Null;
+    let error = load(&missing).expect_err("a joint fit states it");
+    assert_eq!(first_code(&error), "contract/semantic-invalid");
+    let mut in_memory = curve.clone();
+    in_memory.shared_degrees_of_freedom = Some(f64::NAN);
+    assert!(in_memory.validate().is_err());
+
+    // A joint fit in which nothing was fitted has none to state.
+    let mut value = by_rating_with_levels(&RATINGS, &KNOTS, "zero");
+    value["cohort"]["mode"] = json!("joint");
+    let thin: Vec<_> = rows().into_iter().filter(|row| row.0 == "BB").collect();
+    let empty = fit(&spec(value), &table_of(&thin))
+        .expect("fit")
+        .publish(parse_iso_date("2026-12-12").expect("a date"));
+    assert_eq!(empty.shared_degrees_of_freedom, None);
+    empty.validate().expect("nothing fitted is a valid result");
 }
 
 #[test]

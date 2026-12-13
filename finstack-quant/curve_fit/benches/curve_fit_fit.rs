@@ -1,11 +1,14 @@
 //! Cost of `fit`, `predict` and `PublishedCurve::value` in
 //! `finstack-quant-curve_fit`.
 //!
-//! Three sweeps and one headline case for the fit, and two groups for
-//! serving. The sweeps hold everything fixed but one size, so a super-linear
-//! term shows as rising ns-per-element; the headline case is the serial
-//! 20-cohort fit that decides whether parallel cohort fitting is worth
-//! proposing. The serving groups time one `value` call, which rebuilds the
+//! Three sweeps, one headline case and one joint group for the fit, and two
+//! groups for serving. The sweeps hold everything fixed but one size, so a
+//! super-linear term shows as rising ns-per-element; the headline case is
+//! the serial 20-cohort fit that decides whether parallel cohort fitting is
+//! worth proposing. The joint group fits the same rows as one dense system
+//! of `8 * cohorts + 3` coefficients, against the independent fits, which
+//! is what decides whether a joint fit needs a sparse factorization. The
+//! serving groups time one `value` call, which rebuilds the
 //! node basis every time, against the node count and against a 20-cohort
 //! curve with a level to look up. Before timing, the run prints the
 //! number of reweighted solves small Huber cohorts need, which is what the
@@ -108,6 +111,7 @@ fn pooled_with(knot_count: usize, loss: Value, tolerance: f64, max_iterations: u
         "terms": [{
             "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
             "knots": { "kind": "fixed", "values": knots(knot_count) },
+            "scope": "per_cohort",
             "penalties": [{ "kind": "curvature", "weight": "lambda" }]
         }],
         "loss": loss,
@@ -133,20 +137,28 @@ fn cohort_labels(count: usize) -> Vec<String> {
 /// One independent fit per cohort: an eight-knot spline plus a currency
 /// effect with four levels, eleven coefficients a cohort.
 fn by_cohort(cohorts: usize, huber: bool) -> ModelSpec {
+    by_cohort_in("independent", "per_cohort", cohorts, huber)
+}
+
+/// [`by_cohort`] under the cohort mode `mode`, with the currency effect of
+/// scope `currency_scope`.
+fn by_cohort_in(mode: &str, currency_scope: &str, cohorts: usize, huber: bool) -> ModelSpec {
     spec(json!({
         "schema": "finstack_quant.curve_fit_spec/1",
-        "cohort": { "mode": "independent", "column": "cohort", "levels": cohort_labels(cohorts) },
+        "cohort": { "mode": mode, "column": "cohort", "levels": cohort_labels(cohorts) },
         "response": { "column": "y", "transform": "identity", "unit": "bp" },
         "weights": { "kind": "effective_sample_size", "column": "w" },
         "terms": [
             {
                 "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
                 "knots": { "kind": "fixed", "values": knots(8) },
+                "scope": "per_cohort",
                 "penalties": [{ "kind": "curvature", "weight": "lambda" }]
             },
             {
                 "kind": "categorical", "name": "currency", "column": "currency",
                 "unseen": "zero",
+                "scope": currency_scope,
                 "penalties": [{ "kind": "ridge", "weight": "ridge" }]
             }
         ],
@@ -217,6 +229,30 @@ fn bench_cohorts(c: &mut Criterion) {
         group.bench_function(name, |b| {
             b.iter(|| black_box(fit(&spec, &data).expect("fit")));
         });
+    }
+    group.finish();
+}
+
+/// A joint fit with one currency effect shared by every cohort, against
+/// the independent fits of the same rows, by cohort count: one dense system
+/// of `8 * cohorts + 3` coefficients against `cohorts` systems of eleven.
+fn bench_joint(c: &mut Criterion) {
+    let mut group = c.benchmark_group("fit_joint_cohorts");
+    group.sample_size(20);
+    for cohorts in [5_usize, 20, 40] {
+        let data = cohort_rows(cohorts, 500);
+        let cases = [
+            ("independent_squared", "independent", "per_cohort", false),
+            ("joint_squared", "joint", "shared", false),
+            ("independent_huber", "independent", "per_cohort", true),
+            ("joint_huber", "joint", "shared", true),
+        ];
+        for (name, mode, scope, huber) in cases {
+            let spec = by_cohort_in(mode, scope, cohorts, huber);
+            group.bench_with_input(BenchmarkId::new(name, cohorts), &data, |b, data| {
+                b.iter(|| black_box(fit(&spec, data).expect("fit")));
+            });
+        }
     }
     group.finish();
 }
@@ -358,6 +394,7 @@ criterion_group!(
     bench_coefficients,
     bench_rows,
     bench_cohorts,
+    bench_joint,
     bench_predict,
     bench_value_nodes,
     bench_value_cohorts

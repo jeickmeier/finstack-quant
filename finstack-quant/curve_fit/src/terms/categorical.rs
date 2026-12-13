@@ -1,7 +1,8 @@
 //! Categorical effects under weighted sum-to-zero coding.
 //!
-//! With `s_l` the weighted share of level `l` among a cohort's training
-//! rows, the level effects satisfy `sum_l s_l * alpha_l = 0`. The constraint
+//! With `s_l` the weighted share of level `l` among the term's training
+//! rows (one cohort's, or those of every fitted cohort for a term shared in
+//! a joint fit), the level effects satisfy `sum_l s_l * alpha_l = 0`. The constraint
 //! is a change of variables inside the term, `alpha = Z beta`: every level
 //! but one has a free coefficient, and the dependent level's effect is
 //! `-sum_l (s_l / s_d) * beta_l`. The solver never sees an equality.
@@ -10,10 +11,11 @@ use std::collections::BTreeMap;
 
 use crate::spec::Unseen;
 
-/// A categorical term prepared for one cohort.
+/// A categorical term prepared on its training rows: one cohort's, or
+/// those of every fitted cohort for a shared term.
 #[derive(Debug, Clone)]
 pub(crate) struct CategoricalState {
-    /// Levels seen in the cohort's training rows, in lexicographic order.
+    /// Levels seen in the training rows, in lexicographic order.
     levels: Vec<String>,
     /// Weighted share of each level; they sum to one.
     shares: Vec<f64>,
@@ -25,8 +27,8 @@ pub(crate) struct CategoricalState {
 }
 
 impl CategoricalState {
-    /// Freeze the levels and shares of a cohort's training rows, given each
-    /// row's level and observation weight in row order.
+    /// Freeze the levels and shares of the training rows, given each row's
+    /// level and fitting weight in the order the rows are accumulated.
     pub(crate) fn prepare<'a>(rows: impl Iterator<Item = (&'a str, f64)>, unseen: Unseen) -> Self {
         let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
         let mut total = 0.0;
@@ -60,7 +62,7 @@ impl CategoricalState {
         &self.levels
     }
 
-    /// The policy for a level the cohort's training rows did not hold.
+    /// The policy for a level the training rows did not hold.
     pub(crate) fn unseen(&self) -> Unseen {
         self.unseen
     }

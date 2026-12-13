@@ -2293,7 +2293,7 @@
     "revision_id",
     "severity"
   ],
-  "Diagnostics": ["cohorts"],
+  "Diagnostics": ["cohorts", "shared_degrees_of_freedom"],
   "DieboldLi": ["dynamics", "factors", "lambda", "tenors"],
   "DietzFlow": ["amount", "fraction_of_period_remaining"],
   "DigitalPayoutType": [],
@@ -5442,7 +5442,7 @@
   "ProtectionStartConvention": [],
   "ProtectionWindow": [],
   "PublishedCohort": ["curve", "summary"],
-  "PublishedCurve": ["as_of", "cohorts", "schema", "spec"],
+  "PublishedCurve": ["as_of", "cohorts", "schema", "shared_degrees_of_freedom", "spec"],
   "PublishedCurveSchema": [],
   "PutExercisePolicy": ["policy"],
   "QualitativeFlags": [
@@ -6110,6 +6110,7 @@
   "SchemaVersion": [],
   "SchemeSpec": [],
   "SchwartzSmithParams": ["kappa", "lambda_x", "mu_y", "rho_xy", "sigma_x", "sigma_y"],
+  "Scope": [],
   "ScoreDirection": [],
   "ScorecardConfig": ["metrics", "min_rating", "period", "rating_scale"],
   "ScorecardMetric": ["description", "formula", "name", "thresholds", "weight"],
@@ -6646,7 +6647,7 @@
   "TenorBucketYears": ["BUCKET_3M"],
   "TenorMatchMode": [],
   "TenorUnit": [],
-  "Term": ["kind", "name", "penalties"],
+  "Term": ["kind", "name", "penalties", "scope"],
   "TermLoan": [
     "amortization",
     "attributes",

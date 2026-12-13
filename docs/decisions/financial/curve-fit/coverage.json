@@ -32,6 +32,11 @@
       "id": "CURVE-FIT-006",
       "title": "Tabulation at the knots and range ends, the node-merge tolerance, and serving by the fit's own interpolant",
       "path": "06-tabulation-node-merge-and-serving.md"
+    },
+    {
+      "id": "CURVE-FIT-007",
+      "title": "Joint fits: one problem for the fitted cohorts, shared terms, and one residual scale per cohort",
+      "path": "07-joint-fits-and-shared-terms.md"
     }
   ],
   "files": [
@@ -49,27 +54,29 @@
         "CURVE-FIT-003"
       ],
       "reason": "Reads the columns a spec names from a table and rejects nulls, non-finite numbers, non-positive weights, empty levels and undeclared cohorts with the column and row; no numerical method.",
-      "sha256": "e55e5bc77d05be37dd30126bdafcd87e2c05a97daad77295d830bc1eb4f56336"
+      "sha256": "b7351b84e703a341324fcd825c4a7c1885d45a2bef5c37982ecda010f42ca6be"
     },
     {
       "path": "finstack-quant/curve_fit/src/design.rs",
       "classification": "algorithm",
       "records": [
         "CURVE-FIT-001",
-        "CURVE-FIT-002"
+        "CURVE-FIT-002",
+        "CURVE-FIT-007"
       ],
-      "reason": "Prepares each term from a cohort's training rows and builds every design row and penalty block for fitting and prediction alike.",
-      "sha256": "6fe2bd7d863babc0595c5e67b824c86b9b54c959a87279842dc45f4cfa9ea3b5"
+      "reason": "Prepares each term from a cohort's training rows, or takes a shared term's state as prepared on every fitted cohort, and builds every design row and penalty block for fitting and prediction alike.",
+      "sha256": "8f7056a2f21526a956f50c81c8896f6465126226c008944e7c9662d1013786f0"
     },
     {
       "path": "finstack-quant/curve_fit/src/diagnostics.rs",
       "classification": "support",
       "records": [
         "CURVE-FIT-005",
-        "CURVE-FIT-006"
+        "CURVE-FIT-006",
+        "CURVE-FIT-007"
       ],
-      "reason": "Wire types of the per-cohort outcomes and diagnostics, the two check-grid numbers of a converged cohort included.",
-      "sha256": "f61fcc35b992ec44cabec59a2233ef160f9d23e102a5b3166f433c5c819dbe24"
+      "reason": "Wire types of the per-cohort outcomes and diagnostics, the two check-grid numbers of a converged cohort and the shared part of a joint fit's degrees of freedom included.",
+      "sha256": "12675c2cd8c6416a04a81682484ff26f4478c5f53a6325f234140cbe85e2f474"
     },
     {
       "path": "finstack-quant/curve_fit/src/fit.rs",
@@ -78,17 +85,27 @@
         "CURVE-FIT-001",
         "CURVE-FIT-003",
         "CURVE-FIT-005",
-        "CURVE-FIT-006"
+        "CURVE-FIT-006",
+        "CURVE-FIT-007"
       ],
-      "reason": "Splits the table into cohorts, applies the distinct-x check, fits each cohort serially, tabulates each converged cohort, assembles the diagnostics, predicts from the row's own cohort and publishes the fit.",
-      "sha256": "0b9e00887bfb625bc7a1a53e71be8099a0e7d80e28ac4c54d764439c4cc7bbea"
+      "reason": "Splits the table into cohorts, applies the distinct-x check, forms one problem per cohort or one for every fitted cohort of a joint fit, prepares shared terms on the pooled rows, solves, splits the degrees of freedom, tabulates each converged cohort, assembles the diagnostics, predicts from the row's own cohort and publishes the fit.",
+      "sha256": "6f4594ced3bed094c14ab5b3d9b2f470a67c7e4f931a523ac00210eef38c2918"
+    },
+    {
+      "path": "finstack-quant/curve_fit/src/index.rs",
+      "classification": "algorithm",
+      "records": [
+        "CURVE-FIT-007"
+      ],
+      "reason": "Lays out the coefficient vector of a problem (each cohort's per-cohort terms, then the shared terms), maps each cohort's coefficients to it, names the owner of each position and assembles the penalty with a shared term's penalty entered once.",
+      "sha256": "86a3ba61201c3b412ef5714b6853f316aa72baa41c6f2e72d20a35bb53aaa767"
     },
     {
       "path": "finstack-quant/curve_fit/src/lib.rs",
       "classification": "support",
       "records": [],
       "reason": "Crate documentation and re-exports.",
-      "sha256": "5c1a29b3d03c529463c9fec554b606ea614db5b009b747b500c1964bf8d44a08"
+      "sha256": "270cf9690e341814d0bedf2b606974065ad1d8b46ecd038435e0df926bcbb72a"
     },
     {
       "path": "finstack-quant/curve_fit/src/publish.rs",
@@ -96,34 +113,36 @@
       "records": [
         "CURVE-FIT-001",
         "CURVE-FIT-002",
-        "CURVE-FIT-006"
+        "CURVE-FIT-006",
+        "CURVE-FIT-007"
       ],
-      "reason": "Tabulates a converged cohort at its nodes with the merge tolerance and the check grid, serves a point by the natural cubic interpolant through the nodes plus the named effects, and defines the published-curve contract with its strict loader, rules and table views.",
-      "sha256": "dae726cbdc7e2e2a23cae2745b13cb44e3b08ce585510120aa999af1cbd5e92c"
+      "reason": "Tabulates a converged cohort at its nodes with the merge tolerance and the check grid, serves a point by the natural cubic interpolant through the nodes plus the named effects, and defines the published-curve contract with its strict loader, rules (the shared degrees of freedom of a joint fit included) and table views.",
+      "sha256": "1b7fabb59af3ad089a1421dbee871bb4f6a377f01a879438c82a8de9022385e7"
     },
     {
       "path": "finstack-quant/curve_fit/src/schema.rs",
       "classification": "support",
       "records": [],
       "reason": "Schema artifact registry and the published examples of the model spec, the diagnostics, the published curve and the curve query.",
-      "sha256": "daaa30f98aa0fad8dff881ac2db7ba9e8aa217dc430ec0a1235c1436d3de2e11"
+      "sha256": "5934639c3e62dc50669d1b9b80a2447a095d4c9d86d3391658595d85f5dd2ca7"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/irls.rs",
       "classification": "algorithm",
       "records": [
         "CURVE-FIT-004",
-        "CURVE-FIT-005"
+        "CURVE-FIT-005",
+        "CURVE-FIT-007"
       ],
-      "reason": "Squared-loss solve and Huber iteratively reweighted least squares with the burn-in, the frozen scale, the stop test and the per-cohort outcome.",
-      "sha256": "eeab82c643585311277b69a6026617bbb7a07ef82ae9c55f9e4628938ff1d384"
+      "reason": "Squared-loss solve and Huber iteratively reweighted least squares over the row blocks of a problem: the burn-in, one frozen scale and threshold per block, one stop test and the problem's outcome.",
+      "sha256": "207b232f3a0ae2b4f95963a85088f8b7be0cf7026b3258a95f44f441832a4239"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Module declarations and re-exports of the solver.",
-      "sha256": "ffd99491c1bfc50e0618330a7645908642baf3fadc1da46d58c6e0c9edecdb22"
+      "sha256": "b6a143160aca094b697abd9d2d98f38a71a339f2227443aaf6bd165b72b8a469"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
@@ -138,33 +157,35 @@
       "path": "finstack-quant/curve_fit/src/solve/system.rs",
       "classification": "algorithm",
       "records": [
-        "CURVE-FIT-005"
+        "CURVE-FIT-005",
+        "CURVE-FIT-007"
       ],
-      "reason": "Penalized normal equations, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate and effective degrees of freedom.",
-      "sha256": "c89533c9ff238ccb82a071e137512f0ac167ef9d836ccc17b70b538bb632f5f5"
+      "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate and effective degrees of freedom split by the owner of each coefficient.",
+      "sha256": "778c2b4cc7dc17c3ac0de4251a2225d90a43b2ead282c9a5f4d8e7116fe4b013"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",
       "classification": "support",
       "records": [],
-      "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet; names the methods a spec can select and implements none.",
-      "sha256": "9789f8b69973a01cf2a7d53c53626b0eff99f1c1e2e9c923f1a548d907151601"
+      "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet, the cohort modes and term scopes included; names the methods a spec can select and implements none.",
+      "sha256": "3efecac85db1c7c9d9115c02dc308bc90faca5b30858ead70f923ccc7bf64b43"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/categorical.rs",
       "classification": "algorithm",
       "records": [
-        "CURVE-FIT-002"
+        "CURVE-FIT-002",
+        "CURVE-FIT-007"
       ],
-      "reason": "Weighted sum-to-zero coding of level effects, the dependent-level rule, the ridge over every level and the unseen-level policy.",
-      "sha256": "76d4b1cb54953f42d43f9e394bd50ed42ce86da4d4dab06ebc2e1b934b328060"
+      "reason": "Weighted sum-to-zero coding of level effects over the term's training rows (one cohort's, or every fitted cohort's for a shared term), the dependent-level rule, the ridge over every level and the unseen-level policy.",
+      "sha256": "b9e3e96301ba99b95726e69e8ae87c6f5467f77e6f08d27fa8b655e59d4e63ae"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Module declarations and re-exports of the term implementations.",
-      "sha256": "49a275155030e73cfb381b3722f05271947902a79a550ff04a10076bd7fb3972"
+      "sha256": "f5dc6af8ed9804992e840c4e13312befad48e5c7332cb6043c4d748c9f51da84"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/spline.rs",

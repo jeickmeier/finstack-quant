@@ -3,7 +3,8 @@
  *
  * Expected values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
- * Python outputs of one synthetic fit and is asserted by
+ * Python outputs of one synthetic fit, and of the same rows fitted jointly
+ * with a shared term, and is asserted by
  * `finstack-quant-py/tests/test_curve_fit_wasm_parity.py`, so each case is a
  * cross-host golden: both hosts call the same Rust entry point.
  *
@@ -129,6 +130,28 @@ test('the stored golden curve loads and serves its queries', () => {
     } finally {
       stored.free();
     }
+  }
+});
+
+test('a joint fit with a shared term returns the Python results', () => {
+  const model = curve_fit.fit(GOLDEN.joint_spec, GOLDEN.data);
+  try {
+    const diagnostics = model.getDiagnostics();
+    assertMatches(diagnostics, EXPECTED.joint.diagnostics);
+    assert.equal(typeof diagnostics.shared_degrees_of_freedom, 'number');
+    assertMatches(model.predict(GOLDEN.probe), EXPECTED.joint.predicted);
+    const curve = model.publish(GOLDEN.as_of);
+    try {
+      assertMatches(JSON.parse(curve.toJson()), EXPECTED.joint.published);
+      // Both fitted cohorts carry the one set of shared effects.
+      const [first, second] = curve.cohorts;
+      assert.deepEqual(first.curve.effects, second.curve.effects);
+      assert.deepEqual(curve.spec, GOLDEN.joint_spec);
+    } finally {
+      curve.free();
+    }
+  } finally {
+    model.free();
   }
 });
 

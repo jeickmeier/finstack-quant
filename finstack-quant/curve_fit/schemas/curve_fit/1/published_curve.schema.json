@@ -6,11 +6,11 @@
       "type": "string"
     },
     "Cohort": {
-      "description": "How rows are grouped into cohorts.\n\nEvery cohort is fitted on its own. Results, diagnostics and published\nrows follow the declared order.",
+      "description": "How rows are grouped into cohorts.\n\nResults, diagnostics and published rows follow the declared order in\nevery mode.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One fit per declared level of a string column.",
+          "description": "One fit per declared level of a string column. Every cohort is\nfitted on its own.",
           "properties": {
             "column": {
               "description": "Name of the string column holding each row's cohort.",
@@ -25,6 +25,33 @@
             },
             "mode": {
               "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "column",
+            "levels"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One fit over every declared level of a string column, with one\ncoefficient vector. A term of scope `per_cohort` has one coefficient\nblock per cohort and a term of scope `shared` one block for all.\n\nA cohort with no rows, or with fewer than two distinct values of the\nspline's `x`, is left out of the fit and reported with that outcome.\nEvery other cohort shares one solve and so one outcome, one iteration\ncount and one smallest pivot. The residual scale of a robust loss is\nstill estimated per cohort.",
+          "properties": {
+            "column": {
+              "description": "Name of the string column holding each row's cohort.",
+              "type": "string"
+            },
+            "levels": {
+              "description": "Declared cohorts in output order: nonempty, unique, each nonempty.\nA value in the data that is not declared is an error.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "joint",
               "type": "string"
             }
           },
@@ -61,7 +88,7 @@
       "description": "The tabulated curve of one converged cohort.",
       "properties": {
         "effects": {
-          "description": "Every level's effect in every categorical term, in term order and\nthen in level order.",
+          "description": "Every level's effect in every categorical term, in term order and\nthen in level order. The levels of a term are those its training\nrows held: the cohort's own rows, or the rows of every fitted cohort\nfor a `shared` term, whose effects each cohort repeats so that it is\nserved on its own.",
           "items": {
             "$ref": "#/$defs/Effect"
           },
@@ -102,7 +129,7 @@
           "type": "string"
         },
         "degrees_of_freedom": {
-          "description": "Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the\nobservation weights times the final robustness weights. Present only\nfor a converged cohort.",
+          "description": "Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the\nobservation weights times the final robustness weights. In a joint\nfit it is the part of that trace on the cohort's own coefficients;\nthe coefficients of shared terms are counted in\n[`Diagnostics::shared_degrees_of_freedom`]. Present only for a\nconverged cohort.",
           "format": "double",
           "type": [
             "number",
@@ -115,7 +142,7 @@
           "type": "number"
         },
         "iterations": {
-          "description": "Number of reweighted solves run. Zero under squared loss, and for a\ncohort that was not solved.",
+          "description": "Number of reweighted solves run. Zero under squared loss, and for a\ncohort that was not solved. The cohorts of a joint fit share one\nsolve and report its count.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -129,7 +156,7 @@
           ]
         },
         "min_pivot": {
-          "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nAbsent for a cohort that was not solved.",
+          "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nThe cohorts of a joint fit share one matrix and report its pivot.\nAbsent for a cohort that was not solved.",
           "format": "double",
           "type": [
             "number",
@@ -191,7 +218,7 @@
       "description": "One node of a tabulated base curve.",
       "properties": {
         "value": {
-          "description": "The base curve at the node, in the response's own units: the value\nat the cohort's weighted-average mix of every categorical term.",
+          "description": "The base curve at the node, in the response's own units: the value\nat the weighted-average mix of the rows each categorical term was\nfitted on (the cohort's own, or every fitted cohort's for a `shared`\nterm).",
           "format": "double",
           "type": "number"
         },
@@ -256,7 +283,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "One value per cohort; the keys must be exactly the declared cohorts.",
+          "description": "One value per cohort; the keys must be exactly the declared cohorts.\nNot valid for a hyperparameter that weights a penalty of a `shared`\nterm.",
           "properties": {
             "per_cohort": {
               "additionalProperties": {
@@ -439,7 +466,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The iteration budget ran out before the stop test passed.",
+          "description": "The iteration budget ran out before the stop test passed. In a joint\nfit one stop test covers every fitted cohort, so all of them end\nthis way together.",
           "properties": {
             "status": {
               "const": "not_converged",
@@ -453,7 +480,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The data cannot identify the cohort's coefficients.",
+          "description": "The data cannot identify the cohort's coefficients. A joint fit has\none matrix, so a failed pivot check is the outcome of every cohort\nin it.",
           "properties": {
             "check": {
               "$ref": "#/$defs/IdentifiabilityCheck",
@@ -583,6 +610,21 @@
       ],
       "type": "object"
     },
+    "Scope": {
+      "description": "Whether a term's coefficients belong to one cohort or to all of them.",
+      "oneOf": [
+        {
+          "const": "per_cohort",
+          "description": "One coefficient block per cohort, fitted from that cohort's rows.",
+          "type": "string"
+        },
+        {
+          "const": "shared",
+          "description": "One coefficient block for every cohort of a `joint` fit. A\nhyperparameter that weights a penalty of a shared term is a scalar.\nNot valid under the `independent` and `pooled` cohort modes.",
+          "type": "string"
+        }
+      ]
+    },
     "Search": {
       "additionalProperties": false,
       "description": "Where hyperparameters take their values.",
@@ -663,6 +705,10 @@
               },
               "type": "array"
             },
+            "scope": {
+              "$ref": "#/$defs/Scope",
+              "description": "Whether each cohort has its own curve or all cohorts share one.\nEach cohort is evaluated on its own supported range either way."
+            },
             "x": {
               "description": "Name of the numeric column the curve is a function of.",
               "type": "string"
@@ -674,13 +720,14 @@
             "x",
             "basis",
             "knots",
+            "scope",
             "penalties"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "A level effect per value of a string column, centered so the\nweighted effects of a cohort's training rows sum to zero.",
+          "description": "A level effect per value of a string column, centered so the\nweighted effects of the term's training rows sum to zero: a cohort's\nrows under scope `per_cohort`, the rows of every fitted cohort under\nscope `shared`.",
           "properties": {
             "column": {
               "description": "Name of the string column holding each row's level.",
@@ -701,9 +748,13 @@
               },
               "type": "array"
             },
+            "scope": {
+              "$ref": "#/$defs/Scope",
+              "description": "Whether each cohort has its own effects or all cohorts share one\nset."
+            },
             "unseen": {
               "$ref": "#/$defs/Unseen",
-              "description": "What a level absent from a cohort's training rows means at\nprediction and serving."
+              "description": "What a level absent from the term's training rows means at\nprediction and serving."
             }
           },
           "required": [
@@ -711,6 +762,7 @@
             "name",
             "column",
             "unseen",
+            "scope",
             "penalties"
           ],
           "type": "object"
@@ -723,7 +775,7 @@
       "type": "string"
     },
     "Unseen": {
-      "description": "What a categorical level absent from a cohort's training rows means.",
+      "description": "What a categorical level absent from the term's training rows means: a\ncohort's rows under scope `per_cohort`, the rows of every fitted cohort\nunder scope `shared`.",
       "oneOf": [
         {
           "const": "error",
@@ -732,7 +784,7 @@
         },
         {
           "const": "zero",
-          "description": "The level has an effect of zero: the cohort's average mix.",
+          "description": "The level has an effect of zero: the average mix of the term's\ntraining rows.",
           "type": "string"
         }
       ]
@@ -866,6 +918,7 @@
         }
       ],
       "schema": "finstack_quant.curve_fit_published_curve/1",
+      "shared_degrees_of_freedom": null,
       "spec": {
         "cohort": {
           "column": "rating",
@@ -919,6 +972,7 @@
                 "weight": "lambda_s"
               }
             ],
+            "scope": "per_cohort",
             "x": "duration"
           },
           {
@@ -931,6 +985,7 @@
                 "weight": "lambda_a"
               }
             ],
+            "scope": "per_cohort",
             "unseen": "zero"
           }
         ],
@@ -956,6 +1011,14 @@
     "schema": {
       "$ref": "#/$defs/PublishedCurveSchema",
       "description": "Contract marker; always\n`\"finstack_quant.curve_fit_published_curve/1\"`."
+    },
+    "shared_degrees_of_freedom": {
+      "description": "The part of a joint fit's effective degrees of freedom on the\ncoefficients of its `shared` terms, as\n[`Diagnostics::shared_degrees_of_freedom`](crate::Diagnostics::shared_degrees_of_freedom)\nreports it. Present exactly when the cohort mode is `joint` and the\nfit converged.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "spec": {
       "$ref": "#/$defs/ModelSpec",

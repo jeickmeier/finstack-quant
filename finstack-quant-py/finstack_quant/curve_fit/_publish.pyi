@@ -29,8 +29,8 @@ class CurveQuery:
         It is clamped to the range of ``x`` the cohort was fitted on.
     levels : dict[str, str] | None, default None
         Level of each categorical term to add, keyed by term name. A term the
-        mapping omits contributes zero, which is the cohort's
-        weighted-average mix of that term, so ``None`` or an empty mapping
+        mapping omits contributes zero, which is the weighted-average mix
+        of the rows that term was fitted on, so ``None`` or an empty mapping
         asks for the base curve.
 
     Raises
@@ -233,6 +233,7 @@ class PublishedCurve(_FactoryOnly):
     ...             "x": "duration",
     ...             "basis": "natural_cubic",
     ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+    ...             "scope": "per_cohort",
     ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
     ...         },
     ...         {
@@ -240,6 +241,7 @@ class PublishedCurve(_FactoryOnly):
     ...             "name": "currency",
     ...             "column": "currency",
     ...             "unseen": "zero",
+    ...             "scope": "per_cohort",
     ...             "penalties": [],
     ...         },
     ...     ],
@@ -322,8 +324,8 @@ class PublishedCurve(_FactoryOnly):
             has ``x_min`` and ``x_max`` (the range of ``x`` the cohort was
             fitted on, outside which the curve is flat); ``nodes`` (a list of
             ``{"x": ..., "value": ...}`` in ascending ``x``, the base curve
-            in the response's unit at the cohort's weighted-average mix of
-            every categorical term; a node outside the range is an
+            in the response's unit at the weighted-average mix of the rows
+            each categorical term was fitted on; a node outside the range is an
             interpolation node only); and ``effects`` (a list of
             ``{"term": ..., "level": ..., "value": ...}`` in term order and
             then level order, each level's offset from the base curve on the
@@ -333,6 +335,30 @@ class PublishedCurve(_FactoryOnly):
         ------
         ValueError
             If a value cannot be converted, which a curve built by a fit or
+            loaded by :meth:`from_json` does not cause.
+        """
+        ...
+
+    @property
+    def shared_degrees_of_freedom(self) -> float | None:
+        """
+        Degrees of freedom of a joint fit that lie on its shared terms.
+
+        The number :attr:`Diagnostics.shared_degrees_of_freedom` reported for
+        the fit, carried on the curve because it belongs to no cohort's
+        summary. It is a diagnostic: reading a value does not use it.
+
+        Returns
+        -------
+        float | None
+            The shared part of the fit's effective degrees of freedom, zero
+            when the spec shares no term. ``None`` unless the cohort mode is
+            ``joint`` and the fit converged.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted, which a curve built by a fit or
             loaded by :meth:`from_json` does not cause.
         """
         ...
@@ -358,9 +384,10 @@ class PublishedCurve(_FactoryOnly):
             The point to read: a :class:`CurveQuery`, or its wire dict
             ``{"cohort": ..., "x": ..., "levels": {...}}`` with all three
             keys present. A term the levels omit contributes zero, so the
-            value is at the cohort's weighted-average mix of that term. A
-            level the cohort did not see contributes zero when its term's
-            ``unseen`` policy is ``"zero"``.
+            value is at the weighted-average mix of the rows that term was
+            fitted on. A level the cohort's curve lists no effect for
+            contributes zero when its term's ``unseen`` policy is
+            ``"zero"``.
 
         Returns
         -------
@@ -372,8 +399,8 @@ class PublishedCurve(_FactoryOnly):
         KeyError
             If the curve lists no cohort of that label; the query names a
             term that is not a categorical term of the spec; or it names a
-            level the cohort did not see in a term whose ``unseen`` policy
-            is ``"error"``.
+            level the cohort's curve lists no effect for, in a term whose
+            ``unseen`` policy is ``"error"``.
         ValueError
             If ``x`` is not finite; the cohort is listed without a curve
             because it did not converge, with its outcome in the message; or
@@ -398,6 +425,7 @@ class PublishedCurve(_FactoryOnly):
         ...             "x": "duration",
         ...             "basis": "natural_cubic",
         ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "scope": "per_cohort",
         ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
         ...         }
         ...     ],
@@ -541,6 +569,7 @@ class PublishedCurve(_FactoryOnly):
         ...             "x": "duration",
         ...             "basis": "natural_cubic",
         ...             "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+        ...             "scope": "per_cohort",
         ...             "penalties": [{"kind": "curvature", "weight": "lambda"}],
         ...         }
         ...     ],

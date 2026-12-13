@@ -71,6 +71,37 @@ def test_the_constructor_rejects_a_spec_that_breaks_a_rule(path: tuple[Any, ...]
         ModelSpec(spec)
 
 
+def test_a_shared_term_belongs_to_a_joint_fit_and_takes_one_weight() -> None:
+    shared = example()
+    shared["terms"][1]["scope"] = "shared"
+    with pytest.raises(ValueError, match="scope 'shared' needs the cohort mode 'joint'"):
+        ModelSpec(shared)
+
+    # The same spec under the joint mode is accepted and keeps its scopes.
+    shared["cohort"]["mode"] = "joint"
+    spec = ModelSpec(shared)
+    assert json.loads(spec.to_json()) == shared
+    assert spec != ModelSpec(example())
+
+    # A weight per cohort belongs to a term each cohort owns.
+    spline = copy.deepcopy(shared)
+    spline["terms"][0]["scope"] = "shared"
+    with pytest.raises(ValueError, match="'lambda_s' weights a penalty of the shared term 'base'"):
+        ModelSpec(spline)
+    spline["search"]["values"]["lambda_s"] = {"scalar": 5.0}
+    assert ModelSpec(spline) != spec
+
+    # A scope is one of two words, and every term states one.
+    unknown = example()
+    unknown["terms"][0]["scope"] = "global"
+    with pytest.raises(ValueError, match="global"):
+        ModelSpec(unknown)
+    missing = example()
+    del missing["terms"][1]["scope"]
+    with pytest.raises(ValueError, match="scope"):
+        ModelSpec(missing)
+
+
 def test_the_constructor_rejects_a_mapping_of_the_wrong_shape() -> None:
     unknown = example()
     unknown["terms"][0]["extra"] = 1

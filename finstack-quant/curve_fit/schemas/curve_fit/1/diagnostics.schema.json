@@ -9,7 +9,7 @@
           "type": "string"
         },
         "degrees_of_freedom": {
-          "description": "Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the\nobservation weights times the final robustness weights. Present only\nfor a converged cohort.",
+          "description": "Effective degrees of freedom `trace((H'WH + P)^-1 H'WH)`, with `W` the\nobservation weights times the final robustness weights. In a joint\nfit it is the part of that trace on the cohort's own coefficients;\nthe coefficients of shared terms are counted in\n[`Diagnostics::shared_degrees_of_freedom`]. Present only for a\nconverged cohort.",
           "format": "double",
           "type": [
             "number",
@@ -22,7 +22,7 @@
           "type": "number"
         },
         "iterations": {
-          "description": "Number of reweighted solves run. Zero under squared loss, and for a\ncohort that was not solved.",
+          "description": "Number of reweighted solves run. Zero under squared loss, and for a\ncohort that was not solved. The cohorts of a joint fit share one\nsolve and report its count.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -36,7 +36,7 @@
           ]
         },
         "min_pivot": {
-          "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nAbsent for a cohort that was not solved.",
+          "description": "Smallest Cholesky pivot of the penalized matrix, scaled to a unit\ndiagonal and eliminated with diagonal pivoting, over every solve of\nthe cohort. For an unidentified cohort it is the pivot that failed,\nwhich is negative when the factorization met a negative diagonal.\nThe cohorts of a joint fit share one matrix and report its pivot.\nAbsent for a cohort that was not solved.",
           "format": "double",
           "type": [
             "number",
@@ -127,7 +127,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The iteration budget ran out before the stop test passed.",
+          "description": "The iteration budget ran out before the stop test passed. In a joint\nfit one stop test covers every fitted cohort, so all of them end\nthis way together.",
           "properties": {
             "status": {
               "const": "not_converged",
@@ -141,7 +141,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The data cannot identify the cohort's coefficients.",
+          "description": "The data cannot identify the cohort's coefficients. A joint fit has\none matrix, so a failed pivot check is the outcome of every cohort\nin it.",
           "properties": {
             "check": {
               "$ref": "#/$defs/IdentifiabilityCheck",
@@ -231,7 +231,8 @@
           "threshold": null,
           "weight_sum": 0.0
         }
-      ]
+      ],
+      "shared_degrees_of_freedom": null
     }
   ],
   "properties": {
@@ -241,6 +242,14 @@
         "$ref": "#/$defs/CohortSummary"
       },
       "type": "array"
+    },
+    "shared_degrees_of_freedom": {
+      "description": "The part of a joint fit's effective degrees of freedom that lies on\nthe coefficients of its `shared` terms, which no cohort owns. The\ncohorts' own `degrees_of_freedom` and this number add up to the trace\nof the joint fit. Zero when no term is shared. Present only for a\njoint fit that converged.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [

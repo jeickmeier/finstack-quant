@@ -20,6 +20,7 @@ take. `--filter report` prints that table alone.
 | `fit_rows_squared` | 250 / 1,000 / 4,000 / 16,000 rows at 8 knots | One assembly and one solve; ns per row should stay flat |
 | `fit_rows_huber` | The same rows, with one row in 25 moved off the curve | The reweighting loop; ns per row should stay flat |
 | `fit_20_cohorts` | 20 cohorts of 500 rows, an 8-knot spline plus a 4-level categorical (11 coefficients a cohort) | The serial multi-cohort fit, under squared and Huber loss |
+| `fit_joint_cohorts` | 5 / 20 / 40 cohorts of 500 rows with the same terms, fitted independently and jointly with the categorical shared (`8 * cohorts + 3` coefficients in one system) | The dense joint system against one system of eleven per cohort, under squared and Huber loss |
 | `predict_rows` | 1,000 / 10,000 / 100,000 rows over 20 cohorts | Prediction; ns per row should stay flat |
 | `value_nodes` | One read of a published pooled curve of 6 / 10 / 18 / 34 / 66 nodes | The per-call cost of `PublishedCurve::value`, which rebuilds the cohort's interpolation basis |
 | `value_20_cohorts` | One read of the last of 20 published cohorts of 10 nodes, with and without a named level | The cohort lookup and the effect lookup on top of the interpolation |
@@ -83,6 +84,27 @@ between the square and the cube. A cohort of eight knots has ten nodes and
 reads in about a microsecond; finding the last of 20 cohorts and adding a
 level cost nothing measurable beside it. No cache and no batch read were
 built: the published curve is plain data equal to its stored form.
+
+**Joint fits.** `fit_joint_cohorts` was added after the table above and
+timed in a separate run, on 2026-12-13, while the machine was running other
+builds: `fit_20_cohorts` read 1.97 ms and 7.01 ms in that run against the
+1.29 ms and 4.23 ms above, so these are high by about a half and are a
+record of the growth, not of the level.
+
+| Cohorts | Joint coefficients | Independent, squared | Joint, squared | Independent, Huber | Joint, Huber |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 43 | 0.45 ms | 0.50 ms | 1.70 ms | 2.03 ms |
+| 20 | 163 | 1.93 ms | 4.49 ms | 6.95 ms | 33.6 ms |
+| 40 | 323 | 5.26 ms | 26.9 ms | 14.6 ms | 168 ms |
+
+The independent fits grow in proportion to the cohort count. The joint fit
+is one dense system: doubling its coefficients from 163 to 323 multiplies
+the time by 6.0 under squared loss and 5.0 under Huber, between the square
+and the cube of the count. The run was not profiled, so how the time splits
+between assembling the system and factoring it is not known. A joint fit of
+a few hundred coefficients costs tens to hundreds of milliseconds. No sparse
+factorization was built; the block structure a joint system has when few
+terms are shared would be the place to start if one were needed.
 
 **Parallel cohort fitting is not proposed.** The plan proposes it to the
 owner only if the serial 20-cohort fit exceeds 250 ms, itself a proposed

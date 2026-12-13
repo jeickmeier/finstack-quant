@@ -887,6 +887,7 @@ def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
                 "x": "duration",
                 "basis": "natural_cubic",
                 "knots": {"kind": "fixed", "values": [1.0, 5.0, 10.0]},
+                "scope": "per_cohort",
                 "penalties": [{"kind": "curvature", "weight": "lambda"}],
             },
             {
@@ -894,6 +895,7 @@ def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:
                 "name": "currency",
                 "column": "currency",
                 "unseen": "zero",
+                "scope": "per_cohort",
                 "penalties": [{"kind": "ridge", "weight": "ridge"}],
             },
         ],

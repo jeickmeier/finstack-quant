@@ -6,11 +6,11 @@
       "type": "string"
     },
     "Cohort": {
-      "description": "How rows are grouped into cohorts.\n\nEvery cohort is fitted on its own. Results, diagnostics and published\nrows follow the declared order.",
+      "description": "How rows are grouped into cohorts.\n\nResults, diagnostics and published rows follow the declared order in\nevery mode.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One fit per declared level of a string column.",
+          "description": "One fit per declared level of a string column. Every cohort is\nfitted on its own.",
           "properties": {
             "column": {
               "description": "Name of the string column holding each row's cohort.",
@@ -25,6 +25,33 @@
             },
             "mode": {
               "const": "independent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "column",
+            "levels"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One fit over every declared level of a string column, with one\ncoefficient vector. A term of scope `per_cohort` has one coefficient\nblock per cohort and a term of scope `shared` one block for all.\n\nA cohort with no rows, or with fewer than two distinct values of the\nspline's `x`, is left out of the fit and reported with that outcome.\nEvery other cohort shares one solve and so one outcome, one iteration\ncount and one smallest pivot. The residual scale of a robust loss is\nstill estimated per cohort.",
+          "properties": {
+            "column": {
+              "description": "Name of the string column holding each row's cohort.",
+              "type": "string"
+            },
+            "levels": {
+              "description": "Declared cohorts in output order: nonempty, unique, each nonempty.\nA value in the data that is not declared is an error.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "joint",
               "type": "string"
             }
           },
@@ -75,7 +102,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "One value per cohort; the keys must be exactly the declared cohorts.",
+          "description": "One value per cohort; the keys must be exactly the declared cohorts.\nNot valid for a hyperparameter that weights a penalty of a `shared`\nterm.",
           "properties": {
             "per_cohort": {
               "additionalProperties": {
@@ -239,6 +266,21 @@
       ],
       "type": "object"
     },
+    "Scope": {
+      "description": "Whether a term's coefficients belong to one cohort or to all of them.",
+      "oneOf": [
+        {
+          "const": "per_cohort",
+          "description": "One coefficient block per cohort, fitted from that cohort's rows.",
+          "type": "string"
+        },
+        {
+          "const": "shared",
+          "description": "One coefficient block for every cohort of a `joint` fit. A\nhyperparameter that weights a penalty of a shared term is a scalar.\nNot valid under the `independent` and `pooled` cohort modes.",
+          "type": "string"
+        }
+      ]
+    },
     "Search": {
       "additionalProperties": false,
       "description": "Where hyperparameters take their values.",
@@ -319,6 +361,10 @@
               },
               "type": "array"
             },
+            "scope": {
+              "$ref": "#/$defs/Scope",
+              "description": "Whether each cohort has its own curve or all cohorts share one.\nEach cohort is evaluated on its own supported range either way."
+            },
             "x": {
               "description": "Name of the numeric column the curve is a function of.",
               "type": "string"
@@ -330,13 +376,14 @@
             "x",
             "basis",
             "knots",
+            "scope",
             "penalties"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "A level effect per value of a string column, centered so the\nweighted effects of a cohort's training rows sum to zero.",
+          "description": "A level effect per value of a string column, centered so the\nweighted effects of the term's training rows sum to zero: a cohort's\nrows under scope `per_cohort`, the rows of every fitted cohort under\nscope `shared`.",
           "properties": {
             "column": {
               "description": "Name of the string column holding each row's level.",
@@ -357,9 +404,13 @@
               },
               "type": "array"
             },
+            "scope": {
+              "$ref": "#/$defs/Scope",
+              "description": "Whether each cohort has its own effects or all cohorts share one\nset."
+            },
             "unseen": {
               "$ref": "#/$defs/Unseen",
-              "description": "What a level absent from a cohort's training rows means at\nprediction and serving."
+              "description": "What a level absent from the term's training rows means at\nprediction and serving."
             }
           },
           "required": [
@@ -367,6 +418,7 @@
             "name",
             "column",
             "unseen",
+            "scope",
             "penalties"
           ],
           "type": "object"
@@ -379,7 +431,7 @@
       "type": "string"
     },
     "Unseen": {
-      "description": "What a categorical level absent from a cohort's training rows means.",
+      "description": "What a categorical level absent from the term's training rows means: a\ncohort's rows under scope `per_cohort`, the rows of every fitted cohort\nunder scope `shared`.",
       "oneOf": [
         {
           "const": "error",
@@ -388,7 +440,7 @@
         },
         {
           "const": "zero",
-          "description": "The level has an effect of zero: the cohort's average mix.",
+          "description": "The level has an effect of zero: the average mix of the term's\ntraining rows.",
           "type": "string"
         }
       ]
@@ -514,6 +566,7 @@
               "weight": "lambda_s"
             }
           ],
+          "scope": "per_cohort",
           "x": "duration"
         },
         {
@@ -526,6 +579,7 @@
               "weight": "lambda_a"
             }
           ],
+          "scope": "per_cohort",
           "unseen": "error"
         }
       ],

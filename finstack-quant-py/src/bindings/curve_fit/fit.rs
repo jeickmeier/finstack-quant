@@ -26,6 +26,7 @@ pub struct PyDiagnostics {
 serde_getters!(
     PyDiagnostics("Diagnostics", module = "finstack_quant.curve_fit._fit") | s | {
         cohorts = &s.inner.cohorts;
+        shared_degrees_of_freedom = &s.inner.shared_degrees_of_freedom;
     }
 );
 serde_repr!(PyDiagnostics, "Diagnostics");
