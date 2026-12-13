@@ -5,9 +5,11 @@
 
 Two things to review before slice 1 starts: the corporate taxonomy and the
 inventory of what the subtotal rename touches. Nothing here is implemented.
-The machine-readable draft is
-[STATEMENTS-TAXONOMY-CORPORATE-DRAFT.json](STATEMENTS-TAXONOMY-CORPORATE-DRAFT.json);
-the tables below are generated from it.
+The tables below were generated from the [original JSON draft][taxonomy-draft].
+The [shipped corporate taxonomy](../../../finstack-quant/statements/data/taxonomy/corporate.json)
+is maintained separately.
+
+[taxonomy-draft]: https://github.com/jeickmeier/finstack-quant/blob/a00f5473ebd04e65b349ed65822c969af5bba3c9/docs/plans/todo/STATEMENTS-TAXONOMY-CORPORATE-DRAFT.json
 
 ## Part 1: corporate taxonomy
 
