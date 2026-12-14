@@ -122,7 +122,7 @@
 //!     })
 //!     .unwrap();
 //!
-//! assert!(result.mean.amount().is_finite());
+//! assert!(result.estimate.mean.amount().is_finite());
 //! ```
 
 use super::super::paths::ProcessParams;
