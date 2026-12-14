@@ -228,14 +228,18 @@ fn an_empty_level_is_an_error() {
 
 #[test]
 fn an_undeclared_cohort_value_is_an_error() {
-    let mut values = RATING;
-    values[5] = "CCC";
-    let message = rejected(&replacing("rating", strings("rating", &values)));
-    names(&message, "rating", Some(5));
-    assert!(
-        message.contains("'CCC'") && message.contains("declared"),
-        "{message}"
-    );
+    // A label that sorts before the declared ones, between them and after
+    // them, and one that differs from a declared label by case alone.
+    for label in ["0", "AB", "CCC", "a"] {
+        let mut values = RATING;
+        values[5] = label;
+        let message = rejected(&replacing("rating", strings("rating", &values)));
+        names(&message, "rating", Some(5));
+        assert!(
+            message.contains(&format!("'{label}'")) && message.contains("declared"),
+            "{message}"
+        );
+    }
 }
 
 #[test]

@@ -95,7 +95,7 @@
         "CURVE-FIT-003"
       ],
       "reason": "Reads the columns a spec names from a table and rejects nulls, non-finite numbers, non-positive weights, empty levels and undeclared cohorts with the column and row; no numerical method.",
-      "sha256": "b7351b84e703a341324fcd825c4a7c1885d45a2bef5c37982ecda010f42ca6be"
+      "sha256": "1645dd6c8a9337b3c8d81ad3c6125ceee89948cdcc2e82c1d48851041c53cbd2"
     },
     {
       "path": "finstack-quant/curve_fit/src/design.rs",
