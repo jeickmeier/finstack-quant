@@ -7,7 +7,7 @@
 //! table is checked before any cohort is fitted, and nothing is dropped.
 
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, FxHashMap, Result};
 
 use crate::spec::{Cohort, ModelSpec, Term};
 
@@ -83,14 +83,12 @@ impl<'a> Frame<'a> {
             Cohort::Independent { column, levels } | Cohort::Joint { column, levels } => {
                 let values = texts(table, column)?;
                 // The declared cohorts by label, each with its place in the
-                // declaration, so a row's cohort is found by a search and
-                // not by a walk of the declared list.
-                let mut places: Vec<(&str, usize)> = levels
-                    .iter()
-                    .enumerate()
-                    .map(|(place, level)| (level.as_str(), place))
-                    .collect();
-                places.sort_unstable();
+                // declaration, so a row's cohort is one lookup however many
+                // cohorts are declared.
+                let mut places: FxHashMap<&str, usize> = FxHashMap::default();
+                for (place, level) in levels.iter().enumerate() {
+                    places.entry(level.as_str()).or_insert(place);
+                }
                 Some((column, values, places))
             }
             Cohort::Pooled { .. } => None,
@@ -136,12 +134,9 @@ impl<'a> Frame<'a> {
             let cohort = match &cohort_column {
                 Some((name, values, places)) => {
                     let value = values.get(row).ok_or_else(|| null(name, row))?;
-                    // The first entry at or after the label: the label
-                    // itself when it is declared.
-                    let at = places.partition_point(|(label, _)| *label < value);
-                    match places.get(at) {
-                        Some((label, place)) if *label == value => *place,
-                        _ => {
+                    match places.get(value) {
+                        Some(place) => *place,
+                        None => {
                             return Err(Error::Validation(format!(
                                 "column '{name}' holds '{value}' at row {row}, which is not a declared cohort"
                             )));
