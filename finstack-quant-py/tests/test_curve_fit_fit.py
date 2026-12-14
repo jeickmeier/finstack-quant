@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import decimal
 import json
 import math
 from pathlib import Path
@@ -154,6 +155,44 @@ def test_only_the_columns_the_spec_names_are_converted() -> None:
         fit(spec, unreadable)
 
 
+@pytest.mark.parametrize(
+    "encode",
+    [
+        lambda levels: levels.cast(pa.string()),
+        lambda levels: levels.cast(pa.large_string()),
+        lambda levels: levels.cast(pa.string_view()),
+        lambda levels: levels.dictionary_encode(),
+    ],
+    ids=["string", "large_string", "string_view", "dictionary"],
+)
+def test_every_arrow_text_type_is_read_as_text(encode: Any) -> None:
+    spec = ModelSpec(spec_dict())
+    data = columns()
+    frame = pd.DataFrame(data)
+    expected = fit(spec, frame).predict(frame)
+    levels = encode(pa.array(data["level"]))
+    numbers = {name: data[name] for name in ("x", "y", "w")}
+    table = pa.table({**numbers, "level": levels})
+    assert fit(spec, table).predict(table) == expected
+    # In several chunks, one of them empty.
+    middle = len(frame) // 2
+    chunked = pa.concat_tables([table.slice(0, middle), table.slice(middle, 0), table.slice(middle)])
+    assert chunked.column("level").num_chunks == 3
+    assert fit(spec, chunked).predict(chunked) == expected
+    # A null level is a missing cell, named with its row.
+    holed = list(data["level"])
+    holed[5] = None
+    with pytest.raises(ValueError, match=r"'level'.*row 5"):
+        fit(spec, pa.table({**numbers, "level": encode(pa.array(holed, type=pa.string()))}))
+
+
+def numeric_array(values: list[int], kind: pa.DataType) -> pa.Array:
+    """Return whole numbers as an Arrow array of the numeric type ``kind``."""
+    if pa.types.is_decimal(kind):
+        return pa.array([decimal.Decimal(value) for value in values], type=kind)
+    return pa.array(values, type=kind)
+
+
 def test_integer_and_nullable_numeric_columns_are_read_as_floats() -> None:
     spec = spec_dict()
     spec["terms"] = spec["terms"][:1]
@@ -168,6 +207,29 @@ def test_integer_and_nullable_numeric_columns_are_read_as_floats() -> None:
     assert fit(model_spec, nullable).predict(nullable) == expected
     polars = pl.DataFrame({"x": whole, "y": list(floats["y"]), "w": [1] * 6})
     assert fit(model_spec, polars).predict(polars) == expected
+    # Arrow: each numeric type is cast to a float, and a column in several
+    # chunks is read as one.
+    for x_type, w_type in [
+        (pa.int32(), pa.int8()),
+        (pa.uint16(), pa.float32()),
+        (pa.decimal128(6, 2), pa.int64()),
+        (pa.float64(), pa.decimal128(4, 1)),
+    ]:
+        arrow = pa.table({
+            "x": numeric_array(whole, x_type),
+            "y": pa.array(list(floats["y"]), type=pa.float64()),
+            "w": numeric_array([1] * 6, w_type),
+        })
+        assert fit(model_spec, arrow).predict(arrow) == expected
+        chunked = pa.concat_tables([arrow.slice(0, 2), arrow.slice(2, 1), arrow.slice(3)])
+        assert chunked.column("x").num_chunks == 3
+        assert fit(model_spec, chunked).predict(chunked) == expected
+    # A null is a missing number, whatever the column's type and chunk.
+    holed = pa.concat_tables([arrow.slice(0, 4), arrow.slice(4)]).set_column(
+        2, "w", pa.chunked_array([pa.array([1, 1, 1, 1]), pa.array([None, 1])], type=pa.int64())
+    )
+    with pytest.raises(ValueError, match=r"'w'.*row 4"):
+        fit(model_spec, holed)
 
 
 def test_diagnostics_report_every_declared_cohort() -> None:

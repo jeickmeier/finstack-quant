@@ -297,8 +297,12 @@ fn has_numeric_dtype(table: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
 /// The cells of a column as text, a missing cell as `None`; or `None` when a
 /// present cell is not a string.
 fn text_cells(table: &Bound<'_, PyAny>, name: &str) -> PyResult<Option<Vec<Option<String>>>> {
-    let Some(cells) = table_column_to_pylist(table, name)? else {
-        return Ok(None);
+    let cells = match arrow_string_cells(table, name)? {
+        Some(cells) => cells,
+        None => match table_column_to_pylist(table, name)? {
+            Some(cells) => cells,
+            None => return Ok(None),
+        },
     };
     let mut text = Vec::with_capacity(cells.len());
     for cell in &cells {
@@ -311,6 +315,40 @@ fn text_cells(table: &Bound<'_, PyAny>, name: &str) -> PyResult<Option<Vec<Optio
         }
     }
     Ok(Some(text))
+}
+
+/// The cells of a string column of a materialized Arrow table, a null as
+/// `None`; or `None` when the table is not Arrow or the column's type is not
+/// one of Arrow's three string types.
+///
+/// NumPy builds the list of cells from the column in one call, several times
+/// faster than Arrow's own conversion to Python objects. A dictionary column
+/// does not convert that way and takes the general path.
+fn arrow_string_cells<'py>(
+    table: &Bound<'py, PyAny>,
+    name: &str,
+) -> PyResult<Option<Vec<Bound<'py, PyAny>>>> {
+    if is_polars_dataframe(table)? || is_pandas_dataframe(table)? {
+        return Ok(None);
+    }
+    let py = table.py();
+    let types = py.import("pyarrow")?.getattr("types")?;
+    let column = table.call_method1("column", (name,))?;
+    let dtype = column.getattr("type")?;
+    let mut is_string = false;
+    for check in ["is_string", "is_large_string", "is_string_view"] {
+        is_string = is_string || types.call_method1(check, (&dtype,))?.extract()?;
+    }
+    if !is_string {
+        return Ok(None);
+    }
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("zero_copy_only", false)?;
+    column
+        .call_method("to_numpy", (), Some(&kwargs))?
+        .call_method0("tolist")?
+        .extract()
+        .map(Some)
 }
 
 /// A square matrix and its axis labels, preserving the supplied axis order.
@@ -601,9 +639,26 @@ fn extract_arrow_float64_column(
             "Column {col_label:?} has non-numeric Arrow type {dtype}; expected numeric values"
         )));
     }
-    let cast = col.call_method1("cast", (float64_ty,))?;
-    let items: Vec<Option<f64>> = cast.call_method0("to_pylist")?.extract()?;
-    Ok(items.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+    // One buffer for the column, as the Polars path reads one: a null
+    // becomes NaN in Arrow and the chunks are joined by NumPy, so no Python
+    // object is made per cell.
+    let py = col.py();
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("zero_copy_only", false)?;
+    let array = col
+        .call_method1("cast", (float64_ty,))?
+        .call_method1("fill_null", (f64::NAN,))?
+        .call_method("to_numpy", (), Some(&kwargs))?;
+    let buffer = PyBuffer::<f64>::get(&array).map_err(|err| {
+        value_error(format!(
+            "Column {col_label:?} did not expose a float64 buffer: {err}"
+        ))
+    })?;
+    buffer.to_vec(py).map_err(|err| {
+        value_error(format!(
+            "Column {col_label:?} could not be read as float64 buffer: {err}"
+        ))
+    })
 }
 
 /// Read a pandas Series as index labels paired with numeric values in row order.
