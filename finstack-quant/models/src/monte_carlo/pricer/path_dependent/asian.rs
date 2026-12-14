@@ -5,7 +5,7 @@ use super::lrm::lrm_storage_bytes;
 use crate::monte_carlo::convenience::{pricing_grid, resolve_currency};
 use crate::monte_carlo::engine::McEngine;
 use crate::monte_carlo::greeks::lrm::LrmGreeks;
-use crate::monte_carlo::payoff::asian::{Asian, AveragingMethod};
+use crate::monte_carlo::payoff::asian::{Asian, AsianFixing, AveragingMethod};
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use crate::monte_carlo::results::MonteCarloResult;
 use crate::monte_carlo::simulate::TimeGridSpec;
@@ -14,8 +14,6 @@ use finstack_quant_core::cashflow::flat_discount_factor;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
-
-pub use crate::monte_carlo::payoff::asian::AsianFixing;
 
 /// The simulation grid and contractual observations of a unit-notional Asian option.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
