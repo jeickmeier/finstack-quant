@@ -833,8 +833,12 @@ mod tests {
         let constrained = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
         // Two columns that nearly repeat one another give coefficients of
         // ten million behind fitted values of a few hundred, so a slack is
-        // known to about `1e7 * f64::EPSILON`, a little under the tolerance.
-        assert!(largest(&constrained.coefficients) > 1e6);
+        // known to about `1e7 * f64::EPSILON`, which is the size of the
+        // tolerance. A row that holds a multiplier has a slack of that size
+        // and of either sign: no row is violated beyond the tolerance, and
+        // whether such a slack falls inside it is not resolved.
+        let size = largest(&constrained.coefficients);
+        assert!(size > 1e6);
         let left = residuals(&case, &constrained);
         assert!(left[0] <= 1e-9, "stationarity {:e}", left[0]);
         assert!(left[3] <= TOLERANCE, "violation {:e}", left[3]);
@@ -842,12 +846,24 @@ mod tests {
             .filter(|row| constrained.multipliers[*row] > 1.0)
             .collect();
         assert_eq!(held, [2, 4]);
-        assert_eq!(binding(&constrained, TOLERANCE), held);
+        // Measured: slacks of -3.6e-10 and 1.2e-9 on the rows that hold a
+        // multiplier, against 2.6e-9 for the size of a coefficient times
+        // the rounding unit, and above 200 on the others.
+        assert_eq!(binding(&constrained, size * f64::EPSILON), held);
 
-        // Two orders of magnitude below what the arithmetic resolves, the
-        // answer cannot be shown to satisfy the rows.
-        let program = constrain(&case.solution, &case.rows, 1e-12).expect("a verdict");
-        assert!(matches!(program, Program::Failed(_)), "{program:?}");
+        // Three orders of magnitude below what the arithmetic resolves, the
+        // verdict hangs on the sign of a rounding error: a held row is left
+        // outside the tolerance, which is a failed solve, or inside it. No
+        // solved program holds a row outside its tolerance. Measured: solved,
+        // with slacks of 8.4e-11 and 2.5e-10 on the two rows; the elimination
+        // the crate had before core's left one of them outside.
+        match constrain(&case.solution, &case.rows, 1e-12).expect("a verdict") {
+            Program::Failed(failure) => assert_eq!(failure, SolveFailure::RowOutsideTolerance),
+            Program::Solved(constrained) => {
+                assert!(constrained.slacks.iter().all(|slack| *slack >= -1e-12));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

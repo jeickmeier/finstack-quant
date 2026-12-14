@@ -100,11 +100,11 @@ The specification says the multiple is above one. On this derivation it is `rho 
 
 | Cohorts | Joint coefficients | Independent, squared | Joint, squared | Independent, Huber | Joint, Huber |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 43 | 0.45 ms | 0.50 ms | 1.7 ms | 2.0 ms |
-| 20 | 163 | 1.9 ms | 4.5 ms | 6.9 ms | 34 ms |
-| 40 | 323 | 5.3 ms | 27 ms | 15 ms | 168 ms |
+| 5 | 43 | 0.47 ms | 0.50 ms | 1.7 ms | 1.9 ms |
+| 20 | 163 | 1.9 ms | 4.4 ms | 6.9 ms | 13 ms |
+| 40 | 323 | 4.6 ms | 19 ms | 15 ms | 49 ms |
 
-One run on a loaded machine; the numbers are a record, not a threshold. Doubling the coefficient count from 163 to 323 multiplies the joint time by 6.0 under squared loss and 5.0 under the Huber loss, between the square and the cube of the count. The run was not profiled, so the split between assembling the system and factoring it is not measured. The specification puts a joint fit at hundreds of coefficients and calls a dense factorization comfortable there; at 323 a robust joint fit takes about a sixth of a second, eleven times the independent fits of the same rows.
+Timed on 2026-12-13 on a loaded machine, after the solve moved to core's pivoted factorization ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)); the numbers are a record, not a threshold. With the crate's own elimination loop followed by core's factorization, the joint Huber fits had read 25 ms and 128 ms in the same session and the joint squared fit of 40 cohorts 26 ms. Doubling the coefficient count from 163 to 323 multiplies the joint time by 4.4 under squared loss and 3.6 under the Huber loss, between the square and the cube of the count. At 323 coefficients one factorization takes 1.2 ms and one assembly 1.1 ms, and the degrees of freedom, one solve per coefficient taken once at the end, take 12.5 ms: two thirds of the squared-loss fit and a quarter of the Huber fit. The specification puts a joint fit at hundreds of coefficients and calls a dense factorization comfortable there; at 323 a robust joint fit takes about a twentieth of a second, three times the independent fits of the same rows.
 
 ## Limitations and failure behavior
 

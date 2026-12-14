@@ -34,112 +34,181 @@ not the result is published.
 
 ## Recorded numbers
 
-Apple M5 Max, rustc 1.97.1, `bench` profile, 2026-12-13. Median of
+Apple M5 Max, rustc 1.97.1, `bench` profile, 2026-12-13, at the commit
+before the solve moved to core's pivoted factorization. Median of
 Criterion's estimate. They are a record of one machine, not a threshold.
+The machine was building other things through every run of that day: a
+case whose code did not change read up to a quarter slower from one run to
+the next, so only cases timed side by side are compared below.
 
 | Case | Time | Per element |
 | --- | --- | --- |
-| `fit_coefficients/4` | 69.3 µs | |
-| `fit_coefficients/8` | 120 µs | |
-| `fit_coefficients/16` | 248 µs | |
-| `fit_coefficients/32` | 587 µs | |
-| `fit_coefficients/64` | 1.73 ms | |
-| `fit_rows_squared/250` | 20.0 µs | 80 ns per row |
-| `fit_rows_squared/1000` | 61.2 µs | 61 ns per row |
-| `fit_rows_squared/4000` | 231 µs | 58 ns per row |
-| `fit_rows_squared/16000` | 869 µs | 54 ns per row |
-| `fit_rows_huber/250` | 74.9 µs | 300 ns per row |
-| `fit_rows_huber/1000` | 278 µs | 278 ns per row |
-| `fit_rows_huber/4000` | 1.17 ms | 292 ns per row |
-| `fit_rows_huber/16000` | 5.85 ms | 365 ns per row |
-| `fit_20_cohorts/squared` | 1.29 ms | |
-| `fit_20_cohorts/huber` | 4.23 ms | |
-| `predict_rows/1000` | 58.6 µs | 59 ns per row |
-| `predict_rows/10000` | 603 µs | 60 ns per row |
-| `predict_rows/100000` | 5.92 ms | 59 ns per row |
-| `value_nodes/6` | 0.34 µs | |
-| `value_nodes/10` | 1.12 µs | |
-| `value_nodes/18` | 4.79 µs | |
-| `value_nodes/34` | 22.6 µs | |
-| `value_nodes/66` | 113 µs | |
-| `value_20_cohorts/base` | 1.17 µs | |
-| `value_20_cohorts/with_level` | 1.17 µs | |
+| `fit_coefficients/4` | 79.0 µs | |
+| `fit_coefficients/8` | 160 µs | |
+| `fit_coefficients/16` | 450 µs | |
+| `fit_coefficients/32` | 1.47 ms | |
+| `fit_coefficients/64` | 5.57 ms | |
+| `fit_rows_squared/250` | 25.7 µs | 103 ns per row |
+| `fit_rows_squared/1000` | 82.5 µs | 83 ns per row |
+| `fit_rows_squared/4000` | 310 µs | 78 ns per row |
+| `fit_rows_squared/16000` | 1.20 ms | 75 ns per row |
+| `fit_rows_huber/250` | 98.6 µs | 394 ns per row |
+| `fit_rows_huber/1000` | 371 µs | 371 ns per row |
+| `fit_rows_huber/4000` | 1.51 ms | 378 ns per row |
+| `fit_rows_huber/16000` | 6.74 ms | 421 ns per row |
+| `fit_20_cohorts/squared` | 1.95 ms | |
+| `fit_20_cohorts/huber` | 6.62 ms | |
+| `predict_rows/1000` | 64.6 µs | 65 ns per row |
+| `predict_rows/10000` | 635 µs | 64 ns per row |
+| `predict_rows/100000` | 6.65 ms | 66 ns per row |
+| `value_nodes/6` | 0.36 µs | |
+| `value_nodes/10` | 1.23 µs | |
+| `value_nodes/18` | 4.98 µs | |
+| `value_nodes/34` | 22.9 µs | |
+| `value_nodes/66` | 119 µs | |
+| `value_20_cohorts/base` | 1.29 µs | |
+| `value_20_cohorts/with_level` | 1.30 µs | |
 
-`fit_rows_huber/16000` was the one noisy case of the run: Criterion's
-interval for it ran from 5.12 ms to 7.95 ms.
+Cost is linear in rows under squared loss and in prediction. Under the
+Huber loss the cost per row rises from 371 ns to 421 ns between 1,000 and
+16,000 rows: the scale is a weighted median, which sorts the residuals.
+Doubling the coefficient count at 2,000 rows multiplies the time by 2.0,
+2.8, 3.3 and 3.8, toward the four of an assembly that is `O(n p^2)`. The
+factor is not what grows: at 64 coefficients it is under half a percent of
+the fit (see "Where the time goes").
 
-Cost is linear in rows under both losses and in prediction. Doubling the
-coefficient count at 2,000 rows multiplies the time by 1.7, 2.1, 2.4 and
-3.0, the passage from the `p^2` assembly to the `p^3` factor.
+**The first record, and what changed since.** The table first recorded
+here, on 2026-12-12 and 13 before joint fits were built, read 1.73 ms for
+`fit_coefficients/64`, 869 µs for `fit_rows_squared/16000`, and 1.29 ms and
+4.23 ms for `fit_20_cohorts`. Since the joint fit, the assembly places each
+product through its block's column map, where it had been a plain loop
+over the row, and those cases take 3.2, 1.4, 1.5 and 1.6 times as long.
+The same record put tabulating each converged cohort at fit time at 3 µs
+on the smallest case, `fit_rows_squared/250`.
 
-**Tabulation at fit time.** Since the run of 2026-12-12 a fit also tabulates
-each converged cohort. Against that run the smallest case,
-`fit_rows_squared/250`, went from 16.7 µs to 20.0 µs, and
-`fit_coefficients/64` from 1.60 ms to 1.73 ms; the cases of 4,000 rows and
-more did not move beyond the run-to-run difference, which the prediction
-cases, unchanged in code, put at about 10%.
+**The move to core's pivoted factorization (2026-12-13).** The solve chose
+its elimination order in a loop of the crate's own and then factored the
+reordered matrix with core. It now makes one pass of core's
+`cholesky_pivoted`. The build before and the build after were timed in
+turn, twice each, in one session:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| `fit_coefficients/64` | 5.73, 5.90 ms | 5.68, 5.73 ms |
+| `fit_rows_huber/16000` | 8.74, 6.85 ms | 6.68, 6.81 ms |
+| `fit_20_cohorts/huber` | 6.80, 6.87 ms | 7.45, 6.88 ms |
+| `fit_joint_cohorts/independent_huber/20` | 7.37, 7.07 ms | 6.81, 6.90 ms |
+| `fit_joint_cohorts/joint_squared/40` | 26.5, 25.7 ms | 18.6, 19.6 ms |
+| `fit_joint_cohorts/joint_huber/20` | 24.7, 24.6 ms | 13.7, 13.1 ms |
+| `fit_joint_cohorts/joint_huber/40` | 123, 132 ms | 51.8, 45.4 ms |
+| `fit_constrained_cohorts/ordered_squared/5` | 4.54, 4.39 ms | 4.33, 4.32 ms |
+| `fit_constrained_cohorts/ordered_huber/5` | 12.4, 12.5 ms | 12.3, 12.5 ms |
+| `fit_constrained_cohorts/ordered_squared/20` | 107, 101 ms | 108, 102 ms |
+| `fit_constrained_cohorts/ordered_huber/20` | 484, 476 ms | 472, 471 ms |
+| `predict_rows/10000` | 626, 648 µs | 649, 648 µs |
+
+A joint fit of 163 coefficients under the Huber loss takes a little over
+half the time it took, and one of 323 under two fifths; under squared loss
+at 323 it takes three quarters. A system of eleven coefficients, and a fit
+whose time is in the constrained solves, did not move. The counts the run
+prints before timing (the reweighted solves of small cohorts, and the
+rows, binding rows and solves of the constrained fits) are the same line
+for line.
+
+**Where the time goes.** The fits were timed again on 2026-12-13, after
+the move, with timers around each step. The timers are not in the tree.
+Percent of one fit; a dash is a step the case does not take.
+
+| Case | Read the table | Design rows | Assembly for the scaling | Assembly in the solves | Factor | Scale | Degrees of freedom | Constrained solves | Tabulate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `fit_rows_squared/16000` | 8 | 17 | 35 | 35 | 0.1 | – | 0.1 | – | 0.4 |
+| `fit_coefficients/64` | 0.3 | 2 | 45 | 45 | 0.4 | – | 2 | – | 3 |
+| `fit_rows_huber/16000` | 2 | 3 | 6 | 45 | 0.1 | 39 | 0 | – | 0.1 |
+| `fit_20_cohorts/squared` | 18 | 21 | 26 | 25 | 1 | – | 1 | – | 4 |
+| `fit_20_cohorts/huber` | 5 | 7 | 7 | 54 | 2 | 18 | 0.4 | – | 1 |
+| `fit_joint_cohorts/joint_squared/40` | 7 | 5 | 6 | 6 | 7 | – | 67 | – | 1 |
+| `fit_joint_cohorts/joint_huber/40` | 3 | 2 | 2 | 26 | 28 | 6 | 27 | – | 0.3 |
+| `fit_constrained_cohorts/ordered_squared/20` | 0.4 | 0.4 | 0.5 | 0.5 | 0.2 | – | 1 | 96 | 0.1 |
+| `fit_constrained_cohorts/ordered_huber/20` | 0.1 | 0.1 | 0.1 | 2 | 0.6 | 0.3 | 0.3 | 96 | 0 |
+
+- **The matrix is assembled once more than it is solved.** The scaling is
+  taken from the diagonal of the matrix at unit robustness weights, and
+  the whole matrix is assembled to read it. Under squared loss that is
+  half of the assembly.
+- **Assembly is most of a fit that has no constraint.** Seven tenths of a
+  squared-loss fit of 16,000 rows, nine tenths at 64 coefficients, and
+  half to three fifths of a Huber fit of one cohort or of twenty.
+- **The scale is two sorts a call.** It is called once for each solve of
+  the burn-in and once before it: 39 percent of a Huber fit of 16,000
+  rows, 24 percent at 250.
+- **The degrees of freedom are one solve per coefficient.** At 323
+  coefficients they take 12.5 ms against 1.2 ms for the factorization.
+- **A constrained solve is the library's.** Nine tenths of a constrained
+  fit is inside it; whitening the rows is 4 percent and building the
+  program 2.
+- **Reading the table finds each row's cohort by walking the declared
+  list.** 14 ns a row at 5 cohorts, 41 at 20 and 64 at 40. In
+  `predict_rows/100000` it is half of the call: 37 ns a row to read and
+  35 to predict.
 
 **Reading a published curve.** `value` rebuilds the interpolation basis of
 the cohort on each call, a dense factorization of the node count. Each
-near-doubling of the nodes multiplies the time by 3.3, 4.3, 4.7 and 5.0,
+near-doubling of the nodes multiplies the time by 3.4, 4.0, 4.6 and 5.2,
 between the square and the cube. A cohort of eight knots has ten nodes and
 reads in about a microsecond; finding the last of 20 cohorts and adding a
 level cost nothing measurable beside it. No cache and no batch read were
 built: the published curve is plain data equal to its stored form.
 
-**Joint fits.** `fit_joint_cohorts` was added after the table above and
-timed in a separate run, on 2026-12-13, while the machine was running other
-builds: `fit_20_cohorts` read 1.97 ms and 7.01 ms in that run against the
-1.29 ms and 4.23 ms above, so these are high by about a half and are a
-record of the growth, not of the level.
+**Joint fits.** Timed on 2026-12-13 after the move. The cases of 20 and 40
+cohorts that the table of the move lists are the mean of its two runs; the
+others are one run.
 
 | Cohorts | Joint coefficients | Independent, squared | Joint, squared | Independent, Huber | Joint, Huber |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 43 | 0.45 ms | 0.50 ms | 1.70 ms | 2.03 ms |
-| 20 | 163 | 1.93 ms | 4.49 ms | 6.95 ms | 33.6 ms |
-| 40 | 323 | 5.26 ms | 26.9 ms | 14.6 ms | 168 ms |
+| 5 | 43 | 0.47 ms | 0.50 ms | 1.69 ms | 1.91 ms |
+| 20 | 163 | 1.95 ms | 4.37 ms | 6.9 ms | 13.4 ms |
+| 40 | 323 | 4.62 ms | 19.1 ms | 15.4 ms | 48.6 ms |
 
 The independent fits grow in proportion to the cohort count. The joint fit
 is one dense system: doubling its coefficients from 163 to 323 multiplies
-the time by 6.0 under squared loss and 5.0 under Huber, between the square
-and the cube of the count. The run was not profiled, so how the time splits
-between assembling the system and factoring it is not known. A joint fit of
-a few hundred coefficients costs tens to hundreds of milliseconds. No sparse
-factorization was built; the block structure a joint system has when few
-terms are shared would be the place to start if one were needed.
+the time by 4.4 under squared loss and 3.6 under Huber, between the square
+and the cube of the count. At 323 coefficients the factorization is 1.2 ms
+a solve and the assembly 1.1 ms, and the degrees of freedom, taken once,
+are 12.5 ms: two thirds of the squared-loss fit and a quarter of the Huber
+fit. No sparse factorization was built; the block structure a joint system
+has when few terms are shared would be the place to start if one were
+needed.
 
-**Constrained fits.** `fit_constrained_cohorts` was timed again on
-2026-12-13 after two changes of that day: a stepped grid now holds both
-ends of its range, which adds two rows a comparison, and each row is
-whitened by core's triangular solve. The unconstrained joint fits of the
-same rows were timed in the same session beside it. The cohorts are drawn
-from one curve, so the order the ladder asks for is not in the data and
-rows bind along the whole range.
+**Constrained fits.** Timed on 2026-12-13 after the move; the ordered fits
+are the second runs of its table and the joint fits those of the table
+above. A stepped grid holds both ends of its range, and each row is
+whitened by core's triangular solve. The cohorts are drawn from one curve,
+so the order the ladder asks for is not in the data and rows bind along
+the whole range.
 
 | Cohorts | Coefficients | Rows | Binding, squared / Huber | Joint, squared | Ordered, squared | Joint, Huber | Ordered, Huber | Reweighted solves, joint / ordered Huber |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 43 | 112 | 15 / 15 | 0.46 ms | 4.29 ms | 2.00 ms | 12.4 ms | 8 / 10 |
-| 20 | 163 | 532 | 229 / 236 | 4.44 ms | 102 ms | 23.6 ms | 490 ms | 11 / 15 |
+| 5 | 43 | 112 | 15 / 15 | 0.50 ms | 4.32 ms | 1.91 ms | 12.5 ms | 8 / 10 |
+| 20 | 163 | 532 | 229 / 236 | 4.37 ms | 102 ms | 13.4 ms | 471 ms | 11 / 15 |
 
 A constrained fit is the unconstrained fit plus the constrained solves.
-Under squared loss there is one: about 3.8 ms at 43 coefficients and 112
-rows and about 97 ms at 163 coefficients and 532 rows, 25 times as much for
+Under squared loss there is one: about 3.7 ms at 43 coefficients and 112
+rows and about 98 ms at 163 coefficients and 532 rows, 26 times as much for
 3.8 times the coefficients and 4.8 times the rows. Under the Huber loss
 there is one more for each reweighting that follows the unconstrained fit,
-three and five constrained solves here, and the whole fit takes 6 and 21
+three and five constrained solves here, and the whole fit takes 6.5 and 35
 times the unconstrained one. The solver is started from nothing at each
 reweighting; no warm start was built. A fit whose rows the unconstrained
 curves already satisfy pays for evaluating the rows only.
 
 The whitening loops the crate had before it took core's triangular solves
-gave, in the same session, 4.16 ms and 12.1 ms for the ordered fits of 5
-cohorts and 102 ms and 490 ms for those of 20: core's solves, which check
-the factor on every call, cost about 3 percent at 5 cohorts and nothing
-measurable at 20.
+gave, in one session on 2026-12-13, 4.16 ms and 12.1 ms for the ordered
+fits of 5 cohorts against 4.29 ms and 12.4 ms with core's: about 3 percent
+at 5 cohorts, and nothing measurable at 20.
 
 **Parallel cohort fitting is not proposed.** The plan proposes it to the
 owner only if the serial 20-cohort fit exceeds 250 ms, itself a proposed
-threshold. The fit takes 4.2 ms under Huber loss, about a sixtieth of it.
+threshold. The fit takes 6.6 ms under Huber loss, about a fortieth of it.
 
 ## Iteration counts of small Huber cohorts
 

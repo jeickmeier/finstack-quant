@@ -15,6 +15,9 @@
 //!   near-singular and positive-semidefinite correlation matrices safely. The permutation
 //!   is internalized; the returned [`CorrelationFactor`] applies shocks in original
 //!   variable order.
+//! - **Pivoted Cholesky for solvers**: The same elimination via [`cholesky_pivoted`], which
+//!   returns the factor in elimination order with the order, the rank and every pivot, for a
+//!   caller that judges the matrix by its smallest pivot and solves against the factor.
 //! - **Correlation application**: Transform independent normals to correlated via L
 //! - **Matrix validation**: Check unit diagonal, coefficient bounds, symmetry and
 //!   positive semidefiniteness with [`validate_correlation_matrix`]. Use
@@ -80,6 +83,9 @@ pub use cholesky::{
 };
 use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError};
-pub use factor::{CorrelationFactor, cholesky_correlation, validate_covariance_matrix};
+pub use factor::{
+    CorrelationFactor, PivotedCholesky, cholesky_correlation, cholesky_pivoted,
+    validate_covariance_matrix,
+};
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use shrinkage::{LedoitWolfResult, ledoit_wolf_shrinkage};

@@ -130,6 +130,14 @@ On the hosts' design a curve held equal to a constant at steps 0.5 and 0.05 is h
 - In the golden's ladder five adjacent binding rows lie on one knot interval and nearly depend on one another. Their multipliers moved by up to `6e-5` relative while their sum moved by `3e-13`: the multipliers are not unique there, as the limitations say.
 - The pin distances of the table above were measured again and the bands are the same.
 - Both targets again give the same bits for the eight programs that fit, 1,640 numbers, the same two refusals and the same failure.
+
+**The move to core's pivoted factorization (2026-12-13).** The elimination order, the pivots and the factor now come from one pass of core's `cholesky_pivoted` ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)), which adds its products in another order than the crate's loop followed by core's unpivoted factorization. Against the build before, on aarch64:
+
+- In the golden's constrained case and in the eleven equality programs, no outcome, binding flag, refusal or failure changed.
+- Fitted values moved by at most `1e-12` relative, slacks by at most `2e-13`, and multipliers by at most `4e-13` relative where the binding rows do not depend on one another.
+- The five multipliers of the golden's ladder moved by up to `3e-5` relative while their sum moved by `3e-13`, as at the move before.
+- Both targets again give the same bits for the eight programs that fit, the same two refusals and the same failure.
+- The unit test of a program near the pivot threshold (two columns that differ by three parts in a hundred thousand, coefficients of ten million) held one sign of a rounding error in two places. A row that holds a multiplier there has a slack of the size of a coefficient times the rounding unit, `2.6e-9`, of either sign; the test compared it with the tolerance of `1e-9` and it fell on the other side (`-8.0e-10` and `4.6e-10` before, `-3.6e-10` and `1.2e-9` now). At a tolerance of `1e-12` the same program was a failed solve with a row left outside the tolerance and is now solved with both slacks inside it. The test now asserts what holds on either side: no row is violated beyond the tolerance, the same two rows hold the multipliers, and a solved program holds no row outside its tolerance.
 - Core's solves check the factor on every call. Timed in one session against the loops before, the benchmark's ordered joint fits took 3 percent more at 5 cohorts (4.29 ms against 4.16 ms) and the same at 20 (102 ms).
 
 ## Limitations and failure behavior

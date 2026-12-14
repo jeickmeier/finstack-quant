@@ -8,20 +8,22 @@
 //! coefficient the cohort's rows reach, and the block names the position of
 //! each of those coefficients in the system. The system is scaled
 //! symmetrically by the diagonal of the penalized matrix at unit robustness
-//! weights, once per problem, and factored with core's Cholesky routine. No
-//! jitter and no pseudo-inverse are applied: a matrix the data cannot
-//! identify is reported, not repaired.
+//! weights, once per problem, and factored by core's Cholesky with complete
+//! diagonal pivoting, `cholesky_pivoted`. No jitter and no pseudo-inverse
+//! are applied: a matrix the data cannot identify is reported, not repaired.
 //!
-//! The coefficients are eliminated in the order of diagonal pivoting: at
-//! each step the largest remaining diagonal (Higham 2002, Algorithm 10.2).
-//! In that order the pivots do not increase, and a matrix that is singular
-//! ends in pivots at rounding level. In the order the coefficients are
-//! declared they need not: a small pivot met early amplifies the rounding in
-//! every later one, so a singular matrix can show a last pivot of either
-//! sign and almost any size.
+//! That routine eliminates the coefficients in the order of diagonal
+//! pivoting: at each step the largest remaining diagonal (Higham 2002,
+//! Algorithm 10.2), the lowest index winning a tie. In that order the pivots
+//! do not increase, and a matrix that is singular ends in pivots at rounding
+//! level. In the order the coefficients are declared they need not: a small
+//! pivot met early amplifies the rounding in every later one, so a singular
+//! matrix can show a last pivot of either sign and almost any size. The
+//! factor, the right-hand side and the constraint rows stay in elimination
+//! order until a result is returned.
 
 use finstack_quant_core::math::linalg::{
-    CholeskyError, cholesky_decomposition, cholesky_solve, solve_lower_triangular,
+    CholeskyError, PivotedCholesky, cholesky_pivoted, cholesky_solve, solve_lower_triangular,
     solve_lower_triangular_transpose,
 };
 use finstack_quant_core::{Error, Result};
@@ -62,10 +64,12 @@ pub(crate) struct System<'a> {
 pub(crate) enum Solve {
     /// The matrix was factored and every pivot passed the threshold.
     Solved(Solution),
-    /// The factorization was rejected, or a pivot fell below the threshold.
+    /// The factorization stopped before the last coefficient, or a pivot
+    /// fell below the threshold.
     Unidentified {
-        /// The failing pivot of the scaled matrix; negative when the
-        /// factorization met a negative diagonal.
+        /// The diagonal of the scaled matrix at which the factorization
+        /// stopped, which is zero, negative or positive at rounding level;
+        /// or the smallest pivot, when that is below the threshold.
         pivot: f64,
     },
 }
@@ -185,34 +189,34 @@ impl<'a> System<'a> {
                 matrix[index] = scaled(row, column, gram[index] + self.penalty[index]);
             }
         }
-        // Everything core factors and solves is in elimination order.
-        let order = pivot_order(&matrix, width);
-        let mut ordered_gram = vec![0.0; width * width];
-        let mut ordered_matrix = vec![0.0; width * width];
-        for (row, from_row) in order.iter().enumerate() {
-            for (column, from_column) in order.iter().enumerate() {
-                let from = from_row * width + from_column;
-                ordered_gram[row * width + column] = scaled(*from_row, *from_column, gram[from]);
-                ordered_matrix[row * width + column] = matrix[from];
-            }
-        }
-        let factor = match cholesky_decomposition(&ordered_matrix, width) {
-            Ok(factor) => factor,
+        // Core chooses the elimination order and leaves the factor in it.
+        let pivoted = match cholesky_pivoted(&matrix, width) {
+            Ok(pivoted) => pivoted,
             Err(CholeskyError::NotPositiveDefinite { diag, .. }) => {
                 return Ok(Solve::Unidentified { pivot: diag });
             }
-            Err(CholeskyError::Singular { value, .. }) => {
-                return Ok(Solve::Unidentified {
-                    pivot: value * value,
-                });
-            }
             Err(other) => return Err(Error::from(other)),
         };
-        let min_pivot = (0..width)
-            .map(|index| factor[index * width + index].powi(2))
-            .fold(f64::INFINITY, f64::min);
+        if pivoted.rank < width {
+            return Ok(Solve::Unidentified {
+                pivot: pivoted.pivots[pivoted.rank],
+            });
+        }
+        let min_pivot = pivoted.pivots.iter().copied().fold(f64::INFINITY, f64::min);
         if min_pivot < self.min_pivot {
             return Ok(Solve::Unidentified { pivot: min_pivot });
+        }
+        let PivotedCholesky { factor, order, .. } = pivoted;
+        // Everything solved against the factor is in elimination order.
+        let mut ordered_gram = vec![0.0; width * width];
+        for (row, from_row) in order.iter().enumerate() {
+            for (column, from_column) in order.iter().enumerate() {
+                ordered_gram[row * width + column] = scaled(
+                    *from_row,
+                    *from_column,
+                    gram[from_row * width + from_column],
+                );
+            }
         }
         let ordered_moment: Vec<f64> = order
             .iter()
@@ -329,42 +333,6 @@ impl Solution {
         }
         Ok(change)
     }
-}
-
-/// The order in which diagonal pivoting eliminates the coefficients of the
-/// symmetric `matrix` (row-major, `width` square): at each step the largest
-/// remaining diagonal of what the earlier steps left, the lowest index
-/// winning a tie.
-///
-/// Once no positive diagonal remains there is nothing left to order, and the
-/// rest follow in index order.
-fn pivot_order(matrix: &[f64], width: usize) -> Vec<usize> {
-    let mut work = matrix.to_vec();
-    let mut remaining: Vec<usize> = (0..width).collect();
-    let mut order = Vec::with_capacity(width);
-    while !remaining.is_empty() {
-        let diagonal = |index: usize| work[index * width + index];
-        let mut best = 0;
-        for (position, index) in remaining.iter().enumerate() {
-            if diagonal(*index) > diagonal(remaining[best]) {
-                best = position;
-            }
-        }
-        let chosen = remaining.remove(best);
-        order.push(chosen);
-        let pivot = diagonal(chosen);
-        if pivot <= 0.0 {
-            order.append(&mut remaining);
-            break;
-        }
-        for row in &remaining {
-            for column in &remaining {
-                let update = work[row * width + chosen] * work[chosen * width + column] / pivot;
-                work[row * width + column] -= update;
-            }
-        }
-    }
-    order
 }
 
 #[cfg(test)]
@@ -564,21 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn elimination_takes_the_largest_remaining_diagonal_and_the_lowest_index_on_a_tie() {
-        // Equal diagonals: the declared order.
-        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-        assert_eq!(pivot_order(&identity, 3), vec![0, 1, 2]);
-        // The largest diagonal first; eliminating it leaves 1 - 0.9^2 for the
-        // first coefficient and 1 for the second, so the second follows.
-        let coupled = [1.0, 0.0, 1.8, 0.0, 1.0, 0.0, 1.8, 0.0, 4.0];
-        assert_eq!(pivot_order(&coupled, 3), vec![2, 1, 0]);
-        // Two equal columns: once one is eliminated nothing is left of the
-        // other, and the rest follow in index order.
-        let dependent = [1.0, 1.0, 0.5, 1.0, 1.0, 0.5, 0.5, 0.5, 1.0];
-        assert_eq!(pivot_order(&dependent, 3), vec![0, 2, 1]);
-    }
-
-    #[test]
     fn a_singular_matrix_behind_small_pivots_is_still_reported_at_rounding_level() {
         // Ten columns of a polynomial design on four distinct points have
         // rank four. In the declared order the pivots fall gradually and the
@@ -601,6 +554,52 @@ mod tests {
         match system.solve(None).expect("finite") {
             Solve::Unidentified { pivot } => assert!(pivot.abs() < 1e-13, "{pivot:e}"),
             Solve::Solved(solution) => panic!("solved with pivot {:e}", solution.min_pivot),
+        }
+    }
+
+    #[test]
+    fn at_the_lowest_threshold_a_spec_may_set_a_singular_system_is_still_an_outcome() {
+        // The threshold of the spec lies in `(0, 1)`. Below it stands the
+        // floor of core's factorization, which ends the elimination at a
+        // pivot whose root its solve would reject: such a system is reported
+        // by its rank and never reaches the solve as a failed call.
+        let lowest = f64::MIN_POSITIVE;
+        let x = [0.0, 1.0, 2.0, 3.0];
+        let design: Vec<f64> = x.iter().flat_map(|x| [*x + 1.0, *x + 1.0]).collect();
+        let response = vec![1.0, 2.0, 3.0, 4.0];
+        let weights = vec![1.0; 4];
+        let penalty = vec![0.0; 4];
+        let system = System::new(dense(&design, &response, &weights), &penalty, lowest)
+            .expect("finite")
+            .expect("scaled");
+        match system.solve(None).expect("an outcome, not an error") {
+            Solve::Unidentified { pivot } => assert_eq!(pivot, 0.0),
+            Solve::Solved(solution) => panic!("solved: {:?}", solution.coefficients),
+        }
+
+        // Rank four behind ten columns: what is left after four steps is
+        // rounding of either sign. A remainder the floor lets through is
+        // solved, as that threshold asks, and the solve accepts its factor.
+        let points = [0.1, 0.4, 0.7, 1.0];
+        let width = 10;
+        let design: Vec<f64> = (0..40)
+            .flat_map(|row| {
+                let x: f64 = points[row % points.len()];
+                (0..width).map(move |power| x.powi(power as i32))
+            })
+            .collect();
+        let response: Vec<f64> = (0..40).map(|row| f64::from(row % 7)).collect();
+        let weights = vec![1.0; 40];
+        let penalty = vec![0.0; width * width];
+        let system = System::new(dense(&design, &response, &weights), &penalty, lowest)
+            .expect("finite")
+            .expect("scaled");
+        match system.solve(None).expect("an outcome, not an error") {
+            Solve::Unidentified { pivot } => assert!(pivot.abs() < 1e-13, "{pivot:e}"),
+            Solve::Solved(solution) => {
+                assert!(solution.min_pivot >= 1e-20, "{:e}", solution.min_pivot);
+                assert!(solution.coefficients.iter().all(|value| value.is_finite()));
+            }
         }
     }
 

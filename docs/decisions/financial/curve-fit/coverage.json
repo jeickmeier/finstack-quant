@@ -207,7 +207,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "The minimum of a solved problem under linear equalities and inequalities: the unconstrained minimizer tried first, whitened rows, equalities reduced in order, the clarabel interior point solve at a tolerance tied to the feasibility tolerance, the check of its answer and the row an infeasible program names.",
-      "sha256": "c2b0522eb689852317b69568a50da5eed7302df0930b851c69ecdb02689ebeb8"
+      "sha256": "c9c1071ff4857565c2d9dbcea1eee4ff0cce640296fc49b89bf6f97345d18adb"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
@@ -227,7 +227,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate, effective degrees of freedom split by the owner of each coefficient, and the whitening maps the constrained minimum works in.",
-      "sha256": "e74836ed8aba9ad6451e946d4ddb4d9eacca8352d681c90e9b1a0b5c871d054f"
+      "sha256": "ba02608e77b51e80e396b4d8303527b2e1945066bdcca3d0aa7371b99d598f48"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",

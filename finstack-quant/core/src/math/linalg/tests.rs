@@ -761,6 +761,233 @@ mod unit_tests {
         ));
     }
 
+    // ── Pivoted Cholesky in elimination order ─────────────────────────────────
+
+    /// A symmetric positive definite matrix with unequal diagonals, from a
+    /// fixed sequence: `B Bᵀ` plus a growing diagonal.
+    fn definite_matrix(n: usize) -> Vec<f64> {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 11) as f64 / (1_u64 << 53) as f64 - 0.5
+        };
+        let b: Vec<f64> = (0..n * n).map(|_| next()).collect();
+        let mut matrix = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                let dot: f64 = (0..n).map(|k| b[i * n + k] * b[j * n + k]).sum();
+                matrix[i * n + j] = dot;
+                matrix[j * n + i] = dot;
+            }
+            matrix[i * n + i] += 0.25 * (i % 5) as f64;
+        }
+        matrix
+    }
+
+    /// The pivoted factor with its rows and columns back in input order.
+    fn in_input_order(pivoted: &PivotedCholesky, n: usize) -> Vec<f64> {
+        let mut out = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                out[pivoted.order[i] * n + pivoted.order[j]] = pivoted.factor[i * n + j];
+            }
+        }
+        out
+    }
+
+    fn bits(values: &[f64]) -> Vec<u64> {
+        values.iter().map(|value| value.to_bits()).collect()
+    }
+
+    #[test]
+    fn the_pivoted_factor_in_input_order_is_the_correlation_factor_bit_for_bit() {
+        // One elimination serves both: with no cutoff the correlation factor
+        // is this factor put back in input order. The cases cover no
+        // exchange, exchanges, both branches of the size split at 16, and
+        // matrices that stop at a zero pivot.
+        let equal = {
+            let n = 4;
+            let mut m = vec![0.3; n * n];
+            for i in 0..n {
+                m[i * n + i] = 1.0;
+            }
+            m
+        };
+        let cases: Vec<(usize, Vec<f64>)> = vec![
+            (3, vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]),
+            (4, equal),
+            (3, vec![1.0, 0.0, 1.8, 0.0, 1.0, 0.0, 1.8, 0.0, 4.0]),
+            (6, definite_matrix(6)),
+            (16, definite_matrix(16)),
+            (17, definite_matrix(17)),
+            (40, definite_matrix(40)),
+            (3, vec![1.0; 9]),
+            (3, vec![1.0, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0]),
+        ];
+        for (n, matrix) in cases {
+            let pivoted = cholesky_pivoted(&matrix, n).expect("positive semidefinite");
+            let correlation = cholesky_correlation(&matrix, n, 0.0).expect("the same matrix");
+            assert_eq!(
+                bits(&in_input_order(&pivoted, n)),
+                bits(correlation.factor_matrix()),
+                "n = {n}, rank {}",
+                pivoted.rank
+            );
+            assert_eq!(pivoted.rank, rank(&correlation), "n = {n}");
+        }
+    }
+
+    #[test]
+    fn the_pivoted_factor_takes_the_largest_diagonal_and_the_lowest_index_on_a_tie() {
+        // Equal diagonals: the input order.
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let pivoted = cholesky_pivoted(&identity, 3).expect("definite");
+        assert_eq!(pivoted.order, vec![0, 1, 2]);
+        assert_eq!(pivoted.pivots, vec![1.0, 1.0, 1.0]);
+        assert_eq!(pivoted.rank, 3);
+        // The largest diagonal first; eliminating it leaves 1 - 0.9^2 for the
+        // first variable and 1 for the second, so the second follows.
+        let coupled = [1.0, 0.0, 1.8, 0.0, 1.0, 0.0, 1.8, 0.0, 4.0];
+        let pivoted = cholesky_pivoted(&coupled, 3).expect("definite");
+        assert_eq!(pivoted.order, vec![2, 1, 0]);
+        assert_eq!(pivoted.rank, 3);
+        assert_eq!(pivoted.pivots[..2], [4.0, 1.0]);
+        assert!((pivoted.pivots[2] - 0.19).abs() < 1e-15);
+        // Two equal columns: once one is eliminated nothing is left of the
+        // other, and the factorization stops at the zero that remains.
+        let dependent = [1.0, 1.0, 0.5, 1.0, 1.0, 0.5, 0.5, 0.5, 1.0];
+        let pivoted = cholesky_pivoted(&dependent, 3).expect("semidefinite");
+        assert_eq!(pivoted.order, vec![0, 2, 1]);
+        assert_eq!(pivoted.rank, 2);
+        assert_eq!(pivoted.pivots, vec![1.0, 0.75, 0.0]);
+    }
+
+    #[test]
+    fn the_pivots_do_not_increase_and_the_factor_reconstructs_the_reordered_matrix() {
+        for n in [5, 12, 33] {
+            let matrix = definite_matrix(n);
+            let pivoted = cholesky_pivoted(&matrix, n).expect("definite");
+            assert_eq!(pivoted.rank, n);
+            assert_eq!(pivoted.pivots.len(), n);
+            let mut order = pivoted.order.clone();
+            order.sort_unstable();
+            assert_eq!(order, (0..n).collect::<Vec<_>>());
+            for pair in pivoted.pivots.windows(2) {
+                assert!(pair[1] <= pair[0] * (1.0 + 1e-12), "{pair:?}");
+            }
+            for (step, pivot) in pivoted.pivots.iter().enumerate() {
+                let root = pivoted.factor[step * n + step];
+                assert!((root * root - pivot).abs() <= 1e-14 * pivot, "step {step}");
+            }
+            let product = mat_mul_lt(&pivoted.factor, n);
+            let scale = matrix
+                .iter()
+                .fold(0.0_f64, |acc, value| acc.max(value.abs()));
+            for i in 0..n {
+                for j in 0..n {
+                    let entry = matrix[pivoted.order[i] * n + pivoted.order[j]];
+                    assert!(
+                        (product[i * n + j] - entry).abs() <= 1e-13 * scale,
+                        "n = {n} at ({i}, {j})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pivoted_factor_of_full_rank_is_one_the_solve_accepts() {
+        // A root below 1e-10 of the largest ends the factor, which is where
+        // the substitution would reject it.
+        let below = cholesky_pivoted(&[1.0, 0.0, 0.0, 1e-22], 2).expect("semidefinite");
+        assert_eq!(below.rank, 1);
+        assert_eq!(below.pivots, vec![1.0, 1e-22]);
+        assert_eq!(below.factor, vec![1.0, 0.0, 0.0, 0.0]);
+        // The same rule in other units: the threshold is relative.
+        let scaled = cholesky_pivoted(&[1e12, 0.0, 0.0, 1e-10], 2).expect("semidefinite");
+        assert_eq!(scaled.rank, 1);
+        assert_eq!(scaled.pivots, vec![1e12, 1e-10]);
+
+        let mut cases = vec![(2, vec![1.0, 0.0, 0.0, 1e-19])];
+        for n in [1, 3, 16, 17, 30] {
+            cases.push((n, definite_matrix(n)));
+        }
+        for (n, matrix) in cases {
+            let pivoted = cholesky_pivoted(&matrix, n).expect("definite");
+            assert_eq!(pivoted.rank, n, "n = {n}");
+            let rhs = vec![1.0; n];
+            let mut solved = vec![0.0; n];
+            cholesky_solve(&pivoted.factor, &rhs, &mut solved).expect("a factor of full rank");
+            // The solution, back in input order, satisfies the system.
+            let mut x = vec![0.0; n];
+            for (value, to) in solved.iter().zip(&pivoted.order) {
+                x[*to] = *value;
+            }
+            for row in 0..n {
+                let product: f64 = (0..n).map(|col| matrix[row * n + col] * x[col]).sum();
+                let size: f64 = (0..n)
+                    .map(|col| (matrix[row * n + col] * x[col]).abs())
+                    .sum();
+                assert!(
+                    (product - 1.0).abs() <= 1e-9 * size.max(1.0),
+                    "n = {n}, row {row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_pivoted_factor_reports_a_singular_matrix_by_rank_and_an_indefinite_one_by_error() {
+        let zero = cholesky_pivoted(&[0.0; 4], 2).expect("semidefinite");
+        assert_eq!(zero.rank, 0);
+        assert_eq!(zero.pivots, vec![0.0]);
+        assert_eq!(zero.factor, vec![0.0; 4]);
+
+        let empty = cholesky_pivoted(&[], 0).expect("empty");
+        assert_eq!(empty.rank, 0);
+        assert!(empty.factor.is_empty() && empty.order.is_empty() && empty.pivots.is_empty());
+
+        let rank_one = cholesky_pivoted(&[1.0; 9], 3).expect("semidefinite");
+        assert_eq!(rank_one.rank, 1);
+        assert_eq!(rank_one.pivots, vec![1.0, 0.0]);
+        assert_eq!(
+            rank_one.factor,
+            vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        );
+
+        for (n, indefinite) in [
+            (2, vec![1.0, 1.01, 1.01, 1.0]),
+            (3, vec![1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0]),
+            (2, vec![0.0, 0.0, 0.0, -1.0]),
+        ] {
+            assert!(
+                matches!(
+                    cholesky_pivoted(&indefinite, n),
+                    Err(CholeskyError::NotPositiveDefinite { .. })
+                ),
+                "{indefinite:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pivoted_factor_rejects_bad_shapes_non_finite_entries_and_asymmetry() {
+        assert!(matches!(
+            cholesky_pivoted(&[1.0, 0.0, 0.0], 2),
+            Err(CholeskyError::DimensionMismatch { .. })
+        ));
+        assert!(matches!(
+            cholesky_pivoted(&[1.0, f64::NAN, f64::NAN, 1.0], 2),
+            Err(CholeskyError::NonFiniteInput { .. })
+        ));
+        assert!(matches!(
+            cholesky_pivoted(&[1.0, 0.5, 0.25, 1.0], 2),
+            Err(CholeskyError::NotSymmetric { .. })
+        ));
+    }
+
     #[test]
     fn covariance_pivots_respect_explicit_tolerance_and_marginal_units() {
         let covariance = [10_000.0, 0.0, 0.0, 1e-8];

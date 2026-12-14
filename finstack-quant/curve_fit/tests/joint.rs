@@ -575,7 +575,10 @@ fn the_fitted_cohorts_of_a_joint_fit_share_one_outcome() {
         assert_eq!(outcomes(&joint), [unidentified; 3]);
         let pivot = joint.get_diagnostics().cohorts[0].min_pivot;
         if zero_pivot {
-            assert_eq!(pivot, Some(0.0));
+            // Nothing is left of those coefficients: the diagonal the
+            // factorization stops at is zero up to the square of a rounding
+            // error, of either sign. Measured: -1.6e-32.
+            assert!(pivot.expect("the failing pivot").abs() < 1e-24, "{pivot:?}");
         } else {
             assert!(pivot.expect("the failing pivot") < 1e-10);
         }

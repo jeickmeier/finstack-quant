@@ -2,7 +2,7 @@
 
 use crate::math::interp::exact_f64_eq;
 
-use super::errors::{CholeskyError, check_square_finite, check_symmetric};
+use super::errors::{CholeskyError, SINGULAR_THRESHOLD, check_square_finite, check_symmetric};
 
 /// Precomputed internal multiply plan for [`CorrelationFactor::apply`].
 ///
@@ -523,6 +523,152 @@ pub fn cholesky_correlation(
     factor_with_tolerances(matrix, n, pivot_tolerance, pivot_tolerance)
 }
 
+/// Cholesky factorization with complete diagonal pivoting, kept in the order
+/// of elimination.
+///
+/// [`cholesky_pivoted`] returns it. With `P` the reordering that `order`
+/// describes, the first `rank` columns of `factor` satisfy `P A Pᵀ ≈ L Lᵀ`
+/// up to rounding and, when `rank < n`, the block the factorization left.
+///
+/// To solve `A x = b` against a factor of full rank, put the right-hand side
+/// in elimination order (entry `k` is `b[order[k]]`), call
+/// [`cholesky_solve`](super::cholesky_solve), and write entry `k` of the
+/// result to `x[order[k]]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PivotedCholesky {
+    /// Lower-triangular factor, row-major `n × n`, with rows and columns in
+    /// elimination order: entry `(i, j)` belongs to the input variables
+    /// `order[i]` and `order[j]`. Columns from `rank` on are zero.
+    pub factor: Vec<f64>,
+    /// The input index of the variable at each position: `order[k]` was
+    /// eliminated at step `k`. A permutation of `0..n`. From `rank` on it
+    /// lists the variables that were not eliminated, in no stated order.
+    pub order: Vec<usize>,
+    /// The diagonal chosen at each step, which is the largest then
+    /// remaining: the `rank` pivots of the factor in the order taken and,
+    /// when `rank < n`, one more entry, the diagonal at which the
+    /// factorization stopped. That last entry can be zero, negative, or
+    /// positive at rounding level.
+    pub pivots: Vec<f64>,
+    /// Number of steps the factor holds: `n` when the whole matrix was
+    /// factored.
+    pub rank: usize,
+}
+
+/// Factor a symmetric positive semidefinite matrix by Cholesky with complete
+/// diagonal pivoting and return the factor in elimination order, with the
+/// order and the pivots.
+///
+/// This is the elimination of [`cholesky_correlation`] at a zero cutoff: at
+/// each step the largest remaining diagonal is the pivot, the lowest input
+/// index winning a tie, and every positive pivot is attempted. That function
+/// puts the factor back in input order for applying shocks. This one returns
+/// what a solver needs to judge the matrix and to use the factor: the pivots,
+/// which do not increase beyond rounding, so the last is the smallest and a
+/// singular matrix ends at rounding level; and a triangular factor for
+/// [`cholesky_solve`](super::cholesky_solve).
+///
+/// # Rank
+///
+/// `rank` is below `n` when the factorization stopped before the last step:
+///
+/// - the largest remaining diagonal was zero or negative and the rest of the
+///   matrix was at rounding level, the ordinary end for a singular matrix;
+/// - steps after a pivot at rounding level failed and were taken back to it;
+/// - or a pivot's root was below `1e-10` times the largest root. That is
+///   the threshold at which [`cholesky_solve`](super::cholesky_solve)
+///   rejects a factor, so every diagonal of a factor of full rank passes it.
+///
+/// `pivots[rank]` is then the diagonal at which it stopped.
+///
+/// # Arguments
+///
+/// * `matrix` - Symmetric positive semidefinite matrix, `n × n` in row-major
+///   order, in any units. Symmetry is checked to a relative `1e-10`; the
+///   lower triangle is the one factored.
+/// * `n` - Dimension used to read `matrix`. Zero returns an empty result.
+///
+/// # Returns
+///
+/// The factor in elimination order, the order, the pivots and the rank.
+///
+/// # Errors
+///
+/// - [`CholeskyError::DimensionMismatch`] if `matrix.len() != n * n`.
+/// - [`CholeskyError::NonFiniteInput`] if any entry is NaN or infinite.
+/// - [`CholeskyError::NotSymmetric`] if the matrix is not symmetric within
+///   the relative tolerance.
+/// - [`CholeskyError::NotPositiveDefinite`] if no positive diagonal remains
+///   while the rest of the matrix holds an entry above rounding level: the
+///   matrix is indefinite. `diag` is then a diagonal of that rest, or the
+///   size of its negative direction, and need not be the pivot.
+///
+/// # Example
+///
+/// ```
+/// use finstack_quant_core::math::linalg::{cholesky_pivoted, cholesky_solve};
+///
+/// // The larger diagonal is eliminated first.
+/// let matrix = [1.0, 1.0, 1.0, 4.0];
+/// let pivoted = cholesky_pivoted(&matrix, 2).expect("positive definite");
+/// assert_eq!(pivoted.order, vec![1, 0]);
+/// assert_eq!(pivoted.pivots, vec![4.0, 0.75]);
+/// assert_eq!(pivoted.rank, 2);
+///
+/// // Solve A x = b with b = (3, 9): reorder, solve, put back.
+/// let b = [3.0, 9.0];
+/// let ordered: Vec<f64> = pivoted.order.iter().map(|&from| b[from]).collect();
+/// let mut solved = [0.0; 2];
+/// cholesky_solve(&pivoted.factor, &ordered, &mut solved).expect("full rank");
+/// let mut x = [0.0; 2];
+/// for (value, &to) in solved.iter().zip(&pivoted.order) {
+///     x[to] = *value;
+/// }
+/// assert!((x[0] - 1.0).abs() < 1e-12 && (x[1] - 2.0).abs() < 1e-12);
+///
+/// // A singular matrix stops at the pivot that is left.
+/// let singular = [1.0, 1.0, 1.0, 1.0];
+/// let stopped = cholesky_pivoted(&singular, 2).expect("positive semidefinite");
+/// assert_eq!(stopped.rank, 1);
+/// assert_eq!(stopped.pivots, vec![1.0, 0.0]);
+/// ```
+pub fn cholesky_pivoted(
+    matrix: &[f64],
+    n: usize,
+) -> std::result::Result<PivotedCholesky, CholeskyError> {
+    let Elimination {
+        mut factor,
+        order,
+        mut pivots,
+        mut rank,
+        ..
+    } = eliminate(matrix, n, 0.0, 0.0)?;
+
+    // The substitution rejects a diagonal below this fraction of the largest
+    // one, so the factor ends at the first such step.
+    let largest = (0..rank)
+        .map(|step| factor[step * n + step])
+        .fold(0.0_f64, f64::max);
+    let threshold = SINGULAR_THRESHOLD * largest.max(f64::MIN_POSITIVE);
+    if let Some(step) = (0..rank).find(|&step| {
+        let root = factor[step * n + step];
+        root.is_nan() || root < threshold
+    }) {
+        rank = step;
+    }
+
+    pivots.truncate(rank + 1);
+    for row in rank..n {
+        factor[row * n + rank..=row * n + row].fill(0.0);
+    }
+    Ok(PivotedCholesky {
+        factor,
+        order: order.into_vec(),
+        pivots: pivots.into_vec(),
+        rank,
+    })
+}
+
 // The checked correlation path can continue factoring a residual block after
 // it satisfies its admission tolerance. A smaller pivot tolerance retains more
 // positive risk directions in its returned factor.
@@ -532,12 +678,80 @@ pub(super) fn factor_with_tolerances(
     pivot_tolerance: f64,
     admission_tolerance: f64,
 ) -> std::result::Result<CorrelationFactor, CholeskyError> {
+    let Elimination {
+        factor: l_piv,
+        order: perm,
+        rank: effective_rank,
+        exchanged: did_pivot,
+        ..
+    } = eliminate(matrix, n, pivot_tolerance, admission_tolerance)?;
+
+    if !did_pivot && effective_rank == n {
+        return CorrelationFactor::from_parts(l_piv, n);
+    }
+
+    // Unpermute: place L_piv columns/rows back in original variable order.
+    // perm[k] = original variable index placed at pivot position k.
+    //
+    // For the active pivots (k < effective_rank): L_orig[perm[i], perm[j]] = L_piv[i, j].
+    // For the truncated rows (k >= effective_rank): only the j < effective_rank
+    // sub-diagonal entries are non-trivial; the diagonal and entries beyond are zero.
+    let mut l_orig = vec![0.0_f64; n * n];
+    for i in 0..n {
+        let orig_row = perm[i];
+        for j in 0..i.min(effective_rank) {
+            l_orig[orig_row * n + perm[j]] = l_piv[i * n + j];
+        }
+        // Diagonal entry only if within active rank.
+        if i < effective_rank {
+            l_orig[orig_row * n + perm[i]] = l_piv[i * n + i];
+        }
+    }
+
+    // `from_parts` inspects the unpermuted factor. Equal-diagonal correlation
+    // inputs preserve index order at step 0, whereas larger later pivots place
+    // non-zero entries above the diagonal.
+    CorrelationFactor::from_parts(l_orig, n)
+}
+
+/// What [`eliminate`] leaves, with rows and columns in elimination order.
+struct Elimination {
+    /// Lower-triangular factor, row-major `n × n`. Columns from `rank` on
+    /// are not part of it: they hold whatever steps that were taken back
+    /// wrote.
+    factor: Vec<f64>,
+    /// `order[k]` is the input index of the variable at position `k`.
+    order: smallvec::SmallVec<[usize; 16]>,
+    /// The largest remaining diagonal met at each step, the step the loop
+    /// stopped at included, so `pivots[rank]` exists whenever `rank < n`.
+    pivots: smallvec::SmallVec<[f64; 16]>,
+    /// Number of leading columns the factor holds.
+    rank: usize,
+    /// Whether any step exchanged two variables.
+    exchanged: bool,
+}
+
+// Cholesky elimination with complete diagonal pivoting: the one loop behind
+// `cholesky_correlation`, which returns its factor in input order, and
+// `cholesky_pivoted`, which returns it as it is left here.
+fn eliminate(
+    matrix: &[f64],
+    n: usize,
+    pivot_tolerance: f64,
+    admission_tolerance: f64,
+) -> std::result::Result<Elimination, CholeskyError> {
     // Reject non-finite inputs up front: NaN otherwise propagates through the
     // pivot selection (`total_cmp` orders NaN above all numbers) and would be
     // absorbed into an Ok(NaN factor).
     check_square_finite(matrix, n)?;
     if n == 0 {
-        return CorrelationFactor::from_parts(vec![], 0);
+        return Ok(Elimination {
+            factor: vec![],
+            order: smallvec::SmallVec::new(),
+            pivots: smallvec::SmallVec::new(),
+            rank: 0,
+            exchanged: false,
+        });
     }
     check_symmetric(matrix, n)?;
 
@@ -566,6 +780,9 @@ pub(super) fn factor_with_tolerances(
     // For larger matrices, cache `L_piv[row, step]` contiguously for unit-stride Schur updates.
     let mut col_buf = if n > 16 { vec![0.0_f64; n] } else { Vec::new() };
 
+    // The diagonal chosen at each step, the one the loop stops at included.
+    let mut pivots: smallvec::SmallVec<[f64; 16]> = smallvec::SmallVec::with_capacity(n);
+
     let mut effective_rank = 0usize;
     let mut admissible_rank = None;
     let mut did_pivot = false;
@@ -583,6 +800,7 @@ pub(super) fn factor_with_tolerances(
             .unwrap_or(step);
 
         let pivot_val = a[pivot_idx * n + pivot_idx];
+        pivots.push(pivot_val);
 
         let cutoff = if admissible_rank.is_some() {
             pivot_cutoff
@@ -668,32 +886,13 @@ pub(super) fn factor_with_tolerances(
         }
     }
 
-    if !did_pivot && effective_rank == n {
-        return CorrelationFactor::from_parts(l_piv, n);
-    }
-
-    // Unpermute: place L_piv columns/rows back in original variable order.
-    // perm[k] = original variable index placed at pivot position k.
-    //
-    // For the active pivots (k < effective_rank): L_orig[perm[i], perm[j]] = L_piv[i, j].
-    // For the truncated rows (k >= effective_rank): only the j < effective_rank
-    // sub-diagonal entries are non-trivial; the diagonal and entries beyond are zero.
-    let mut l_orig = vec![0.0_f64; n * n];
-    for i in 0..n {
-        let orig_row = perm[i];
-        for j in 0..i.min(effective_rank) {
-            l_orig[orig_row * n + perm[j]] = l_piv[i * n + j];
-        }
-        // Diagonal entry only if within active rank.
-        if i < effective_rank {
-            l_orig[orig_row * n + perm[i]] = l_piv[i * n + i];
-        }
-    }
-
-    // `from_parts` inspects the unpermuted factor. Equal-diagonal correlation
-    // inputs preserve index order at step 0, whereas larger later pivots place
-    // non-zero entries above the diagonal.
-    CorrelationFactor::from_parts(l_orig, n)
+    Ok(Elimination {
+        factor: l_piv,
+        order: perm,
+        pivots,
+        rank: effective_rank,
+        exchanged: did_pivot,
+    })
 }
 
 // A nonpositive largest diagonal cannot establish PSD on its own: a coupled
