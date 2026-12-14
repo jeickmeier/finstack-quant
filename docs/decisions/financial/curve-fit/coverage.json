@@ -227,7 +227,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "Penalized normal equations assembled from one dense row block per cohort, symmetric diagonal scaling, diagonal-pivoting elimination order, the pivot gate, effective degrees of freedom split by the owner of each coefficient, and the whitening maps the constrained minimum works in.",
-      "sha256": "ba02608e77b51e80e396b4d8303527b2e1945066bdcca3d0aa7371b99d598f48"
+      "sha256": "1efdfa8541f333429fefe6e4c1a17b7a8245228049dcd701f854dc09c2c9c306"
     },
     {
       "path": "finstack-quant/curve_fit/src/spec.rs",

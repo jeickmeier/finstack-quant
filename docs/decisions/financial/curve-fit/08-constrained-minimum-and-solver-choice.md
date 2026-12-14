@@ -140,6 +140,12 @@ On the hosts' design a curve held equal to a constant at steps 0.5 and 0.05 is h
 - The unit test of a program near the pivot threshold (two columns that differ by three parts in a hundred thousand, coefficients of ten million) held one sign of a rounding error in two places. A row that holds a multiplier there has a slack of the size of a coefficient times the rounding unit, `2.6e-9`, of either sign; the test compared it with the tolerance of `1e-9` and it fell on the other side (`-8.0e-10` and `4.6e-10` before, `-3.6e-10` and `1.2e-9` now). At a tolerance of `1e-12` the same program was a failed solve with a row left outside the tolerance and is now solved with both slacks inside it. The test now asserts what holds on either side: no row is violated beyond the tolerance, the same two rows hold the multipliers, and a solved program holds no row outside its tolerance.
 - Core's solves check the factor on every call. Timed in one session against the loops before, the benchmark's ordered joint fits took 3 percent more at 5 cohorts (4.29 ms against 4.16 ms) and the same at 20 (102 ms).
 
+**The block sums of the joint assembly (2026-12-13).** A joint system now sums each cohort's block on its own before placing it ([CURVE-FIT-007](07-joint-fits-and-shared-terms.md)), which adds the products of a shared coefficient in another order. Against the build before, on aarch64:
+
+- In the golden's constrained case no outcome, binding flag or refusal changed. The eleven equality programs, each of one cohort, give the same bits as before.
+- In the golden, fitted values moved by at most `5e-15` relative and slacks by at most `2.2e-13`. The multiplier of the one binding row that depends on no other moved by `1.4e-13` relative.
+- The five multipliers of the golden's ladder moved by up to `7.3e-5` relative while their sum moved by `1.2e-12`, as at the two moves before: the multipliers are not unique there.
+
 ## Limitations and failure behavior
 
 - Two equalities whose whitened normals differ by less than one part in `1e5` are one equality, even when a curve could meet both. The second must be met, within the tolerance, by the shortest step that meets the first, and two pins to the same value `1e-5` apart in `x` or less are refused on the test design because the curve that holds the first has a slope there. Under the threshold in force until 2026-12-13 such a pair was handed to the library. The same holds for any set of equalities that leaves a direction held by less than one part in `1e5`: the rows are checked against the others, not held.

@@ -118,10 +118,10 @@ impl<'a> System<'a> {
             scaling: Vec::new(),
             min_pivot,
         };
-        let (gram, _) = system.normal_equations(None);
+        let data = system.data_diagonal();
         let mut scaling = Vec::with_capacity(width);
         for index in 0..width {
-            let diagonal = gram[index * width + index] + penalty[index * width + index];
+            let diagonal = data[index] + penalty[index * width + index];
             if !diagonal.is_finite() {
                 return Err(Error::from(CholeskyError::NonFiniteInput {
                     value: diagonal,
@@ -238,28 +238,70 @@ impl<'a> System<'a> {
         }))
     }
 
-    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z`, accumulated
-    /// block by block and, within a block, in row order.
+    /// The diagonal of `H' W H`, the data part of the matrix at unit
+    /// robustness weights, without the rest of the matrix.
+    ///
+    /// Each entry is the sum [`normal_equations`](Self::normal_equations)
+    /// leaves on the diagonal at unit robustness weights, formed from the
+    /// same products in the same order: a block's rows in row order, then
+    /// the blocks in block order.
+    fn data_diagonal(&self) -> Vec<f64> {
+        let mut diagonal = vec![0.0; self.width];
+        for block in &self.blocks {
+            let columns = &block.columns;
+            let mut own = vec![0.0; columns.len()];
+            for (observation, row) in block.design.chunks_exact(columns.len()).enumerate() {
+                let weight = block.weights[observation];
+                for (sum, entry) in own.iter_mut().zip(row) {
+                    *sum += (weight * entry) * entry;
+                }
+            }
+            for (sum, column) in own.iter().zip(columns) {
+                diagonal[*column] += sum;
+            }
+        }
+        diagonal
+    }
+
+    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z`.
+    ///
+    /// Each block is summed on its own, over its rows in row order, into a
+    /// matrix of the coefficients its rows reach. The blocks are then added
+    /// to the system in block order, each sum at the place its two
+    /// coefficients have there. A coefficient more than one block reaches
+    /// is therefore the sum of the blocks' own sums, not one running sum
+    /// over every row.
     fn normal_equations(&self, robust: Option<&[Vec<f64>]>) -> (Vec<f64>, Vec<f64>) {
         let width = self.width;
         let mut gram = vec![0.0; width * width];
         let mut moment = vec![0.0; width];
         for (position, block) in self.blocks.iter().enumerate() {
             let columns = &block.columns;
-            for (observation, row) in block.design.chunks_exact(columns.len()).enumerate() {
+            let count = columns.len();
+            // The block's own upper triangle and right-hand side.
+            let mut own = vec![0.0; count * count];
+            let mut own_moment = vec![0.0; count];
+            for (observation, row) in block.design.chunks_exact(count).enumerate() {
                 let weight = block.weights[observation]
                     * robust.map_or(1.0, |robust| robust[position][observation]);
                 let response = block.response[observation];
                 for (index, entry) in row.iter().enumerate() {
                     let weighted = weight * entry;
-                    moment[columns[index]] += weighted * response;
-                    for (other, value) in row.iter().enumerate().skip(index) {
-                        // The upper triangle, wherever the two coefficients
-                        // sit in the system.
-                        let low = columns[index].min(columns[other]);
-                        let high = columns[index].max(columns[other]);
-                        gram[low * width + high] += weighted * value;
+                    own_moment[index] += weighted * response;
+                    let sums = &mut own[index * count + index..(index + 1) * count];
+                    for (sum, value) in sums.iter_mut().zip(&row[index..]) {
+                        *sum += weighted * value;
                     }
+                }
+            }
+            for (index, column) in columns.iter().enumerate() {
+                moment[*column] += own_moment[index];
+                for (other, other_column) in columns.iter().enumerate().skip(index) {
+                    // The upper triangle, wherever the two coefficients
+                    // sit in the system.
+                    let low = (*column).min(*other_column);
+                    let high = (*column).max(*other_column);
+                    gram[low * width + high] += own[index * count + other];
                 }
             }
         }
@@ -687,5 +729,126 @@ mod tests {
         assert!((parts.iter().sum::<f64>() - trace(&reference)).abs() < 1e-12);
         assert!((parts[0] - 1.0).abs() < 1e-12 && (parts[1] - 1.0).abs() < 1e-12);
         assert!(parts[2] > 0.0 && parts[2] < 1.0 - 1e-6, "{}", parts[2]);
+    }
+
+    /// The rows of one block, owned by a test.
+    struct Rows {
+        design: Vec<f64>,
+        response: Vec<f64>,
+        weights: Vec<f64>,
+        columns: Vec<usize>,
+    }
+
+    impl Rows {
+        fn block(&self) -> Block<'_> {
+            Block {
+                design: &self.design,
+                response: &self.response,
+                weights: &self.weights,
+                columns: self.columns.clone(),
+            }
+        }
+    }
+
+    /// Two blocks of rows with weights that are not sums of powers of two,
+    /// so that the order of a sum shows in its last digit. Both reach
+    /// coefficient 1; the second names it first. Every entry comes from
+    /// additions, products and quotients alone, so it is the same number on
+    /// every platform.
+    fn shared_blocks() -> [Rows; 2] {
+        let rows = |count: usize, shift: f64, columns: Vec<usize>| Rows {
+            design: (0..count)
+                .flat_map(|row| {
+                    let x = shift + 0.37 * row as f64;
+                    [0.1 + 0.05 * x * x, 1.0 / (1.0 + x)]
+                })
+                .collect(),
+            response: (0..count)
+                .map(|row| 1.0 / (2.0 + 0.7 * row as f64))
+                .collect(),
+            weights: (0..count).map(|row| 0.1 + 0.3 * (row % 7) as f64).collect(),
+            columns,
+        };
+        [rows(23, 0.2, vec![0, 1]), rows(31, 0.9, vec![1, 2])]
+    }
+
+    #[test]
+    fn a_shared_coefficient_holds_the_sum_of_the_blocks_own_sums() {
+        let parts = shared_blocks();
+        let penalty = vec![0.0; 9];
+        let blocks = parts.iter().map(Rows::block).collect();
+        let system = System::new(blocks, &penalty, 1e-10)
+            .expect("finite")
+            .expect("scaled");
+        let (gram, moment) = system.normal_equations(None);
+
+        // Each block summed on its own, in row order: the entry of its
+        // coefficients `left` and `right`, and its right-hand side.
+        let own = |part: usize, left: usize, right: usize| -> f64 {
+            let rows = &parts[part];
+            let mut sum = 0.0;
+            for (row, weight) in rows.design.chunks_exact(2).zip(&rows.weights) {
+                sum += (weight * row[left]) * row[right];
+            }
+            sum
+        };
+        let own_moment = |part: usize, column: usize| -> f64 {
+            let rows = &parts[part];
+            let mut sum = 0.0;
+            for ((row, weight), response) in rows
+                .design
+                .chunks_exact(2)
+                .zip(&rows.weights)
+                .zip(&rows.response)
+            {
+                sum += (weight * row[column]) * response;
+            }
+            sum
+        };
+        // Coefficient 1 is the second column of the first block and the
+        // first column of the second.
+        assert_eq!(gram[4], own(0, 1, 1) + own(1, 0, 0));
+        assert_eq!(moment[1], own_moment(0, 1) + own_moment(1, 0));
+        // One running sum over every row ends on another last digit, so the
+        // rule is a choice and not an accident of the arithmetic.
+        let mut running = 0.0;
+        for (part, column) in [(0, 1), (1, 0)] {
+            let rows = &parts[part];
+            for (row, weight) in rows.design.chunks_exact(2).zip(&rows.weights) {
+                running += (weight * row[column]) * row[column];
+            }
+        }
+        assert_ne!(gram[4], running);
+        assert!((gram[4] - running).abs() <= 4.0 * f64::EPSILON * running);
+        // What one block alone reaches is that block's own sum, and the
+        // matrix is symmetric.
+        assert_eq!(gram[0], own(0, 0, 0));
+        assert_eq!(gram[1], own(0, 0, 1));
+        assert_eq!(gram[5], own(1, 0, 1));
+        assert_eq!(gram[8], own(1, 1, 1));
+        assert_eq!(gram[2], 0.0);
+        for row in 0..3 {
+            for column in 0..row {
+                assert_eq!(gram[row * 3 + column], gram[column * 3 + row]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_scaling_is_read_from_the_diagonal_the_assembled_matrix_has() {
+        let parts = shared_blocks();
+        let penalty = vec![0.5, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0];
+        let blocks = parts.iter().map(Rows::block).collect();
+        let system = System::new(blocks, &penalty, 1e-10)
+            .expect("finite")
+            .expect("scaled");
+        let (gram, _) = system.normal_equations(None);
+        for index in 0..3 {
+            let diagonal: f64 = gram[index * 3 + index] + penalty[index * 3 + index];
+            assert_eq!(system.scaling[index], 1.0 / diagonal.sqrt(), "{index}");
+        }
+        // So the scaled matrix has a unit diagonal to the last digit but one.
+        let solution = solved(system.solve(None).expect("finite"));
+        assert!(solution.min_pivot <= 1.0 + 2.0 * f64::EPSILON);
     }
 }
