@@ -465,7 +465,7 @@ impl FittedModel {
     ///
     /// A host that builds a table for [`Self::predict`] from a wider data
     /// frame takes the column names from it
-    /// ([`ModelSpec::get_columns`]).
+    /// ([`ModelSpec::get_prediction_columns`]).
     pub fn get_spec(&self) -> &ModelSpec {
         &self.spec
     }

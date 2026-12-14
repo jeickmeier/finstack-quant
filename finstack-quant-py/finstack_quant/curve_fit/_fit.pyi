@@ -359,7 +359,8 @@ class FittedModel(_FactoryOnly):
             joint), the spline's ``x`` and each categorical's column are
             read, each
             converted as :func:`fit` converts it. The response and weight
-            columns are not needed, and other columns are ignored.
+            columns are not needed and are not converted when present, and
+            other columns are ignored.
 
         Returns
         -------
@@ -371,7 +372,7 @@ class FittedModel(_FactoryOnly):
         ------
         TypeError
             If ``data`` is not a data frame or Arrow table, or a column the
-            spec names holds neither numbers nor text.
+            prediction reads holds neither numbers nor text.
         ValueError
             If a column is absent or has the wrong type; a value is missing,
             non-finite, an empty level or an undeclared cohort; a row's

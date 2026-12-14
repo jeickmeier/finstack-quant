@@ -430,25 +430,48 @@ impl ModelSpec {
     /// cohort column when cohorts are independent or joint, the response,
     /// the weights, then each term's column in term order.
     ///
-    /// `fit` reads all of them. `predict` reads the same list less the
-    /// response and the weights. A host that builds the table from a wider
-    /// data frame converts these columns and no other.
+    /// `fit` reads all of them. `predict` reads fewer:
+    /// [`Self::get_prediction_columns`]. A host that builds the table from a
+    /// wider data frame converts the columns of the call it makes and no
+    /// other.
     pub fn get_columns(&self) -> Vec<&str> {
-        let mut columns = Vec::new();
-        if let Cohort::Independent { column, .. } | Cohort::Joint { column, .. } = &self.cohort {
-            columns.push(column.as_str());
-        }
+        let mut columns: Vec<&str> = self.cohort_column().into_iter().collect();
         columns.push(&self.response.column);
         columns.push(self.weights.column());
-        for term in &self.terms {
-            columns.push(match term {
-                Term::Spline { x, .. } => x,
-                Term::Categorical { column, .. } => column,
-            });
+        columns.extend(self.term_columns());
+        without_repeats(columns)
+    }
+
+    /// Names of the table columns a prediction reads, without repeats: the
+    /// cohort column when cohorts are independent or joint, then each
+    /// term's column in term order.
+    ///
+    /// The response and the weights are not among them unless a term reads
+    /// the same column. A host that builds the table for `predict` from a
+    /// wider data frame converts these columns and no other, so a response
+    /// or weight column the frame still holds costs nothing and is not
+    /// checked.
+    pub fn get_prediction_columns(&self) -> Vec<&str> {
+        let mut columns: Vec<&str> = self.cohort_column().into_iter().collect();
+        columns.extend(self.term_columns());
+        without_repeats(columns)
+    }
+
+    /// The column that names each row's cohort, when cohorts are
+    /// independent or joint.
+    fn cohort_column(&self) -> Option<&str> {
+        match &self.cohort {
+            Cohort::Independent { column, .. } | Cohort::Joint { column, .. } => Some(column),
+            Cohort::Pooled { .. } => None,
         }
-        let mut seen = BTreeSet::new();
-        columns.retain(|name| seen.insert(*name));
-        columns
+    }
+
+    /// The column each term reads, in term order.
+    fn term_columns(&self) -> impl Iterator<Item = &str> {
+        self.terms.iter().map(|term| match term {
+            Term::Spline { x, .. } => x.as_str(),
+            Term::Categorical { column, .. } => column.as_str(),
+        })
     }
 
     /// Value of the hyperparameter `key` for the cohort `cohort`.
@@ -784,6 +807,13 @@ impl SolveControl {
         }
         Ok(())
     }
+}
+
+/// `names` in order, each kept where it first appears.
+fn without_repeats(mut names: Vec<&str>) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    names.retain(|name| seen.insert(*name));
+    names
 }
 
 fn invalid(message: String) -> Error {

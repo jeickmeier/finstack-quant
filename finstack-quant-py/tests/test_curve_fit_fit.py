@@ -146,6 +146,12 @@ def test_only_the_columns_the_spec_names_are_converted() -> None:
     assert fit(spec, wide).predict(wide) == fit(spec, frame).predict(frame)
     # predict needs neither the response nor the weights.
     assert fit(spec, frame).predict(frame[["x", "level"]]) == fit(spec, frame).predict(frame)
+    # It does not convert them when they are there, whatever they hold.
+    unreadable = frame.assign(y=dt.date(2026, 1, 2), w=[{"nested": index} for index in range(len(frame))])
+    for build in (pd.DataFrame, pl.from_pandas, pa.Table.from_pandas):
+        assert fit(spec, frame).predict(build(unreadable)) == fit(spec, frame).predict(frame)
+    with pytest.raises(TypeError, match="y must contain numeric values"):
+        fit(spec, unreadable)
 
 
 def test_integer_and_nullable_numeric_columns_are_read_as_floats() -> None:

@@ -67,7 +67,8 @@ curve carries one date as a label, and nothing is computed from it. Errors are
 | `ConstraintSpec` | One constraint of a spec: a `Comparison` of two `Side`s over a `Grid`, or an `OrderedLadder` that stands for several |
 | `ModelSpec::from_slice_strict` | Load a persisted spec under resource limits, rejecting unknown fields and a wrong marker, then validate it |
 | `ModelSpec::validate` | Check every rule of a spec built in memory that does not depend on the data |
-| `ModelSpec::get_columns` | The table columns the spec reads, for a host that builds the table from a wider data frame |
+| `ModelSpec::get_columns` | The table columns a fit reads, for a host that builds the table from a wider data frame |
+| `ModelSpec::get_prediction_columns` | The table columns a prediction reads: those of a fit less the response and the weights |
 | `fit` | Fit a spec to a `TableEnvelope`: one cohort at a time, or every cohort in one problem under the `joint` mode |
 | `FittedModel::predict` | One predicted value per row, from the row's own cohort |
 | `FittedModel::get_diagnostics` | `Diagnostics`: one `CohortSummary` per declared cohort, with its `Outcome`; the part of a joint fit's degrees of freedom that lies on shared terms; and one `ConstraintSummary` per comparison, with each grid row's slack |

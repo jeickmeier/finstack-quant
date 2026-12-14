@@ -136,7 +136,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Splits the table into cohorts, applies the distinct-x check, chooses each cohort's knots and leaves out a cohort that keeps fewer than three, forms one problem per cohort or one for every fitted cohort of a joint fit, prepares shared terms on the pooled rows, plans each problem's constraint rows, solves under them, splits the degrees of freedom, tabulates each converged cohort, assembles the diagnostics with the report of every comparison, predicts from the row's own cohort and publishes the fit.",
-      "sha256": "382486180033006f1d8ae9764d755f00b3febdad17fdb682f68d50c59a4050e9"
+      "sha256": "b4cddf27d142d5960341743077c23967f2baff992bcbaff2f88f4449ff7d478c"
     },
     {
       "path": "finstack-quant/curve_fit/src/index.rs",
@@ -236,7 +236,7 @@
         "CURVE-FIT-010"
       ],
       "reason": "Model-spec wire types, the strict loader and the structural rules a spec must meet, the cohort modes, term scopes, fixed and support knots and feasibility tolerance included; names the methods a spec can select and implements none.",
-      "sha256": "6ac5c9b1aadd99541dce8c2a497bbff26c0c59df62d04f66c7f572635d959d8d"
+      "sha256": "4bfd5ef0f68230e4c4ae02e7c7a174a1ac25688d60ca482d7d9495d7061c9589"
     },
     {
       "path": "finstack-quant/curve_fit/src/terms/categorical.rs",

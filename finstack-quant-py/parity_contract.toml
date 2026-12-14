@@ -1650,7 +1650,8 @@ schema = { python = "finstack_quant.curve_fit.schema", status = "missing", note 
 # FittedModel is a class in both hosts: an in-memory handle with no wire form.
 # Diagnostics is a class in Python and the generated plain object in WASM.
 # fit takes a pandas or Polars DataFrame in Python, where the binding converts
-# the columns ModelSpec::get_columns names, and a TableEnvelope in WASM.
+# the columns ModelSpec::get_columns names (predict converts those of
+# ModelSpec::get_prediction_columns), and a TableEnvelope in WASM.
 # PublishedCurve is a class in both hosts: it is loaded once through
 # PublishedCurve::from_slice_strict and queried many times. Its table views
 # are an ArrowTable in Python and a TableEnvelope in WASM, and as_of is a

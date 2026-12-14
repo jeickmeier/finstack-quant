@@ -459,3 +459,26 @@ fn get_columns_lists_each_column_the_spec_reads_once() {
     value["weights"]["column"] = json!("spread");
     assert_eq!(columns(value), ["spread", "duration", "currency"]);
 }
+
+#[test]
+fn get_prediction_columns_lists_what_a_prediction_reads() {
+    let columns = |value: Value| -> Vec<String> {
+        let spec: ModelSpec = serde_json::from_value(value).expect("the wire shape of a spec");
+        spec.get_prediction_columns()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    };
+    // The cohort column and each term's column; not the response or the
+    // weights.
+    assert_eq!(columns(example()), ["rating", "duration", "currency"]);
+    // A pooled spec has no cohort column.
+    let pooled = with("/cohort", json!({ "mode": "pooled", "label": "ALL" }));
+    assert_eq!(columns(pooled), ["duration", "currency"]);
+    // A column a term reads stays, whatever else the spec reads it as, and
+    // is listed once.
+    let mut value = example();
+    value["weights"]["column"] = json!("duration");
+    value["terms"][1]["column"] = json!("rating");
+    assert_eq!(columns(value), ["rating", "duration"]);
+}

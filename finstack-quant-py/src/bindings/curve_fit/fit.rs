@@ -62,7 +62,8 @@ impl PyFittedModel {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "FittedModel.predict")]
     #[pyo3(text_signature = "($self, data)")]
     fn predict(&self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
-        let table = table_envelope_from_columns(data, &self.inner.get_spec().get_columns())?;
+        let columns = self.inner.get_spec().get_prediction_columns();
+        let table = table_envelope_from_columns(data, &columns)?;
         py.detach(|| self.inner.predict(&table)).map_err(core_to_py)
     }
 
