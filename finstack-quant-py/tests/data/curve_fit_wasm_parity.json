@@ -3060,7 +3060,7 @@
       "tabulation_error": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9350745302057408,
+    "shared_degrees_of_freedom": 1.9350745302057413,
     "constraints": []
    },
    "published": {
@@ -3360,7 +3360,7 @@
       "curve": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9350745302057408,
+    "shared_degrees_of_freedom": 1.9350745302057413,
     "constraints": []
    },
    "predicted": [
@@ -3391,7 +3391,7 @@
        10.0
       ],
       "iterations": 30,
-      "degrees_of_freedom": 4.174606212658386,
+      "degrees_of_freedom": 4.174606212658387,
       "binding_rows": 6,
       "scale": 1.5018963656863153,
       "threshold": 2.0200506118480943,
@@ -3467,7 +3467,7 @@
       "tabulation_error": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9295946060344185,
+    "shared_degrees_of_freedom": 1.929594606034418,
     "constraints": [
      {
       "comparison": {
@@ -4267,7 +4267,7 @@
         10.0
        ],
        "iterations": 30,
-       "degrees_of_freedom": 4.174606212658386,
+       "degrees_of_freedom": 4.174606212658387,
        "binding_rows": 6,
        "scale": 1.5018963656863153,
        "threshold": 2.0200506118480943,
@@ -4454,7 +4454,7 @@
       "curve": null
      }
     ],
-    "shared_degrees_of_freedom": 1.9295946060344185,
+    "shared_degrees_of_freedom": 1.929594606034418,
     "constraints": [
      {
       "comparison": {
@@ -4662,7 +4662,7 @@
        11.0
       ],
       "iterations": 11,
-      "degrees_of_freedom": 6.790306472811483,
+      "degrees_of_freedom": 6.7903064728114835,
       "binding_rows": 0,
       "scale": 1.5865593355544154,
       "threshold": 2.133922306320689,
@@ -4849,7 +4849,7 @@
         11.0
        ],
        "iterations": 11,
-       "degrees_of_freedom": 6.790306472811483,
+       "degrees_of_freedom": 6.7903064728114835,
        "binding_rows": 0,
        "scale": 1.5865593355544154,
        "threshold": 2.133922306320689,

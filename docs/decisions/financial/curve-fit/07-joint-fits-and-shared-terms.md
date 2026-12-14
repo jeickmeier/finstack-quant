@@ -63,7 +63,7 @@ Prediction, tabulation, publishing and serving are unchanged. Each fitted cohort
        theta = theta'
    ```
 
-10. Compute the diagonal of `(H'W~H + P)^-1 H'W~H` by one triangular solve per coefficient and sum it by owner: one sum per cohort and one for the shared coefficients.
+10. Compute the diagonal of `(H'W~H + P)^-1 H'W~H` by one solve per coefficient, all of them taken together ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)), and sum it by owner: one sum per cohort and one for the shared coefficients.
 11. Give each cohort its coefficients from its positions, and tabulate it ([CURVE-FIT-006](06-tabulation-node-merge-and-serving.md)).
 
 With one cohort and no shared term the layout is that cohort's own vector, the scatter of step 6 is the identity, and every sum runs in the order it ran in before, which is why the independent results are unchanged to the bit.

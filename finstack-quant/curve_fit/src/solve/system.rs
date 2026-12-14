@@ -23,8 +23,8 @@
 //! order until a result is returned.
 
 use finstack_quant_core::math::linalg::{
-    CholeskyError, PivotedCholesky, cholesky_pivoted, cholesky_solve, solve_lower_triangular,
-    solve_lower_triangular_transpose,
+    CholeskyError, PivotedCholesky, cholesky_pivoted, cholesky_solve, cholesky_solve_many,
+    solve_lower_triangular, solve_lower_triangular_transpose,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -321,20 +321,20 @@ impl Solution {
     /// coefficients `owners` assigns to `k`, and the entries add up to the
     /// trace. `owners` has one entry per coefficient, each below `parts`.
     ///
-    /// One triangular solve per coefficient against the factor; no inverse
-    /// is formed. The diagonal does not depend on the scaling or on the
+    /// One solve per coefficient against the factor, all of them together
+    /// by core's `cholesky_solve_many`: column `j` of the solution is the
+    /// scaled penalized matrix solved against column `j` of the scaled data
+    /// part, and entry `j` of that column is the diagonal. No inverse is
+    /// formed. The diagonal does not depend on the scaling or on the
     /// elimination order.
+    ///
+    /// Fails when a solve overflows.
     pub(crate) fn degrees_of_freedom(&self, owners: &[usize], parts: usize) -> Result<Vec<f64>> {
         let width = self.coefficients.len();
-        let mut column = vec![0.0; width];
-        let mut solved = vec![0.0; width];
+        let solved = cholesky_solve_many(&self.factor, width, &self.gram)?;
         let mut trace = vec![0.0; parts];
         for (index, coefficient) in self.order.iter().enumerate() {
-            for (row, value) in column.iter_mut().enumerate() {
-                *value = self.gram[row * width + index];
-            }
-            cholesky_solve(&self.factor, &column, &mut solved)?;
-            trace[owners[*coefficient]] += solved[index];
+            trace[owners[*coefficient]] += solved[index * width + index];
         }
         Ok(trace)
     }
