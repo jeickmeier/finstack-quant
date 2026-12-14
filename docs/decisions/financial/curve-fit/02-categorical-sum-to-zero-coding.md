@@ -48,7 +48,7 @@ An unweighted constraint, `sum_l alpha_l = 0`, would make the base curve the unw
 - Owning [categorical](../../../../finstack-quant/curve_fit/src/terms/categorical.rs): `CategoricalState::prepare`, `row`, `ridge`, `expand`.
 - Unit tests in the same file, executed: levels are sorted and shares sum to one; a tie for the largest share goes to the first level; weighted effects sum to zero for any free coefficients; the ridge is the sum of squared effects over every level; a single level has no free coefficient and an effect of zero; fitted effects do not depend on which level is dependent (a least-squares solve built in the test).
 - [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `categorical_fit.json`, executed: fitted values, the base curve and the level effects equal a direct solve of the Karush-Kuhn-Tucker system in R at 1e-8 relative. The reference carries the constraint with a Lagrange multiplier and never forms `Z`.
-- [Fit tests](../../../../finstack-quant/curve_fit/tests/fit.rs) and [error tests](../../../../finstack-quant/curve_fit/tests/errors.rs), executed: effects sum to zero over the weighted mix; a single-level term has an effect of zero; an unseen level under `error` names the row.
+- [Fit tests](../../../../finstack-quant/curve_fit/tests/curve_fit/fit.rs) and [error tests](../../../../finstack-quant/curve_fit/tests/curve_fit/errors.rs), executed: effects sum to zero over the weighted mix; a single-level term has an effect of zero; an unseen level under `error` names the row.
 
 Not shown here: shared terms, whose evidence is in [CURVE-FIT-007](07-joint-fits-and-shared-terms.md).
 

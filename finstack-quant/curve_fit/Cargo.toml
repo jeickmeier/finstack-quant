@@ -9,7 +9,6 @@ authors.workspace = true
 description = "Penalized additive curve fits for Finstack Quant"
 
 autobenches = false
-autotests = false
 
 [dependencies]
 clarabel = "0.11"
@@ -34,8 +33,3 @@ harness = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "curve_fit"
-path = "tests/main.rs"

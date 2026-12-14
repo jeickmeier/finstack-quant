@@ -40,7 +40,7 @@ Kish's effective sample size is 1 when one row holds all the weight and the row 
 
 - Owning [weights](../../../../finstack-quant/curve_fit/src/weights.rs): `summarize`, `fitting_weights`. Validation of the column is in [data](../../../../finstack-quant/curve_fit/src/data.rs).
 - Unit tests in the same file, executed: equal weights have an effective sample size of the row count; the value equals the Kish formula; it does not depend on the weight scale; raw weights are untouched; rescaled weights sum to the Kish value and keep their ratios; no rows summarize to zero.
-- [Fit tests](../../../../finstack-quant/curve_fit/tests/fit.rs), executed: the diagnostics report the weights as given and their Kish size; scaling every weight and every `lambda` by one factor leaves the fit unchanged; a fit under `effective_sample_size` does not depend on the scale of the column. [Error tests](../../../../finstack-quant/curve_fit/tests/errors.rs): a zero, negative or non-finite weight names the column and the row.
+- [Fit tests](../../../../finstack-quant/curve_fit/tests/curve_fit/fit.rs), executed: the diagnostics report the weights as given and their Kish size; scaling every weight and every `lambda` by one factor leaves the fit unchanged; a fit under `effective_sample_size` does not depend on the scale of the column. [Error tests](../../../../finstack-quant/curve_fit/tests/curve_fit/errors.rs): a zero, negative or non-finite weight names the column and the row.
 - The `mgcv` fixtures use `raw` weights as prior weights, so they are evidence for how weights enter the fit, not for the rescaling.
 - [Kish 1965](../../../REFERENCES.md#kish-1965-survey-sampling).
 

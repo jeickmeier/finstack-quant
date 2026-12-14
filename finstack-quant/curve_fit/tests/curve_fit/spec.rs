@@ -5,7 +5,7 @@ use finstack_quant_core::contract::{ContractError, LoadLimits};
 use finstack_quant_curve_fit::{Hyperparameter, ModelSpec, Search};
 use serde_json::{Value, json};
 
-const EXAMPLE: &str = include_str!("data/model_spec.json");
+const EXAMPLE: &str = include_str!("../data/model_spec.json");
 
 fn example() -> Value {
     serde_json::from_str(EXAMPLE).expect("fixture is JSON")

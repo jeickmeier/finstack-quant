@@ -394,7 +394,7 @@ fn a_joint_fit_publishes_what_its_cohorts_share() {
 #[test]
 fn the_published_schema_example_loads() {
     let schema: Value = serde_json::from_str(include_str!(
-        "../schemas/curve_fit/1/published_curve.schema.json"
+        "../../schemas/curve_fit/1/published_curve.schema.json"
     ))
     .expect("the checked-in schema");
     let example = &schema["examples"][0];

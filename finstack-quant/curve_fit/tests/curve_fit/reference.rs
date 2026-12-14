@@ -75,7 +75,7 @@ fn converged(model: &FittedModel) {
 
 #[test]
 fn a_penalized_weighted_fit_equals_mgcv() {
-    let fixture = fixture(include_str!("data/reference/spline_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/spline_fit.json"));
     let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
     let relative = number(&fixture["tolerance"]["relative"]);
     let knots = numbers(&inputs["knots"]);
@@ -122,7 +122,7 @@ fn a_penalized_weighted_fit_equals_mgcv() {
 
 #[test]
 fn a_categorical_fit_equals_a_direct_constrained_solve() {
-    let fixture = fixture(include_str!("data/reference/categorical_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/categorical_fit.json"));
     let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
     let relative = number(&fixture["tolerance"]["relative"]);
     let knots = numbers(&inputs["knots"]);
@@ -204,7 +204,7 @@ fn a_categorical_fit_equals_a_direct_constrained_solve() {
 
 #[test]
 fn a_huber_fit_equals_the_reference_loop_and_an_independent_minimizer() {
-    let fixture = fixture(include_str!("data/reference/huber_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/huber_fit.json"));
     let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
     let relative = number(&fixture["tolerance"]["relative"]);
     let minimizer_relative = number(&fixture["tolerance"]["minimizer_relative"]);
@@ -298,7 +298,7 @@ fn served(curve: &PublishedCurve, query_x: &[f64], level: Option<&str>) -> Vec<f
 
 #[test]
 fn a_published_curve_is_served_as_an_independent_interpolation_serves_it() {
-    let fixture = fixture(include_str!("data/reference/serving_curve.json"));
+    let fixture = fixture(include_str!("../data/reference/serving_curve.json"));
     let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
     let fit_relative = number(&fixture["tolerance"]["fit_relative"]);
     let interpolation_relative = number(&fixture["tolerance"]["interpolation_relative"]);
@@ -606,7 +606,7 @@ fn assert_joint_fit(
 
 #[test]
 fn a_joint_fit_with_a_shared_effect_equals_a_direct_constrained_solve() {
-    let fixture = fixture(include_str!("data/reference/joint_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/joint_fit.json"));
     let (inputs, expected) = (&fixture["inputs"], &fixture["expected"]);
     let relative = number(&fixture["tolerance"]["relative"]);
     let data = joint_table(inputs, "y");
@@ -637,7 +637,7 @@ fn a_joint_fit_with_a_shared_effect_equals_a_direct_constrained_solve() {
 
 #[test]
 fn a_joint_huber_fit_keeps_one_scale_per_cohort_as_the_reference_loop_does() {
-    let fixture = fixture(include_str!("data/reference/joint_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/joint_fit.json"));
     let inputs = &fixture["inputs"];
     let expected = &fixture["expected"]["huber"];
     let relative = number(&fixture["tolerance"]["huber_relative"]);
@@ -732,7 +732,7 @@ fn largest(values: &[f64]) -> f64 {
 
 #[test]
 fn cohorts_held_in_order_equal_an_independent_quadratic_program() {
-    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/constrained_fit.json"));
     let tolerance = &fixture["tolerance"];
     let relative = number(&tolerance["relative"]);
     let (inputs, expected) = (&fixture["order"]["inputs"], &fixture["order"]["expected"]);
@@ -894,7 +894,7 @@ fn fit_shaped(case: &Value, loss: Value, constraints: Value, relative: f64) -> F
 
 #[test]
 fn a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program() {
-    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/constrained_fit.json"));
     let tolerance = &fixture["tolerance"];
     let relative = number(&tolerance["relative"]);
     // `shape` has rows at their bound that are independent, so its
@@ -939,7 +939,7 @@ fn a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program
 
 #[test]
 fn a_huber_fit_held_rising_equals_the_reference_loop_and_an_independent_minimizer() {
-    let fixture = fixture(include_str!("data/reference/constrained_fit.json"));
+    let fixture = fixture(include_str!("../data/reference/constrained_fit.json"));
     let tolerance = &fixture["tolerance"];
     let relative = number(&tolerance["huber_relative"]);
     let case = &fixture["huber"];

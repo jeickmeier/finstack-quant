@@ -3,7 +3,7 @@
 Six fixtures written by [`generate.R`](generate.R) with R 4.6.1 and
 `mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
 expected result that this crate did not compute.
-[`../../reference.rs`](../../reference.rs) reads the inputs from each
+[`../../curve_fit/reference.rs`](../../curve_fit/reference.rs) reads the inputs from each
 fixture, runs them through `fit`, `predict` and `PublishedCurve::value`, and
 compares at the tolerance the fixture states.
 
