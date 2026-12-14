@@ -417,7 +417,7 @@ class CdsTrancheQuote:
     ...     "attachment": 0.03,
     ...     "detachment": 0.07,
     ...     "maturity": "2031-06-20",
-    ...     "upfront_pct": 0.01,
+    ...     "upfront_fraction": 0.01,
     ...     "upfront_basis": "clean",
     ...     "settlement_date": "2026-05-13",
     ...     "index_version": 1,
@@ -446,12 +446,12 @@ class CdsTrancheQuote:
             - ``upfront_basis`` (str): Use ``clean`` for a quoted upfront or ``actual_cash`` for the signed settlement cash fraction.
             - ``fit_tolerance`` (float): Positive maximum repricing error per unit of original tranche notional.
             - ``credit_events`` (list): Dated original-pool loss and recovery fractions with exited issuer IDs. An empty sequence describes a pristine pool.
-            - ``attachment`` (float): Attachment point as a decimal loss fraction in [0, 1].
-            - ``detachment`` (float): Detachment point as a decimal loss fraction in [0, 1],
-              above ``attachment``.
+            - ``attachment`` (float): Original-pool fraction in [0, 1), e.g. 0.03 for 3%.
+            - ``detachment`` (float): Original-pool fraction above ``attachment`` and at most 1.
+              A quote of 0.07 maps to the 7.0 percent curve knot and the 700 bp scenario bucket.
             - ``maturity`` (str): Tranche maturity as an ISO-8601 date string.
-            - ``upfront_pct`` (float): Upfront payment as a decimal fraction of tranche
-              notional, ``|upfront_pct| <= 1``.
+            - ``upfront_fraction`` (float): Upfront payment as a decimal fraction of tranche
+              notional, ``|upfront_fraction| <= 1``.
             - ``coupon_bp`` (float): Running coupon in basis points per annum (positive).
             - ``convention`` (dict): CDS convention key ``{"currency": ..., "doc_clause": ...}``;
               ``currency`` is an upper-case ISO 4217 code (or a ``Currency``) and ``doc_clause``
@@ -461,7 +461,8 @@ class CdsTrancheQuote:
         ------
         ValueError
             If a key is missing or unknown, a date, convention or numeric value is invalid, or
-            ``attachment >= detachment``.
+            ``attachment >= detachment``. Both shortest decimals must fit the engine's
+            Decimal range and remain distinct when converted to percentage points.
         TypeError
             If a ``params`` value is not JSON-serializable (pass ``maturity`` as an ISO string,
             not ``datetime.date``).
@@ -607,7 +608,7 @@ class CdsTrancheQuote:
         """
         ...
     @property
-    def upfront_pct(self) -> float:
+    def upfront_fraction(self) -> float:
         """
         Upfront payment as a decimal fraction of notional.
 

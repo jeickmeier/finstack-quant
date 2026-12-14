@@ -16,12 +16,15 @@ use serde::{Deserialize, Deserializer, Serialize};
 ///
 /// # Units contract
 ///
-/// Entries are **annualized (co)variances of factor moves expressed in each
+/// Entries are **(co)variances of factor moves expressed in each
 /// factor's canonical bump unit** — the same unit the sensitivity engines use
 /// for deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):
 /// basis points for rates/credit/inflation, percent for equity/commodity/FX,
 /// vol points for volatility. With sensitivities `s` in P&L-per-canonical-unit
-/// and `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.
+/// and `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.
+/// Credit calibration produces annual covariance. A forecast matrix already
+/// covers the requested year fraction. The credit matching config carries
+/// that fraction in `horizon_years` for the residual risk calculation.
 /// Mixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)
 /// against per-bp sensitivities — mis-scales portfolio variance by `1e8`.
 /// The credit calibrator produces matrices in this convention from the spread
@@ -33,7 +36,7 @@ pub struct FactorCovarianceMatrix {
     factor_ids: Vec<FactorId>,
     /// Matrix dimension. Equals `factor_ids.len()`.
     n: usize,
-    /// Annualized (co)variances in row-major order, `n * n` entries, each in
+    /// Horizon (co)variances in row-major order, `n * n` entries, each in
     /// its factors' canonical bump units squared. The matrix is symmetric, so
     /// `data[i * n + j]` equals `data[j * n + i]`.
     data: Vec<f64>,
@@ -60,15 +63,15 @@ impl FactorCovarianceMatrix {
     /// finite entries and serializes to JSON without loss.
     ///
     /// The `data` vector is row-major in the exact `factor_ids` order. Its
-    /// entries must use the canonical annualized covariance units described on
+    /// entries must use the canonical covariance units described on
     /// [`FactorCovarianceMatrix`]; this constructor validates structure and
     /// numerical matrix properties, not market-unit consistency.
     ///
     /// # Arguments
     ///
     /// * `factor_ids` - Ordered, unique factor identifiers defining both matrix axes.
-    /// * `data` - Row-major annualized covariance entries in the exact
-    ///   `factor_ids` order; length must equal the squared identifier count.
+    /// * `data` - Row-major covariance entries for a common horizon in the exact
+    ///   `factor_ids` order. Length must equal the squared identifier count.
     ///
     /// # Errors
     ///

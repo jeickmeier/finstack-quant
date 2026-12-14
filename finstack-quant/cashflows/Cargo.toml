@@ -8,7 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "Cashflow schedule construction, projection, and aggregation for structured finance"
 autobenches = false
-autotests = false
 
 [dependencies]
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
@@ -18,6 +17,7 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+smallvec = { version = "1.15", default-features = false }
 time = { workspace = true }
 tracing = { version = "0.1", default-features = false }
 
@@ -46,8 +46,3 @@ harness = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "cashflows"
-path = "tests/main.rs"

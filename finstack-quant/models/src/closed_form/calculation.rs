@@ -10,14 +10,13 @@
 //!
 //! ```rust
 //! use finstack_quant_models::closed_form::{
-//!     OptionCalculation, OptionModel, OptionSolve, option_calculation,
+//!     IvControls, OptionCalculation, OptionModel, OptionSolve, option_calculation,
 //! };
 //!
 //! let request = OptionCalculation {
 //!     model: OptionModel::Black76 {
 //!         forward: 100.0,
 //!         strike: 100.0,
-//!         df: 0.98,
 //!         expiry: 1.0,
 //!         is_call: true,
 //!     },
@@ -25,22 +24,21 @@
 //! };
 //! let result = option_calculation(&request)?;
 //! let inverse = option_calculation(&OptionCalculation {
-//!     solve: OptionSolve::ImpliedVol { price: result.price },
+//!     solve: OptionSolve::ImpliedVol { price: result.get_price(), controls: IvControls::new(5.0, 1e-13, 100, 0.0, 1e-9)? },
 //!     ..request
 //! })?;
-//! assert!((inverse.implied_vol - 0.2).abs() < 1e-8);
+//! assert!((inverse.get_vol() - 0.2).abs() < 1e-8);
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
 use finstack_quant_core::Result;
 
-use super::implied_vol::implied_vol_from_discounted_black;
+use super::{IvControls, black_shifted_greeks, black_shifted_price, implied_vol};
 use crate::closed_form::{
     BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ForwardGreeks, bachelier_greeks, bachelier_price,
-    black76_greeks, black76_price, bs_greeks, bs_implied_vol, bs_price,
+    black76_greeks, black76_price, bs_greeks, bs_price,
 };
 use crate::types::{OptionMarketParams, OptionType};
-use crate::volatility::implied_vol_bachelier;
 
 /// A closed-form model and the option terms it reads.
 #[derive(
@@ -67,17 +65,28 @@ pub enum OptionModel {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         theta_days_per_year: Option<f64>,
     },
-    /// Black-76 on a forward, discounted by `df`.
+    /// Black-76 on a forward in unit premium coordinates.
     Black76 {
         /// Forward price or rate at expiry, positive.
         forward: f64,
         /// Exercise price in the forward's units, positive.
         strike: f64,
-        /// Discount factor from valuation to payment, positive.
-        df: f64,
         /// Time to expiry in years.
         expiry: f64,
         /// `true` for a call, `false` for a put.
+        is_call: bool,
+    },
+    /// Shifted Black on a forward in unit premium coordinates.
+    ShiftedBlack {
+        /// Original forward in price or rate units.
+        forward: f64,
+        /// Strike in the forward's units.
+        strike: f64,
+        /// Common signed displacement making both coordinates positive.
+        shift: f64,
+        /// Time to expiry in model years.
+        expiry: f64,
+        /// True selects a call, false a put.
         is_call: bool,
     },
     /// Bachelier (normal) on a forward, undiscounted.
@@ -108,9 +117,10 @@ pub enum OptionSolve {
     },
     /// Invert a price to its implied volatility.
     ImpliedVol {
-        /// Option price per unit in the model's convention: discounted for
-        /// Black-Scholes and Black-76, undiscounted for Bachelier.
+        /// Spot premium for Black-Scholes, unit forward premium for every other model.
         price: f64,
+        /// Explicit annual volatility search and premium acceptance controls.
+        controls: IvControls,
     },
 }
 
@@ -142,18 +152,65 @@ pub enum OptionGreeks {
 #[derive(
     Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-#[serde(deny_unknown_fields)]
-#[schemars(extend("required"=["price","implied_vol","greeks"]))]
+#[serde(try_from = "RawOptionCalculationResult")]
 pub struct OptionCalculationResult {
-    /// Option price per unit: computed for a price solve, the supplied price
-    /// for an implied-volatility solve.
-    pub price: f64,
-    /// Volatility the price and Greeks are at: the supplied vol for a price
-    /// solve, the solved implied volatility otherwise.
-    pub implied_vol: f64,
-    /// Greeks at the solved or supplied volatility, absent at zero volatility or expiry.
+    price: f64,
+    vol: f64,
+    greeks: Option<OptionGreeks>,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("required"=["price","vol","greeks"]))]
+struct RawOptionCalculationResult {
+    /// Price per unit, equal to the supplied premium for an inverse.
+    #[schemars(range(min = 0.0))]
+    price: f64,
+    /// Supplied or solved annual model volatility.
+    #[schemars(range(min = 0.0))]
+    vol: f64,
+    /// Whole Greek bundle, null at zero volatility or zero time.
     #[serde(deserialize_with = "serde::Deserialize::deserialize")]
-    pub greeks: Option<OptionGreeks>,
+    greeks: Option<OptionGreeks>,
+}
+
+impl TryFrom<RawOptionCalculationResult> for OptionCalculationResult {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: RawOptionCalculationResult) -> Result<Self> {
+        use finstack_quant_core::validation::validate_f64_non_negative;
+        validate_f64_non_negative(raw.price, "option price")?;
+        validate_f64_non_negative(raw.vol, "option volatility")?;
+        if raw.vol == 0.0 && raw.greeks.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "zero volatility requires null Greeks".into(),
+            ));
+        }
+        Ok(Self {
+            price: raw.price,
+            vol: raw.vol,
+            greeks: raw.greeks,
+        })
+    }
+}
+
+impl OptionCalculationResult {
+    /// Spot or unit-forward premium. For an inverse this retains the supplied target.
+    #[must_use]
+    pub fn get_price(&self) -> f64 {
+        self.price
+    }
+
+    /// Supplied or solved annual volatility in the model's units.
+    #[must_use]
+    pub fn get_vol(&self) -> f64 {
+        self.vol
+    }
+
+    /// Complete native Greek bundle, unavailable at zero time or volatility.
+    #[must_use]
+    pub fn get_greeks(&self) -> Option<OptionGreeks> {
+        self.greeks
+    }
 }
 
 /// Price an option or invert its price, then evaluate the Greeks at the
@@ -171,16 +228,19 @@ pub struct OptionCalculationResult {
 pub fn option_calculation(request: &OptionCalculation) -> Result<OptionCalculationResult> {
     let (price, vol) = match request.solve {
         OptionSolve::Price { vol } => (price_at(&request.model, vol)?, vol),
-        OptionSolve::ImpliedVol { price } => (price, implied_vol_of(&request.model, price)?),
+        OptionSolve::ImpliedVol { price, controls } => {
+            (price, implied_vol(&request.model, price, &controls)?)
+        }
     };
-    Ok(OptionCalculationResult {
+    RawOptionCalculationResult {
         price,
-        implied_vol: vol,
+        vol,
         greeks: greeks_at(&request.model, vol)?,
-    })
+    }
+    .try_into()
 }
 
-fn price_at(model: &OptionModel, vol: f64) -> Result<f64> {
+pub(crate) fn price_at(model: &OptionModel, vol: f64) -> Result<f64> {
     match *model {
         OptionModel::BlackScholes {
             spot,
@@ -202,58 +262,29 @@ fn price_at(model: &OptionModel, vol: f64) -> Result<f64> {
         OptionModel::Black76 {
             forward,
             strike,
-            df,
             expiry,
             is_call,
-        } => black76_price(forward, strike, df, vol, expiry, OptionType::from(is_call)),
+        } => black76_price(forward, strike, vol, expiry, OptionType::from(is_call)),
+        OptionModel::ShiftedBlack {
+            forward,
+            strike,
+            shift,
+            expiry,
+            is_call,
+        } => black_shifted_price(
+            forward,
+            strike,
+            vol,
+            expiry,
+            shift,
+            OptionType::from(is_call),
+        ),
         OptionModel::Bachelier {
             forward,
             strike,
             expiry,
             is_call,
         } => bachelier_price(forward, strike, vol, expiry, OptionType::from(is_call)),
-    }
-}
-
-fn implied_vol_of(model: &OptionModel, price: f64) -> Result<f64> {
-    match *model {
-        OptionModel::BlackScholes {
-            spot,
-            strike,
-            rate,
-            div_yield,
-            expiry,
-            is_call,
-            ..
-        } => bs_implied_vol(
-            spot,
-            strike,
-            rate,
-            div_yield,
-            expiry,
-            price,
-            OptionType::from(is_call),
-        ),
-        OptionModel::Black76 {
-            forward,
-            strike,
-            df,
-            expiry,
-            is_call,
-        } => implied_vol_from_discounted_black(
-            forward,
-            strike,
-            df,
-            expiry,
-            price,
-            OptionType::from(is_call),
-        ),
-        OptionModel::Bachelier {
-            forward,
-            strike,
-            expiry,
-            is_call,
-        } => implied_vol_bachelier(price, forward, strike, expiry, is_call),
     }
 }
 
@@ -288,6 +319,21 @@ fn greeks_at(model: &OptionModel, vol: f64) -> Result<Option<OptionGreeks>> {
             ..
         } => black76_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
             .map(|greeks| greeks.map(OptionGreeks::Forward)),
+        OptionModel::ShiftedBlack {
+            forward,
+            strike,
+            shift,
+            expiry,
+            is_call,
+        } => black_shifted_greeks(
+            forward,
+            strike,
+            vol,
+            expiry,
+            shift,
+            OptionType::from(is_call),
+        )
+        .map(|greeks| greeks.map(OptionGreeks::Forward)),
         OptionModel::Bachelier {
             forward,
             strike,
@@ -333,7 +379,7 @@ mod tests {
                 option_type: put
             })?
         );
-        assert_eq!(result.implied_vol, 0.25);
+        assert_eq!(result.vol, 0.25);
         assert_eq!(
             result.greeks,
             bs_greeks(
@@ -355,7 +401,7 @@ mod tests {
 
     #[test]
     fn singular_result_wire_requires_explicit_null_greeks() {
-        let valid = r#"{"price":0.0,"implied_vol":0.0,"greeks":null}"#;
+        let valid = r#"{"price":0.0,"vol":0.0,"greeks":null}"#;
         assert!(
             serde_json::from_str::<OptionCalculationResult>(valid)
                 .unwrap()
@@ -363,8 +409,7 @@ mod tests {
                 .is_none()
         );
         assert!(
-            serde_json::from_str::<OptionCalculationResult>(r#"{"price":0.0,"implied_vol":0.0}"#)
-                .is_err()
+            serde_json::from_str::<OptionCalculationResult>(r#"{"price":0.0,"vol":0.0}"#).is_err()
         );
     }
 
@@ -375,7 +420,6 @@ mod tests {
             OptionModel::Black76 {
                 forward: 0.04,
                 strike: 0.035,
-                df: 0.97,
                 expiry: 2.0,
                 is_call: true,
             },
@@ -395,9 +439,10 @@ mod tests {
                 model,
                 solve: OptionSolve::ImpliedVol {
                     price: priced.price,
+                    controls: IvControls::new(5.0, 1e-14, 100, 0.0, 1e-9)?,
                 },
             })?;
-            assert!((solved.implied_vol - vol).abs() < 1e-7, "{model:?}");
+            assert!((solved.vol - vol).abs() < 1e-7, "{model:?}");
             assert_eq!(solved.price, priced.price);
         }
         Ok(())
@@ -405,11 +450,11 @@ mod tests {
 
     #[test]
     fn wire_form_is_tagged_and_strict() -> Result<()> {
-        let json = r#"{"model":{"kind":"black76","forward":100.0,"strike":100.0,"df":0.98,"expiry":1.0,"is_call":true},"solve":{"kind":"price","vol":0.2}}"#;
+        let json = r#"{"model":{"kind":"black76","forward":100.0,"strike":100.0,"expiry":1.0,"is_call":true},"solve":{"kind":"price","vol":0.2}}"#;
         let request: OptionCalculation = serde_json::from_str(json)
             .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
         assert_eq!(serde_json::to_string(&request).ok().as_deref(), Some(json));
-        let unknown = json.replace(r#""df":0.98"#, r#""df":0.98,"spot":1.0"#);
+        let unknown = json.replace(r#""expiry":1.0"#, r#""df":0.98,"expiry":1.0"#);
         assert!(serde_json::from_str::<OptionCalculation>(&unknown).is_err());
         let result = option_calculation(&request)?;
         let wire = serde_json::to_value(result)

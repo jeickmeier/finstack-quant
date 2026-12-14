@@ -91,7 +91,7 @@ Inspected tests check persistent-deficit no-repeat, threshold suppression, a 3 m
 
 Implementation and data: [src/types/repo_margin.rs](../../../../finstack-quant/margin/src/types/repo_margin.rs), [src/types/repo_cashflows.rs](../../../../finstack-quant/margin/src/types/repo_cashflows.rs), [src/types/call.rs](../../../../finstack-quant/margin/src/types/call.rs), [src/schema.rs](../../../../finstack-quant/margin/src/schema.rs).
 
-Existing evidence: [src/types/repo_margin.rs](../../../../finstack-quant/margin/src/types/repo_margin.rs), [src/types/repo_cashflows.rs](../../../../finstack-quant/margin/src/types/repo_cashflows.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/types/repo_margin.rs](../../../../finstack-quant/margin/src/types/repo_margin.rs), [src/types/repo_cashflows.rs](../../../../finstack-quant/margin/src/types/repo_cashflows.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

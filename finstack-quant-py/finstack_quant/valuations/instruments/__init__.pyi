@@ -444,9 +444,6 @@ from finstack_quant.valuations.instruments._revolving_credit.facility import (
     RevolvingCredit as RevolvingCredit,
     RevolvingCreditBuilder as RevolvingCreditBuilder,
 )
-from finstack_quant.valuations.instruments._revolving_credit.results import (
-    EnhancedMonteCarloResult as EnhancedMonteCarloResult,
-)
 from finstack_quant.valuations.instruments._structured_credit.stochastic_result import (
     StochasticPricingResult as StochasticPricingResult,
 )
@@ -503,7 +500,6 @@ __all__ = [
     "VolatilityIndexFutureBuilder",
     "ListedFutureTerms",
     "EligibilityRule",
-    "EnhancedMonteCarloResult",
     "FacilityProjection",
     "LiquidationSpec",
     "PrepaymentPenalty",

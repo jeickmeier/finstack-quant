@@ -74,9 +74,12 @@ enum EquitySecondOrderGreek {
 
 impl MetricCalculator for EquitySecondOrderGreek {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        use finstack_quant_models::types::ExerciseStyle;
+        use finstack_quant_valuations_core::instruments::OptionGreekKind;
         use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
             GenericFdVanna, GenericFdVolga,
         };
+        use finstack_quant_valuations_core::pricer::ModelKey;
 
         let option: &EquityOption = context.instrument_as()?;
         if option
@@ -85,6 +88,26 @@ impl MetricCalculator for EquitySecondOrderGreek {
             .is_some_and(|exercise| exercise.date <= context.as_of)
         {
             return Ok(0.0);
+        }
+        if option.exercise_style == ExerciseStyle::European
+            && context
+                .pricing_model()
+                .is_none_or(|m| m == ModelKey::Black76)
+        {
+            let bumps = bump_config::resolve_greek_bumps(context)?;
+            let kind = match self {
+                Self::Vanna => OptionGreekKind::Vanna,
+                Self::Volga => OptionGreekKind::Volga,
+            };
+            let inst = std::sync::Arc::clone(&context.instrument);
+            if let Some(option) = inst.as_any().downcast_ref::<EquityOption>()
+                && let Some(value) =
+                    crate::equity_option::pricing::compute_european_fd_second_order_ctx(
+                        option, context, bumps, kind,
+                    )?
+            {
+                return Ok(value);
+            }
         }
         match self {
             Self::Vanna => GenericFdVanna.calculate(context),
@@ -140,19 +163,20 @@ impl MetricCalculator for SpeedCalculator {
                 option.currency,
             )?;
 
-        let bump_pct = spot_bump_decimal(context, option, current_spot)?;
-        let spot_bump = current_spot * bump_pct;
+        let bump_fraction = spot_bump_decimal(context, option, current_spot)?;
+        let spot_bump = current_spot * bump_fraction;
 
-        let curves_up_up = bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_pct)?;
+        let curves_up_up =
+            bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_fraction)?;
         let pv_up_up = context.reprice_instrument_raw(option, &curves_up_up, as_of)?;
-        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_pct)?;
+        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
         let pv_up = context.reprice_instrument_raw(option, &curves_up, as_of)?;
         let gamma_up = (pv_up_up - 2.0 * pv_up + base_pv) / (spot_bump * spot_bump);
 
-        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_pct)?;
+        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
         let pv_down = context.reprice_instrument_raw(option, &curves_down, as_of)?;
         let curves_down_down =
-            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_pct)?;
+            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_fraction)?;
         let pv_down_down = context.reprice_instrument_raw(option, &curves_down_down, as_of)?;
         let gamma_down = (base_pv - 2.0 * pv_down + pv_down_down) / (spot_bump * spot_bump);
 

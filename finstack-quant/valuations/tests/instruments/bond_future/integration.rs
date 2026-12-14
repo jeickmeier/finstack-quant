@@ -1275,6 +1275,25 @@ fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
         ctd_bond,
     );
 
+    let priced = future
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::FuturesPrice],
+            Default::default(),
+        )
+        .expect("priced lifecycle mark");
+    let round_trip: finstack_quant_valuations::results::ValuationResult =
+        serde_json::from_str(&serde_json::to_string(&priced).unwrap()).unwrap();
+    assert_eq!(
+        round_trip.metric_units()["futures_price"].as_str(),
+        "price_points"
+    );
+    assert_eq!(
+        round_trip.metric_conventions["futures_price"].denominator,
+        Some(finstack_quant_valuations::metrics::MetricDenominator::ContractFace)
+    );
+
     // Direct model price (same embedded CTD, market, valuation + delivery
     // date the metric calculator uses) — computed before `future`/`market`
     // are moved.

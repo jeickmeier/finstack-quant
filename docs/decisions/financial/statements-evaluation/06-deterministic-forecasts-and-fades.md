@@ -29,7 +29,7 @@ The audited geometric fade forms an endpoint ratio. The accepted log-magnitude p
 
 ## Evidence
 
-[Deterministic kernels](../../../../finstack-quant/statements/src/forecast/deterministic.rs), [fades](../../../../finstack-quant/statements/src/forecast/fade.rs), [override method](../../../../finstack-quant/statements/src/forecast/override_method.rs), [dispatch](../../../../finstack-quant/statements/src/forecast/mod.rs). Located [forecast regression tests](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs) cover period aliases, duplicate overrides, finite opposite-extreme fades and overflow rejection; [forecast tests](../../../../finstack-quant/statements/tests/forecast/forecast_tests.rs) characterize ordinary curves and growth. These pin implementation behavior; forecast calibration and independent accuracy evidence are not established. No tests were executed.
+[Deterministic kernels](../../../../finstack-quant/statements/src/forecast/deterministic.rs), [fades](../../../../finstack-quant/statements/src/forecast/fade.rs), [override method](../../../../finstack-quant/statements/src/forecast/override_method.rs), [dispatch](../../../../finstack-quant/statements/src/forecast/mod.rs). Located [forecast regression tests](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs) cover period aliases, duplicate overrides, finite opposite-extreme fades and overflow rejection; [forecast tests](../../../../finstack-quant/statements/tests/forecast/forecast_tests.rs) characterize ordinary curves and growth. These pin implementation behavior; forecast calibration and independent accuracy evidence are not established. No tests were executed.
 
 ## Follow-up tracking
 

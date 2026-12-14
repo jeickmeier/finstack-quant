@@ -358,6 +358,23 @@ impl Bond {
             && !(cf.get_kind() == CFKind::Notional && cf.get_amount().amount() < 0.0)
     }
 
+    /// Filter a prebuilt schedule into `(Date, f64)` holder-view cashflows.
+    pub(crate) fn pricing_dated_flow_amounts_from_schedule(
+        &self,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> Result<Vec<(finstack_quant_core::dates::Date, f64)>> {
+        let ex_coupon = self.accrual_config().ex_coupon;
+        let mut flows = Vec::with_capacity(schedule.get_flows().len());
+        for cf in schedule.get_flows() {
+            if cf.get_date() <= as_of || !Self::entitled_cashflow(cf, ex_coupon.as_ref(), as_of)? {
+                continue;
+            }
+            flows.push((cf.get_date(), cf.get_amount().amount()));
+        }
+        Ok(flows)
+    }
+
     fn pricing_dated_cashflows_from_schedule_with_boundary(
         &self,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,

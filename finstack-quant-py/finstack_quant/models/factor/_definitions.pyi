@@ -26,7 +26,9 @@ class MarketMapping(_FactoryOnly):
         curve_ids : Sequence[str]
             Market curve IDs to move in parallel.
         units : str
-            Native market shock unit such as rate_bp.
+            Use ``"rate_bp"`` for rate or credit shifts in basis points and
+            ``"percent"`` for commodity price curves. A commodity shock of
+            ``5`` moves ``80`` to ``84``.
 
         Returns
         -------
@@ -148,7 +150,8 @@ class MarketMapping(_FactoryOnly):
         vol_surface_ids : Sequence[str]
             Surface identifiers receiving the volatility shock.
         units : str
-            Native volatility bump unit such as percent.
+            Volatility factors use ``"percent"`` as absolute volatility points.
+            A shock of ``1`` moves decimal volatility from ``0.20`` to ``0.21``.
 
         Returns
         -------

@@ -32,7 +32,6 @@ from typing import Any
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
-from finstack_quant.core.dates import Tenor
 from finstack_quant.core.money import Money
 
 __all__ = [
@@ -253,9 +252,10 @@ class ExCouponRule:
 
 class AccrualConfig:
     """
-    Generic configuration for schedule-driven interest accrual.
+    Configure ex-coupon settlement for cash-interest quotes.
 
-    Configures coupon frequency and ex-coupon settlement for cash-interest quotes.
+    The original cash coupon supplies its contractual day-count context,
+    including the reference period and frequency for ACT/ACT ICMA.
 
     Examples
     --------
@@ -264,30 +264,19 @@ class AccrualConfig:
     True
     """
 
-    def __init__(
-        self,
-        ex_coupon: ExCouponRule | None = None,
-        frequency: Tenor | str | None = None,
-    ) -> None:
+    def __init__(self, ex_coupon: ExCouponRule | None = None) -> None:
         """
         Construct an accrual configuration.
 
         Parameters
         ----------
         ex_coupon : ExCouponRule, optional
-            Ex-coupon window rule; omit for instruments with no ex-coupon
-            convention.
-        frequency : Tenor or str, optional
-            Coupon frequency, required only when the schedule uses ACT/ACT
-            ISMA day count.
+            Optional entitlement rule. Omit to retain the coupon until payment.
 
         Raises
         ------
         TypeError
-            If ``ex_coupon`` is not an ExCouponRule or ``frequency`` is neither a
-            ``Tenor`` nor a string.
-        ValueError
-            If a string ``frequency`` is not a valid tenor.
+            If the argument is neither an ExCouponRule nor None.
 
         Examples
         --------
@@ -306,22 +295,6 @@ class AccrualConfig:
         -------
         ExCouponRule | None
             Ex-coupon rule, if any.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def frequency(self) -> Tenor | None:
-        """
-        Coupon frequency used for ACT/ACT ICMA, if set.
-
-        Returns
-        -------
-        Tenor | None
-            Coupon frequency used for ACT/ACT ICMA, if set.
 
         Notes
         -----
@@ -439,8 +412,8 @@ class AccrualIndex(_FactoryOnly):
             Canonical cashflow schedule containing coupon, PIK, and notional
             flows.
         config : AccrualConfig, optional
-            Ex-coupon rule and frequency bound into the index. Build a separate index to
-            accrue under a different config.
+            Ex-coupon rule bound into the index. The default retains entitlement
+            until payment. Build a separate index to change the rule.
 
         Returns
         -------
@@ -452,7 +425,8 @@ class AccrualIndex(_FactoryOnly):
         ------
         ValueError
             If a cash coupon lacks explicit contractual accrual metadata, the
-            schedule fails validation, coupon currencies differ, or an accrual factor is nonfinite.
+            schedule fails validation, coupon currencies differ, or the exact net
+            coupon amount exceeds the precision of Money.
 
         Examples
         --------
@@ -550,7 +524,7 @@ def accrued_interest_amount(
         Snapshot date; interest earns through accrual end and remains accrued
         until payment (exclusive), subject to ex-coupon entitlement.
     config : AccrualConfig, optional
-        Coupon frequency and ex-coupon rule. The default retains entitlement until payment.
+        Ex-coupon rule. The default retains entitlement until payment.
 
     Returns
     -------
@@ -563,7 +537,8 @@ def accrued_interest_amount(
     ------
     ValueError
         If a cash coupon lacks explicit contractual accrual metadata, the schedule
-        fails validation, coupon currencies differ, or the resulting interest is nonfinite.
+        fails validation, coupon currencies differ, or the exact net coupon amount
+        or resulting interest cannot be represented as Money.
     KeyError
         If a configured ex-coupon calendar id cannot be resolved.
 

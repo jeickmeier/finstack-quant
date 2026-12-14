@@ -56,8 +56,8 @@
 
 use num_complex::Complex64;
 
-const HESTON_G_DENOM_EPS: f64 = 1e-8;
-const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
+use crate::fourier::numerical;
+use finstack_quant_core::Result;
 
 /// Heston stochastic volatility model parameters.
 ///
@@ -75,7 +75,7 @@ const HESTON_EXPONENT_REAL_LIMIT: f64 = 700.0;
 ///     time_to_expiry: 1.0, option_type: OptionType::Call,
 /// };
 /// let call = finstack_quant_models::closed_form::heston_price(
-///     &contract, &params, None,
+///     &contract, &params,
 /// ).expect("checked Heston price");
 /// assert!(call > 0.0 && call < 100.0);
 /// ```
@@ -280,177 +280,121 @@ impl HestonParams {
     }
 }
 
-/// Outcome of a single Heston characteristic-function evaluation.
-///
-/// Distinguishes the two ways ψ_j(φ) can legitimately come back as zero:
-///
-/// - [`HestonCfStatus::Overflow`] — an intermediate was non-finite or the
-///   exponent guard tripped. The value is *corrupt*; callers that track
-///   integration health should count the node.
-/// - [`HestonCfStatus::Underflow`] — every intermediate was well-formed but
-///   |ψ| underflowed to exactly zero deep in the decayed tail. Contributing
-///   zero is the *correct* value there, so such nodes must not trip a
-///   corruption fallback.
-///
-/// Conflating the two makes long-dated / high-κθ surfaces fall back to a
-/// Black-Scholes price unnecessarily.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HestonCfStatus {
-    /// Finite, non-zero value.
-    Ok,
-    /// Well-formed inputs; |ψ| underflowed to exactly zero (legitimate).
-    Underflow,
-    /// Non-finite intermediate or exponent guard hit; value zeroed (corrupt).
-    Overflow,
+/// The two normalized transforms used in Heston probability inversion.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Contour {
+    Share,
+    Cash,
 }
 
-#[inline]
-fn complex_max_abs(z: Complex64) -> f64 {
-    z.re.abs().max(z.im.abs())
-}
-
-/// Heston probability characteristic function ψ_j(φ) for j ∈ {1, 2}.
-///
-/// This is the single canonical implementation of the "Little Heston Trap"
-/// formulation (Albrecher et al. 2007) for the workspace. It places −d in the
-/// numerator of g and uses `exp(−dT)`, which avoids both the branch-cut
-/// discontinuity and the `exp(+dT)` overflow of the original Heston (1993)
-/// formulation.
-///
-/// Integration strategy is deliberately *not* part of this function: callers
-/// supply their own quadrature over φ and differ in how they truncate.
-///
-/// # Arguments
-///
-/// * `j` — probability index (1 for the stock numeraire, 2 for money market)
-/// * `phi` — Fourier variable
-/// * `log_spot` — natural log of the spot price
-/// * `r` — continuously compounded risk-free rate as a decimal (0.05 = 5%)
-/// * `q` — continuously compounded dividend yield (or foreign rate for FX) as
-///   a decimal (0.02 = 2%)
-/// * `t` — time to maturity in years
-/// * `params` — Heston parameters (v0, κ, θ, σ, ρ)
-///
-/// # Returns
-///
-/// `(ψ_j(φ), status)` — the value (zeroed on overflow/underflow) plus a
-/// [`HestonCfStatus`] telling the caller whether a zero is legitimate.
-///
-/// # References
-///
-/// - Albrecher, H., Mayer, P., Schoutens, W., & Tistaert, J. (2007).
-///   "The Little Heston Trap." *Wilmott Magazine*, January 2007. `docs/REFERENCES.md#albrecher-2007-little-heston-trap`
-/// - Heston, S. L. (1993). "A Closed-Form Solution for Options with
-///   Stochastic Volatility." *Review of Financial Studies*, 6(2), 327-343. `docs/REFERENCES.md#heston-1993`
-#[must_use]
-pub fn heston_pj_characteristic_function(
-    j: u8,
-    phi: f64,
-    log_spot: f64,
-    r: f64,
-    q: f64,
-    t: f64,
-    params: &HestonParams,
-) -> (Complex64, HestonCfStatus) {
-    let kappa = params.kappa;
-    let theta = params.theta;
-    let vol_of_vol = params.vol_of_vol;
-    let rho = params.rho;
-    let v0 = params.v0;
-
-    let one = Complex64::new(1.0, 0.0);
-    let zero = Complex64::new(0.0, 0.0);
-
-    if phi == 0.0 {
-        return (one, HestonCfStatus::Ok);
-    }
-
-    // For P₁: u = 0.5, b = κ − ρσ (stock numeraire)
-    // For P₂: u = −0.5, b = κ (money market numeraire)
-    let (u_j, b_j) = if j == 1 {
-        (0.5, kappa - rho * vol_of_vol)
-    } else {
-        (-0.5, kappa)
-    };
-
-    let a = kappa * theta;
-    let sigma_sq = vol_of_vol * vol_of_vol;
-
-    // d = sqrt((ρσiφ − b)² − σ²(2u_j iφ − φ²))
-    let rsi_im = rho * vol_of_vol * phi;
-    let neg_bm = Complex64::new(-b_j, rsi_im);
-    let phi_term = Complex64::new(-phi * phi, 2.0 * u_j * phi);
-    let d_sq = neg_bm * neg_bm - sigma_sq * phi_term;
-    let d = d_sq.sqrt();
-
-    // Little Heston Trap: g = (b − ρσiφ − d)/(b − ρσiφ + d)
-    let bm = Complex64::new(b_j, -rsi_im);
-    let g_denom = bm + d;
-    if !g_denom.is_finite() {
-        return (zero, HestonCfStatus::Overflow);
-    }
-    let g_max = complex_max_abs(g_denom);
-    let fast_bound = HESTON_G_DENOM_EPS * 2.0 * (1.0 + complex_max_abs(bm) + complex_max_abs(d));
-    if g_max <= fast_bound {
-        let g_denom_limit = HESTON_G_DENOM_EPS * (1.0 + bm.norm() + d.norm());
-        if g_denom.norm() <= g_denom_limit {
-            return (zero, HestonCfStatus::Overflow);
+impl Contour {
+    pub(crate) fn drift(self, p: &HestonParams) -> f64 {
+        match self {
+            Self::Share => (-p.rho).mul_add(p.vol_of_vol, p.kappa),
+            Self::Cash => p.kappa,
         }
     }
+}
 
-    // Rationalize (bm-d)/sigma² before subtraction loses its significant
-    // digits. This remains well conditioned as vol-of-vol tends to zero.
-    let scaled_difference = phi_term / g_denom;
-    let scaled_g = scaled_difference / g_denom;
-    let g = sigma_sq * scaled_g;
-    if !g.is_finite() {
-        return (zero, HestonCfStatus::Overflow);
-    }
-
-    let dt = d * t;
-    let exp_minus_dt = (-dt).exp();
-    if !exp_minus_dt.is_finite() {
-        return (zero, HestonCfStatus::Overflow);
-    }
-
-    let one_minus_exp = if dt.norm_sqr() < 1e-8 {
-        let z = -dt;
-        // -expm1(z), evaluated without cancellation for small complex z.
-        -z * (one + z * (0.5 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
+/// Return J = (1 - exp(-dT))/d and T-J. The latter controls the affine
+/// constant at short horizons and must retain its O(T²) leading term.
+fn decay_integrals(d: Complex64, t: f64) -> (Complex64, Complex64) {
+    let x = d * t;
+    if x.norm_sqr() < 1e-6 {
+        let gap =
+            x * t * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x * (1.0 / 120.0 - x / 720.0))));
+        (t - gap, gap)
     } else {
-        one - exp_minus_dt
+        let j = (1.0 - (-x).exp()) / d;
+        (j, t - j)
+    }
+}
+
+/// Normalized affine logarithm on the cash or share contour. The price
+/// driver validates the model and maturity once before sampling the grid.
+pub(crate) fn heston_log_cf(
+    contour: Contour,
+    u: f64,
+    t: f64,
+    p: &HestonParams,
+) -> Result<Complex64> {
+    if !u.is_finite() || !t.is_finite() || t < 0.0 {
+        return Err(numerical("Heston frequency or horizon is invalid"));
+    }
+    if u == 0.0 || t == 0.0 {
+        return Ok(Complex64::default());
+    }
+    let sigma = p.vol_of_vol;
+    let sign = match contour {
+        Contour::Share => 1.0,
+        Contour::Cash => -1.0,
     };
-    // log((1-g exp(-dT))/(1-g))/sigma² = log1p(w)/w * w/sigma².
-    // Computing w/sigma² directly preserves the deterministic limit even if
-    // sigma² underflows. No Black-Scholes substitution is needed.
-    let scaled_w = scaled_g * one_minus_exp / (one - g);
-    let w = sigma_sq * scaled_w;
-    let log1p_ratio = if w.norm_sqr() < 1e-8 {
-        one + w * (-0.5 + w * (1.0 / 3.0 + w * (-0.25 + w / 5.0)))
+    let q = Complex64::new(-u * u, sign * u);
+    if sigma == 0.0 {
+        let log = q * (0.5 * t * p.deterministic_avg_variance(t));
+        return if log.is_finite() {
+            Ok(log)
+        } else {
+            Err(numerical(
+                "Heston deterministic log transform is unrepresentable",
+            ))
+        };
+    }
+    let b = contour.drift(p);
+    let su = sigma * u;
+    let beta = Complex64::new(b, -p.rho * su);
+    // Scale the discriminant before squaring. Its real part is a sum of
+    // nonnegative terms even when the share drift is zero or negative.
+    let scale = b.abs().max(su.abs()).max(sigma * u.abs().sqrt());
+    let x = b / scale;
+    let y = su / scale;
+    let d = Complex64::new(
+        x * x + (1.0 - p.rho) * (1.0 + p.rho) * y * y,
+        -2.0 * x * p.rho * y - sign * (sigma / scale) * y,
+    )
+    .sqrt()
+        * scale;
+    if !d.is_finite() || d.re <= 0.0 {
+        return Err(numerical(format!(
+            "Heston {contour:?} root unresolved at u={u}"
+        )));
+    }
+    // Near the negative-drift share origin, factor exp(-dT) out of Z.
+    // This replaces d by -d in J and cancels the corresponding linear
+    // term in Log(Z) analytically. With Re(dT) < 1/2, |Im(dT)| < 1/2
+    // too, so the factor stays on the same logarithm branch.
+    let factor_decay = b < 0.0 && d.re * t < 0.5;
+    let d = if factor_decay { -d } else { d };
+    // (beta-d)(beta+d) = sigma² Q. Rationalize the cancelling factor.
+    let (difference_over_sigma_sq, sum) = if b >= 0.0 || factor_decay {
+        (q / (beta + d), beta + d)
     } else {
-        (one + w).ln() / w
+        let diff = beta - d;
+        (diff / sigma / sigma, q / diff * sigma * sigma)
     };
-    let c_val = Complex64::new(0.0, phi * (r - q) * t)
-        + a * (scaled_difference * t - 2.0 * scaled_w * log1p_ratio);
-    let d_val = scaled_difference * one_minus_exp / (one - g * exp_minus_dt);
-    if !c_val.is_finite() || !d_val.is_finite() {
-        return (zero, HestonCfStatus::Overflow);
+    let (j, gap) = decay_integrals(d, t);
+    let scaled_w = 0.5 * difference_over_sigma_sq * j;
+    let w = scaled_w * sigma * sigma;
+    let z = if w.re < -0.5 {
+        (-d * t).exp() + 0.5 * sum * j
+    } else {
+        1.0 + w
+    };
+    // A = kappa theta [(beta-d)T - 2 Log(Z)] / sigma². Preserve the
+    // difference W-Log(1+W) as both time and vol-of-vol approach zero.
+    let affine = if w.norm_sqr() < 1e-6 {
+        let remainder = w * (0.5 - w * (1.0 / 3.0 - w * (0.25 - w * (0.2 - w / 6.0))));
+        difference_over_sigma_sq * gap + 2.0 * scaled_w * remainder
+    } else {
+        difference_over_sigma_sq * t - 2.0 * z.ln() / sigma / sigma
+    };
+    let log = affine * p.kappa * p.theta + 0.5 * q * j / z * p.v0;
+    if !log.is_finite() || log.re > 0.0 {
+        return Err(numerical(format!(
+            "Heston {contour:?} log transform unresolved at u={u}, T={t}"
+        )));
     }
-
-    let exponent = c_val + d_val * v0 + Complex64::new(0.0, phi * log_spot);
-    if !exponent.is_finite() || exponent.re > HESTON_EXPONENT_REAL_LIMIT {
-        return (zero, HestonCfStatus::Overflow);
-    }
-
-    // ψ_j(φ) = exp(C + D v₀ + iφx)
-    let psi = exponent.exp();
-    if !psi.is_finite() {
-        return (zero, HestonCfStatus::Overflow);
-    }
-    if psi.norm_sqr() == 0.0 {
-        return (zero, HestonCfStatus::Underflow);
-    }
-    (psi, HestonCfStatus::Ok)
+    Ok(log)
 }
 
 /// Independent Black-Scholes reference for the deterministic-variance limit.
@@ -527,7 +471,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -537,46 +480,27 @@ mod tests {
 
     #[test]
     fn put_call_parity() {
-        let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid");
-        let s = 100.0;
-        let k = 100.0;
-        let r = 0.05;
-        let q = 0.02;
-        let t = 1.0;
-
-        let call = {
-            let dynamics =
-                &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: s,
-                    strike: k,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: t,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-                None,
-            )
-        }
-        .expect("checked Heston price");
-        let put = crate::closed_form::heston_put_price_fourier(
-            s,
-            k,
-            t,
-            &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p },
-            None,
+        let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).unwrap();
+        let contract = crate::types::OptionContractParams {
+            spot: 100.0,
+            strike: 100.0,
+            rate: 0.05,
+            dividend_yield: 0.02,
+            time_to_expiry: 1.0,
+            option_type: crate::types::OptionType::Call,
+        };
+        let call = crate::closed_form::heston_price(&contract, &model).unwrap();
+        let put = crate::closed_form::heston_price(
+            &crate::types::OptionContractParams {
+                option_type: crate::types::OptionType::Put,
+                ..contract
+            },
+            &model,
         )
-        .expect("checked Heston price");
-
-        let lhs = call - put;
-        let rhs = s * (-q * t).exp() - k * (-r * t).exp();
-
-        assert!(
-            (lhs - rhs).abs() < 0.01,
-            "Put-call parity: C−P = {lhs:.4}, S·e^{{-qT}} − K·e^{{-rT}} = {rhs:.4}"
-        );
+        .unwrap();
+        let parity = contract.spot * (-contract.dividend_yield).exp()
+            - contract.strike * (-contract.rate).exp();
+        assert!((call - put - parity).abs() < 1e-12);
     }
 
     #[test]
@@ -598,7 +522,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -618,7 +541,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -638,7 +560,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -669,7 +590,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -731,7 +651,6 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         }
         .expect("checked Heston price");
@@ -748,58 +667,21 @@ mod tests {
     }
 
     #[test]
-    fn put_call_parity_survives_clamping_in_extreme_region() {
-        // Deep-OTM call / deep-ITM put region (~5-8 stddevs OTM) where the
-        // raw call is ≈ 0 and quadrature noise can push it slightly negative.
-        // The put is derived from the UNclamped call, so parity holds up to
-        // the clamped noise rather than drifting by the full clamped amount.
-        let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        let spot: f64 = 100.0;
-        let r: f64 = 0.05;
-        let q: f64 = 0.0;
-        let t: f64 = 0.5;
-
-        for &strike in &[220.0_f64, 260.0, 300.0] {
-            let call = {
-                let dynamics =
-                    &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p };
-                crate::closed_form::heston_price(
-                    &crate::types::OptionContractParams {
-                        spot,
-                        strike,
-                        rate: dynamics.r,
-                        dividend_yield: dynamics.q,
-                        time_to_expiry: t,
-                        option_type: crate::types::OptionType::Call,
-                    },
-                    &dynamics.model,
-                    None,
-                )
-            }
-            .expect("checked Heston price");
-            let put = crate::closed_form::heston_put_price_fourier(
-                spot,
-                strike,
-                t,
-                &crate::monte_carlo::process::heston::HestonProcessParams { r, q, model: p },
-                None,
-            )
-            .expect("checked Heston price");
-            // call clamps to ~0 here; the put is derived from the UNclamped
-            // call, so the parity residual is bounded by the clamped
-            // quadrature noise on the raw call (~1e-7 in this region).
-            let parity_residual = call - put - (spot * (-q * t).exp() - strike * (-r * t).exp());
-            assert!(
-                parity_residual.abs() < 1e-5,
-                "K={strike}: parity residual {parity_residual:.2e} too large \
-                 (call={call:.10}, put={put:.10})"
-            );
-            let intrinsic_fwd = strike * (-r * t).exp() - spot * (-q * t).exp();
-            assert!(
-                (put - intrinsic_fwd).abs() < 1e-5,
-                "K={strike}: deep ITM put should be ≈ forward intrinsic: \
-                 put={put:.8}, intrinsic={intrinsic_fwd:.8}"
-            );
+    fn unresolved_time_value_is_an_error_on_both_payoff_sides() {
+        let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).unwrap();
+        for option_type in [
+            crate::types::OptionType::Call,
+            crate::types::OptionType::Put,
+        ] {
+            let contract = crate::types::OptionContractParams {
+                spot: 100.0,
+                strike: 300.0,
+                rate: 0.05,
+                dividend_yield: 0.0,
+                time_to_expiry: 0.5,
+                option_type,
+            };
+            assert!(crate::closed_form::heston_price(&contract, &model).is_err());
         }
     }
 
@@ -823,64 +705,24 @@ mod tests {
 
     #[test]
     fn expired_option() {
-        let p = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        let itm_call = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
+        let model = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).unwrap();
+        use crate::types::OptionType::{Call, Put};
+        for (option_type, strike, expected) in
+            [(Call, 90.0, 10.0), (Call, 110.0, 0.0), (Put, 110.0, 10.0)]
+        {
+            let contract = crate::types::OptionContractParams {
+                spot: 100.0,
+                strike,
+                rate: 0.05,
+                dividend_yield: 0.0,
+                time_to_expiry: 0.0,
+                option_type,
             };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 90.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 0.0,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-                None,
-            )
+            assert_eq!(
+                crate::closed_form::heston_price(&contract, &model).unwrap(),
+                expected
+            );
         }
-        .expect("checked Heston price");
-        assert!((itm_call - 10.0).abs() < 1e-10, "Expired ITM call");
-
-        let otm_call = {
-            let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            };
-            crate::closed_form::heston_price(
-                &crate::types::OptionContractParams {
-                    spot: 100.0,
-                    strike: 110.0,
-                    rate: dynamics.r,
-                    dividend_yield: dynamics.q,
-                    time_to_expiry: 0.0,
-                    option_type: crate::types::OptionType::Call,
-                },
-                &dynamics.model,
-                None,
-            )
-        }
-        .expect("checked Heston price");
-        assert!(otm_call.abs() < 1e-10, "Expired OTM call");
-
-        let itm_put = crate::closed_form::heston_put_price_fourier(
-            100.0,
-            110.0,
-            0.0,
-            &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.0,
-                model: p,
-            },
-            None,
-        )
-        .expect("checked Heston price");
-        assert!((itm_put - 10.0).abs() < 1e-10, "Expired ITM put");
     }
 
     #[test]
@@ -902,193 +744,41 @@ mod tests {
                     option_type: crate::types::OptionType::Call,
                 },
                 &dynamics.model,
-                None,
             )
         };
         assert!(price.is_err());
     }
 
     #[test]
-    fn heston_characteristic_function_is_normalized_with_positive_correlation() {
-        let p = HestonParams::new(0.04, 0.1, 0.04, 1.0, 0.9).expect("valid");
-        for j in [1, 2] {
-            let (psi, status) =
-                heston_pj_characteristic_function(j, 0.0, 100.0_f64.ln(), 0.05, 0.0, 1.0, &p);
-            assert_eq!(status, HestonCfStatus::Ok);
-            assert_eq!(psi, Complex64::new(1.0, 0.0));
-        }
-    }
-
-    #[test]
-    fn public_heston_paths_share_short_expiry_convergence() {
-        let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid");
-        for (t, expected) in [(0.001, 0.254803543342), (0.0001, 0.080038149868)] {
-            let scalar = {
-                let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                    r: 0.05,
-                    q: 0.0,
-                    model: params,
-                };
-                crate::closed_form::heston_price(
-                    &crate::types::OptionContractParams {
-                        spot: 100.0,
-                        strike: 100.0,
-                        rate: dynamics.r,
-                        dividend_yield: dynamics.q,
-                        time_to_expiry: t,
-                        option_type: crate::types::OptionType::Call,
-                    },
-                    &dynamics.model,
-                    None,
-                )
-            }
-            .expect("checked Heston price");
-            let strip = crate::closed_form::heston_call_prices_fourier(
-                100.0,
-                &[100.0],
-                t,
-                &crate::monte_carlo::process::heston::HestonProcessParams {
-                    r: 0.05,
-                    q: 0.0,
-                    model: params,
-                },
-                None,
-            )
-            .expect("checked Heston price");
-            assert!((scalar - expected).abs() < 1e-9, "t={t}, price={scalar}");
-            assert!((strip[0] - scalar).abs() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn price_european_strip_matches_single_strike_prices() {
-        let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).expect("valid");
-        let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
-
-        let strip_prices = crate::closed_form::heston_call_prices_fourier(
-            100.0,
-            &strikes,
-            1.0,
-            &crate::monte_carlo::process::heston::HestonProcessParams {
-                r: 0.05,
-                q: 0.02,
-                model: params,
-            },
-            None,
-        )
-        .expect("checked Heston price");
-
-        assert_eq!(strip_prices.len(), strikes.len());
-        for (idx, &strike) in strikes.iter().enumerate() {
-            let single_price = {
-                let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                    r: 0.05,
-                    q: 0.02,
-                    model: params,
-                };
-                crate::closed_form::heston_price(
-                    &crate::types::OptionContractParams {
-                        spot: 100.0,
-                        strike,
-                        rate: dynamics.r,
-                        dividend_yield: dynamics.q,
-                        time_to_expiry: 1.0,
-                        option_type: crate::types::OptionType::Call,
-                    },
-                    &dynamics.model,
-                    None,
-                )
-            }
-            .expect("checked Heston price");
-            assert!(
-                (strip_prices[idx] - single_price).abs() < 1e-5,
-                "strip price {} should match single-strike price {} for K={}",
-                strip_prices[idx],
-                single_price,
-                strike
+    fn normalized_transform_matches_independent_riccati_solution() {
+        let model = HestonParams::new(0.04, 1.2, 0.07, 0.8, -0.65).unwrap();
+        for (side, reference) in [
+            (
+                Contour::Share,
+                Complex64::new(0.838316830407, 0.126196705081),
+            ),
+            (
+                Contour::Cash,
+                Complex64::new(0.782882070479, 0.019203976927),
+            ),
+        ] {
+            let log = heston_log_cf(side, 2.5, 1.7, &model).unwrap();
+            assert!((log.exp() - reference).norm() < 1e-12);
+            assert_eq!(log.conj(), heston_log_cf(side, -2.5, 1.7, &model).unwrap());
+            assert_eq!(
+                heston_log_cf(side, 0.0, 1.7, &model).unwrap(),
+                Complex64::default()
             );
         }
     }
 
     #[test]
-    fn price_european_strip_put_call_parity_holds_per_strike() {
-        let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid");
-        let spot: f64 = 100.0;
-        let r: f64 = 0.05;
-        let q: f64 = 0.02;
-        let t: f64 = 1.0;
-        let strikes = [85.0, 95.0, 100.0, 105.0, 115.0];
-        let pricing = crate::monte_carlo::process::heston::HestonProcessParams {
-            r,
-            q,
-            model: params,
-        };
-
-        let calls =
-            crate::closed_form::heston_call_prices_fourier(spot, &strikes, t, &pricing, None)
-                .expect("checked Heston price");
-
-        for (&strike, &call) in strikes.iter().zip(calls.iter()) {
-            let put = crate::closed_form::heston_put_price_fourier(spot, strike, t, &pricing, None)
-                .expect("checked Heston price");
-            let parity = call - put - (spot * (-q * t).exp() - strike * (-r * t).exp());
-            assert!(
-                parity.abs() < 1e-12,
-                "put-call parity should hold for K={strike}: residual={parity}"
-            );
-        }
-    }
-
-    #[test]
-    fn price_european_strip_matches_single_strike_for_short_dated_params() {
-        let params = HestonParams::new(0.01, 3.0, 0.01, 0.02, -0.5).expect("valid");
-        let spot = 100.0;
-        let r = 0.01;
-        let q = 0.0;
-        let t = 0.005;
-        let strikes = [95.0, 100.0, 105.0];
-
-        let strip_prices = crate::closed_form::heston_call_prices_fourier(
-            spot,
-            &strikes,
-            t,
-            &crate::monte_carlo::process::heston::HestonProcessParams {
-                r,
-                q,
-                model: params,
-            },
-            None,
-        )
-        .expect("checked Heston price");
-
-        for (idx, &strike) in strikes.iter().enumerate() {
-            let single_price = {
-                let dynamics = &crate::monte_carlo::process::heston::HestonProcessParams {
-                    r,
-                    q,
-                    model: params,
-                };
-                crate::closed_form::heston_price(
-                    &crate::types::OptionContractParams {
-                        spot,
-                        strike,
-                        rate: dynamics.r,
-                        dividend_yield: dynamics.q,
-                        time_to_expiry: t,
-                        option_type: crate::types::OptionType::Call,
-                    },
-                    &dynamics.model,
-                    None,
-                )
-            }
-            .expect("checked Heston price");
-            assert!(
-                (strip_prices[idx] - single_price).abs() < 1e-5,
-                "strip price {} should match refined single-strike price {} for K={}",
-                strip_prices[idx],
-                single_price,
-                strike
-            );
-        }
+    fn share_origin_and_scaled_short_time_survive_cancellation() {
+        let model = HestonParams::new(0.04, 0.125, 1.0, 0.5, 0.5).unwrap();
+        let log = heston_log_cf(Contour::Share, 1e-12, 1.0, &model).unwrap();
+        assert!((log.im - 5.39e-14).abs() < 1e-16);
+        let model = HestonParams::new(1.0, 1.0, 2.0_f64.powi(200), 1.0, 0.5).unwrap();
+        let log = heston_log_cf(Contour::Cash, 2.0, 2.0_f64.powi(-100), &model).unwrap();
+        assert!((log - Complex64::new(-1.0, -0.5)).norm() < 1e-14);
     }
 }

@@ -152,20 +152,323 @@ crate.
 
 `Registry::with_builtins()` loads the bundled `fin.*` catalog, embedded at
 compile time from [`data/metrics`](data/metrics/README.md) — no runtime data
-directory is required, including in WASM builds. `ModelBuilder::with_builtin_metrics()`
-loads and inserts them all, so the model must define every input the catalog
-reads before `build()`; `ModelBuilder::add_metric_from_registry(id, &registry)`
-adds one plus its in-registry dependencies, in dependency order, skipping any id
-the model already defines. Additional namespaces load via
+directory is required, including in WASM builds.
+`ModelBuilder::add_available_metrics(&registry)` offers them all, and `build()`
+adds the ones whose inputs the finished model has;
+`ModelBuilder::add_metric_from_registry(id, &registry)` adds one plus its
+in-registry dependencies and makes its inputs mandatory, so `build()` fails
+naming every missing one. Additional namespaces load via
 `Registry::load_from_json`, `load_from_json_str`, or `load_registry`; a registry
 whose definitions fail validation is rejected whole, leaving the prior catalog
 untouched.
 
-Metrics are stored under fully qualified ids (`fin.ebitda`) and referenced that
+Metrics are stored under fully qualified ids (`fin.debt_to_ebitda`) and referenced that
 way in formulas. Intra-namespace references inside a metric's own formula are
 qualified automatically when the metric is inserted. A model node whose id
 matches a qualified metric id shadows that metric — prefer a distinct namespace
 (`custom.*`) for your own definitions.
+
+## Standard taxonomy
+
+The catalog holds ratios and multiples. The line items they read are the
+items of a standard taxonomy: `Taxonomy::load("corporate")` lists each item
+with its statement, whether it is a flow or a balance, the labels borrowers
+report it under, and, where it is an accounting identity, its derivation.
+The earnings subtotals (`gross_profit`, `operating_income`, `ebit`, `ebitda`,
+`ebt`, `net_income`) are items, not metrics.
+
+```rust
+use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::registry::Registry;
+use finstack_quant_statements::taxonomy::Taxonomy;
+use finstack_quant_statements::types::FinancialModelSpec;
+
+fn standard_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
+    let mut builder = ModelBuilder::new("borrower");
+    builder.periods("2025Q1..Q4", None)?;
+    builder.taxonomy(Taxonomy::load("corporate")?)?;
+    builder.add_available_metrics(&Registry::with_builtins()?);
+    for node in ["revenue", "cogs", "opex", "depreciation", "amortization"] {
+        builder.value_scalar(node, &[]);
+    }
+    // `build` derives `ebitda` from the taxonomy and adds `fin.ebitda_margin`
+    // over it; leverage is left out because nothing defines `total_debt`.
+    builder.build()
+}
+```
+
+With a taxonomy set, `build()` adds every item the model does not define
+whose derivation inputs exist, gives an item's node its rollup method (sum for
+a flow, period end for a balance), and never replaces a node the model
+defined. See [`data/taxonomy`](data/taxonomy/README.md).
+
+### Importing a borrower's statements
+
+A borrower reports under its own labels, in its own units and signs.
+`source::SourceTable` holds the document as reported, one section per table;
+`source::SourceMapping` is the saved record of how that layout maps onto the
+taxonomy; `ModelBuilder::import_mapped` applies one to the other.
+
+A table comes from one of two readers. Neither reads a number's meaning.
+
+| Input | Reader | Cells |
+| --- | --- | --- |
+| The markdown a document parser emits | `SourceTable::from_markdown(text)` | Text, read strictly when the mapping is applied |
+| A numeric table (a CSV read by the host) | `SourceTable::from_rows`; Python `SourceTable.from_dataframe` | Numbers, taken as they are |
+
+```rust
+use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::source::{SourceMapping, SourceTable};
+use finstack_quant_statements::taxonomy::Taxonomy;
+use finstack_quant_statements::types::FinancialModelSpec;
+
+fn borrower_model() -> finstack_quant_statements::Result<FinancialModelSpec> {
+    let source = SourceTable::from_markdown(
+        "## Consolidated Statements of Operations\n\
+         | $ in thousands | Q1 25 | Q1 24 | % change | LTM Mar-25 |\n\
+         | --- | ---: | ---: | ---: | ---: |\n\
+         | **Total net sales** | 1,200 | 1,100 | 9.1% | 4,650 |\n\
+         | Product costs | (700) | - | n/m | (2,700) |\n",
+    )?;
+    let mapping = SourceMapping::from_json_str(
+        r#"{ "taxonomy": "corporate", "scale": 1000, "currency": "USD", "dash": "missing",
+             "sections": { "Consolidated Statements of Operations": "income" },
+             "columns": [
+               { "header": "Q1 25", "period": "2025Q1" },
+               { "header": "Q1 24", "period": "2024Q1" },
+               { "header": "% change", "ignore": "a comparison, not a period" },
+               { "header": "LTM Mar-25", "period": "2025Q1", "basis": "ltm" } ],
+             "rows": [
+               { "source": "Total net sales", "section": "income", "to": "revenue" },
+               { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 } ] }"#,
+    )?;
+    let mut builder = ModelBuilder::new("borrower");
+    builder.periods("2024Q1..2025Q4", Some("2025Q1"))?;
+    builder.taxonomy(Taxonomy::load("corporate")?)?;
+    builder.import_mapped(&source, &mapping)?;
+    builder.build()
+}
+```
+
+The mapping also carries two facts of the document that the model needs:
+
+- `currency` makes every figure money and sets the model's currency. A model
+  already in another currency rejects the import.
+- `available_on` is the date the document was published. Every imported
+  figure takes it as its availability date, a prior-period comparative
+  included; a column's own `available_on` replaces it, for a table assembled
+  from several reports. An evaluation with an observation cutoff, which the
+  dated valuations use, needs a date on every actual figure and also a named
+  `source_snapshot`, which the caller sets with
+  `ModelBuilder::source_snapshot`.
+
+With a mapped model, the consumers in `finstack-quant-statements-analytics`
+(the pre-built check suites, `credit_assessment`, `score_statement` and the
+LBO exit bridge) read the standard items by id and take no node map. The
+notebook `04_statement_modeling/source_to_standard.ipynb` walks one report
+from parsed text to that analysis, and prices a buyout that closes after the
+accounts were published.
+
+How the import reads a document:
+
+- Each imported row is a value node `src.<section>.<label>` (`src.income.total_net_sales`)
+  holding the reported figure times the scale, with the borrower's label as
+  its name and its position in `meta["source"]`. The reported sign stays on
+  the row. A repeated label takes its occurrence (`src.income.other_2`), and
+  a segment that does not start with a letter a leading underscore.
+- Each mapped item is a formula over its rows: `revenue = src.income.total_net_sales`,
+  `cogs = -src.income.product_costs`. Several rows with one target sum into it; a
+  period in which one of them is blank has no sum, never a partial one.
+  Remapping is a formula change and never touches the data.
+- An item that is both reported and derivable is
+  `coalesce(<its rows>, <derivation>)`: the reported figure in every period
+  that has one, the derivation in the rest, such as forecast periods. The
+  derivation is attached only when the finished model has all its inputs.
+- Every column and every row that holds a cell must be covered. A column is
+  a `period` or ignored with a reason; a row is mapped (`to`), kept as an
+  unmapped line with a stated `kind`, or ignored with a reason. A heading row
+  with no figures needs no entry. Scale, sign, periods, number format and the
+  meaning of a dash are stated in the mapping and never inferred. The import
+  is atomic and reports every problem in one error.
+- A markdown section takes the heading above its table as its id, or
+  `table_<n>` without one; `sections` in the mapping gives it a short name,
+  which the rows, the columns and the node ids use.
+- A column is named by its header (compared ignoring case, with punctuation
+  read as a space: `"Dec-24"` is `"dec 24"`, and `"FY2024"` is not
+  `"FY 2024"`; for every section unless the entry gives one) or, for a
+  header that is blank or repeats, by `section` and `column` position. A
+  position entry should also state the `header` it expects: it then matches
+  only a column with that header, so next year's document, with another
+  column at that position, is refused and listed by `diff`. A bare position
+  reads whatever column is there. One header entry dates one column of a
+  section; an `ignore` entry covers every column with its header.
+- A row is found by its label ignoring case and footnote marks
+  (`"Revenue (1)"`, `"Revenue¹"`), with punctuation read as a space, and by
+  `occurrence` for a label the section repeats.
+- A total row and a row it lists in `total_of` cannot map to the same item:
+  the item would count the child twice, and the import refuses. The same
+  holds for a row beneath a child that is itself a total. A total mapped
+  beside its lines with no `total_of` imports, and coverage reports it as
+  `double_counted`.
+- A text cell is read strictly, in the mapping's `number_format`
+  (`comma_dot` for `1,234.56`, the default; `dot_comma` for `1.234,56`;
+  `space_comma` for `1 234,56`): a number with an optional
+  currency mark and a sign written as a leading or trailing minus or as
+  parentheses; an empty cell or `n/a`, `na`, `n.a.`, `nm`, `n/m`, `n.m.` is
+  missing; a lone dash is `zero` or `missing` as the
+  mapping's `dash` states, with no default. `12.3%` is the fraction `0.123`,
+  is never scaled, and is accepted only on a `"unit": "scalar"` row. Any
+  other text rejects the import and names the cell. The cells of an ignored
+  row or column are not read.
+- A column with the basis `ytd` or `ltm` is kept beside the discrete series,
+  on the sibling node `src.<section>.<label>.ytd` or `.ltm` at the period the
+  column ends on. A row reported only that way has no discrete figure; the
+  item it maps to is unavailable until a discrete series is supplied.
+- With a `currency`, every row is money in it; a row that is not money
+  (headcount, a share count) states `"unit": "scalar"`. A scalar row is
+  still multiplied by the mapping's `scale` unless it states its own, so a
+  headcount in a document in thousands also states `"scale": 1`.
+
+`ModelBuilder::coverage(&registry)` then says what the model supports, as it
+stands and without changing it. It resolves a copy exactly as `build` does
+and returns a `MappingReport`:
+
+```rust,no_run
+# use finstack_quant_statements::builder::ModelBuilder;
+# use finstack_quant_statements::coverage::MetricStatus;
+# use finstack_quant_statements::registry::Registry;
+# fn example(builder: &ModelBuilder) -> finstack_quant_statements::Result<()> {
+let report = builder.coverage(&Registry::with_builtins()?)?;
+for metric in report.blocked() {
+    // Every undefined input, and what each would resolve from.
+    println!("{}: {:?}", metric.id, metric.missing);
+}
+let no_data = report.metrics.iter().filter(|m| m.status == MetricStatus::NoData);
+# let _ = no_data;
+# Ok(())
+# }
+```
+
+- `items`: every taxonomy item as `reported`, `derived`, `defined` (the
+  model's own node), `no_data` or `missing`, with its source rows, the
+  periods reported, the periods its derivation fills, the `.ytd` / `.ltm`
+  nodes beside its rows, and for a missing item what it needs and the
+  metrics it blocks.
+- `metrics`: every registry metric as `available`, `blocked` with every
+  undefined input, or `no_data` when it resolves but an input holds no
+  figure in any period (a row reported only year to date). `available` is
+  about references: a period with a missing input still has no value.
+  `no_data` is decided from definitions alone and errs towards `available`.
+- `unmapped`: source rows kept with no standard item.
+- `findings`: `negative_item` (an item with a positive normal sign is
+  negative in every reported period), `repeated_row` (two rows of one section with one
+  label and the same figures) and `double_counted` (two rows mapped to one
+  item with the same figures, such as net income mapped from the income
+  statement and again from the cash flow statement; or one of three or more
+  rows of an item that equals the sum of the others in every period, a
+  total mapped beside its lines). None changes a number.
+- `to_items_table`, `to_metrics_table`, `to_unmapped_table` and
+  `to_findings_table` give one table each.
+- The report works where `build` would fail on a metric added by name, and
+  on a builder rebuilt with `from_spec` once the taxonomy is set again: a
+  built item node records its rows and derivation in `meta["taxonomy"]`.
+
+A mapping can be wrong in ways no single cell shows: a missed sign flip, a
+wrong scale, a misread digit. `checks::taxonomy_checks(&model)` returns the
+tie-outs of a built model as a `CheckSuiteSpec` of residual formula checks,
+run like any other suite:
+
+```rust,no_run
+# use finstack_quant_statements::checks::taxonomy_checks;
+# use finstack_quant_statements::evaluator::ObservationCutoff;
+# use finstack_quant_statements::types::FinancialModelSpec;
+# fn example(model: &FinancialModelSpec) -> finstack_quant_statements::Result<()> {
+let suite = taxonomy_checks(model)?.resolve()?;
+let report = suite.run_model(model, &ObservationCutoff::FullSnapshot, None)?;
+for finding in report.findings() {
+    println!("{}: {}", finding.check_id, finding.message);
+}
+# Ok(())
+# }
+```
+
+- `tie_out.derived.<item>`: an item that is both reported and derivable,
+  against its derivation (reported gross profit against `revenue - cogs`).
+  A difference is a warning, listed with the period and the amount, and
+  does not fail the suite: a derivation is the standard definition, not an
+  identity every filer's subtotal meets (other income, FX on cash). Every
+  other tie-out is an error.
+  A row the mapping gives `"no_tie_out": "<reason>"`, such as an adjusted
+  EBITDA, exempts its item; the suite's description lists each exemption.
+- `tie_out.total.<row node>`: a row the mapping gives
+  `"total_of": ["Cash", "Receivables", { "source": "Other", "occurrence": 2, "sign": -1 }]`,
+  against the signed sum of those rows of its section; in a cumulative
+  column every child has, the check is `tie_out.total.<row node>.ytd` or
+  `.ltm`. The finding names the row, its section and
+  position, and the period.
+- `tie_out.ytd.<row node>` and `tie_out.ltm.<row node>`: a cumulative column
+  against `ytd` or `ttm` of the discrete row for a flow, and against the
+  period-end figure for a balance. A row stated `"unit": "scalar"` is not
+  compared.
+- `tie_out.balance_sheet` and `tie_out.cash_roll_forward`, when the model
+  has their items, on actual periods only.
+- The tolerance is `tie_out_tolerance` in units of the document as reported,
+  one unit when absent (one thousand in a document in thousands). It is
+  multiplied by the row's scale, so a row of percentages, which are never
+  scaled, should state `"scale": 1`.
+- A check runs in the periods that hold its reported figure. Where the other
+  side has no value, such as a year with a quarter that is not reported, the
+  period is incomplete: not checkable, and never a pass.
+- Python `statements.taxonomy_checks(model)` with
+  `statements_analytics.run_checks`; WASM `statements.taxonomyChecks(model)`
+  with `statements_analytics.runChecks`.
+
+### Drafting a mapping and applying it again
+
+`Taxonomy::suggest` proposes a standard item for each row of a table, and
+`SourceMapping::diff` compares a saved mapping with the next period's
+document. Neither changes a model.
+
+```rust
+# use finstack_quant_statements::source::{SourceMapping, SourceTable};
+# use finstack_quant_statements::taxonomy::Taxonomy;
+# fn example(source: &SourceTable, saved: &SourceMapping) -> finstack_quant_statements::Result<()> {
+let taxonomy = Taxonomy::load("corporate")?;
+for row in taxonomy.suggest(source) {
+    println!("{} -> {:?} ({:?})", row.source, row.to, row.status);
+}
+let diff = saved.diff(source)?;
+assert!(diff.is_empty(), "the layout changed: {diff:?}");
+# Ok(())
+# }
+```
+
+- A label is compared with every item's aliases, name and id as sets of
+  words, after folding, writing out common abbreviations (`D&A`, `SG&A`,
+  `PP&E`), dropping connecting words (`to` and `from` are kept: they tell
+  "due to" from "due from") and making plurals singular. The score
+  is the share of the distinct words of the label and of the closest alias
+  that both have.
+- A row gets `to` only when its label names exactly one item (`exact`). A
+  label that names an item an earlier row already names is `repeated` and
+  gets no `to`, because mapping both rows would add them together. A label
+  that only shares words is `ranked`: up to three candidates of score `0.5`
+  or more, never applied. Anything else is `none`.
+- Nothing is applied, and no sign, scale, period or total is proposed. The
+  analyst or agent who writes the mapping states those; the tie-outs judge
+  the result.
+- `Taxonomy::with_aliases` adds a firm's own labels (`{"revenue": ["Fee
+  income"]}`) so one borrower's confirmed mapping informs the next
+  suggestion. The taxonomy id and its items do not change. Storing the
+  aliases is the host's job.
+- `diff` lists `new_rows`, `gone_rows`, `new_columns`, `gone_columns` and
+  `gone_sections`, matching rows and columns exactly as the import does. An
+  empty diff means the import raises no coverage problem. A renamed row is
+  one gone row and one new row; they are not paired.
+- Python `Taxonomy.suggest`, `Taxonomy.with_aliases` and
+  `SourceMapping.diff`; WASM `statements.taxonomySuggest`,
+  `taxonomyWithAliases` and `sourceMappingDiff`. Schemas
+  `statements/1/row_suggestion.schema.json` and `mapping_diff.schema.json`.
 
 ## Capital structure (`cs.*`)
 
@@ -262,7 +565,7 @@ loan with a call schedule cannot be elected, because prepayments are at par.
 The ECF sweep is authored term by term: `ECF = cash_measure - deductions +
 credits`, where each term is a formula in the waterfall currency or the cash
 interest, fees or scheduled principal that earlier priorities actually paid.
-Nothing is deducted unless it is listed. `sweep_percentage` applies to positive
+Nothing is deducted unless it is listed. `sweep_fraction` applies to positive
 ECF. A rung pays the least of its request, the remaining cash and the elected
 facilities' principal, and `CapitalStructureCashflows.prepayments` records the
 requested, paid and unpaid amounts. A negative request is an error. Sizing,
@@ -505,9 +808,9 @@ policy.
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-statements --lib --test '*'
-cargo test -p finstack-quant-statements --doc
-cargo clippy -p finstack-quant-statements --lib --bins --tests --examples -- -D warnings
+mise run rust-test-crate -- finstack-quant-statements
+DOCTEST_PACKAGES=finstack-quant-statements mise run rust-test --doctest
+mise run rust-lint-crate -- finstack-quant-statements
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-statements --no-deps
 ```
 

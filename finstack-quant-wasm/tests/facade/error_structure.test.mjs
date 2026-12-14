@@ -1,6 +1,5 @@
 /**
- * Every binding error is a structured `FinstackError` with a `kind`, never a
- * bare string. These cases used to throw string primitives.
+ * Invalid argument types and domain errors carry a structured `kind`.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,15 +35,27 @@ test('typed instrument fromJson rejects a different instrument type', () => {
 
 test('volatility argument errors are structured', () => {
   const volatility = models.volatility;
-  assert.throws(() => new volatility.SabrCalibrator().withShift('bad'), structured('validation'));
+  assert.throws(() => new volatility.SabrCalibrator().withShift('bad'), {
+    name: 'TypeError',
+    kind: 'invalid_type',
+  });
   assert.throws(() => volatility.sviImpliedVol({}, 0, 1), structured('validation'));
   assert.throws(
-    () => volatility.convertAtmVolatility(0.2, 'bogus', 'normal', 0.03, 1),
+    () => volatility.convertAtmVolatility(0.2, 'bogus', 'normal', 0.03, 1, 1e-12, 1e-9),
     (error) =>
       structured('validation')(error) && /fromConvention: unknown variant/.test(error.message)
   );
   assert.throws(
-    () => volatility.convertAtmVolatility(0.2, 'lognormal', { shifted_normal: {} }, 0.03, 1),
+    () =>
+      volatility.convertAtmVolatility(
+        0.2,
+        'lognormal',
+        { shifted_normal: {} },
+        0.03,
+        1,
+        1e-12,
+        1e-9
+      ),
     (error) => structured('validation')(error) && /toConvention/.test(error.message)
   );
 });

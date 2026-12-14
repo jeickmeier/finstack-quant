@@ -8,6 +8,7 @@
 //! - Market standard validations
 
 mod test_construction;
+mod test_contract;
 mod test_convexity;
 mod test_edge_cases;
 mod test_market_standard;

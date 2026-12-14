@@ -32,6 +32,7 @@ from finstack_quant.core.market_data import (
     VolCubeExpirySlice,
     VolSurface,
 )
+from finstack_quant.core.money import Money
 from finstack_quant.models import correlation, factor as factor_model, liquidity, monte_carlo, volatility
 from finstack_quant.models.credit import (
     AssetDynamics,
@@ -159,6 +160,22 @@ PATH_SPECS = {
 GBM = (100.0, 100.0, 0.05, 0.0, 0.2, 1.0)
 
 
+def _asian(option_type: str, averaging: str, count: int) -> dict[str, Any]:
+    """Flat carry at the monthly or terminal observations of the parity fixture."""
+    spot, strike, rate, div_yield, vol, expiry = GBM
+    times = [expiry * i / count for i in range(1, count + 1)]
+    return {
+        "strike": strike,
+        "option_type": option_type,
+        "averaging": averaging,
+        "volatility": vol,
+        "payment_time": expiry,
+        "payment_df": math.exp(-rate * expiry),
+        "observed_fixings": [],
+        "projected_fixings": [{"time": t, "forward": spot * math.exp((rate - div_yield) * t)} for t in times],
+    }
+
+
 def _gbm(option_type: str) -> dict[str, Any]:
     """``GBM`` as the serde ``OptionMarketParams`` of the closed-form and Monte Carlo pricers."""
     spot, strike, rate, div_yield, vol, expiry = GBM
@@ -173,28 +190,6 @@ def _gbm(option_type: str) -> dict[str, Any]:
     }
 
 
-def _fd_spec(option_type: str) -> dict[str, Any]:
-    """``GBM`` as the serde ``GbmEuropeanFdSpec`` of the finite-difference Greeks."""
-    spot, strike, rate, div_yield, vol, expiry = GBM
-    return {
-        "spot": spot,
-        "strike": strike,
-        "rate": rate,
-        "dividend_yield": div_yield,
-        "volatility": vol,
-        "time_to_expiry": expiry,
-        "option_type": option_type,
-    }
-
-
-STATE = {
-    "hazard_rate": 0.05,
-    "distance_to_default": None,
-    "leverage": 0.8,
-    "accreted_notional": 100.0,
-    "coupon_due": 2.0,
-    "asset_value": None,
-}
 GRADES = [("A", 0.01, 0.005), ("B", 0.10, 0.04), ("C", 1.0, 0.30)]
 TRANSITIONS = [[0.90, 0.08, 0.02], [0.10, 0.80, 0.10], [0.0, 0.0, 1.0]]
 GENERATOR = [[-0.10, 0.08, 0.02], [0.10, -0.20, 0.10], [0.0, 0.0, 0.0]]
@@ -267,12 +262,11 @@ PNLS = [
 ]
 PROFILE = {
     "instrument_id": "ACME",
-    "mid": 100.0,
+    "observation_days": 20,
     "bid": 99.95,
     "ask": 100.05,
     "avg_daily_volume": 1_000_000.0,
-    "spread_volatility": 0.0002,
-    "spread_volatility_kind": "relative",
+    "spread_volatility": {"kind": "relative", "value": 0.0002},
 }
 TENORS = [1.0, 2.0, 5.0, 10.0]
 YIELDS = [
@@ -301,7 +295,7 @@ def _merton() -> MertonModel:
 
 
 def _state() -> CreditState:
-    return CreditState(**STATE)
+    return CreditState({"type": "feature", "variable": "leverage", "basis": "debt / assets", "value": 0.8})
 
 
 def _scale() -> migration.RatingScale:
@@ -319,17 +313,16 @@ def _master_scale() -> pd_models.MasterScale:
 def _profile() -> liquidity.LiquidityProfile:
     return liquidity.LiquidityProfile(
         instrument_id=PROFILE["instrument_id"],
-        mid=PROFILE["mid"],
+        observation_days=PROFILE["observation_days"],
         bid=PROFILE["bid"],
         ask=PROFILE["ask"],
         avg_daily_volume=PROFILE["avg_daily_volume"],
         spread_volatility=PROFILE["spread_volatility"],
-        spread_volatility_kind=PROFILE["spread_volatility_kind"],
     )
 
 
 def _trade() -> liquidity.TradeParams:
-    return liquidity.TradeParams(50_000.0, 5.0, 0.02, _profile())
+    return liquidity.TradeParams(50_000.0, 5.0, 0.02, 100.0)
 
 
 def _panel() -> dtsm.YieldPanel:
@@ -448,14 +441,45 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
             ToggleExerciseModel.threshold("leverage", 0.7, "above").should_pik(_state(), 0.5),
             ToggleExerciseModel.stochastic("leverage", -2.0, 4.0).should_pik(_state(), 0.5),
             ToggleExerciseModel.stochastic("leverage", -2.0, 4.0).should_pik(_state(), 0.9),
-            ToggleExerciseModel.optimal(100, 0.2, 0.03, 1.0).should_pik(_state(), 0.5),
+            ToggleExerciseModel.equity_comparison({
+                "paths": 8,
+                "steps": 2,
+                "horizon": 1.0,
+                "asset_vol": 0.0,
+                "risk_free_rate": 0.03,
+                "seed": "42",
+                "stream": "7",
+                "work_budget": 16,
+            }).should_pik(
+                CreditState({
+                    "type": "equity_comparison",
+                    "asset_value": 125.0,
+                    "debt": 100.0,
+                    "cash_outflow": 2.0,
+                    "pik_addition": 2.0,
+                })
+            ),
         ],
         "rating_factors": lambda: [
             RatingFactorTable.from_registry_id("moodys_standard").get_factor("B2"),
             RatingFactorTable.default_calibration().get_factor("Baa3"),
             RatingFactorTable.default_calibration().default_factor,
         ],
-        "liability_management.hurdle": lambda: liability_management.TENDER_RECOMMENDATION_HURDLE,
+        "liability_management.exchange_offer": lambda: json.loads(
+            liability_management.analyze_exchange_offer(
+                liability_management.ExchangeOffer(
+                    position_id="loan-42",
+                    valuation_date=date(2026, 3, 31),
+                    exchange_type="discount",
+                    holdout_pv=Money(60, "USD"),
+                    replacement_claims_pv=Money(75, "USD"),
+                    tender_cash_pv=Money(2, "USD"),
+                    equity_pv=Money(3, "USD"),
+                    minimum_gain=Money(20, "USD"),
+                    old_par=Money(50, "USD"),
+                )
+            ).to_json()
+        ),
     }
 
 
@@ -643,15 +667,16 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
     model = lambda: factor_credit.CreditFactorModel.from_json(CANONICAL_MODEL.read_text())  # noqa: E731
     parametric = {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.01], [0.01, 0.09]]}
     decomposition = lambda: (  # noqa: E731
-        factor_risk.position_risk_report({"position_ids": ["A", "B"], "source": parametric}).decomposition
+        factor_risk.position_risk_report({
+            "position_ids": ["A", "B"],
+            "confidence": 0.95,
+            "source": parametric,
+        }).decomposition
     )
     return {
-        "factor.vol_horizon": lambda: [
-            factor_credit.VolHorizon.years(0.25).kind,
-            factor_credit.VolHorizon.years(0.25).years_value,
-            factor_credit.VolHorizon.n_steps(5).n,
-            factor_credit.VolHorizon.parse('{"n_steps": 3}').kind,
-            factor_credit.VolHorizon.one_step().kind,
+        "factor.forecast_years": lambda: [
+            factor_credit.FactorCovarianceForecast(model()).covariance_at(0.25).data[0],
+            factor_credit.FactorCovarianceForecast(model()).idiosyncratic_vol("ISSUER-A", 0.25),
         ],
         "factor.covariance_matrix": lambda: [
             matrix().variance("rates"),
@@ -677,7 +702,6 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
         "factor.stress_attribution": lambda: _json(factor_risk.build_stress_attribution(["A", "B"], PNLS, 0.8)),
         "factor.position_component_var": lambda: [
             factor_risk.position_component_var(decomposition(), "A"),
-            factor_risk.DEFAULT_UTILIZATION_THRESHOLD,
         ],
     }
 
@@ -685,12 +709,27 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
 def _liquidity_cases() -> dict[str, Callable[[], Any]]:
     almgren = lambda: liquidity.AlmgrenChrissModel(1e-7, 1e-6, 1.0)  # noqa: E731
     kyle = lambda: liquidity.KyleLambdaModel(1e-7)  # noqa: E731
-    calibrated = lambda: liquidity.AlmgrenChrissModel.from_profile(_profile(), 0.02)  # noqa: E731
     return {
+        "liquidity.inputs_and_risk": lambda: [
+            _json(_profile()),
+            _json(_trade()),
+            _profile().spread,
+            _profile().relative_spread,
+            _profile().half_spread,
+            liquidity.days_to_liquidate(-1.0, 0.0, 0.1),
+            liquidity.days_to_liquidate(1.0, 100.0, 0.5),
+            liquidity.liquidity_tier(2.0, (2.0, 5.0, 20.0, 60.0)),
+            _json(liquidity.lvar_bangia(-1000.0, -100_000.0, 0.02)),
+            _json(liquidity.lvar_bangia(0.0, 100.0, 0.02)),
+            _json(kyle().estimate_cost(liquidity.TradeParams(0.0, 1.0, 0.0, 1.0))),
+            liquidity.roll_effective_spread([0.01, -0.01]),
+            liquidity.kyle_volume_proxy([0.01, -0.02], [100.0, 200.0], 50.0),
+            liquidity.amihud_illiquidity([0.01, -0.02], [100.0, 200.0]),
+        ],
         "liquidity.almgren_chriss": lambda: [
             _json(almgren().estimate_cost(_trade())),
             _json(almgren().optimal_trajectory(_trade(), 5, 1e-6)),
-            [calibrated().gamma, calibrated().eta, calibrated().delta],
+            [_profile().mid, _profile().relative_spread_volatility],
         ],
         "liquidity.kyle": lambda: [
             kyle().lambda_,
@@ -703,32 +742,71 @@ def _liquidity_cases() -> dict[str, Callable[[], Any]]:
 def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
     european = lambda: monte_carlo.EuropeanPricer(2000, 42, False)  # noqa: E731
     asian = lambda: monte_carlo.PathDependentPricer(2000, 42, False)  # noqa: E731
-    lsmc = lambda: monte_carlo.LsmcPricer(2000, 42, False, 20)  # noqa: E731
-    fd = {"num_paths": 2000, "seed": "42"}
+    lsmc = monte_carlo.LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 20},
+        "exercise_at_start": True,
+        "training_paths": 2000,
+        "num_paths": 2000,
+        "seed": "42",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": 2,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    })
+    grid = {"type": "uniform", "expiry": 1.0, "num_steps": 252}
+    settings = {
+        "time_grid": {**grid, "num_steps": 12},
+        "averaging": "arithmetic",
+        "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
+        "history": [],
+    }
+    fd = {
+        "num_paths": 2000,
+        "seed": "42",
+        "use_parallel": False,
+        "antithetic": True,
+        "bump_fraction": 0.01,
+        "currency": "USD",
+    }
     return {
         "monte_carlo.european": lambda: [
-            _money(european().price_gbm(_gbm("call"))),
-            _money(european().price_gbm(_gbm("put"), 16, "EUR")),
+            _money(european().price_gbm(_gbm("call"), grid).estimate),
+            _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR").estimate),
         ],
+        "monte_carlo.gbm_capture": lambda: _numeric_amounts(
+            json.loads(
+                monte_carlo
+                .EuropeanPricer(10, 42, False)
+                .price_gbm(
+                    _gbm("call"),
+                    {**grid, "num_steps": 3},
+                    "USD",
+                    capture={"mode": "sample", "count": 3, "seed": "17", "payoffs": True},
+                )
+                .capture.to_json()
+            )
+        ),
         "monte_carlo.asian": lambda: [
-            _money(asian().price_asian(_gbm("call"), 12)),
-            _money(asian().price_asian(_gbm("put"), 12)),
+            _money(asian().price_asian(_gbm("call"), settings).estimate),
+            _money(asian().price_asian(_gbm("put"), settings).estimate),
         ],
         "monte_carlo.lrm_greeks": lambda: [
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), 12).to_json())),
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), 12, "EUR").to_json())),
+            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json())),
+            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), settings, "EUR").to_json())),
         ],
         "monte_carlo.lsmc": lambda: [
-            _money(lsmc().price_american(_gbm("put")).estimate),
-            _money(lsmc().price_american(_gbm("call"), num_steps=10, basis="polynomial", basis_degree=2).estimate),
-            _money(lsmc().price_american_unbiased(_gbm("put"), 99).estimate),
-            _money(lsmc().price_american_unbiased(_gbm("call"), 99).estimate),
-            lsmc().basis,
-            lsmc().basis_degree,
+            _money(lsmc.price_american(_gbm("put")).estimate),
+            _money(lsmc.price_american(_gbm("call")).estimate),
+            _money(lsmc.price_american_unbiased(_gbm("put"), 4000).estimate),
+            _money(lsmc.price_american_unbiased(_gbm("call"), 4000).estimate),
+            lsmc.training_paths,
+            lsmc.basis_degree,
         ],
         "monte_carlo.finite_diff": lambda: [
-            monte_carlo.finite_diff_delta(_fd_spec("call") | fd).mean,
-            monte_carlo.finite_diff_gamma(_fd_spec("put") | fd).mean,
+            json.loads(monte_carlo.finite_diff_delta(_gbm("call") | fd).to_json()),
+            json.loads(monte_carlo.finite_diff_gamma(_gbm("put") | fd).to_json()),
         ],
         **{
             f"monte_carlo.simulate_paths.{name}": (
@@ -741,8 +819,9 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
         "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call")).relative_stderr(),
-            european().price_gbm(_gbm("call")).stderr / abs(european().price_gbm(_gbm("call")).mean.amount),
+            european().price_gbm(_gbm("call"), grid).estimate.relative_stderr(),
+            european().price_gbm(_gbm("call"), grid).estimate.stderr
+            / abs(european().price_gbm(_gbm("call"), grid).estimate.mean.amount),
         ],
     }
 
@@ -788,7 +867,7 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             list(model().forecast(1).yields),
             model().loading_matrix(),
             model().phi,
-            list(model().mu),
+            list(model().long_run_mean),
             model().factors.r_squared_avg,
             dtsm.DieboldLi().extract_factors(_panel()).factors.r_squared_avg,
             list(model().forecast(2).yields),
@@ -835,25 +914,40 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    local_vol = lambda: volatility.LocalVolSurface.from_implied_vol(implied(), LV_FORWARDS)  # noqa: E731
+    local_vol = lambda: volatility.LocalVolSurface.from_implied_vol(implied(), LV_FORWARDS, "flat")  # noqa: E731
     return {
         "volatility.local_vol": lambda: [
             json.loads(local_vol().to_json()),
             local_vol().value(0.75, 95.0),
             local_vol().value(5.0, 60.0),
-            json.loads(volatility.LocalVolSurface.from_implied_vol_smoothed(implied(), LV_FORWARDS, 10.0).to_json()),
+            json.loads(
+                volatility.LocalVolSurface.from_implied_vol_smoothed(implied(), LV_FORWARDS, 10.0, "flat").to_json()
+            ),
         ],
         "volatility.svi": lambda: [
             svi().total_variance(0.1),
             svi().durrleman_g(0.1),
             svi().implied_vol(0.1, 1.0),
         ],
-        "volatility.arbitrage": lambda: [
-            _json(volatility.check_surface_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_butterfly_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_calendar_spread_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-            len(volatility.check_local_vol_density_grid(EXPIRIES, STRIKES, VOLS, [100.0, 100.0])),
-        ],
+        "volatility.arbitrage": lambda: _json(
+            volatility.check_surface(
+                VolSurface(
+                    "ARBITRAGE",
+                    EXPIRIES,
+                    STRIKES,
+                    VOLS,
+                    secondary_axis="strike",
+                    quote_type="black_lognormal",
+                    interpolation_mode="vol",
+                ),
+                {
+                    "forward_prices": [100.0, 100.0],
+                    "total_variance_abs_tol": 1e-10,
+                    "check_butterfly": True,
+                    "check_local_vol_density": True,
+                },
+            )
+        ),
         "volatility.cube_slices": lambda: [
             _surface_vols(tenor_slice()),
             _surface_vols(volatility.materialize_cube_tenor_slice(_cube(), 5.0, [0.02, 0.03, 0.04], "normal", "vol")),
@@ -891,7 +985,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             _json(models.black76_greeks(0.03, 0.035, 0.25, 2.0, False)),
             _json(models.bachelier_greeks(0.03, 0.035, 0.0075, 2.0, True)),
             _json(models.bachelier_greeks(-0.002, 0.001, 0.0075, 2.0, False)),
-            models.black_shifted_vega(-0.002, 0.001, 0.3, 2.0, 0.03),
+            models.black_shifted_greeks(-0.002, 0.001, 0.3, 2.0, 0.03, True).vega,
         ],
         "closed_form.barrier_option_price": lambda: [
             models.barrier_option_price(
@@ -912,9 +1006,9 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             for knock in ("in", "out")
         ],
         "closed_form.asian": lambda: [
-            models.asian_option_price(_gbm("call"), 12),
-            models.asian_option_price(_gbm("put"), 12, "geometric"),
-            models.asian_option_price(_gbm("call"), 1, "arithmetic"),
+            models.asian_option_price(_asian("call", "arithmetic", 12)),
+            models.asian_option_price(_asian("put", "geometric", 12)),
+            models.asian_option_price(_asian("call", "arithmetic", 1)),
         ],
         "closed_form.quanto": lambda: [
             models.quanto_option_price(
@@ -1031,9 +1125,11 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             ),
         ],
         "volatility.convert_atm": lambda: [
-            volatility.convert_atm_volatility(0.2, "lognormal", "normal", 0.03, 2.0),
-            volatility.convert_atm_volatility(0.006, "normal", "lognormal", 0.03, 2.0),
-            volatility.convert_atm_volatility(0.2, {"shifted_lognormal": {"shift": 0.02}}, "normal", 0.03, 2.0),
+            volatility.convert_atm_volatility(0.2, "lognormal", "normal", 0.03, 2.0, 1e-12, 1e-9),
+            volatility.convert_atm_volatility(0.006, "normal", "lognormal", 0.03, 2.0, 1e-12, 1e-9),
+            volatility.convert_atm_volatility(
+                0.2, {"shifted_lognormal": {"shift": 0.02}}, "normal", 0.03, 2.0, 1e-12, 1e-9
+            ),
         ],
         "volatility.calibrate_svi": lambda: _json(volatility.calibrate_svi(STRIKES, smile, 100.0, 1.0, 0.001)),
     }
@@ -1125,6 +1221,15 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
     ]
     with pytest.raises(ValueError, match="equal lengths"):
         bs_price_many(market, spots, strikes[:2])
+    with pytest.raises(ValueError, match="equal lengths"):
+        bs_greeks_many(market, spots, strikes[:2])
+    for zero in ("time_to_expiry", "volatility"):
+        boundary = {**market, zero: 0.0}
+        assert bs_greeks_many(boundary, strikes=strikes) == [None] * len(strikes)
+        np.testing.assert_array_equal(
+            bs_price_many(boundary, strikes=strikes),
+            [bs_price({**boundary, "strike": k}) for k in strikes],
+        )
     np.testing.assert_array_equal(
         bs_price_many(market, np.array(71.0), 115.0),
         [bs_price({**market, "spot": 71.0, "strike": 115.0})],
@@ -1134,6 +1239,77 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
             bs_price_many(market, invalid_spots)  # type: ignore[arg-type]
 
 
+def test_boolean_control_cannot_force_a_toggle_election() -> None:
+    import numpy as np
+
+    rule = ToggleExerciseModel.stochastic("leverage", -1000.0, 0.0)
+    assert rule.should_pik(_state(), 0.0)
+    for flag in (False, np.bool_(False)):
+        with pytest.raises(TypeError, match="bool"):
+            rule.should_pik(_state(), flag)
+
+
+def test_boolean_control_cannot_be_an_arrival_price() -> None:
+    import numpy as np
+
+    for flag in (True, np.bool_(True)):
+        with pytest.raises(TypeError, match="bool"):
+            liquidity.TradeParams(10.0, 1.0, 0.02, flag)
+        with pytest.raises(TypeError, match="bool"):
+            liquidity.kyle_volume_proxy([0.01], [100.0], flag)
+
+
+def test_boolean_control_cannot_set_a_budget_threshold() -> None:
+    import numpy as np
+
+    decomposition = factor_risk.position_risk_report({
+        "position_ids": ["A"],
+        "confidence": 0.95,
+        "source": {"kind": "parametric", "weights": [1.0], "covariance": [[0.04]]},
+    }).decomposition
+    for flag in (True, np.bool_(True)):
+        with pytest.raises(TypeError, match="bool"):
+            factor_risk.PositionRiskBudget([1.0], utilization_threshold=flag)
+        with pytest.raises(TypeError, match="bool"):
+            factor_risk.evaluate_risk_budget(["A"], [1.0], [1.0], 1.0, flag)
+        with pytest.raises(TypeError, match="bool"):
+            factor_risk.evaluate_risk_budget_from_decomposition(decomposition, [1.0], flag)
+
+
 def test_direct_svi_requires_a_nonnegative_quote_error_budget() -> None:
     with pytest.raises(ValueError, match="maximum annual volatility error"):
         volatility.calibrate_svi(STRIKES, LV_SMILE, 100.0, 1.0, -0.01)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_credit_authoring_rejects_nonfinite_fields_before_json(bad: float) -> None:
+    import pickle
+
+    with pytest.raises(ValueError, match="finite"):
+        correlation.CreditExposure("firm", 100.0, 0.05, 0.4, [0.1, bad])
+    with pytest.raises(ValueError, match="finite"):
+        correlation.CreditExposure("firm", bad, 0.05, 0.4, [0.1])
+    with pytest.raises(ValueError, match="finite"):
+        correlation.PortfolioLossConfig(100, 42, bad, correlation.CopulaSpec.gaussian())
+    with pytest.raises(ValueError, match="finite"):
+        pd_models.MasterScaleGrade("BBB", 0.01, bad)
+    with pytest.raises(ValueError, match="finite"):
+        recovery_waterfall.RecoveryClaim(**{**CLAIMS[0], "collateral_value": bad})
+    for make, fields in [
+        (scoring.AltmanZScoreInput, ALTMAN_Z),
+        (scoring.AltmanZPrimeInput, ALTMAN_Z_PRIME),
+        (scoring.AltmanZDoublePrimeInput, ALTMAN_Z_DOUBLE_PRIME),
+        (scoring.OhlsonOScoreInput, OHLSON),
+        (scoring.ZmijewskiInput, ZMIJEWSKI),
+    ]:
+        with pytest.raises(ValueError, match="finite"):
+            make(**{**fields, next(iter(fields)): bad})
+    for value in (
+        correlation.CreditExposure("firm", 100.0, 0.05, 0.4, [0.1]),
+        correlation.PortfolioLossConfig(100, 42, 0.99, correlation.CopulaSpec.gaussian()),
+        pd_models.MasterScaleGrade("BBB", 0.01, 0.005),
+        recovery_waterfall.RecoveryClaim(**CLAIMS[1]),
+        scoring.ZmijewskiInput(**ZMIJEWSKI),
+    ):
+        assert pickle.loads(pickle.dumps(value)).to_json() == value.to_json()  # noqa: S301 - local round trip
+        assert type(value).from_json(value.to_json()).to_json() == value.to_json()

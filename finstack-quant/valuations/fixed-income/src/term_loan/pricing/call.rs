@@ -217,7 +217,9 @@ mod tests {
             .expect("off-cycle");
         assert!((principal - 105.0).abs() < 1e-10);
         assert_eq!(cash, 0.0);
-        loan.amortization = AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 };
+        loan.amortization = AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(5, 1),
+        };
         let schedule =
             crate::term_loan::cashflows::generate_cashflows(&loan, &market, loan.issue_date)
                 .expect("schedule");

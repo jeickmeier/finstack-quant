@@ -149,6 +149,22 @@ pub(crate) struct FxDigitalOptionGreeks {
     pub(crate) rho_foreign_bp: f64,
 }
 
+/// Before expiry, a deterministic forward exactly at the strike has the
+/// half-payout limit. At expiry the contractual payoff uses strict exercise.
+fn deterministic_moneyness(market: &OptionMarketParams) -> Result<f64> {
+    market.validate_allow_zero_vol()?;
+    let forward =
+        market.spot * ((market.rate - market.dividend_yield) * market.time_to_expiry).exp();
+    finstack_quant_core::validation::validate_f64_positive(
+        forward,
+        "FX digital deterministic forward",
+    )?;
+    Ok(match market.option_type {
+        OptionType::Call => forward - market.strike,
+        OptionType::Put => market.strike - forward,
+    })
+}
+
 /// Garman-Kohlhagen digital value in quote currency: `payout_amount` for
 /// cash-or-nothing, `notional` units of the base currency for
 /// asset-or-nothing (see [`fx_market`] for the rate mapping).
@@ -167,35 +183,29 @@ fn price_digital(
         dividend_yield: r_f,
         option_type,
     } = market;
-    let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f);
-    let exp_rd_t = (-r_d * t).exp();
-    let exp_rf_t = (-r_f * t).exp();
-
+    let probability = if sigma == 0.0 || t == 0.0 {
+        let m = deterministic_moneyness(market)?;
+        if m > 0.0 {
+            1.0
+        } else if m == 0.0 && t > 0.0 {
+            0.5
+        } else {
+            0.0
+        }
+    } else {
+        let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f)?;
+        let d = match payout_type {
+            DigitalPayoutType::CashOrNothing => d2,
+            DigitalPayoutType::AssetOrNothing => d1,
+        };
+        finstack_quant_core::math::special_functions::norm_cdf(match option_type {
+            OptionType::Call => d,
+            OptionType::Put => -d,
+        })?
+    };
     Ok(match payout_type {
-        DigitalPayoutType::CashOrNothing => match option_type {
-            OptionType::Call => {
-                exp_rd_t
-                    * finstack_quant_core::math::special_functions::norm_cdf(d2)?
-                    * payout_amount
-            }
-            OptionType::Put => {
-                exp_rd_t
-                    * finstack_quant_core::math::special_functions::norm_cdf(-d2)?
-                    * payout_amount
-            }
-        },
-        DigitalPayoutType::AssetOrNothing => match option_type {
-            OptionType::Call => {
-                spot * exp_rf_t
-                    * finstack_quant_core::math::special_functions::norm_cdf(d1)?
-                    * notional
-            }
-            OptionType::Put => {
-                spot * exp_rf_t
-                    * finstack_quant_core::math::special_functions::norm_cdf(-d1)?
-                    * notional
-            }
-        },
+        DigitalPayoutType::CashOrNothing => (-r_d * t).exp() * probability * payout_amount,
+        DigitalPayoutType::AssetOrNothing => spot * (-r_f * t).exp() * probability * notional,
     })
 }
 
@@ -278,15 +288,8 @@ fn greeks_digital(
         dividend_yield: r_f,
         option_type,
     } = market;
-    let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f);
     let exp_rd_t = (-r_d * t).exp();
     let exp_rf_t = (-r_f * t).exp();
-    let sqrt_t = t.sqrt();
-    let pdf_d1 = finstack_quant_core::math::special_functions::norm_pdf(d1)?;
-    let pdf_d2 = finstack_quant_core::math::special_functions::norm_pdf(d2)?;
-    let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
-    let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
-    let sigma_sqrt_t = sigma * sqrt_t;
     // One-day finite difference, including a possible change in exercise state.
     let asset_theta = |base_pv: f64| -> Result<f64> {
         let t_minus = (t - 1.0 / theta_days_per_year).max(0.0);
@@ -310,18 +313,16 @@ fn greeks_digital(
         Ok(pv_t_minus - base_pv)
     };
 
-    if sigma_sqrt_t <= 0.0 {
+    if sigma == 0.0 {
+        let m = deterministic_moneyness(market)?;
         // Spot/rate derivatives do not exist at the binary discontinuity.
-        if d1 == 0.0 {
+        if m == 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "FxDigitalOption Greeks are undefined at zero volatility when the deterministic forward equals the strike"
                     .to_string(),
             ));
         }
-        let itm = match option_type {
-            OptionType::Call => d1 > 0.0,
-            OptionType::Put => d1 < 0.0,
-        };
+        let itm = m > 0.0;
         return Ok(match payout_type {
             DigitalPayoutType::CashOrNothing => {
                 let pv = if itm { exp_rd_t * payout_amount } else { 0.0 };
@@ -344,6 +345,13 @@ fn greeks_digital(
         });
     }
 
+    let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f)?;
+    let sqrt_t = t.sqrt();
+    let pdf_d1 = finstack_quant_core::math::special_functions::norm_pdf(d1)?;
+    let pdf_d2 = finstack_quant_core::math::special_functions::norm_pdf(d2)?;
+    let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
+    let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
+    let sigma_sqrt_t = sigma * sqrt_t;
     Ok(match payout_type {
         DigitalPayoutType::CashOrNothing => {
             let delta_sign = match option_type {
@@ -665,13 +673,16 @@ mod tests {
             DigitalPayoutType::AssetOrNothing,
         ] {
             option.payout_type = payout_type;
-            assert!(
-                option
-                    .value(&market, as_of)
-                    .expect("price")
-                    .amount()
-                    .is_finite()
-            );
+            let price = option.value(&market, as_of).expect("price").amount();
+            let delivered = match payout_type {
+                DigitalPayoutType::CashOrNothing => {
+                    (-r_d * t).exp() * option.payout_amount.amount()
+                }
+                DigitalPayoutType::AssetOrNothing => {
+                    spot * (-r_f * t).exp() * option.notional.amount()
+                }
+            };
+            assert!((price - 0.5 * delivered).abs() < 1e-8);
             let error = option
                 .price_with_metrics(
                     &market,
@@ -713,7 +724,7 @@ mod tests {
         let theta_days_per_year = 365.0_f64;
 
         // Compute the analytic theta via the helper we just added.
-        let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f);
+        let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f).expect("regular digital");
         let exp_rd_t = (-r_d * t).exp();
         let sqrt_t = t.sqrt();
         let pdf_d2 = finstack_quant_core::math::special_functions::norm_pdf(d2)
@@ -744,7 +755,8 @@ mod tests {
         // Since V(τ-ε) - V(τ) ≈ -(∂V/∂τ)×ε, dividing by (ε×365) cancels ε.
         let dt_fine = 1.0 / (365.0 * 24.0 * 60.0); // 1-minute step in years
         let t_minus_fine = t - dt_fine;
-        let (_, d2_minus) = d1_d2(spot, strike, r_d, sigma, t_minus_fine, r_f);
+        let (_, d2_minus) = d1_d2(spot, strike, r_d, sigma, t_minus_fine, r_f)
+            .expect("regular digital with shorter expiry");
         let exp_rd_t_minus = (-r_d * t_minus_fine).exp();
         let cdf_d2_minus = finstack_quant_core::math::special_functions::norm_cdf(d2_minus)
             .expect("valid normal variate");

@@ -192,6 +192,10 @@ MAINTAINED_CONTRACTS = frozenset({
 # registry keeps their public reachability and effective output schema
 # fail-closed when module/re-export resolution changes.
 REQUIRED_PUBLIC_TYPES = {
+    ("models", "src/liquidity/impact.rs", "ExecutionTrajectory"): frozenset({"Serialize", "JsonSchema"}),
+    ("models", "src/liquidity/impact.rs", "ImpactEstimate"): frozenset({"Serialize", "JsonSchema"}),
+    ("models", "src/liquidity/types.rs", "LiquidationHorizon"): frozenset({"Serialize", "JsonSchema"}),
+    ("models", "src/liquidity/lvar.rs", "LvarBangiaScalar"): frozenset({"Serialize", "JsonSchema"}),
     (
         "valuations-core",
         "src/instruments/cashflow_export.rs",
@@ -224,4 +228,5 @@ MAINTAINED_ONE_WAY_OUTPUTS = frozenset({
 ONE_WAY_OUTPUT_IDENTITIES = frozenset({
     *((entry.crate, entry.path, entry.type_name) for entry in ONE_WAY_EXCEPTIONS),
     *MAINTAINED_ONE_WAY_OUTPUTS,
+    *(identity for identity, required in REQUIRED_PUBLIC_TYPES.items() if "Deserialize" not in required),
 })

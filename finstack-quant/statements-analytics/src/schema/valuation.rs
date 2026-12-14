@@ -175,8 +175,8 @@ fn lbo_inputs() -> Result<(FinancialModelSpec, LboRequest)> {
     builder.source_snapshot("actuals-2025-12-31");
     builder.value_money("ebitda", &[(entry, usd(100.0)?), (exit, usd(120.0)?)]);
     builder.availability_dates("ebitda", &[(entry, close)])?;
-    builder.value_money("funded_debt", &[(exit, usd(440.0)?)]);
-    builder.value_money("eligible_cash", &[(exit, usd(40.0)?)]);
+    builder.value_money("total_debt", &[(exit, usd(440.0)?)]);
+    builder.value_money("cash", &[(exit, usd(40.0)?)]);
     let model = builder.build()?;
     let earnings = |period, multiple: i64| LboEarnings {
         node: "ebitda".into(),
@@ -205,8 +205,6 @@ fn lbo_inputs() -> Result<(FinancialModelSpec, LboRequest)> {
             sponsor_commitment: Some(usd(320.0)?),
         },
         exit: earnings(exit, 9),
-        exit_debt_node: "funded_debt".into(),
-        exit_cash_node: "eligible_cash".into(),
         exit_claims_node: None,
         interim_distributions_node: None,
         include_waterfall_equity_distributions: false,

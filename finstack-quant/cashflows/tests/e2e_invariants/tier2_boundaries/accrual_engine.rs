@@ -109,7 +109,6 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
             days_before_coupon: 367,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let idx_367 = AccrualIndex::build(&sched_bad_cal, &cfg_367)
         .expect("build MUST succeed for inactive 367-day ex-coupon");
@@ -130,7 +129,6 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
             days_before_coupon: 7,
             calendar_id: Some("E2E-BAD-EX-CAL".into()),
         }),
-        frequency: None,
     };
     let idx_bad_ex = AccrualIndex::build(&sched_bad_cal, &cfg_bad_ex_cal)
         .expect("build MUST succeed for inactive bad ex-coupon calendar");
@@ -212,7 +210,6 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
                 days_before_coupon: bad_ex_days,
                 calendar_id: None,
             }),
-            frequency: None,
         };
         let idx_short = AccrualIndex::build(&sched_short, &cfg_bad)
             .expect("build MUST defer short-coupon ex error");
@@ -242,7 +239,6 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
             days_before_coupon: 2,
             calendar_id: None,
         }),
-        frequency: None,
     };
     let ex_ok = assert_accrual_bit_exact(&sched_short, &cfg_2d, d(2025, Month::June, 29));
     // Jun 29 is ex-coupon (2 days left out of 3): accrued = -10 * (2/3) = -20/3!
@@ -824,19 +820,14 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
             days_before_coupon: 367,
             calendar_id: None,
         }),
-        frequency: None,
     };
     for cfg in [&AccrualConfig::default(), &cfg_367] {
         let got_zero = assert_accrual_bit_exact(&canceled_sched, cfg, q_mid);
         assert_eq!(got_zero.amount().to_bits(), 0.0_f64.to_bits());
     }
 
-    // 3. AccrualConfig.frequency fallback when CashFlowAccrual has frequency: None (Act365L):
-    //    Core Act365L uses denominator 366 when `coupon_end.year()` is a leap year and 365 otherwise.
-    //    Verify BOTH direct & indexed paths agree bit-for-bit across `cfg.frequency` in
-    //    `[None, Some(Annual), Some(SemiAnnual)]`, and verify the 1-ULP bit distinction at d = 1
-    //    between a non-leap-ending 366-day period [2024-02-01, 2025-02-01) (denom 365) and a
-    //    leap-ending 366-day period [2023-12-01, 2024-12-01) (denom 366)!
+    // 3. Act365L uses the coupon end year even with no explicit coupon frequency.
+    // Two 366-day periods differ by 1 ULP on day one due to the contractual denominator.
     let mk_act365l_no_freq = |s: Date, e: Date| {
         CashFlowSchedule::from_flows(
             vec![
@@ -847,14 +838,8 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
                             e,
                             DayCount::Act365L,
                             None,
-                            DayCountContextState::new(
-                                None,
-                                None, // frequency: None -> falls back to AccrualConfig.frequency
-                                None,
-                                Some((s, e)),
-                                None,
-                            )
-                            .expect("act365l ctx"),
+                            DayCountContextState::new(None, None, None, Some((s, e)), None)
+                                .expect("act365l ctx"),
                         )
                         .expect("act365l no freq"),
                     )
@@ -879,26 +864,21 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
         "sanity: denom 365 vs 366 differ by 1 ULP at d=1"
     );
     let expected_mid = 1000.0 * (182.0 / 366.0);
-    for freq in [None, Some(Tenor::annual()), Some(Tenor::semi_annual())] {
-        let cfg = AccrualConfig {
-            ex_coupon: None,
-            frequency: freq,
-        };
-        let d1_2025 = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::February, 2));
-        let d1_2024 = assert_accrual_bit_exact(&sched_end_2024, &cfg, d(2023, Month::December, 2));
-        assert_eq!(d1_2025.amount().to_bits(), exp_d1_denom365.to_bits());
-        assert_eq!(d1_2024.amount().to_bits(), exp_d1_denom366.to_bits());
-        assert_ne!(d1_2025.amount().to_bits(), d1_2024.amount().to_bits());
+    let cfg = AccrualConfig::default();
+    let d1_2025 = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::February, 2));
+    let d1_2024 = assert_accrual_bit_exact(&sched_end_2024, &cfg, d(2023, Month::December, 2));
+    assert_eq!(d1_2025.amount().to_bits(), exp_d1_denom365.to_bits());
+    assert_eq!(d1_2024.amount().to_bits(), exp_d1_denom366.to_bits());
+    assert_ne!(d1_2025.amount().to_bits(), d1_2024.amount().to_bits());
 
-        let mid = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::August, 1));
-        assert!(
-            (mid.amount() - expected_mid).abs() < 1e-12,
-            "Act365L fallback mid mismatch (freq={freq:?}): {} vs {expected_mid}",
-            mid.amount()
-        );
-    }
+    let mid = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::August, 1));
+    assert!(
+        (mid.amount() - expected_mid).abs() < 1e-12,
+        "Act365L midpoint mismatch: {} vs {expected_mid}",
+        mid.amount()
+    );
 
-    // Also verify coupon's retained `inputs.frequency` takes precedence over conflicting `cfg.frequency`!
+    // ICMA uses the frequency stored on the original coupon.
     let isma_s = d(2025, Month::January, 1);
     let isma_e = d(2025, Month::July, 1);
     let isma_semi_sched = CashFlowSchedule::from_flows(
@@ -929,19 +909,8 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
         CashFlowMeta::default(),
     )
     .expect("isma sched");
-    let cfg_default = AccrualConfig::default();
-    let cfg_override_q = AccrualConfig {
-        ex_coupon: None,
-        frequency: Some(Tenor::quarterly()),
-    };
-    let a_def = assert_accrual_bit_exact(&isma_semi_sched, &cfg_default, d(2025, Month::April, 1));
-    let a_ovr =
-        assert_accrual_bit_exact(&isma_semi_sched, &cfg_override_q, d(2025, Month::April, 1));
-    assert_eq!(
-        a_def.amount().to_bits(),
-        a_ovr.amount().to_bits(),
-        "coupon's own frequency must take precedence over AccrualConfig.frequency"
-    );
+    let accrued = assert_accrual_bit_exact(&isma_semi_sched, &cfg, d(2025, Month::April, 1));
+    assert!((accrued.amount() - 1000.0 * 90.0 / 181.0).abs() < 1e-12);
 }
 
 #[test]
@@ -1022,7 +991,6 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
             days_before_coupon: 7,
             calendar_id: None,
         }),
-        frequency: None,
     };
     assert!(
         assert_accrual_bit_exact(&neg_coupon, &ex_cfg, d(2025, Month::April, 1)).amount() < 0.0
@@ -1144,7 +1112,6 @@ proptest! {
         let sched = b.build(None).expect("sched");
         let cfg = AccrualConfig {
             ex_coupon: ex_days.map(|days| ExCouponRule { days_before_coupon: days, calendar_id: None }),
-            frequency: None,
         };
         let index = AccrualIndex::build(&sched, &cfg).expect("index");
 

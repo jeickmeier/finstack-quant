@@ -14,7 +14,7 @@ fn test_clean_price_from_quoted() {
     let as_of = date!(2025 - 01 - 01);
     let mut bond = Bond::fixed(
         "CLEAN1",
-        Money::new(100.0, Currency::USD).expect("valid money fixture"),
+        Money::new(80.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
         as_of,
         date!(2030 - 01 - 01),
@@ -23,7 +23,7 @@ fn test_clean_price_from_quoted() {
     )
     .unwrap();
     bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.5);
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(97.5);
 
     let curve =
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
@@ -42,12 +42,22 @@ fn test_clean_price_from_quoted() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::CleanPrice],
+            &[
+                MetricId::CleanPrice,
+                MetricId::DirtyPrice,
+                MetricId::Accrued,
+                MetricId::CleanPricePct,
+                MetricId::DirtyPricePct,
+            ],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
     let clean = *result.measures.get("clean_price").unwrap();
-    assert!((clean - 98.5).abs() < 1e-10); // Quoted clean price round-trip must be exact
+    assert!((clean - 78.0).abs() < 1e-10);
+    assert!((result.measures["clean_price_pct"] - 97.5).abs() < 1e-10);
+    let dirty = clean + result.measures["accrued"];
+    assert!((result.measures["dirty_price"] - dirty).abs() < 1e-10);
+    assert!((result.measures["dirty_price_pct"] - dirty / 80.0 * 100.0).abs() < 1e-10);
 }
 
 #[test]

@@ -41,7 +41,7 @@ The sensitivity overlay applies each position's beta, while exact credit stress 
 
 A full rebuild/reprice for quantity-only what-if would cost more but could support nonlinear position-dependent terms. Proportional sensitivity scaling assumes instrument value/sensitivity is linear in external position scale; no new positions or changed instrument economics are accepted.
 
-[Stress/what-if source and inline tests](../../../../finstack-quant/portfolio/src/factor_model/whatif.rs), [market bump orchestration](../../../../finstack-quant/portfolio/src/factor_model/model.rs) and [sensitivity engine tests](../../../../finstack-quant/portfolio/tests/factor_model_engines.rs) provide implementation and invariant evidence, not executed independent validation.
+[Stress/what-if source and inline tests](../../../../finstack-quant/portfolio/src/factor_model/whatif.rs), [market bump orchestration](../../../../finstack-quant/portfolio/src/factor_model/model.rs) and [sensitivity engine tests](../../../../finstack-quant/portfolio/tests/portfolio/factor_model_engines.rs) provide implementation and invariant evidence, not executed independent validation.
 
 ## Follow-up tracking
 

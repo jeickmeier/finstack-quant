@@ -202,17 +202,14 @@ pub fn tranche_scenario_table(
                     RecoveryModelSpec::with_lag(1.0 - severity, lag);
 
                 let cashflows = (scenario).tranche_cashflows(tranche_id, market, as_of)?;
-                let price = if current_balance > 0.0 {
-                    let quote = super::quote::SettlementQuote::for_tranche(
-                        &scenario,
-                        as_of,
-                        current_balance,
-                        &cashflows,
-                    )?;
-                    quote.clean_price(quote.model_dirty(&cashflows.cashflows, disc.as_ref())?)
-                } else {
-                    0.0
-                };
+                let quote = super::quote::SettlementQuote::for_tranche(
+                    &scenario,
+                    as_of,
+                    current_balance,
+                    &cashflows,
+                )?;
+                let price =
+                    quote.clean_price(quote.model_dirty(&cashflows.cashflows, disc.as_ref())?)?;
                 let wal = calculate_tranche_wal(&cashflows, as_of)?;
 
                 cells.push(ScenarioCell {

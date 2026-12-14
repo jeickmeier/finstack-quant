@@ -63,6 +63,7 @@ fn bachelier_cap_floor_price(
         normal_vol,
         is_cap,
     )
+    .expect("valid scheduled Bachelier price")
 }
 
 /// Exact constant-sigma HW1F cap/floor price (caplets as zero-coupon bond options).
@@ -184,7 +185,7 @@ fn constant_model_bond_vol_matches_scalar_formula() {
     let model = HullWhiteParams::try_from(scalar).expect("constant model");
 
     let model_vol = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
-    let scalar_vol = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0);
+    let scalar_vol = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
 
     assert!((model_vol - scalar_vol).abs() < 1.0e-15);
 }
@@ -300,7 +301,7 @@ fn b_function_properties() {
 #[test]
 fn bond_option_vol_positive() {
     let p = HullWhiteCalibrationParams::new(0.05, 0.01).expect("valid");
-    let vol = hw_bond_vol(p.kappa, p.sigma, 0.0, 1.0, 2.0);
+    let vol = hw_bond_vol(p.kappa, p.sigma, 0.0, 1.0, 2.0).expect("scalar vol");
     assert!(vol > 0.0, "Bond option vol should be positive: {vol}");
 }
 
@@ -1131,10 +1132,25 @@ fn convexity_adjustment_degenerate_inputs() {
     assert_eq!(hw1f_convexity_adjustment(0.03, 0.01, 5.0, 4.0), 0.0);
 }
 
-/// M2.19: non-finite or non-positive discount factors must propagate as
-/// NaN — `df.max(1e-12)` silently absorbed NaN (f64::max semantics) and
-/// produced a finite forward, defeating the non-finite-price error
-/// contract in the calibration residuals.
+/// Reject invalid quotes before they can contaminate a calibration residual.
+#[test]
+fn invalid_market_inputs_fail_before_quote_inversion() {
+    use super::swaption::compute_swaption_market_price;
+    let schedule = CapFloorSchedule::synthetic(1.0, SwapFrequency::Quarterly);
+    let curve = flat_df(0.03);
+    assert!(compute_swaption_market_price(1., -0.01, 1., 0.20, false).is_err());
+    assert!(compute_swaption_market_price(1., -0.01, 1., 0.01, true).is_ok());
+    assert!(normal_caplet_price(0.01, 0.01, -0.02, 1., 0.25, 1., true).is_err());
+    assert!(
+        scheduled_bachelier_cap_floor_price(&curve, &|_| 0., &schedule, 0.01, 0.01, true).is_err()
+    );
+    assert!(
+        scheduled_cap_floor_implied_normal_vol(0.01, &|_| f64::NAN, &curve, &schedule, 0.01, true)
+            .is_err()
+    );
+}
+
+/// Non-finite and non-positive curve discounts fail at forward extraction.
 #[test]
 fn scheduled_forward_rate_propagates_bad_dfs() {
     let period = CapletSchedule {
@@ -1148,17 +1164,17 @@ fn scheduled_forward_rate_propagates_bad_dfs() {
         accrual: 0.25,
     };
     let nan_df = |_: f64| f64::NAN;
-    assert!(scheduled_forward_rate(&nan_df, &period).is_nan());
+    assert!(scheduled_forward_rate(&nan_df, &period).is_err());
 
     let neg_df = |t: f64| if t > 0.3 { -1.0 } else { 1.0 };
-    assert!(scheduled_forward_rate(&neg_df, &period).is_nan());
+    assert!(scheduled_forward_rate(&neg_df, &period).is_err());
 
     let zero_df = |t: f64| if t > 0.3 { 0.0 } else { 1.0 };
-    assert!(scheduled_forward_rate(&zero_df, &period).is_nan());
+    assert!(scheduled_forward_rate(&zero_df, &period).is_err());
 
     // Sane curve still produces a sane forward.
     let df_fn = flat_df(0.03);
-    let fwd = scheduled_forward_rate(&df_fn, &period);
+    let fwd = scheduled_forward_rate(&df_fn, &period).expect("flat curve");
     assert!((fwd - 0.03).abs() < 1e-3, "flat 3% curve forward: {fwd}");
 }
 
@@ -1196,8 +1212,9 @@ fn cap_floor_periods_exclude_spot_caplet_and_expiry_is_fixing_time() {
         .iter()
         .map(|period| {
             let (t_end, accrual) = (period.end_time, period.accrual);
-            let forward = scheduled_forward_rate(&df_fn, period);
+            let forward = scheduled_forward_rate(&df_fn, period).expect("flat curve");
             normal_caplet_price(forward, 0.03, 0.008, t_end, accrual, df_fn(t_end), true)
+                .expect("valid forward")
         })
         .sum();
     assert!(
@@ -1260,7 +1277,7 @@ fn hw1f_cap_floor_zcb_option_parity() {
         .iter()
         .map(|period| {
             let (t_end, accrual) = (period.end_time, period.accrual);
-            let fwd = scheduled_forward_rate(&df_fn, period);
+            let fwd = scheduled_forward_rate(&df_fn, period).expect("flat curve");
             df_fn(t_end) * accrual * (fwd - strike)
         })
         .sum();
@@ -1285,8 +1302,9 @@ fn hw1f_zcb_option_caplet_prices_above_old_approximation() {
         .iter()
         .map(|period| {
             let (t_start, t_end, accrual) = (period.start_time, period.end_time, period.accrual);
-            let forward = scheduled_forward_rate(&df_fn, period);
-            let hw_vol = hw1f_caplet_forward_rate_normal_vol(kappa, sigma, t_start, accrual);
+            let forward = scheduled_forward_rate(&df_fn, period).expect("flat curve");
+            let hw_vol = hw1f_caplet_forward_rate_normal_vol(kappa, sigma, t_start, accrual)
+                .expect("valid caplet proxy");
             normal_caplet_price(
                 forward,
                 spec.strike,
@@ -1296,6 +1314,7 @@ fn hw1f_zcb_option_caplet_prices_above_old_approximation() {
                 df_fn(t_end),
                 spec.is_cap,
             )
+            .expect("valid forward")
         })
         .sum();
     assert!(

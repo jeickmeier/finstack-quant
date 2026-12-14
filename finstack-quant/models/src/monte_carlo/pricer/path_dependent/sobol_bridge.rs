@@ -85,8 +85,7 @@ pub(super) fn weighted_shock(a: f64, parent: f64, b: f64, innovation: f64) -> f6
 ///
 /// The adapter cannot be split: each path gets a fresh adapter constructed by
 /// the Sobol pricer outer loop, so the engine's per-path `rng.split(..)` call
-/// is bypassed by delegating to `simulate_path`/`simulate_path_with_capture`
-/// directly.
+/// is bypassed by delegating to `simulate_discounted` directly.
 #[derive(Clone)]
 pub(super) struct SobolPathStream<'a> {
     pub(super) z_increments: &'a [f64],
@@ -95,6 +94,15 @@ pub(super) struct SobolPathStream<'a> {
 }
 
 impl<'a> SobolPathStream<'a> {
+    pub(super) fn finish(&self) -> Result<()> {
+        if self.cursor != self.z_increments.len() {
+            return Err(Error::Validation(
+                "Sobol path left unused normal coordinates".into(),
+            ));
+        }
+        Ok(())
+    }
+
     #[inline]
     pub(super) fn new(z_increments: &'a [f64], aux: PhiloxRng) -> Self {
         Self {
@@ -127,6 +135,11 @@ impl<'a> RandomStream for SobolPathStream<'a> {
                 remaining.len()
             ))
         })?;
+        if draws.iter().any(|z| !z.is_finite()) {
+            return Err(Error::Validation(
+                "Sobol path requires finite normal coordinates".into(),
+            ));
+        }
         out.copy_from_slice(draws);
         self.cursor += draws.len();
         Ok(())

@@ -545,7 +545,7 @@ mod tests {
         let mut portfolio = book_portfolio();
         let valuation = crate::valuation::value_portfolio(
             &portfolio,
-            &crate::test_utils::build_test_market(),
+            &crate::test_utils::market_with_usd(),
             &finstack_quant_core::config::FinstackConfig::default(),
             &crate::valuation::PortfolioValuationOptions {
                 strict_risk: true,

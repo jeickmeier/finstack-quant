@@ -21,7 +21,9 @@ use crate::valuation::PortfolioValuation;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, MetricId};
+use finstack_quant_valuations::metrics::{
+    MetricAggregation, MetricBasis, MetricConvention, MetricId,
+};
 use finstack_quant_valuations::results::MetricFailure;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -132,6 +134,9 @@ pub struct PositionMetrics {
     /// Producer metadata keyed by the complete factor coordinate.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub metric_bases: Arc<IndexMap<MetricId, MetricBasis>>,
+    /// Original quote units and economic denominators declared by the producer.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub metric_conventions: IndexMap<MetricId, MetricConvention>,
     /// Measures whose signed native value is outside binary64 range.
     /// Their converted value may still be representable in a monetary total.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -350,6 +355,7 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
             metrics: IndexMap::with_capacity(result.measures.len()),
             metric_failure: result.metric_failure.clone(),
             metric_bases: Arc::clone(&position.metric_bases),
+            metric_conventions: result.metric_conventions.clone(),
             unrepresentable_metrics: Vec::new(),
         };
         for (id, &raw) in &result.measures {
@@ -593,7 +599,7 @@ mod tests {
     use super::*;
     use crate::Portfolio;
     use crate::position::{Position, PositionUnit};
-    use crate::test_utils::build_test_market;
+    use crate::test_utils::market_with_usd;
     use crate::types::Entity;
     use crate::valuation::{PositionValue, value_portfolio};
     use finstack_quant_core::config::FinstackConfig;
@@ -735,7 +741,7 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())

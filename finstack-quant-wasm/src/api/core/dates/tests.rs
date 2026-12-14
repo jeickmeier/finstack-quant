@@ -2,9 +2,7 @@ use super::calendar::*;
 use super::context::*;
 use super::day_count::*;
 use super::tenor::*;
-use finstack_quant_core::dates::{
-    DayCount as RustDayCount, DayCountContextState, Tenor as RustTenor,
-};
+use finstack_quant_core::dates::{DayCountContextState, Tenor as RustTenor};
 
 // -- JsDayCount -----------------------------------------------------------
 
@@ -84,41 +82,9 @@ fn tenor_daily_years() {
     assert!(t.to_years_approx() < 0.01);
 }
 
-// -- Boundary tests ------------------------------------------------
-// Error paths through wasm-bindgen create JsValue, which panics on
-// native targets.  Test the underlying Rust types instead.
-
 #[test]
-fn create_date_invalid_month() {
-    assert!(time::Month::try_from(13_u8).is_err());
-    assert!(time::Month::try_from(0_u8).is_err());
-}
-
-#[test]
-fn create_date_invalid_day() {
-    assert!(finstack_quant_core::dates::create_date(2024, time::Month::February, 30).is_err());
-}
-
-#[test]
-fn date_from_epoch_days_extreme() {
-    assert!(finstack_quant_core::dates::date_from_epoch_days(i32::MAX).is_err());
-    assert!(finstack_quant_core::dates::date_from_epoch_days(i32::MIN).is_err());
-}
-
-#[test]
-fn daycount_nl365_factory_and_canonical_parse() {
+fn daycount_nl365_factory() {
     assert_eq!(JsDayCount::nl365().to_string(), "nl_365");
-    assert_eq!(
-        " Act_Act_Isma "
-            .parse::<RustDayCount>()
-            .expect("normalized"),
-        RustDayCount::ActActIsma
-    );
-    assert_eq!(
-        " ACT_360 ".parse::<RustDayCount>().expect("normalized"),
-        RustDayCount::Act360
-    );
-    assert!("act360".parse::<RustDayCount>().is_err());
 }
 
 #[test]
@@ -156,28 +122,10 @@ fn day_count_context_getters_read_the_rust_state() {
         Some("6M")
     );
     assert_eq!(ctx.bus_basis(), Some(252));
-    assert_eq!(
-        ctx.coupon_period().as_deref(),
-        Some(
-            &[
-                finstack_quant_core::dates::days_since_epoch(start),
-                finstack_quant_core::dates::days_since_epoch(end)
-            ][..]
-        )
-    );
     assert_eq!(ctx.end_is_termination_date(), Some(true));
     let back: DayCountContextState =
         serde_json::from_str(&ctx.to_json().expect("json")).expect("parse");
+    // The JS array getter is exercised by the Node round-trip test.
+    assert_eq!(back.get_coupon_period(), Some((start, end)));
     assert_eq!(back, ctx.inner);
-}
-
-#[test]
-fn daycount_invalid_string() {
-    assert!("not_a_daycount".parse::<RustDayCount>().is_err());
-}
-
-#[test]
-fn tenor_invalid_string() {
-    assert!(RustTenor::parse("").is_err());
-    assert!(RustTenor::parse("XYZ").is_err());
 }

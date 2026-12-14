@@ -7,9 +7,9 @@ use std::path::Path;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
-use finstack_quant_statements::types::{AmountOrScalar, NodeId};
+use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements_analytics::analysis::{
-    CreditMapping, ThreeStatementMapping, credit_underwriting_checks, three_statement_checks,
+    CreditPolicy, ThreeStatementPolicy, credit_underwriting_checks, three_statement_checks,
 };
 
 fn q(quarter: u8) -> PeriodId {
@@ -20,49 +20,10 @@ fn s(v: f64) -> AmountOrScalar {
     AmountOrScalar::scalar(v)
 }
 
-fn ts_mapping() -> ThreeStatementMapping {
-    ThreeStatementMapping {
-        assets_nodes: vec![NodeId::new("total_assets")],
-        liabilities_nodes: vec![NodeId::new("total_liabilities")],
-        equity_nodes: vec![NodeId::new("total_equity")],
-        cash_node: NodeId::new("cash"),
-        retained_earnings_node: NodeId::new("retained_earnings"),
-        net_income_node: NodeId::new("net_income"),
-        ppe_node: None,
-        depreciation_node: None,
-        interest_expense_node: Some(NodeId::new("interest_expense")),
-        tax_expense_node: None,
-        pretax_income_node: None,
-        cfo_node: None,
-        cfi_node: None,
-        cff_node: None,
-        total_cf_node: Some(NodeId::new("total_cf")),
-        capex_node: None,
-        dividends_node: None,
-        ppe_additions_node: None,
-        intangible_additions_node: None,
-        dividends_equity_node: None,
-        debt_balance_nodes: vec![],
-        cs_interest_node: None,
-        wc_change_cf_node: None,
-        current_assets_nodes: vec![],
-        current_liabilities_nodes: vec![],
+fn policy() -> ThreeStatementPolicy {
+    ThreeStatementPolicy {
         opening_cash: Some(opening(80.0)),
         opening_retained_earnings: Some(opening(180.0)),
-        config: Default::default(),
-    }
-}
-
-fn credit_mapping() -> CreditMapping {
-    CreditMapping {
-        debt_node: NodeId::new("total_debt"),
-        ebitda_node: NodeId::new("ebitda"),
-        interest_expense_node: NodeId::new("interest_expense"),
-        fcf_node: None,
-        cash_node: None,
-        cash_burn_node: None,
-        leverage_warn: None,
-        coverage_min_warn: None,
         config: Default::default(),
     }
 }
@@ -153,7 +114,7 @@ fn build_and_check_model() -> finstack_quant_statements::checks::CheckReport {
         model_builder
             // Cash flow
             .value(
-                "total_cf",
+                "net_change_in_cash",
                 &[
                     (q(1), s(20.0)),
                     (q(2), s(20.0)),
@@ -178,9 +139,9 @@ fn build_and_check_model() -> finstack_quant_statements::checks::CheckReport {
     let mut ev = Evaluator::new();
     let results = ev.evaluate(&model).unwrap();
 
-    let suite = three_statement_checks(ts_mapping())
+    let suite = three_statement_checks(&model, policy())
         .expect("valid suite")
-        .merge(credit_underwriting_checks(credit_mapping()).expect("valid suite"))
+        .merge(credit_underwriting_checks(&model, CreditPolicy::default()).expect("valid suite"))
         .expect("compatible suites");
     suite.run(&model, &results).unwrap()
 }

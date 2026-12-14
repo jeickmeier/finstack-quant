@@ -32,6 +32,7 @@
           "items": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {

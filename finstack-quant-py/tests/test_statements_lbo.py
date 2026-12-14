@@ -21,7 +21,7 @@ import pytest
 
 from finstack_quant.statements import FinancialModelSpec
 from finstack_quant.statements_analytics import (
-    LboCheckMappings,
+    LboCheckPolicies,
     LboRequest,
     LboResult,
     evaluate_lbo,
@@ -105,6 +105,24 @@ def test_a_negative_exit_residual_is_kept_signed_and_proceeds_are_floored_at_zer
     assert result.exit.common_equity_residual.amount == -40.0
     assert result.exit.sponsor_proceeds.amount == 0.0
     assert (result.exit.sized_moic, result.exit.funded_moic) == (0.0, 0.0)
+
+
+def test_a_deal_may_close_after_the_accounts_it_is_priced_on() -> None:
+    """Entry in April 2026 on the 2025 accounts, published at the year end."""
+
+    def later(request: dict[str, Any]) -> None:
+        _commit(320)(request)
+        request["cut"]["as_of"] = "2026-04-15"
+        request["funding"]["date"] = "2026-04-15"
+
+    at_close = evaluate_lbo(_model(), _request(_commit(320)))
+    result = evaluate_lbo(_model(), _request(later))
+
+    assert str(result.entry_date) == "2026-04-15"
+    assert result.entry_enterprise_value == at_close.entry_enterprise_value
+    assert result.exit.funded_moic == pytest.approx(2.125)
+    # The same money over a shorter holding period is a higher rate.
+    assert result.exit.funded_irr > at_close.exit.funded_irr
 
 
 def test_the_run_records_the_model_snapshot_and_observation_cut() -> None:
@@ -195,7 +213,16 @@ REFUSALS: list[tuple[str, Callable[[dict[str, Any]], Any] | None, Callable[[dict
         "exit-date-is-not-the-period-end",
         None,
         lambda request: request.update(exit_valuation_date="2028-12-30"),
-        "must close on the matching actual entry or projected exit date",
+        "exit earnings period must be a projected period that closes on the exit date",
+    ),
+    (
+        "entry-before-the-accounts-close",
+        None,
+        lambda request: (
+            request["cut"].update(as_of="2025-12-30", observed_through="2025-12-30"),
+            request["funding"].update(date="2025-12-30"),
+        ),
+        "entry earnings period must be an actual period that closed on or before the entry date",
     ),
     (
         "no-source-snapshot",
@@ -228,10 +255,10 @@ REFUSALS: list[tuple[str, Callable[[dict[str, Any]], Any] | None, Callable[[dict
         "sponsor cash commitment must be nonnegative in USD",
     ),
     (
-        "unknown-exit-debt-node",
+        "removed-exit-debt-node-key",
         None,
-        lambda request: request.update(exit_debt_node="nope"),
-        "Node 'nope' at 2028 must be monetary in USD",
+        lambda request: request.update(exit_debt_node="total_debt"),
+        "unknown field `exit_debt_node`",
     ),
 ]
 
@@ -269,26 +296,36 @@ def test_a_required_check_suite_blocks_the_result_and_an_optional_one_is_reporte
     assert json.loads(passed.checks.to_json())["outcome"] == "pass"
 
 
-def test_the_lbo_arm_runs_the_lbo_model_check_suite_from_node_mappings() -> None:
+def test_the_lbo_arm_runs_the_lbo_model_check_suite_on_taxonomy_ids() -> None:
     model = FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"]))
     request = LboRequest.from_json(json.dumps(INPUTS["lbo_checked_request"]))
 
     result = evaluate_lbo(model, request)
 
     report = json.loads(result.checks.to_json())
-    assert report["outcome"] == "pass"
-    assert report["summary"]["total_checks"] == 9
-    assert report["summary"]["warnings"] == 5
+    # Every check of both suites is listed. The model has no interest expense
+    # and the policy no openings, so three core checks cannot run and the
+    # suite is incomplete; the supplemental ones are unevaluated.
+    assert report["outcome"] == "incomplete"
+    assert report["summary"]["total_checks"] == 19
+    assert report["summary"]["incomplete"] == 3
+    assert report["summary"]["unevaluated"] == 8
+    by_id = {entry["check_id"]: entry for entry in report["results"]}
+    assert by_id["balance_sheet_articulation"]["outcome"] == "pass"
+    assert by_id["leverage_range"]["outcome"] == "pass"
+    assert by_id["coverage_floor"]["outcome"] == "incomplete"
+    assert by_id["coverage_floor"]["findings"][0]["nodes"] == ["interest_expense"]
+    assert by_id["fcf_sign"]["outcome"] == "unevaluated"
     assert result.exit.sized_moic == pytest.approx(880 / 310)
 
 
-def test_a_typed_check_mapping_may_sit_in_place_of_its_dict_and_json_text_is_refused() -> None:
+def test_a_typed_check_policy_may_sit_in_place_of_its_dict_and_json_text_is_refused() -> None:
     model = FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"]))
     document = copy.deepcopy(INPUTS["lbo_checked_request"])
     from_dict = evaluate_lbo(model, LboRequest(**document))
 
-    document["checks"]["suite"]["mappings"] = LboCheckMappings.from_json(
-        json.dumps(document["checks"]["suite"]["mappings"])
+    document["checks"]["suite"]["policies"] = LboCheckPolicies.from_json(
+        json.dumps(document["checks"]["suite"]["policies"])
     )
     typed = evaluate_lbo(model, LboRequest(**document))
     assert json.loads(typed.checks.to_json()) == json.loads(from_dict.checks.to_json())

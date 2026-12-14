@@ -128,6 +128,194 @@ fn replacement_composite_model_owns_the_headline_only() -> Result<()> {
 }
 
 #[test]
+fn composite_capture_observes_unit_pricing_and_excludes_leg_risk() -> Result<()> {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow};
+
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/production_convertible.json"
+    ))
+    .expect("convertible fixture");
+    let market: MarketContext = serde_json::from_value(fixture["market"].clone()).expect("market");
+    let convertible = |id: &str| {
+        let mut spec = fixture["instrument"]["instrument"]["spec"].clone();
+        spec["id"] = id.into();
+        let bond = serde_json::from_value(spec).expect("convertible");
+        CompositeLegSpec::new(id, InstrumentJson::ConvertibleBond(bond), 2.0)
+    };
+    let as_of = date!(2025 - 04 - 01);
+    let price = |other| {
+        CompositeSpec::new(
+            "ROOT",
+            Currency::USD,
+            Money::from((100_i64, Currency::USD)),
+            vec![convertible("A"), other],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of)?
+        .instrument
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Delta],
+            // Convertible delta reprices the tree but is non-additive. Retain
+            // the admitted base valuation when aggregation withholds it.
+            PricingOptions {
+                retain_base_on_metric_failure: true,
+                ..Default::default()
+            }
+            .with_capture(CaptureRequest {
+                tree: Some(TreeWindow::default()),
+                ..Default::default()
+            }),
+        )
+    };
+    let result = price(equity_leg("SIDE", 1.0, 5.0, 1.0))?;
+    assert!(
+        result
+            .metric_failure
+            .as_ref()
+            .is_some_and(|error| error.message.contains("non-additive"))
+    );
+    let capture = result.capture.expect("capture");
+    assert_eq!(capture.source.as_deref(), Some("A"));
+    let tree = capture.tree.expect("single pricing tree");
+    let unit = tree.root_value.expect("unit value");
+    assert!((result.value.amount() - (2.0 * unit + 5.0)).abs() < 1e-9);
+    let ambiguous = price(convertible("B"))?;
+    assert!((ambiguous.value.amount() - 4.0 * unit).abs() < 1e-9);
+    let diagnostic = ambiguous.capture.expect("capture diagnostic");
+    assert!(diagnostic.error.is_some() && diagnostic.tree.is_none());
+    Ok(())
+}
+
+#[test]
+fn composite_capture_preserves_the_tree_when_a_sibling_expires_today() -> Result<()> {
+    use crate::instruments::rates::swaption::BermudanSwaption;
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow};
+
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/production_convertible.json"
+    ))
+    .expect("convertible fixture");
+    let market: MarketContext = serde_json::from_value(fixture["market"].clone()).expect("market");
+    let bond: InstrumentJson =
+        serde_json::from_value(fixture["instrument"]["instrument"].clone()).expect("convertible");
+    let id = bond.as_dyn_instrument().id();
+    let as_of = date!(2025 - 04 - 01);
+    let mut swaption = BermudanSwaption::example()?;
+    swaption.exercise_schedule.exercise_dates = vec![as_of];
+    swaption.underlying_fixed_leg.start = as_of;
+    swaption.underlying_float_leg.start = as_of;
+    swaption.underlying_fixed_leg.end = date!(2027 - 04 - 01);
+    swaption.underlying_float_leg.end = date!(2027 - 04 - 01);
+    let first = CompositeLegSpec::new(id, bond.clone(), 1.);
+    let last = CompositeLegSpec::new(
+        swaption.id(),
+        InstrumentJson::BermudanSwaption(swaption.clone()),
+        1.,
+    );
+    for start_step in [0, 1] {
+        let options = PricingOptions::default().with_capture(CaptureRequest {
+            tree: Some(TreeWindow {
+                start_step,
+                ..TreeWindow::default()
+            }),
+            paths: None,
+        });
+        let alone =
+            bond.as_dyn_instrument()
+                .price_with_metrics(&market, as_of, &[], options.clone())?;
+        let native = alone.capture.expect("standalone capture");
+        assert!(native.source.is_none() && native.tree.is_some());
+        let today = swaption.price_with_metrics(&market, as_of, &[], options.clone())?;
+        let decision = today.capture.expect("decision on final exercise date");
+        assert!(decision.error.is_none() && decision.tree.is_none());
+        assert_eq!(decision.events.len(), 1);
+        assert_eq!(decision.events[0].value, Some(today.value.amount()));
+        for legs in [
+            vec![first.clone(), last.clone()],
+            vec![last.clone(), first.clone()],
+        ] {
+            let root = CompositeSpec::new(
+                "ROOT",
+                Currency::USD,
+                Money::from((100_i64, Currency::USD)),
+                legs,
+                WeightingMethod::FixedQuantity,
+                RebalanceRule::Manual,
+            )
+            .initialize_fixed(as_of)?
+            .instrument;
+            let result = root.price_with_metrics(&market, as_of, &[], options.clone())?;
+            assert_eq!(
+                result.value.amount(),
+                alone.value.amount() + today.value.amount()
+            );
+            let capture = result.capture.expect("composite capture");
+            assert_eq!(capture.source.as_deref(), Some(id));
+            assert_eq!(capture.tree, native.tree);
+            assert!(capture.events.is_empty());
+            assert!(capture.error.is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn composite_capture_stops_export_on_a_failed_first_leg() -> Result<()> {
+    use crate::instruments::equity::autocallable::Autocallable;
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_path_chunks};
+    use std::{cell::Cell, rc::Rc};
+
+    let as_of = date!(2023 - 12 - 28);
+    let market: MarketContext = serde_json::from_str(include_str!(
+        "../../../tests/instruments/pricing-market.json"
+    ))
+    .expect("market");
+    let autocallable = |id: &str| -> Result<_> {
+        let mut note = Autocallable::example()?;
+        note.id = id.into();
+        note.instrument_pricing_overrides.model_config.mc_paths = Some(8);
+        Ok(CompositeLegSpec::new(
+            id,
+            InstrumentJson::Autocallable(note),
+            1.,
+        ))
+    };
+    let root = CompositeSpec::new(
+        "TWO-NOTES",
+        Currency::USD,
+        Money::from((100_i64, Currency::USD)),
+        vec![autocallable("A")?, autocallable("B")?],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    )
+    .initialize_fixed(as_of)?
+    .instrument;
+    let plain = root.price_with_metrics(&market, as_of, &[], PricingOptions::default())?;
+    let options = PricingOptions::default().with_capture(CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
+    });
+    let calls = Rc::new(Cell::new(0));
+    let attempts = Rc::clone(&calls);
+    let actual = with_path_chunks(
+        move |_| {
+            attempts.set(attempts.get() + 1);
+            Err(Error::Validation("export stopped".into()))
+        },
+        || root.price_with_metrics(&market, as_of, &[], options),
+    )?;
+    assert_eq!(actual.value, plain.value);
+    assert_eq!(calls.get(), 1);
+    let capture = actual.capture.expect("failed export");
+    assert!(capture.error.unwrap().contains("export stopped"));
+    assert_eq!(capture.streamed_paths, 0);
+    Ok(())
+}
+
+#[test]
 fn registered_child_valuation_counts_by_depth() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let calls = Arc::new(AtomicUsize::new(0));

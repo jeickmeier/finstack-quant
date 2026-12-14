@@ -270,7 +270,7 @@ Premium-adjusted/spot delta and market-strangle BF conventions require other sol
 
 ### Implementation and validation evidence
 
-[fx.rs](../../../../finstack-quant/models/src/volatility/fx.rs) and [fx_delta_vol_tests.rs](../../../../finstack-quant/models/tests/fx_delta_vol_tests.rs). The latter hand-builds RR/BF pillars but reuses public delta_to_strike, so it is partly shared-kernel evidence; short-expiry merged-grid and paired-quote tests cover regressions. Reference: [Garman–Kohlhagen](../../../REFERENCES.md#garman-kohlhagen-1983) supports the underlying FX law, not all broker-quote conventions.
+[fx.rs](../../../../finstack-quant/models/src/volatility/fx.rs) and [fx_delta_vol_tests.rs](../../../../finstack-quant/models/tests/models/fx_delta_vol_tests.rs). The latter hand-builds RR/BF pillars but reuses public delta_to_strike, so it is partly shared-kernel evidence; short-expiry merged-grid and paired-quote tests cover regressions. Reference: [Garman–Kohlhagen](../../../REFERENCES.md#garman-kohlhagen-1983) supports the underlying FX law, not all broker-quote conventions.
 
 The shared FX valuation adapter currently uses expiry-date rates and generic
 sigma lookup. Vanilla vanna and volga independently fetch a strike surface.

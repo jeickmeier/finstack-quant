@@ -40,7 +40,7 @@ Full nonlinear optimization, dollar-position variables and normalized factor exp
 
 ## Evidence
 
-[Decision construction](../../../../finstack-quant/portfolio/src/optimization/decision.rs), [metric and weighting contracts](../../../../finstack-quant/portfolio/src/optimization/types.rs), [universe](../../../../finstack-quant/portfolio/src/optimization/universe.rs), [problem defaults](../../../../finstack-quant/portfolio/src/optimization/problem.rs) and [spec defaults](../../../../finstack-quant/portfolio/src/optimization/spec.rs) own these choices. [Integration cases](../../../../finstack-quant/portfolio/tests/test_optimization_fixes.rs) and [basic solver examples](../../../../finstack-quant/portfolio/tests/optimization_basic.rs) are regression evidence, not executed qualification.
+[Decision construction](../../../../finstack-quant/portfolio/src/optimization/decision.rs), [metric and weighting contracts](../../../../finstack-quant/portfolio/src/optimization/types.rs), [universe](../../../../finstack-quant/portfolio/src/optimization/universe.rs), [problem defaults](../../../../finstack-quant/portfolio/src/optimization/problem.rs) and [spec defaults](../../../../finstack-quant/portfolio/src/optimization/spec.rs) own these choices. [Integration cases](../../../../finstack-quant/portfolio/tests/portfolio/test_optimization_fixes.rs) and [basic solver examples](../../../../finstack-quant/portfolio/tests/portfolio/optimization_basic.rs) are regression evidence, not executed qualification.
 
 ## Follow-up tracking
 

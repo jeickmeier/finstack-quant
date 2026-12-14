@@ -42,7 +42,7 @@ In the audited path, gaps and overlaps are visible as Info skips. The audited ch
 
 ## Evidence
 
-[Cash implementation](../../../../finstack-quant/statements/src/checks/builtins/cash_reconciliation.rs), [cash tests](../../../../finstack-quant/statements/tests/checks/cash_reconciliation_tests.rs), [accounting regressions](../../../../finstack-quant/statements/tests/finance_accounting_regressions.rs), [audit regressions](../../../../finstack-quant/statements/tests/audit_regressions.rs) and [shared tolerance](../../../../finstack-quant/statements/src/checks/types.rs) are the evidence. Tests use explicit hand-built balance/flow identities and inspect partial component configuration, non-finite data and overflow. They do not establish a universal classification of CFO/CFI/CFF.
+[Cash implementation](../../../../finstack-quant/statements/src/checks/builtins/cash_reconciliation.rs), [cash tests](../../../../finstack-quant/statements/tests/checks/cash_reconciliation_tests.rs), [accounting regressions](../../../../finstack-quant/statements/tests/statements/finance_accounting_regressions.rs), [audit regressions](../../../../finstack-quant/statements/tests/statements/audit_regressions.rs) and [shared tolerance](../../../../finstack-quant/statements/src/checks/types.rs) are the evidence. Tests use explicit hand-built balance/flow identities and inspect partial component configuration, non-finite data and overflow. They do not establish a universal classification of CFO/CFI/CFF.
 
 ## Follow-up tracking
 

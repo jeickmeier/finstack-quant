@@ -135,7 +135,7 @@ pub fn bundle(schema: &Value, resolve: &dyn Fn(&str) -> Option<Value>) -> Result
         for (key, mut value) in nested {
             rename_local_refs(&mut value, &renames);
             collect_external_refs(&value, &mut pending);
-            let key = renames.remove(&key).unwrap_or(key);
+            let key = renames.get(&key).cloned().unwrap_or(key);
             definitions.entry(key).or_insert(value);
         }
     }

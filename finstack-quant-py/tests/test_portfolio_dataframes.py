@@ -783,6 +783,7 @@ def test_tail_scenario_breakdown_to_dataframe_takes_parent_ids() -> None:
     breakdown = TailScenarioBreakdown.from_json(
         json.dumps({
             "scenario_index": 3,
+            "weight": 1.0,
             "portfolio_pnl": -12.0,
             "position_pnls": [-10.0, -2.0],
         })
@@ -800,6 +801,7 @@ def test_tail_scenario_breakdown_rejects_id_length_mismatch() -> None:
     breakdown = TailScenarioBreakdown.from_json(
         json.dumps({
             "scenario_index": 0,
+            "weight": 1.0,
             "portfolio_pnl": -12.0,
             "position_pnls": [-10.0, -2.0],
         })
@@ -830,7 +832,7 @@ def test_stress_attribution_to_dataframe() -> None:
     assert list(df.columns) == [
         "position_id",
         "avg_tail_pnl",
-        "pct_of_tail_loss",
+        "tail_loss_share",
         "worst_scenario_pnl",
     ]
     assert len(df) == len(attribution.position_contributions) == 2
@@ -838,13 +840,13 @@ def test_stress_attribution_to_dataframe() -> None:
     assert list(df["position_id"]) == ["LARGE", "SMALL"]
     assert list(df["avg_tail_pnl"]) == pytest.approx([-5.0, -3.0])
     assert list(df["worst_scenario_pnl"]) == pytest.approx([-8.0, -4.0])
-    # pct_of_tail_loss is a fraction, not a percentage.
-    assert list(df["pct_of_tail_loss"]) == pytest.approx([0.625, 0.375])
-    assert df["pct_of_tail_loss"].sum() == pytest.approx(1.0)
+    # tail_loss_share is a fraction, not a percentage.
+    assert list(df["tail_loss_share"]) == pytest.approx([0.625, 0.375])
+    assert df["tail_loss_share"].sum() == pytest.approx(1.0)
 
 
 def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
-    """Scenario x position matrix: scenario_index followed by position columns.
+    """Scenario x position matrix with scenario_index and weight before the positions.
 
     The matrix keeps the caller's column order even though
     :meth:`to_pandas` re-ranks its rows, so the two exports disagree on
@@ -854,7 +856,8 @@ def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
     df = attribution.to_scenario_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["scenario_index", *attribution.position_ids] == ["scenario_index", "SMALL", "LARGE"]
+    assert list(df.columns) == ["scenario_index", "weight", "SMALL", "LARGE"]
+    assert list(df["weight"]) == [1.0, 1.0]
     assert len(df) == len(attribution.tail_scenarios) == 2
     assert list(df["scenario_index"]) == [s.scenario_index for s in attribution.tail_scenarios]
     indexed = df.set_index("scenario_index")

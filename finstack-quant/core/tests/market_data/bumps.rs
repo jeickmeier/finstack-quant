@@ -112,7 +112,12 @@ fn forward_curve_triangular_key_rate_weights_match_market_standard() {
     // Bucketed bump centered at 1.0 with neighbors at 0.0 and 2.0
     let bp = 20.0;
     let bumped = curve
-        .apply_bump(BumpSpec::triangular_key_rate_bp(0.0, 1.0, 2.0, bp))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(0.0),
+            1.0,
+            Some(2.0),
+            bp,
+        ))
         .unwrap();
 
     let bump_rate = bp / 10_000.0;
@@ -230,7 +235,12 @@ fn discount_curve_rebuild_paths_preserve_fx_policy() {
     assert_eq!(bumped.fx_policy(), Some("triangulate_via_usd"));
 
     let key_rate = curve
-        .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 2.0, 5.0, 10.0))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(1.0),
+            2.0,
+            Some(5.0),
+            10.0,
+        ))
         .unwrap();
     assert_eq!(key_rate.fx_policy(), Some("triangulate_via_usd"));
 
@@ -259,7 +269,12 @@ fn forward_curve_rebuild_paths_preserve_fx_policy() {
     assert_eq!(bumped.fx_policy(), Some("triangulate_via_usd"));
 
     let key_rate = curve
-        .apply_bump(BumpSpec::triangular_key_rate_bp(1.0, 2.0, 5.0, 10.0))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(1.0),
+            2.0,
+            Some(5.0),
+            10.0,
+        ))
         .unwrap();
     assert_eq!(key_rate.fx_policy(), Some("triangulate_via_usd"));
 

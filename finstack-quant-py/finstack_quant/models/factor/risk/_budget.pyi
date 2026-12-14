@@ -12,8 +12,8 @@ from finstack_quant.models.factor.risk._contributions import PositionRiskDecompo
 
 def evaluate_risk_budget_from_decomposition(
     decomp: PositionRiskDecomposition,
-    target_var_pct: list[float],
-    utilization_threshold: float | None = None,
+    target_var_share: list[float],
+    utilization_threshold: float,
 ) -> RiskBudgetResult:
     """
     Evaluate a risk budget against a position risk decomposition.
@@ -27,13 +27,12 @@ def evaluate_risk_budget_from_decomposition(
     decomp : PositionRiskDecomposition
         Decomposition supplying the position ids, component VaRs (losses
         negative) and portfolio VaR.
-    target_var_pct : list[float]
+    target_var_share : list[float]
         Target fraction of portfolio VaR in ``[0, 1]`` per position, aligned
         with ``decomp.var_contributions``; a non-empty budget must sum to one
         within 0.05.
-    utilization_threshold : float, optional
-        Actual-to-target ratio above which a breach is flagged. ``None`` uses
-        the Rust default ``DEFAULT_UTILIZATION_THRESHOLD`` (1.2).
+    utilization_threshold : float
+        Positive finite actual-to-target ratio above which a breach is flagged.
 
     Returns
     -------
@@ -42,8 +41,10 @@ def evaluate_risk_budget_from_decomposition(
 
     Raises
     ------
+    TypeError
+        If the threshold is a Boolean or lacks a real numeric value.
     ValueError
-        If ``target_var_pct`` does not have one entry per position, a target is
+        If ``target_var_share`` does not have one entry per position, a target is
         non-finite or outside ``[0, 1]``, targets do not sum to one, the threshold
         is non-positive, or non-zero component VaR is paired with zero portfolio VaR.
 
@@ -51,7 +52,7 @@ def evaluate_risk_budget_from_decomposition(
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition, evaluate_risk_budget_from_decomposition
     >>> doc = '{"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
-    >>> evaluate_risk_budget_from_decomposition(PositionRiskDecomposition.from_json(doc), [1.0]).has_breach
+    >>> evaluate_risk_budget_from_decomposition(PositionRiskDecomposition.from_json(doc), [1.0], 1.2).has_breach
     False
     """
     ...
@@ -59,9 +60,9 @@ def evaluate_risk_budget_from_decomposition(
 def evaluate_risk_budget(
     position_ids: list[str],
     actual_var: list[float],
-    target_var_pct: list[float],
+    target_var_share: list[float],
     portfolio_var: float,
-    utilization_threshold: float = 1.2,
+    utilization_threshold: float,
 ) -> RiskBudgetResult:
     """
     Compare actual position VaR against target risk-budget shares.
@@ -69,20 +70,18 @@ def evaluate_risk_budget(
     Parameters
     ----------
     position_ids : list[str]
-        Position identifiers aligned with ``actual_var`` and
-        ``target_var_pct``.
+        Unique nonblank position identifiers aligned with ``actual_var`` and
+        ``target_var_share``.
     actual_var : list[float]
         Finite position component VaR amounts.
-    target_var_pct : list[float]
+    target_var_share : list[float]
         Finite target share in ``[0, 1]`` per position; shares must sum to one
         within an absolute tolerance of ``0.05``.
     portfolio_var : float
-        Finite total portfolio VaR used to convert target percentages
+        Finite total portfolio VaR used to convert target shares
         into target VaR amounts.
-    utilization_threshold : float, default 1.2
-        Positive finite breach threshold for actual / target utilization. The default is
-        :data:`DEFAULT_UTILIZATION_THRESHOLD`, the Rust constant shared with
-        the WASM binding.
+    utilization_threshold : float
+        Positive finite actual-to-target ratio above which a breach is flagged.
 
     Returns
     -------
@@ -91,14 +90,16 @@ def evaluate_risk_budget(
 
     Raises
     ------
+    TypeError
+        If the threshold is a Boolean or lacks a real numeric value.
     ValueError
-        If input lengths differ, a position id is duplicated, or risk-budget
+        If input lengths differ, a position ID is blank or duplicated, or risk-budget
         inputs are invalid.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import evaluate_risk_budget
-    >>> result = evaluate_risk_budget(["A", "B"], [1.0, 2.0], [0.5, 0.5], 3.0)
+    >>> result = evaluate_risk_budget(["A", "B"], [1.0, 2.0], [0.5, 0.5], 3.0, 1.2)
     >>> (result.has_breach, result.total_overbudget)
     (True, 0.5)
     """
@@ -406,7 +407,7 @@ class RiskBudgetResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed or budget position IDs are blank or duplicated.
 
         Examples
         --------

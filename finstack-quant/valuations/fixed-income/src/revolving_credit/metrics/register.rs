@@ -74,7 +74,7 @@ pub(crate) fn register_revolving_credit_metrics(
             ("draw_option_cost", DrawOptionCostCalculator),
             ("price_from_dm", super::quotes::PriceFromDmCalculator),
             ("exposure_at_default", super::exposure::ExposureAtDefaultCalculator),
-            ("expected_loss", super::exposure::ExpectedLossCalculator),
+            ("expected_loss", super::exposure::ExpectedLossCalculator, PositionOnly),
         ]
     }
 
@@ -117,7 +117,19 @@ impl MetricCalculator for DrawOptionCostCalculator {
         match &facility.draw_repay_spec {
             DrawRepaySpec::Deterministic(_) => Ok(0.0),
             DrawRepaySpec::Stochastic(_) => {
-                let result = facility.price_with_paths(&context.curves, context.as_of)?;
+                if let Some(cost) =
+                    context.ext::<crate::revolving_credit::pricing::unified::DrawCost>()
+                {
+                    return Ok(cost.0);
+                }
+                use crate::revolving_credit::RevolvingCreditPricer;
+                facility.validate()?;
+                RevolvingCreditPricer::require_default_model_for_contingent_exposure(facility)?;
+                let result = RevolvingCreditPricer::price_monte_carlo(
+                    facility,
+                    &context.curves,
+                    context.as_of,
+                )?;
                 Ok(result.draw_option_cost.mean.amount())
             }
         }

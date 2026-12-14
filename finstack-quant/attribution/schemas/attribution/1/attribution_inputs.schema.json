@@ -215,13 +215,13 @@
         },
         "equity_pct": {
           "default": 1.0,
-          "description": "Default equity spot bump in percent.",
+          "description": "Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).",
           "format": "double",
           "type": "number"
         },
         "fx_pct": {
           "default": 1.0,
-          "description": "Default FX spot bump in percent.",
+          "description": "Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).",
           "format": "double",
           "type": "number"
         },
@@ -731,6 +731,10 @@
           "$ref": "#/$defs/CreditHierarchySpec",
           "description": "Hierarchy specification (level ordering and dimension keys)."
         },
+        "horizon_years": {
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "Finite nonnegative year fraction already applied to the systematic\ncovariance. Portfolio risk applies it once to annual issuer variance."
+        },
         "issuer_betas": {
           "default": [],
           "description": "Issuer beta rows, sorted by `issuer_id`.",
@@ -745,6 +749,7 @@
         }
       },
       "required": [
+        "horizon_years",
         "hierarchy"
       ],
       "type": "object"
@@ -2895,10 +2900,10 @@
     },
     "FactorCovarianceMatrix": {
       "additionalProperties": false,
-      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **annualized (co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` is directly an annual P&L variance.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
+      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **(co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.\nCredit calibration produces annual covariance. A forecast matrix already\ncovers the requested year fraction. The credit matching config carries\nthat fraction in `horizon_years` for the residual risk calculation.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
       "properties": {
         "data": {
-          "description": "Annualized (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
+          "description": "Horizon (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2999,7 +3004,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/FX, one vol point)."
+          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/commodity/FX, one vol point)."
         },
         "covariance": {
           "$ref": "#/$defs/FactorCovarianceMatrix",
@@ -3273,10 +3278,10 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::from_params(finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {\n    id: \"EURUSD-DELTA-VOL\".into(),\n    pair,\n    expiries: vec![0.25, 0.5, 1.0],\n    atm_vols: vec![0.08, 0.085, 0.09],\n    rr_25d: vec![0.01, 0.012, 0.015],\n    bf_25d: vec![0.005, 0.006, 0.007],\n    rr_10d: None,\n    bf_10d: None,\n    expiry_clock: None,\n})?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
         "atm_vols": {
-          "description": "ATM delta-neutral straddle vols per expiry.",
+          "description": "Positive ATM delta-neutral-straddle volatilities per expiry (decimal).",
           "items": {
             "format": "double",
             "type": "number"
@@ -3284,7 +3289,7 @@
           "type": "array"
         },
         "bf_10d": {
-          "description": "Optional 10-delta arithmetic smile butterfly per expiry.",
+          "description": "Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3295,7 +3300,7 @@
           ]
         },
         "bf_25d": {
-          "description": "25-delta arithmetic smile butterfly per expiry.",
+          "description": "25-delta arithmetic smile butterflies per expiry (decimal).",
           "items": {
             "format": "double",
             "type": "number"
@@ -3303,7 +3308,7 @@
           "type": "array"
         },
         "expiries": {
-          "description": "Expiry times in years.",
+          "description": "Strictly increasing positive expiry times in years.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3320,18 +3325,18 @@
             }
           ],
           "default": null,
-          "description": "Optional volatility clock translating calendar expiry dates to `expiries`."
+          "description": "Optional volatility clock translating calendar expiry dates into numeric expiry times."
         },
         "id": {
           "$ref": "#/$defs/Id",
-          "description": "Surface identifier."
+          "description": "Unique non-empty surface identifier."
         },
         "pair": {
           "$ref": "#/$defs/CurrencyPair",
-          "description": "Currency pair (`base/quote`) matching quoted FX forward orientation."
+          "description": "Currency pair (`base/quote`) whose forward is expressed in quote units per base unit."
         },
         "rr_10d": {
-          "description": "Optional 10-delta risk reversal per expiry.",
+          "description": "Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -3342,7 +3347,7 @@
           ]
         },
         "rr_25d": {
-          "description": "25-delta risk reversal per expiry.",
+          "description": "25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).",
           "items": {
             "format": "double",
             "type": "number"
@@ -4485,7 +4490,7 @@
                 },
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Rate and credit factors use additive basis points. Commodity price\ncurves use relative percent (`5` moves a price of `80` to `84`)."
                 }
               },
               "required": [
@@ -4611,7 +4616,7 @@
               "properties": {
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
-                  "description": "Units used for the bump magnitude."
+                  "description": "Volatility factors use `Percent` as absolute percentage points\n(`1` shifts decimal volatility from `0.20` to `0.21`)."
                 },
                 "vol_surface_ids": {
                   "description": "Volatility surfaces moved by the factor.",
@@ -4895,6 +4900,12 @@
           "type": "object"
         }
       ]
+    },
+    "NonNegativeF64Wire": {
+      "description": "Finite JSON number greater than or equal to zero.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
     },
     "OvernightProjection": {
       "additionalProperties": false,
@@ -6640,7 +6651,7 @@
       ]
     },
     "tolerance_pct": {
-      "description": "Percentage tolerance for residual validation (optional)",
+      "description": "Optional residual tolerance in percent of absolute total P&L (0.1 for 0.1%).",
       "format": "double",
       "type": [
         "number",

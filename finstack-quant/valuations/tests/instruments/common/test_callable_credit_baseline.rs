@@ -396,13 +396,15 @@ fn risk_metrics_share_the_resolved_model_inputs() {
     let market = replayable_market();
     let mut bond = callable_credit_bond();
     apply_baseline_regime(&mut bond.instrument_pricing_overrides);
+    // Keep both stochastic axes active on both sides of the bump.
+    bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_vol_bump_decimal(0.005);
 
     let result = bond
         .price_with_metrics(
             &market,
             as_of(),
             &[
-                MetricId::Vega,
+                MetricId::EmbeddedOptionVega,
                 MetricId::Cs01,
                 MetricId::EmbeddedOptionValue,
             ],
@@ -410,7 +412,10 @@ fn risk_metrics_share_the_resolved_model_inputs() {
         )
         .expect("credit-risky callable must produce risk metrics");
 
-    let vega = *result.measures.get("vega").expect("vega measure");
+    let vega = *result
+        .measures
+        .get("embedded_option_vega")
+        .expect("vega measure");
     assert!(
         vega.is_finite() && vega.abs() > 1e-9,
         "rate vega must be live on the rates-credit path — a zero here means \

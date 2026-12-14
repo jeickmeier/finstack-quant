@@ -239,6 +239,33 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.import_mapped")]
+    #[pyo3(text_signature = "($self, source, mapping)")]
+    fn import_mapped<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        source: PyRef<'_, super::source::PySourceTable>,
+        mapping: PyRef<'_, super::source::PySourceMapping>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.builder_mut()?
+            .import_mapped(&source.inner, &mapping.inner)
+            .map_err(statements_to_py)?;
+        Ok(slf)
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.coverage")]
+    #[pyo3(text_signature = "($self, registry)")]
+    fn coverage(
+        &self,
+        registry: PyRef<'_, PyRegistry>,
+    ) -> PyResult<super::coverage::PyMappingReport> {
+        self.inner
+            .as_ref()
+            .ok_or_else(Self::consumed_error)?
+            .coverage(&registry.inner)
+            .map(super::coverage::PyMappingReport::from_inner)
+            .map_err(statements_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.availability_dates")]
     #[pyo3(text_signature = "($self, node_id, availability_dates)")]
     fn availability_dates<'py>(
@@ -404,12 +431,25 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
-    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.with_builtin_metrics")]
-    #[pyo3(text_signature = "($self)")]
-    fn with_builtin_metrics(mut slf: PyRefMut<'_, Self>) -> PyResult<PyRefMut<'_, Self>> {
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.taxonomy")]
+    #[pyo3(text_signature = "($self, taxonomy)")]
+    fn taxonomy<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        taxonomy: PyRef<'_, super::taxonomy::PyTaxonomy>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
         slf.builder_mut()?
-            .with_builtin_metrics()
+            .taxonomy(taxonomy.inner.clone())
             .map_err(statements_to_py)?;
+        Ok(slf)
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.add_available_metrics")]
+    #[pyo3(text_signature = "($self, registry)")]
+    fn add_available_metrics<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        registry: PyRef<'_, PyRegistry>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.builder_mut()?.add_available_metrics(&registry.inner);
         Ok(slf)
     }
 

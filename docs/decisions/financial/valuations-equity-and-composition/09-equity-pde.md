@@ -3,7 +3,7 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-09`.
 - **Decision status:** Accepted 2026-11-14 — complete equity Black–Scholes and Heston PDE package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
+- **Implementation status:** Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
 - **Validation status:** Independent deterministic, 1D grid and Heston Fourier reference checks completed. Production PDE pricing, risk and host qualification remain pending.
 
 ## Accepted decision for checked equity Black–Scholes and Heston PDE pricing
@@ -118,6 +118,24 @@
    Rust and propagate them through existing Python and WASM routes.
    [Accepted selected-model risk](08-selected-risk-and-implied-vol.md),
    [published Heston ADI benchmark](https://doi.org/10.4208/ijnam.v7.n2.p303).
+
+## Implementation update on 2026-12-12
+
+The Heston adapter applies the section 4 domain, deterministic
+variance branch and section 5 unit price bounds. It removes deterministic
+carry in the coordinate `log(S_t) − (r−q)t`, retaining the initial spot and
+variance as exact grid nodes. The terminal strike becomes `K exp(−(r−q)T)`
+and the unit price carries the factor `exp(−qT)`. This avoids transporting
+a distant payoff across a fixed number of cells in high-carry cases.
+
+The lower variance edge follows the later
+[2026-11-25 refinement study](../../../../scripts/golden/quantlib/pde.py).
+It solves the degenerate equation there because linear extrapolation lost
+second-order convergence for the Feller-violating reference. The upper
+variance edge remains linear. High-carry call and put regressions compare
+the default mesh to the Heston Fourier price.
+
+The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed behavior
 

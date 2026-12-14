@@ -18,7 +18,7 @@
 //!   relative — Bloomberg/Markit-grade tight.
 //!
 //! - **Base correlation adapter**: residual = complete quote-built tranche NPV /
-//!   tranche notional. The quoted `upfront_pct` is already a decimal fraction of
+//!   tranche notional. The quoted `upfront_fraction` is already a decimal fraction of
 //!   tranche notional, and its cashflow is discounted at contractual settlement.
 //!
 //! - **Swaption vol adapter**: residual = |model_vol - market_vol| in **decimal** units.
@@ -63,9 +63,6 @@ pub const BBG_DF_TOL_BP_ULTRA_LONG: f64 = 100.0; // ~1% DF tolerance at 25Y+
 /// - Market data interpretation differences at illiquid long tenors
 #[allow(dead_code)]
 pub const BBG_ZERO_TOL_BP_ULTRA_LONG: f64 = 100.0;
-
-/// Forward rate absolute tolerance used by parity tests (in rate decimals).
-pub const FWD_RATE_ABS_TOL: f64 = 1e-8;
 
 /// Base-correlation Brent root-finder (solver) tolerance.
 ///

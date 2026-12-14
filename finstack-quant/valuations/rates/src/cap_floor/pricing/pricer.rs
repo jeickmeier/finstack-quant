@@ -72,16 +72,18 @@ pub(crate) fn price_caplet_quote_raw(
 ) -> finstack_quant_core::Result<f64> {
     use crate::cap_floor::pricing::{black, normal};
     use finstack_quant_models::volatility::VolatilityConvention;
-    let (forward, strike) = quote.model_rates(inputs.forward, inputs.strike)?;
+    // Validate the quote in product units but retain the original legs.
+    quote.model_rates(inputs.forward, inputs.strike)?;
     let inputs = CapletFloorletInputs {
-        forward,
-        strike,
         sigma: quote.sigma,
         ..inputs
     };
     match quote.convention {
         VolatilityConvention::Normal => normal::price_caplet_floorlet_raw(inputs),
-        _ => black::price_caplet_floorlet_raw(inputs),
+        VolatilityConvention::Lognormal => black::price_caplet_floorlet_raw(inputs, None),
+        VolatilityConvention::ShiftedLognormal { shift } => {
+            black::price_caplet_floorlet_raw(inputs, Some(shift))
+        }
     }
 }
 

@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
-      "bytes": 87549,
+      "bytes": 88529,
       "kind": "input",
       "path": "schemas/factor_model/1/credit_factor_model.schema.json",
       "summary": "Calibrated credit factor hierarchy, loadable as pricing input.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
-      "bytes": 59932,
+      "bytes": 60878,
       "kind": "input",
       "path": "schemas/factor_model/1/factor_model_config.schema.json",
       "summary": "Factor definitions, matchers and covariance settings.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/almgren_chriss_model.schema.json",
-      "bytes": 787,
+      "bytes": 926,
       "kind": "input",
       "path": "schemas/models/1/almgren_chriss_model.schema.json",
       "summary": "Almgren-Chriss (2001) market impact model.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
-      "bytes": 2689,
+      "bytes": 1788,
       "kind": "input",
       "path": "schemas/models/1/arbitrage_check_config.schema.json",
       "summary": "Configuration for the arbitrage detection suite.",
@@ -83,12 +83,30 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json",
-      "bytes": 6562,
+      "bytes": 6522,
       "kind": "output",
       "path": "schemas/models/1/arbitrage_report.schema.json",
       "summary": "Aggregated arbitrage report for a volatility surface.",
       "title": "ArbitrageReport",
       "type_name": "ArbitrageReport"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/asian_mc_settings.schema.json",
+      "bytes": 4196,
+      "kind": "input",
+      "path": "schemas/models/1/asian_mc_settings.schema.json",
+      "summary": "Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.",
+      "title": "AsianMcSettings",
+      "type_name": "AsianMcSettings"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/asian_price_params.schema.json",
+      "bytes": 3832,
+      "kind": "input",
+      "path": "schemas/models/1/asian_price_params.schema.json",
+      "summary": "Observed levels, projected forwards and payment terms for a discrete Asian option.",
+      "title": "AsianPriceParams",
+      "type_name": "AsianPriceParams"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/averaging_method.schema.json",
@@ -98,15 +116,6 @@
       "summary": "Asian averaging method.",
       "title": "AveragingMethod",
       "type_name": "AveragingMethod"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/models/1/basis_kind.schema.json",
-      "bytes": 686,
-      "kind": "component",
-      "path": "schemas/models/1/basis_kind.schema.json",
-      "summary": "Supported regression basis families for LSMC pricers.",
-      "title": "BasisKind",
-      "type_name": "BasisKind"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/brownian_params.schema.json",
@@ -119,12 +128,21 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/bs_greeks.schema.json",
-      "bytes": 1231,
+      "bytes": 1350,
       "kind": "component",
       "path": "schemas/models/1/bs_greeks.schema.json",
       "summary": "Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).",
       "title": "BsGreeks",
       "type_name": "BsGreeks"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/capture_request.schema.json",
+      "bytes": 5124,
+      "kind": "input",
+      "path": "schemas/models/1/capture_request.schema.json",
+      "summary": "Optional path and lattice diagnostics for the base price.",
+      "title": "CaptureRequest",
+      "type_name": "CaptureRequest"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/cheyette_rough_vol_params.schema.json",
@@ -164,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/credit_exposure.schema.json",
-      "bytes": 1145,
+      "bytes": 1232,
       "kind": "component",
       "path": "schemas/models/1/credit_exposure.schema.json",
       "summary": "One name in a finite credit portfolio.",
@@ -191,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/credit_state.schema.json",
-      "bytes": 1377,
+      "bytes": 3017,
       "kind": "component",
       "path": "schemas/models/1/credit_state.schema.json",
       "summary": "Observable credit state at a point in time.",
@@ -200,12 +218,21 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/diebold_li.schema.json",
-      "bytes": 4959,
+      "bytes": 5779,
       "kind": "component",
       "path": "schemas/models/1/diebold_li.schema.json",
       "summary": "Diebold-Li (2006) dynamic Nelson-Siegel model.",
       "title": "DieboldLi",
       "type_name": "DieboldLi"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/distribution_summary.schema.json",
+      "bytes": 21136,
+      "kind": "output",
+      "path": "schemas/models/1/distribution_summary.schema.json",
+      "summary": "Five-number summary of a named monetary population.",
+      "title": "DistributionSummary",
+      "type_name": "DistributionSummary"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/downturn_lgd.schema.json",
@@ -244,8 +271,26 @@
       "type_name": "EndogenousHazardSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/equity_comparison_params.schema.json",
+      "bytes": 2873,
+      "kind": "input",
+      "path": "schemas/models/1/equity_comparison_params.schema.json",
+      "summary": "Explicit path, monitoring, work and replay controls for one PIK election.",
+      "title": "EquityComparisonParams",
+      "type_name": "EquityComparisonParams"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/equity_decision.schema.json",
+      "bytes": 4122,
+      "kind": "output",
+      "path": "schemas/models/1/equity_decision.schema.json",
+      "summary": "Paired cash and PIK action comparison at one eligible coupon.",
+      "title": "EquityDecision",
+      "type_name": "EquityDecision"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/estimate.schema.json",
-      "bytes": 3105,
+      "bytes": 2230,
       "kind": "output",
       "path": "schemas/models/1/estimate.schema.json",
       "summary": "Numeric Monte Carlo estimate for discounted path values.",
@@ -254,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer.schema.json",
-      "bytes": 2326,
+      "bytes": 24464,
       "kind": "input",
       "path": "schemas/models/1/exchange_offer.schema.json",
       "summary": "Terms of a distressed exchange offer, from the creditor's side.",
@@ -263,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer_analysis.schema.json",
-      "bytes": 3065,
+      "bytes": 26076,
       "kind": "output",
       "path": "schemas/models/1/exchange_offer_analysis.schema.json",
       "summary": "Hold-versus-tender economics of a distressed exchange offer.",
@@ -272,10 +317,10 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/execution_trajectory.schema.json",
-      "bytes": 1325,
-      "kind": "component",
+      "bytes": 1334,
+      "kind": "output",
       "path": "schemas/models/1/execution_trajectory.schema.json",
-      "summary": "Optimal execution schedule for a trade.",
+      "summary": "Bucketed inventory, execution costs and variance.",
       "title": "ExecutionTrajectory",
       "type_name": "ExecutionTrajectory"
     },
@@ -298,8 +343,17 @@
       "type_name": "FbmSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/finite_diff_estimate.schema.json",
+      "bytes": 25087,
+      "kind": "output",
+      "path": "schemas/models/1/finite_diff_estimate.schema.json",
+      "summary": "Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.",
+      "title": "FiniteDiffEstimate",
+      "type_name": "FiniteDiffEstimate"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/forward_greeks.schema.json",
-      "bytes": 886,
+      "bytes": 989,
       "kind": "component",
       "path": "schemas/models/1/forward_greeks.schema.json",
       "summary": "Undiscounted forward Greeks of a European option on a forward.",
@@ -308,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/gbm_european_fd_spec.schema.json",
-      "bytes": 23920,
+      "bytes": 23494,
       "kind": "input",
       "path": "schemas/models/1/gbm_european_fd_spec.schema.json",
       "summary": "Inputs of the GBM European Monte Carlo finite-difference Greeks.",
@@ -325,17 +379,8 @@
       "type_name": "GbmParams"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/models/1/heston_fourier_settings.schema.json",
-      "bytes": 882,
-      "kind": "input",
-      "path": "schemas/models/1/heston_fourier_settings.schema.json",
-      "summary": "Numerical settings for Heston Fourier integration.",
-      "title": "HestonFourierSettings",
-      "type_name": "HestonFourierSettings"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/models/1/heston_mc_settings.schema.json",
-      "bytes": 21949,
+      "bytes": 25833,
       "kind": "input",
       "path": "schemas/models/1/heston_mc_settings.schema.json",
       "summary": "Monte Carlo run settings of the Heston European pricer.",
@@ -380,7 +425,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/impact_estimate.schema.json",
-      "bytes": 1476,
+      "bytes": 1218,
       "kind": "output",
       "path": "schemas/models/1/impact_estimate.schema.json",
       "summary": "Estimated market-impact execution *costs* from a trade.",
@@ -389,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/kyle_lambda_model.schema.json",
-      "bytes": 441,
+      "bytes": 496,
       "kind": "input",
       "path": "schemas/models/1/kyle_lambda_model.schema.json",
       "summary": "Kyle (1985) price impact model.",
@@ -415,8 +460,26 @@
       "type_name": "LevelsAtDate"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/liquidation_horizon.schema.json",
+      "bytes": 1095,
+      "kind": "output",
+      "path": "schemas/models/1/liquidation_horizon.schema.json",
+      "summary": "Finite liquidation time in trading days or no capacity.",
+      "title": "LiquidationHorizon",
+      "type_name": "LiquidationHorizon"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/liquidity_profile.schema.json",
+      "bytes": 2701,
+      "kind": "input",
+      "path": "schemas/models/1/liquidity_profile.schema.json",
+      "summary": "Bid, ask and observed volume and spread statistics.",
+      "title": "LiquidityProfile",
+      "type_name": "LiquidityProfile"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/liquidity_tier.schema.json",
-      "bytes": 875,
+      "bytes": 898,
       "kind": "component",
       "path": "schemas/models/1/liquidity_tier.schema.json",
       "summary": "Liquidity tier classification based on days-to-liquidate.",
@@ -425,7 +488,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lme_analysis.schema.json",
-      "bytes": 4223,
+      "bytes": 4141,
       "kind": "output",
       "path": "schemas/models/1/lme_analysis.schema.json",
       "summary": "Issuer-side economics of a liability management exercise.",
@@ -434,7 +497,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
-      "bytes": 2410,
+      "bytes": 5050,
       "kind": "input",
       "path": "schemas/models/1/lme_terms.schema.json",
       "summary": "Terms of a liability management exercise, from the issuer's side.",
@@ -452,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_params.schema.json",
-      "bytes": 5052,
+      "bytes": 5123,
       "kind": "input",
       "path": "schemas/models/1/local_vol_params.schema.json",
       "summary": "Rates and local volatility surface of the Dupire local-volatility process.",
@@ -470,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lrm_greeks.schema.json",
-      "bytes": 29215,
+      "bytes": 34751,
       "kind": "output",
       "path": "schemas/models/1/lrm_greeks.schema.json",
       "summary": "Monte Carlo price with likelihood-ratio delta and vega from the same paths.",
@@ -479,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 27354,
+      "bytes": 158376,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -487,11 +550,20 @@
       "type_name": "LsmcResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_settings.schema.json",
+      "bytes": 24559,
+      "kind": "input",
+      "path": "schemas/models/1/lsmc_settings.schema.json",
+      "summary": "Explicit GBM exercise, fitting, sampling and reporting controls.",
+      "title": "LsmcSettings",
+      "type_name": "LsmcSettings"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/lvar_bangia_scalar.schema.json",
-      "bytes": 1085,
-      "kind": "component",
+      "bytes": 1000,
+      "kind": "output",
       "path": "schemas/models/1/lvar_bangia_scalar.schema.json",
-      "summary": "Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known.",
+      "summary": "Single-position VaR adjusted for a supplied stressed full spread.",
       "title": "LvarBangiaScalar",
       "type_name": "LvarBangiaScalar"
     },
@@ -506,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/master_scale.schema.json",
-      "bytes": 1371,
+      "bytes": 1408,
       "kind": "component",
       "path": "schemas/models/1/master_scale.schema.json",
       "summary": "A master scale mapping continuous PDs to discrete rating grades.",
@@ -560,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 35099,
+      "bytes": 153962,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -587,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation.schema.json",
-      "bytes": 6517,
+      "bytes": 9221,
       "kind": "input",
       "path": "schemas/models/1/option_calculation.schema.json",
       "summary": "One closed-form option calculation: a model with its terms and a price or implied-volatility solve.",
@@ -596,7 +668,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation_result.schema.json",
-      "bytes": 3773,
+      "bytes": 3931,
       "kind": "output",
       "path": "schemas/models/1/option_calculation_result.schema.json",
       "summary": "Price, volatility and Greeks of one closed-form option calculation.",
@@ -631,8 +703,26 @@
       "type_name": "OptionType"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
+      "bytes": 132792,
+      "kind": "output",
+      "path": "schemas/models/1/path_dataset.schema.json",
+      "summary": "Actual priced trajectories and associated economic data.",
+      "title": "PathDataset",
+      "type_name": "PathDataset"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/path_request.schema.json",
+      "bytes": 3068,
+      "kind": "input",
+      "path": "schemas/models/1/path_request.schema.json",
+      "summary": "Selection and payload options for priced trajectories.",
+      "title": "PathRequest",
+      "type_name": "PathRequest"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
-      "bytes": 46712,
+      "bytes": 46783,
       "kind": "input",
       "path": "schemas/models/1/path_simulation_spec.schema.json",
       "summary": "Complete, serializable description of one path simulation.",
@@ -668,7 +758,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pool_granularity.schema.json",
-      "bytes": 881,
+      "bytes": 597,
       "kind": "component",
       "path": "schemas/models/1/pool_granularity.schema.json",
       "summary": "AssetPool-granularity policy for the structured-credit default engine.",
@@ -677,7 +767,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/portfolio_loss_config.schema.json",
-      "bytes": 5174,
+      "bytes": 5485,
       "kind": "input",
       "path": "schemas/models/1/portfolio_loss_config.schema.json",
       "summary": "Portfolio credit-loss simulation settings.",
@@ -704,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 18189,
+      "bytes": 18820,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -713,7 +803,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_request.schema.json",
-      "bytes": 4356,
+      "bytes": 4346,
       "kind": "input",
       "path": "schemas/models/1/position_risk_request.schema.json",
       "summary": "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.",
@@ -721,8 +811,17 @@
       "type_name": "PositionRiskRequest"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
+      "bytes": 145877,
+      "kind": "output",
+      "path": "schemas/models/1/pricing_capture.schema.json",
+      "summary": "Complete base-price diagnostics or capture failure.",
+      "title": "PricingCapture",
+      "type_name": "PricingCapture"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
-      "bytes": 34906,
+      "bytes": 34977,
       "kind": "input",
       "path": "schemas/models/1/process_spec.schema.json",
       "summary": "Stochastic process to simulate, with its parameters.",
@@ -785,7 +884,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
-      "bytes": 4291,
+      "bytes": 4333,
       "kind": "output",
       "path": "schemas/models/1/risk_budget_result.schema.json",
       "summary": "Result of comparing actual risk decomposition against a risk budget.",
@@ -856,6 +955,15 @@
       "type_name": "SabrParameters"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/sampling.schema.json",
+      "bytes": 5209,
+      "kind": "output",
+      "path": "schemas/models/1/sampling.schema.json",
+      "summary": "Estimator units and optional Sobol block diagnostics.",
+      "title": "Sampling",
+      "type_name": "Sampling"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/scheme_spec.schema.json",
       "bytes": 1201,
       "kind": "component",
@@ -901,8 +1009,17 @@
       "type_name": "SimulatedPaths"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/sobol_profile.schema.json",
+      "bytes": 2733,
+      "kind": "input",
+      "path": "schemas/models/1/sobol_profile.schema.json",
+      "summary": "Serial equal-block Sobol pricing controls.",
+      "title": "SobolProfile",
+      "type_name": "SobolProfile"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_default_spec.schema.json",
-      "bytes": 14944,
+      "bytes": 15481,
       "kind": "input",
       "path": "schemas/models/1/stochastic_default_spec.schema.json",
       "summary": "Stochastic default model specification.",
@@ -920,7 +1037,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
-      "bytes": 4607,
+      "bytes": 5127,
       "kind": "output",
       "path": "schemas/models/1/stress_attribution.schema.json",
       "summary": "Per-position attribution of portfolio losses in tail scenarios.",
@@ -937,8 +1054,17 @@
       "type_name": "SviParams"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/time_grid_spec.schema.json",
+      "bytes": 1525,
+      "kind": "input",
+      "path": "schemas/models/1/time_grid_spec.schema.json",
+      "summary": "Explicit uniform grid or ordered model times for Monte Carlo simulation and pricing.",
+      "title": "TimeGridSpec",
+      "type_name": "TimeGridSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/toggle_exercise_model.schema.json",
-      "bytes": 5434,
+      "bytes": 6271,
       "kind": "input",
       "path": "schemas/models/1/toggle_exercise_model.schema.json",
       "summary": "Toggle exercise model for PIK/cash decision.",
@@ -947,7 +1073,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/trade_params.schema.json",
-      "bytes": 4968,
+      "bytes": 1080,
       "kind": "input",
       "path": "schemas/models/1/trade_params.schema.json",
       "summary": "Input parameters for a market impact calculation.",
@@ -956,7 +1082,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/tranche_loss_statistics.schema.json",
-      "bytes": 2581,
+      "bytes": 2597,
       "kind": "output",
       "path": "schemas/models/1/tranche_loss_statistics.schema.json",
       "summary": "Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.",
@@ -971,6 +1097,24 @@
       "summary": "Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.",
       "title": "TransitionMatrix",
       "type_name": "TransitionMatrix"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
+      "bytes": 10632,
+      "kind": "output",
+      "path": "schemas/models/1/tree_dataset.schema.json",
+      "summary": "Pricing lattice including observed actions and edges.",
+      "title": "TreeDataset",
+      "type_name": "TreeDataset"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/tree_window.schema.json",
+      "bytes": 1025,
+      "kind": "input",
+      "path": "schemas/models/1/tree_window.schema.json",
+      "summary": "Bounded window of complete priced levels.",
+      "title": "TreeWindow",
+      "type_name": "TreeWindow"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/volatility_convention.schema.json",
@@ -1019,7 +1163,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
-      "bytes": 2835,
+      "bytes": 2105,
       "kind": "component",
       "path": "schemas/models/1/yield_pca.schema.json",
       "summary": "PCA decomposition of yield curve changes.",
@@ -1028,7 +1172,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
-      "bytes": 2091,
+      "bytes": 2287,
       "kind": "output",
       "path": "schemas/models/1/yield_pca_view.schema.json",
       "summary": "Serializable view of the leading components of a `YieldPca` fit.",

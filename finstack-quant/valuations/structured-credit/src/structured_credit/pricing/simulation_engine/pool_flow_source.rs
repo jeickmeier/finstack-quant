@@ -9,6 +9,7 @@ use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::credit::pool::{PerNameCopulaDefault, PoolGranularity};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+use finstack_quant_models::monte_carlo::seed::derive_stream_id;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use std::sync::Arc;
 
@@ -34,6 +35,17 @@ pub(crate) struct PoolFlowRequest<'a, 's> {
     pub(super) context: &'a MarketContext,
 }
 
+/// Compound a conditional prepayment or default rate in log-survival space.
+/// Direct subtraction from one can erase the entire cash flow at small rates.
+///
+/// # Arguments
+///
+/// * `rate` - Conditional probability per base interval, in [0, 1].
+/// * `intervals` - Positive number of base intervals in the target period.
+pub(super) fn period_mortality(rate: f64, intervals: f64) -> f64 {
+    -(intervals * (-rate).ln_1p()).exp_m1()
+}
+
 /// Monthly-equivalent rate averaged over the months of one payment period.
 ///
 /// Seasoning-ramped curves (PSA/SDA) change month to month, so for
@@ -42,7 +54,7 @@ pub(crate) struct PoolFlowRequest<'a, 's> {
 /// end-of-period rate is the highest within the period on an upward ramp).
 /// Instead, compound the per-month survival across every month the period
 /// covers and convert back to a monthly-equivalent rate; the downstream
-/// `powf(months_per_period)` in `calculate_pool_flows_with_rates` then
+/// `period_mortality` in `calculate_pool_flows_with_rates` then
 /// recovers the exact multi-month period rate.
 ///
 /// Falls back to the end-of-period sample for monthly periods (where it is
@@ -63,12 +75,12 @@ pub(super) fn period_averaged_monthly_rate(
         return rate_at(seasoning_end.max(1));
     }
     let k = k as u32;
-    let mut survival = 1.0_f64;
+    let mut log_survival = 0.0;
     for m in 0..k {
         let seasoning = seasoning_end.saturating_sub(k - 1 - m).max(1);
-        survival *= 1.0 - rate_at(seasoning)?.clamp(0.0, 1.0);
+        log_survival += (-rate_at(seasoning)?.clamp(0.0, 1.0)).ln_1p();
     }
-    Ok(1.0 - survival.max(0.0).powf(1.0 / f64::from(k)))
+    Ok(-(log_survival / f64::from(k)).exp_m1())
 }
 
 /// Performing pool balance as a fraction of the ORIGINAL (cut-off) pool
@@ -452,16 +464,16 @@ pub(crate) struct PeriodPoolShock {
     pub(crate) smm: f64,
     /// Equivalent monthly MDR for the payment period.
     ///
-    /// Used as the pool-wide default rate when `per_name` is `None` (the LHP
-    /// fast-path), and ignored for assets when per-name simulation is active.
+    /// Non-copula models apply this rate directly. Copula models resolve
+    /// defaults from the period plan under the configured granularity.
     pub(crate) mdr: f64,
     /// Recovery rate applied to defaults in the payment period.
     pub(crate) recovery_rate: f64,
     /// Mean monthly raw credit factor after the stochastic gate, used by
     /// both conditional recovery and obligor samples (not the copula z-score).
     pub(crate) recovery_factor: f64,
-    /// Per-name copula inputs. `Some` ⇒ realize defaults name-by-name;
-    /// `None` ⇒ apply the pool-wide LHP MDR.
+    /// Copula inputs for either realized indicators or conditional fractions.
+    /// Absent for models that supply the monthly rate directly.
     pub(crate) per_name: Option<PerNamePeriodInput>,
     /// Period systematic credit factor `Z` (standard normal, low is stress),
     /// available to instrument collateral whether or not the default model
@@ -535,77 +547,44 @@ impl PeriodShockSource for PathShocks {
     }
 }
 
-/// Per-path per-name copula default engine carried by a scenario flow source.
-///
-/// Owns the path's idiosyncratic-draw RNG substream so that per-name `εᵢ`
-/// draws are deterministic and order-stable (period → name index). The
-/// `simulator` is shared (cheap `Arc` clone of the copula kernel) across
-/// paths; only the RNG is per-path.
-///
-/// # Antithetic pairing
-///
-/// When `antithetic` is `true` this engine is the *second member* of an
-/// antithetic pair: it shares its RNG substream with the first member and
-/// **negates** every idiosyncratic `εᵢ` draw. Combined with the systematic
-/// factor `Z` being negated by `monte_carlo_path_factors`, the copula latent
-/// variable `Aᵢ = √ρ·Z + √(1−ρ)·εᵢ` becomes `−Aᵢ` for the paired path — the
-/// genuine antithetic variate. Without this the per-name idiosyncratic
-/// channel of paired paths would be independent, defeating the variance
-/// reduction and making the reported confidence interval too narrow.
-///
-/// The Student-t mixing variable `W` is drawn from the same shared substream
-/// and is *not* negated: the χ²-based mixing is asymmetric, and standard
-/// antithetic treatment for the Student-t copula negates only the Gaussian
-/// components while keeping the mixing common to the pair.
-///
-/// Cloning yields an engine at the same stream position, which the
-/// instrument-collateral counterfactual run uses to replay a path.
+/// One paired path. Period, original asset identity and draw role address
+/// separate Philox streams, including during counterfactual replay.
 #[derive(Clone)]
 pub(crate) struct PerNameDefaultEngine {
     simulator: Arc<PerNameCopulaDefault>,
     granularity: PoolGranularity,
-    rng: PhiloxRng,
-    /// `true` ⇒ second member of an antithetic pair; negate idiosyncratic draws.
+    path_key: u64,
     antithetic: bool,
-    /// Canonical recovery distribution.
     recovery_model: RecoveryModel,
 }
 
 impl PerNameDefaultEngine {
-    /// Create a per-name engine for one scenario path (independent draws).
     pub(crate) fn new(
         simulator: Arc<PerNameCopulaDefault>,
         granularity: PoolGranularity,
-        rng: PhiloxRng,
+        path_key: u64,
+        antithetic: bool,
         recovery_model: RecoveryModel,
     ) -> Self {
         Self {
             simulator,
             granularity,
-            rng,
-            antithetic: false,
+            path_key,
+            antithetic,
             recovery_model,
         }
     }
 
-    /// Create the *antithetic partner* per-name engine for a scenario path.
-    ///
-    /// `rng` must be the SAME substream the paired path uses; this engine
-    /// negates every idiosyncratic `εᵢ` draw so the copula latent variable is
-    /// the antithetic variate of its partner.
-    pub(crate) fn new_antithetic(
-        simulator: Arc<PerNameCopulaDefault>,
-        granularity: PoolGranularity,
-        rng: PhiloxRng,
-        recovery_model: RecoveryModel,
-    ) -> Self {
-        Self {
-            simulator,
-            granularity,
-            rng,
-            antithetic: true,
-            recovery_model,
-        }
+    fn stream(&self, period: usize, id: &str, role: &str) -> PhiloxRng {
+        PhiloxRng::with_stream(
+            self.path_key.wrapping_add(period as u64),
+            derive_stream_id(id, role),
+        )
+    }
+
+    fn normal(&self, period: usize, id: &str, role: &str) -> Result<f64> {
+        let draw = self.stream(period, id, role).next_std_normal()?;
+        Ok(if self.antithetic { -draw } else { draw })
     }
 }
 
@@ -619,13 +598,14 @@ pub(super) enum PerNameResolution {
 }
 
 impl PerNameDefaultEngine {
-    /// Sample recovery for one live name, consuming a separate Gaussian only
-    /// when the canonical distribution has residual dispersion. Antithetic
-    /// partners negate the same recovery draw, including for surviving names.
-    pub(super) fn sample_recovery(&mut self, recovery_factor: f64) -> Result<f64> {
+    pub(super) fn sample_recovery(
+        &self,
+        period: usize,
+        id: &str,
+        recovery_factor: f64,
+    ) -> Result<f64> {
         let eps = if self.recovery_model.has_idiosyncratic_dispersion() {
-            let raw = self.rng.next_std_normal()?;
-            if self.antithetic { -raw } else { raw }
+            self.normal(period, id, "recovery")?
         } else {
             0.0
         };
@@ -634,59 +614,47 @@ impl PerNameDefaultEngine {
             .map_err(Into::into)
     }
 
-    /// Realize one period's per-name default indicators into `defaults`;
-    /// the antithetic partner negates its idiosyncratic draws.
-    ///
-    /// # Arguments
-    ///
-    /// * `systematic_z` - Period systematic factor shared by every name.
-    /// * `marginal_pd` - Unconditional period default probability per live name.
-    /// * `defaults` - Filled with one realized indicator per name.
     fn realize(
-        &mut self,
-        systematic_z: f64,
+        &self,
+        period: usize,
+        z: f64,
         marginal_pd: &[f64],
+        ids: &[&str],
         defaults: &mut Vec<bool>,
     ) -> Result<()> {
+        if ids.len() != marginal_pd.len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "expected one original asset ID per live marginal".into(),
+            ));
+        }
         self.simulator.simulate_period(
-            systematic_z,
+            z,
             marginal_pd,
-            &mut self.rng,
+            &mut self.stream(period, "", "mixing"),
+            |i| self.normal(period, ids[i], "default"),
             defaults,
-            self.antithetic,
         )
     }
 
-    /// Resolve one period's defaults for names with their own marginals.
-    ///
-    /// `PerName` granularity realizes each name (antithetic partners negate
-    /// their idiosyncratic draws); `LargeHomogeneous` evaluates each name's
-    /// conditional default probability under one shared mixing draw.
-    ///
-    /// # Arguments
-    ///
-    /// * `systematic_z` - Period systematic factor shared by every name.
-    /// * `marginal_pd` - Unconditional period default probability per live name.
-    /// * `defaults` - Filled with realized indicators under `PerName`.
-    /// * `conditional` - Filled with conditional probabilities under
-    ///   `LargeHomogeneous`.
     pub(super) fn resolve(
-        &mut self,
+        &self,
+        period: usize,
         systematic_z: f64,
         marginal_pd: &[f64],
+        ids: &[&str],
         defaults: &mut Vec<bool>,
         conditional: &mut Vec<f64>,
     ) -> Result<PerNameResolution> {
         match self.granularity {
             PoolGranularity::PerName => {
-                self.realize(systematic_z, marginal_pd, defaults)?;
+                self.realize(period, systematic_z, marginal_pd, ids, defaults)?;
                 Ok(PerNameResolution::Realized)
             }
-            PoolGranularity::LargeHomogeneous => {
+            PoolGranularity::ConditionalFraction => {
                 self.simulator.conditional_default_probs(
                     systematic_z,
                     marginal_pd,
-                    &mut self.rng,
+                    &mut self.stream(period, "", "mixing"),
                     conditional,
                 )?;
                 Ok(PerNameResolution::Conditional)
@@ -757,42 +725,38 @@ impl PoolFlowSource for StochasticPathFlowSource {
         // Copula default resolution: when the per-name engine and the
         // period's per-name plan are both present, the copula owns the
         // period's default rate. `PerName` granularity realizes each asset
-        // individually (latent variable `Aᵢ`); `LargeHomogeneous` applies the
+        // individually (latent variable `Aᵢ`); `ConditionalFraction` applies the
         // closed-form LHP conditional default probability uniformly — the
         // `N → ∞` limit of the per-name model.
-        let copula_outcome = match (self.per_name.as_mut(), shock.per_name) {
+        let copula_outcome = match (self.per_name.as_ref(), shock.per_name) {
             (Some(engine), Some(plan)) => match engine.granularity {
                 PoolGranularity::PerName => {
-                    // One marginal-PD entry per still-performing asset, in
-                    // the pool's intrinsic asset order, so the per-name εᵢ
-                    // draws are order-stable.
-                    let alive = request
+                    let ids: Vec<_> = request
                         .state
                         .pool_state
                         .defaulted
                         .iter()
-                        .zip(request.state.pool_state.balances.iter())
-                        .filter(|(defaulted, balance)| !**defaulted && **balance > 0.0)
-                        .count();
-                    // Reuse a per-source scratch buffer for the marginal-PD
-                    // vector instead of allocating one per period.
+                        .zip(&request.state.pool_state.balances)
+                        .enumerate()
+                        .filter(|(_, (defaulted, balance))| !**defaulted && **balance > 0.0)
+                        .map(|(i, _)| request.state.pool.assets[i].id.as_str())
+                        .collect();
                     self.marginal_scratch.clear();
-                    self.marginal_scratch.resize(alive, plan.marginal_pd);
-                    // Antithetic partners negate their idiosyncratic εᵢ draws
-                    // so the copula latent variable is the antithetic variate
-                    // of the paired path (the systematic Z is already negated
-                    // by `monte_carlo_path_factors`).
+                    self.marginal_scratch.resize(ids.len(), plan.marginal_pd);
                     engine.realize(
+                        self.next_period - 1,
                         plan.systematic_z,
                         &self.marginal_scratch,
+                        &ids,
                         &mut self.default_scratch,
                     )?;
-
                     self.recovery_scratch.clear();
-                    self.recovery_scratch.reserve(self.default_scratch.len());
-                    for _ in 0..self.default_scratch.len() {
-                        self.recovery_scratch
-                            .push(engine.sample_recovery(shock.recovery_factor)?);
+                    for id in ids {
+                        self.recovery_scratch.push(engine.sample_recovery(
+                            self.next_period - 1,
+                            id,
+                            shock.recovery_factor,
+                        )?);
                     }
 
                     Some(PeriodDefaultOutcome::PerName {
@@ -800,7 +764,7 @@ impl PoolFlowSource for StochasticPathFlowSource {
                         recoveries: &self.recovery_scratch,
                     })
                 }
-                PoolGranularity::LargeHomogeneous => {
+                PoolGranularity::ConditionalFraction => {
                     // Closed-form LHP limit: apply E[1{Aᵢ ≤ c} | Z, W] to the
                     // whole pool as a period-level default rate. The simulator
                     // draws the same shared mixing `W` per period as the
@@ -808,12 +772,17 @@ impl PoolFlowSource for StochasticPathFlowSource {
                     let rate = engine.simulator.conditional_default_prob(
                         plan.systematic_z,
                         plan.marginal_pd,
-                        &mut engine.rng,
+                        &mut engine.stream(self.next_period - 1, "", "mixing"),
                     )?;
                     Some(PeriodDefaultOutcome::PoolWidePeriodRate(rate))
                 }
             },
-            _ => None,
+            (None, None) => None,
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "copula engine and period plan must be supplied together".into(),
+                ));
+            }
         };
 
         // The path's pool-level shock is the scenario model's rate at the
@@ -868,26 +837,29 @@ mod recovery_tests {
                 .build()
                 .expect("model");
             for z in [-1.0, 0.0, 1.0] {
-                let mut reference_rng = PhiloxRng::new(1921);
+                let engine = PerNameDefaultEngine::new(
+                    Arc::clone(&simulator),
+                    PoolGranularity::PerName,
+                    1921,
+                    false,
+                    recovery,
+                );
+                let mut reference_rng = engine.stream(0, "", "mixing");
                 let probability = simulator
                     .conditional_default_prob(z, 0.2, &mut reference_rng)
                     .expect("probability");
                 let expected = probability
                     * (1.0 - recovery.conditional_recovery(z).expect("conditional mean"));
-                let mut engine = PerNameDefaultEngine::new(
-                    Arc::clone(&simulator),
-                    PoolGranularity::PerName,
-                    PhiloxRng::new(1921),
-                    recovery,
-                );
                 let n = 200_000;
+                let names: Vec<_> = (0..n).map(|i| i.to_string()).collect();
+                let ids: Vec<_> = names.iter().map(String::as_str).collect();
                 let mut defaults = Vec::new();
                 engine
-                    .realize(z, &vec![0.2; n], &mut defaults)
+                    .realize(0, z, &vec![0.2; n], &ids, &mut defaults)
                     .expect("defaults");
                 let mut loss = 0.0;
-                for defaulted in defaults {
-                    let rate = engine.sample_recovery(z).expect("sample");
+                for (defaulted, id) in defaults.into_iter().zip(ids) {
+                    let rate = engine.sample_recovery(0, id, z).expect("sample");
                     if defaulted {
                         loss += 1.0 - rate;
                     }
@@ -902,45 +874,90 @@ mod recovery_tests {
     }
 
     #[test]
-    fn antithetic_recovery_draws_and_constant_stream_positions_are_exact() {
-        let simulator =
-            Arc::new(PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.3).expect("copula"));
+    fn conditional_fractions_use_the_period_mixing_coordinate() {
         for spec in [
-            RecoverySpec::constant(0.4).expect("spec"),
-            RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("spec"),
-            RecoverySpec::market_correlated(0.4, 0.25, 1.0).expect("spec"),
-            RecoverySpec::market_correlated(0.0, 0.25, 0.4).expect("spec"),
+            CopulaSpec::student_t(5.0).unwrap(),
+            CopulaSpec::random_factor_loading(0.25).unwrap(),
         ] {
-            let model = spec.build().expect("model");
-            let mut rng = PhiloxRng::new(1921);
-            let mut ordinary = PerNameDefaultEngine::new(
-                Arc::clone(&simulator),
-                PoolGranularity::PerName,
-                rng.clone(),
-                model,
+            let copula = spec.build().unwrap();
+            let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.35).unwrap());
+            let recovery = RecoverySpec::constant(0.4).unwrap().build().unwrap();
+            let engine = PerNameDefaultEngine::new(
+                simulator,
+                PoolGranularity::ConditionalFraction,
+                37,
+                false,
+                recovery,
             );
-            let mut antithetic = PerNameDefaultEngine::new_antithetic(
-                Arc::clone(&simulator),
-                PoolGranularity::PerName,
-                rng.clone(),
-                model,
-            );
-            for _ in 0..20 {
-                let eps = if model.has_idiosyncratic_dispersion() {
-                    rng.next_std_normal().expect("normal draw")
-                } else {
-                    0.0
-                };
+            let mut conditional = Vec::new();
+            let mut defaults = Vec::new();
+            let pds = [0.0, 0.05, 0.12, 1.0];
+            let ids = ["A", "B", "C", "D"];
+            let z = -1.2;
+            for period in 0..4 {
+                let mixing = copula
+                    .sample_mixing(engine.stream(period, "", "mixing").next_u01())
+                    .unwrap();
+                assert_ne!(mixing, if spec.is_student_t() { 1.0 } else { 0.0 });
+                let outcome = engine
+                    .resolve(period, z, &pds, &ids, &mut defaults, &mut conditional)
+                    .unwrap();
+                assert_eq!(outcome, PerNameResolution::Conditional);
+                assert!(defaults.is_empty());
+                for (pd, probability) in pds.into_iter().zip(&conditional) {
+                    assert_eq!(
+                        *probability,
+                        copula
+                            .conditional_default_prob(pd, &[z, mixing], 0.35)
+                            .unwrap()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn survivor_compaction_and_reordering_preserve_period_draws() {
+        for spec in [
+            CopulaSpec::student_t(4.0).unwrap(),
+            CopulaSpec::random_factor_loading(0.3).unwrap(),
+        ] {
+            let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).unwrap());
+            let model = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+                .unwrap()
+                .build()
+                .unwrap();
+            let engine =
+                PerNameDefaultEngine::new(simulator, PoolGranularity::PerName, 1921, false, model);
+            let anti = PerNameDefaultEngine {
+                antithetic: true,
+                ..engine.clone()
+            };
+            for period in 0..20 {
+                let mut full = Vec::new();
+                let mut compact = Vec::new();
+                engine
+                    .realize(period, 0.3, &[0.2, 0.4, 0.7], &["A", "B", "C"], &mut full)
+                    .unwrap();
+                engine
+                    .realize(period, 0.3, &[0.7, 0.4], &["C", "B"], &mut compact)
+                    .unwrap();
+                assert_eq!(compact, [full[2], full[1]]);
+                let recovery = engine.normal(period, "C", "recovery").unwrap();
+                assert_ne!(recovery, engine.normal(period, "C", "default").unwrap());
                 assert_eq!(
-                    ordinary.sample_recovery(0.7).expect("sample"),
-                    model.sample_recovery(0.7, eps).expect("reference")
+                    engine.sample_recovery(period, "C", 0.7).unwrap(),
+                    model.sample_recovery(0.7, recovery).unwrap()
                 );
                 assert_eq!(
-                    antithetic.sample_recovery(-0.7).expect("sample"),
-                    model.sample_recovery(-0.7, -eps).expect("reference")
+                    anti.sample_recovery(period, "C", -0.7).unwrap(),
+                    model.sample_recovery(-0.7, -recovery).unwrap()
+                );
+                assert_eq!(
+                    engine.stream(period, "", "mixing").next_u01(),
+                    anti.stream(period, "", "mixing").next_u01()
                 );
             }
-            assert_eq!(ordinary.rng.next_u01(), rng.next_u01());
         }
     }
 }

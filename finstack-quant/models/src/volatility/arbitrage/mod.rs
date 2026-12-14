@@ -9,12 +9,7 @@
 //! - **Types**: violation taxonomy ([`ArbitrageType`], [`ViolationLocation`]),
 //!   coverage verdict ([`ArbitrageStatus`]) and report ([`ArbitrageViolation`],
 //!   [`ArbitrageReport`])
-//! - **Checks**: [`ButterflyCheck`], [`CalendarSpreadCheck`] and
-//!   [`LocalVolDensityCheck`], each with a `check(&self, surface)` method
-//! - **Orchestrator**
-//!   ([`check_surface`]): Runs all
-//!   enabled checks and aggregates results into an
-//!   [`ArbitrageReport`]
+//! - [`check_surface`] validates inputs and runs the selected checks on one surface.
 //!
 //! # Usage
 //!
@@ -37,12 +32,13 @@
 //!     .expect("surface should build");
 //!
 //! let report = check_surface(&surface, &ArbitrageCheckConfig {
-//!     forward_prices: Some(vec![100.0]),
+//!     total_variance_abs_tol: Some(1e-10),
+//!     forward_prices: Some(vec![100.0; 3]),
 //!     ..Default::default()
 //! })?;
 //!
 //! if report.status == finstack_quant_models::volatility::arbitrage::ArbitrageStatus::Passed {
-//!     println!("Surface is arbitrage-free");
+//!     println!("All selected probes passed");
 //! } else {
 //!     for v in &report.violations {
 //!         println!("{}", v.description);
@@ -58,11 +54,7 @@ mod surface_acceptance;
 mod tests;
 mod types;
 
-pub use checks::{ButterflyCheck, CalendarProbeScope, CalendarSpreadCheck, LocalVolDensityCheck};
-pub use engine::{
-    ArbitrageCheckConfig, DEFAULT_ARBITRAGE_TOLERANCE, check_butterfly_grid,
-    check_calendar_spread_grid, check_local_vol_density_grid, check_surface, check_surface_grid,
-};
+pub use engine::{ArbitrageCheckConfig, check_surface};
 pub use types::{
     ArbitrageReport, ArbitrageStatus, ArbitrageType, ArbitrageViolation, CheckCoverage,
     ViolationLocation,

@@ -107,6 +107,7 @@ impl VarianceConfig {
 ///
 /// Represents variance for a single `(metric, period)` pair.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct VarianceRow {
     /// Period identifier (e.g. `"2025Q1"`).
     pub period: PeriodId,
@@ -123,16 +124,11 @@ pub struct VarianceRow {
     /// Absolute variance: `comparison - baseline`.
     pub abs_var: f64,
 
-    /// Percentage variance (fraction): `abs_var / baseline`.
-    ///
-    /// When the baseline is effectively zero this is `None` (Options
-    /// serialize as JSON `null`) rather than a spurious `0.0`, which
-    /// previously hid meaningful absolute deltas whenever the
-    /// denominator was small. Reporting layers should interpret a
-    /// `None` as "undefined / not meaningful" and fall back to the
-    /// absolute variance.
+    /// Relative variance as a decimal fraction (`abs_var / baseline`).
+    /// When the baseline is effectively zero the wire field is omitted
+    /// and the corresponding table cell is null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pct_var: Option<f64>,
+    pub variance_fraction: Option<f64>,
 }
 
 /// Full variance report between a baseline and comparison.
@@ -190,7 +186,7 @@ impl VarianceReport {
                 TableColumn::new("baseline", floats(|row| Some(row.baseline))),
                 TableColumn::new("comparison", floats(|row| Some(row.comparison))),
                 TableColumn::new("abs_var", floats(|row| Some(row.abs_var))),
-                TableColumn::new("pct_var", floats(|row| row.pct_var)),
+                TableColumn::new("variance_fraction", floats(|row| row.variance_fraction)),
             ],
             Default::default(),
         )
@@ -283,7 +279,7 @@ impl BridgeChart {
 /// and periods.
 ///
 /// - `abs_var = comparison - baseline`
-/// - `pct_var = abs_var / baseline` (`None` when baseline is ~0 so
+/// - `variance_fraction = abs_var / baseline` (`None` when baseline is ~0 so
 ///   callers can distinguish a truly 0% change from an undefined
 ///   ratio with a non-trivial absolute move)
 ///
@@ -417,7 +413,7 @@ impl<'a> VarianceAnalyzer<'a> {
                     })?;
 
                 let abs_var = comparison - baseline;
-                let pct_var = if baseline.abs() < ZERO_TOLERANCE {
+                let variance_fraction = if baseline.abs() < ZERO_TOLERANCE {
                     None
                 } else {
                     Some(abs_var / baseline)
@@ -429,7 +425,7 @@ impl<'a> VarianceAnalyzer<'a> {
                     baseline,
                     comparison,
                     abs_var,
-                    pct_var,
+                    variance_fraction,
                 });
             }
         }
@@ -562,7 +558,7 @@ mod tests {
         for row in report.rows {
             assert_eq!(row.abs_var, 0.0);
             // Non-zero baseline with zero delta → Some(0.0).
-            assert_eq!(row.pct_var, Some(0.0));
+            assert_eq!(row.variance_fraction, Some(0.0));
         }
     }
 
@@ -603,8 +599,8 @@ mod tests {
         let row = &report.rows[0];
         assert_eq!(row.abs_var, -5.0);
         let pct = row
-            .pct_var
-            .expect("pct_var should be defined for non-zero baseline");
+            .variance_fraction
+            .expect("variance_fraction should be defined for non-zero baseline");
         assert!((pct - (-0.05)).abs() < 1e-12);
     }
 
@@ -623,7 +619,7 @@ mod tests {
 
         // The absolute variance is still meaningful; the ratio is not.
         assert_eq!(row.abs_var, 10.0);
-        assert!(row.pct_var.is_none());
+        assert!(row.variance_fraction.is_none());
     }
 
     #[test]

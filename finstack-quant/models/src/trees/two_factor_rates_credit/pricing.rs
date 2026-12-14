@@ -1,12 +1,100 @@
 //! Backward induction with node coupons.
 
-use super::super::tree_framework::{NodeState, TreeValuator};
+use super::super::tree_framework::{NodeState, TreeValuator, checked_node, tree_oas_rate};
 use finstack_quant_cashflows::builder::calculate_floating_rate;
 use finstack_quant_core::Result;
+use finstack_quant_core::math::Compounding;
 
 use super::*;
+use crate::capture::{TreeNode, TreeRecorder};
+
+/// Flatten the factors using each level's actual width, independently of the
+/// stride of the rollback buffers.
+fn record_branches(
+    rec: &mut TreeRecorder,
+    step: usize,
+    rate: usize,
+    hazard: usize,
+    (uu, ud, du, dd): (f64, f64, f64, f64),
+) {
+    let parent = rate * (step + 1) + hazard;
+    let width = step + 2;
+    let low = rate * width + hazard;
+    // The residual branch is formed by three additions/subtractions of
+    // unit-scale probabilities. Only correct roundoff outside the closed
+    // interval for display. Rollback continues to use the original terms.
+    const TOLERANCE: f64 = 4.0 * f64::EPSILON;
+    for (child, probability) in [
+        (low, dd),
+        (low + 1, du),
+        (low + width, ud),
+        (low + width + 1, uu),
+    ] {
+        let weight = if (-TOLERANCE..=1.0 + TOLERANCE).contains(&probability) {
+            probability.clamp(0.0, 1.0)
+        } else {
+            probability
+        };
+        rec.edge(step, parent, child, weight);
+    }
+}
 
 impl RatesCreditTree {
+    /// Publish the calibrated factor topology for a sampled valuation.
+    ///
+    /// No instrument values are available at these nodes. Interval weights
+    /// describe the simulated factors before OAS and recovery adjustments.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an uncalibrated tree when capture is requested.
+    pub fn capture_topology(&self) -> Result<()> {
+        let steps = self.config.steps;
+        let Some(mut rec) =
+            TreeRecorder::new("rates_credit_factors", steps, |k| (k + 1).saturating_pow(2))
+        else {
+            return Ok(());
+        };
+        let dt = self.calibrated_dt()?;
+        for step in 0..=steps {
+            if !rec.includes(step) {
+                continue;
+            }
+            for i in 0..=step {
+                let rate =
+                    self.rate_node_terms(step, self.calibrated_rates[step].value_unchecked(i), dt);
+                for j in 0..=step {
+                    let hazard = self.hazard_node_terms(
+                        step,
+                        self.calibrated_hazards[step].value_unchecked(j),
+                        dt,
+                    );
+                    rec.node(TreeNode {
+                        step,
+                        index: i * (step + 1) + j,
+                        time: self.calibration_times[step],
+                        short_rate: Some(rate.level),
+                        hazard_rate: Some(hazard.level),
+                        discount_factor: (step < steps).then_some(rate.decay_to_next),
+                        survival_probability: (step < steps).then_some(hazard.decay_to_next),
+                        ..TreeNode::default()
+                    });
+                    if step < steps {
+                        record_branches(
+                            &mut rec,
+                            step,
+                            i,
+                            j,
+                            self.joint_probabilities(rate.up_prob, hazard.up_prob),
+                        );
+                    }
+                }
+            }
+        }
+        rec.publish();
+        Ok(())
+    }
+
     /// Pricing-measure fold of one node coupon's increment onto its reset
     /// slice (flattened with tight stride `coupon.reset_step + 1`).
     pub(super) fn folded_increment_values(
@@ -65,7 +153,7 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = (-(r + oas_decimal) * dt).exp();
+                let df = Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
                 let w_up = &w[(i + 1) * stride..(i + 1) * stride + k + 2];
                 let w_dn = &w[i * stride..i * stride + k + 2];
                 let dst = &mut w_next[i * stride..i * stride + k + 1];
@@ -84,7 +172,7 @@ impl RatesCreditTree {
                         + (p_r - a) * w_up[j]
                         + (p_h - a) * w_dn[j + 1]
                         + (1.0 - p_r - p_h + a) * w_dn[j];
-                    dst[j] = p_surv_buf[j] * df * expectation;
+                    dst[j] = checked_node(p_surv_buf[j] * df * expectation)?;
                 }
             }
             std::mem::swap(&mut w, &mut w_next);
@@ -114,7 +202,7 @@ impl RatesCreditTree {
             } else {
                 rho * (p_r * (1.0 - p_r)).sqrt()
             };
-            let delta_df = delta * (-(r + oas_decimal) * dt).exp();
+            let delta_df = delta * Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
             let w_up = &w[(i + 1) * stride..(i + 1) * stride + n + 2];
             let w_dn = &w[i * stride..i * stride + n + 2];
             let dst = &mut folded[i * reset_stride..(i + 1) * reset_stride];
@@ -133,7 +221,7 @@ impl RatesCreditTree {
                     + (p_r - a) * w_up[j]
                     + (p_h - a) * w_dn[j + 1]
                     + (1.0 - p_r - p_h + a) * w_dn[j];
-                dst[j] = delta_df * expectation;
+                dst[j] = checked_node(delta_df * expectation)?;
             }
         }
         Ok(folded)
@@ -165,7 +253,7 @@ impl RatesCreditTree {
     ) -> Result<f64> {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
-        let oas_decimal = oas_bp / 10_000.0;
+        let oas_decimal = tree_oas_rate(oas_bp, Compounding::Continuous)?;
         let rho = self.config.correlation;
         let rate_scale = self.rate_prob_scale;
         let hazard_scale = self.hazard_prob_scale;
@@ -180,7 +268,7 @@ impl RatesCreditTree {
                 match &mut by_step[coupon.reset_step] {
                     Some(existing) => {
                         for (slot, add) in existing.iter_mut().zip(folded.iter()) {
-                            *slot += add;
+                            *slot = checked_node(*slot + add)?;
                         }
                     }
                     slot @ None => *slot = Some(folded),
@@ -193,15 +281,32 @@ impl RatesCreditTree {
         let mut curr_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
         let mut next_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
 
+        let mut trace = TreeRecorder::new("rates_credit", steps, |k| (k + 1).saturating_pow(2));
         let terminal_state = NodeState {
             step: steps,
             oas_bp,
             ..NodeState::default()
         };
-        for slot in &mut curr_values {
-            *slot = valuator.value_at_maturity(&terminal_state)?;
+        let mut terminal_capture = trace.as_mut().filter(|rec| rec.includes(steps));
+        for (index, value) in curr_values.iter_mut().enumerate() {
+            let claim = valuator.claim_at_maturity(&terminal_state)?;
+            *value = checked_node(claim.value())?;
+            if let Some(rec) = terminal_capture.as_mut() {
+                let rate = self.calibrated_rates[steps].value_unchecked(index / max_nodes);
+                let hazard = self.calibrated_hazards[steps].value_unchecked(index % max_nodes);
+                let mut node = TreeNode {
+                    step: steps,
+                    index,
+                    time: self.calibration_times[steps],
+                    short_rate: Some(rate),
+                    hazard_rate: Some(Self::effective_hazard(hazard)),
+                    value: Some(*value),
+                    ..TreeNode::default()
+                };
+                node.set_terminal_claim(claim);
+                rec.node(node);
+            }
         }
-
         let mut haz_nodes = vec![(0.0_f64, 0.0_f64, 0.0_f64); max_nodes];
 
         for k in (0..steps).rev() {
@@ -229,7 +334,7 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = (-(r_t + oas_decimal) * dt).exp();
+                let df = Compounding::Continuous.df_from_rate(r_t + oas_decimal, dt)?;
 
                 let row_up = &curr_values[(i + 1) * max_nodes..(i + 1) * max_nodes + k + 2];
                 let row_dn = &curr_values[i * max_nodes..i * max_nodes + k + 2];
@@ -238,13 +343,53 @@ impl RatesCreditTree {
                     folded_slice.map(|f| &f[i * folded_stride..(i + 1) * folded_stride]);
 
                 let one_minus_pr = 1.0 - p_r;
+                let mut level = trace.as_mut().filter(|rec| rec.includes(k));
+                let mut resolve = |j: usize,
+                                   h_eff: f64,
+                                   cont: f64,
+                                   a: f64,
+                                   p_h: f64|
+                 -> Result<f64> {
+                    let state = NodeState {
+                        step: k,
+                        oas_bp,
+                        interest_rate: Some(r_t),
+                        hazard_rate: Some(h_eff),
+                        df: Some(df),
+                    };
+                    let cont = checked_node(cont)?;
+                    let Some(rec) = level.as_mut() else {
+                        return checked_node(valuator.value_at_node(&state, cont, dt)?);
+                    };
+                    let claim = valuator.claim_at_node(&state, cont, dt)?;
+                    let value = checked_node(claim.value())?;
+                    let mut node = TreeNode {
+                        step: k,
+                        index: i * (k + 1) + j,
+                        time: self.calibration_times[k],
+                        short_rate: Some(r_t),
+                        hazard_rate: Some(h_eff),
+                        discount_factor: Some(df),
+                        survival_probability: Some((-h_eff * dt).exp()),
+                        value: Some(value),
+                        ..TreeNode::default()
+                    };
+                    node.set_claim(claim);
+                    rec.node(node);
+                    record_branches(rec, k, i, j, (a, p_r - a, p_h - a, one_minus_pr - p_h + a));
+                    Ok(value)
+                };
                 if let Some(f) = folded_row {
-                    for ((((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair), &fold_val) in
-                        dst.iter_mut()
-                            .zip(&haz_nodes[..=k])
-                            .zip(row_up.windows(2))
-                            .zip(row_dn.windows(2))
-                            .zip(f)
+                    for (
+                        j,
+                        ((((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair), &fold_val),
+                    ) in dst
+                        .iter_mut()
+                        .zip(&haz_nodes[..=k])
+                        .zip(row_up.windows(2))
+                        .zip(row_dn.windows(2))
+                        .zip(f)
+                        .enumerate()
                     {
                         let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
                         let a_hi = p_r.min(p_h);
@@ -256,22 +401,15 @@ impl RatesCreditTree {
                                 + (p_h - a) * dn_pair[1]
                                 + (one_minus_pr - p_h + a) * dn_pair[0])
                             + fold_val;
-                        let state = NodeState {
-                            step: k,
-                            oas_bp,
-                            interest_rate: Some(r_t),
-                            hazard_rate: Some(h_eff),
-                            df: Some(df),
-                            ..NodeState::default()
-                        };
-                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
+                        *dst_val = resolve(j, h_eff, cont, a, p_h)?;
                     }
                 } else {
-                    for (((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair) in dst
+                    for (j, (((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair)) in dst
                         .iter_mut()
                         .zip(&haz_nodes[..=k])
                         .zip(row_up.windows(2))
                         .zip(row_dn.windows(2))
+                        .enumerate()
                     {
                         let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
                         let a_hi = p_r.min(p_h);
@@ -282,21 +420,64 @@ impl RatesCreditTree {
                                 + (p_r - a) * up_pair[0]
                                 + (p_h - a) * dn_pair[1]
                                 + (one_minus_pr - p_h + a) * dn_pair[0]);
-                        let state = NodeState {
-                            step: k,
-                            oas_bp,
-                            interest_rate: Some(r_t),
-                            hazard_rate: Some(h_eff),
-                            df: Some(df),
-                            ..NodeState::default()
-                        };
-                        *dst_val = valuator.value_at_node(&state, cont, dt)?;
+                        *dst_val = resolve(j, h_eff, cont, a, p_h)?;
                     }
                 }
             }
             std::mem::swap(&mut curr_values, &mut next_values);
         }
 
+        if let Some(mut rec) = trace {
+            rec.set_root(curr_values[0]);
+            rec.publish();
+        }
         Ok(curr_values[0])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+
+    #[test]
+    fn capture_joint_branches_preserves_saturated_marginals() -> Result<()> {
+        let request = CaptureRequest {
+            tree: Some(TreeWindow::default()),
+            paths: None,
+        };
+        let p_rate = 0.445;
+        let p_hazard = 1.0;
+        let residual = 1.0 - p_rate - p_hazard + p_rate;
+        assert!(residual < 0.0);
+        for dd in [residual, -1e-9] {
+            let (_, capture) = with_capture(Some(&request), || -> Result<()> {
+                let mut rec =
+                    TreeRecorder::new("rates_credit_factors", 1, |step| (step + 1).pow(2))
+                        .expect("valid window");
+                rec.node(TreeNode::default());
+                for index in 0..4 {
+                    rec.node(TreeNode {
+                        step: 1,
+                        index,
+                        time: 1.0,
+                        ..TreeNode::default()
+                    });
+                }
+                record_branches(&mut rec, 0, 0, 0, (p_rate, 0.0, p_hazard - p_rate, dd));
+                rec.publish();
+                Ok(())
+            })?;
+            let capture = capture.expect("requested capture");
+            if dd == residual {
+                let tree = capture.tree.expect("saturated hazard is admissible");
+                let weights: Vec<_> = tree.edges.iter().map(|e| e.probability).collect();
+                assert_eq!(weights, [0.0, 1.0 - p_rate, 0.0, p_rate]);
+            } else {
+                assert!(capture.error.is_some());
+                assert!(capture.tree.is_none());
+            }
+        }
+        Ok(())
     }
 }

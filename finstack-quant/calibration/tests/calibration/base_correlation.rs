@@ -14,13 +14,14 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     Date, DateExt, DayCount, adjust, calendar_by_id_strict, prev_cds_date,
 };
+use finstack_quant_core::decimal::f64_to_decimal;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
 };
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
+use finstack_quant_core::types::{Attributes, TrancheInterval};
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
@@ -29,7 +30,7 @@ use std::sync::Arc;
 use time::Month;
 
 use super::tolerances;
-use crate::calibration::calibration_support as cal_utils;
+use crate::cal_utils;
 
 fn create_market(base_date: Date, correlations: [f64; 2]) -> MarketContext {
     let discount = DiscountCurve::builder("USD-OIS")
@@ -93,7 +94,13 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
         calendar,
     )
     .expect("cash settlement date");
-    let tranche_notional = notional * (quote.detachment - quote.attachment);
+    let a = f64_to_decimal(quote.attachment).expect("attachment");
+    let d = f64_to_decimal(quote.detachment).expect("detachment");
+    let interval = TrancheInterval::from_decimal_fractions(a, d).expect("resolved strikes");
+    let tranche_notional = Money::new(notional, quote.convention.currency)
+        .expect("pool notional")
+        .checked_mul(d.checked_sub(a).expect("width"))
+        .expect("tranche notional");
     // Construct through the public instrument API, independently of the
     // calibration quote builder, to check its economic contract end to end.
     let mut tranche = CdsTranche::builder()
@@ -101,9 +108,9 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
         .index_name(quote.index.clone())
         .series(quote.series)
         .index_version(quote.index_version)
-        .attach_pct(quote.attachment * 100.0)
-        .detach_pct(quote.detachment * 100.0)
-        .notional(Money::new(tranche_notional, quote.convention.currency).expect("notional"))
+        .attach_pct(interval.attachment_pct())
+        .detach_pct(interval.detachment_pct())
+        .notional(tranche_notional)
         .maturity(quote.maturity)
         .coupon_bp(quote.coupon_bp)
         .frequency(convention.frequency)
@@ -125,11 +132,9 @@ fn build_tranche(quote: &CdsTrancheQuote, base_date: Date, notional: f64) -> Cds
         .expect("tranche");
     tranche.upfront = Some((
         settlement,
-        Money::new(
-            tranche_notional * quote.upfront_pct,
-            quote.convention.currency,
-        )
-        .expect("upfront cash"),
+        tranche_notional
+            .checked_mul_f64(quote.upfront_fraction)
+            .expect("upfront cash"),
     ));
     tranche
 }
@@ -147,7 +152,7 @@ fn quote(attachment: f64, detachment: f64, maturity: Date) -> CdsTrancheQuote {
         attachment,
         detachment,
         maturity,
-        upfront_pct: 0.0,
+        upfront_fraction: 0.0,
         coupon_bp: 100.0,
         convention: CdsConventionKey {
             currency: Currency::USD,
@@ -165,7 +170,7 @@ fn par_quote(
 ) -> CdsTrancheQuote {
     // A nonzero upfront supplies the convention settlement date. Remove only
     // that cashflow before computing the price of the premium/protection legs.
-    quote.upfront_pct = 1.0;
+    quote.upfront_fraction = 1.0;
     let mut tranche = build_tranche(&quote, base_date, notional);
     let (settlement, _) = tranche.upfront.take().expect("settlement cashflow");
     let df = market
@@ -177,7 +182,7 @@ fn par_quote(
         .price_tranche(&tranche, market, base_date)
         .expect("price tranche legs")
         .amount();
-    quote.upfront_pct = pv / (tranche.notional.amount() * df);
+    quote.upfront_fraction = pv / (tranche.notional.amount() * df);
     quote
 }
 
@@ -248,7 +253,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
     // settlement discount factor; use a consistent synthetic trade instead.
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     let target_market = create_market(base_date, [0.25, 0.35]);
     let quotes: Vec<CdsTrancheQuote> = [(0.0, 0.03), (0.03, 0.07)]
         .into_iter()
@@ -274,6 +279,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
         .get_base_correlation("CDX_CORR")
         .expect("calibrated curve");
     assert!(curve.validate_shape().is_monotonic);
+    assert_eq!(curve.detachment_points(), &[3.0, 7.0]);
     for (actual, expected) in curve.correlations().iter().zip([0.25, 0.35]) {
         assert!(
             (actual - expected).abs() < 1e-6,
@@ -320,7 +326,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
 #[test]
 fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
     let base = time::macros::date!(2025 - 03 - 21);
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     let short_market = create_market(base, [0.15, 0.15]);
     let long_market = create_market(base, [0.45, 0.45]);
     let short = par_quote(
@@ -392,13 +398,13 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
 fn base_correlation_rejects_thin_tranche_mispricing_above_ten_basis_points() {
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
-    let notional = 1_000_000.0;
+    let notional = cal_utils::STANDARD_NOTIONAL;
     // Equity-tranche upfront is maximal at zero correlation. Add 170 bp of
     // tranche-notional upfront beyond that bound: portfolio scaling reduced
     // this to 5.1 bp, incorrectly accepting it under the 10 bp fit tolerance.
     let market = create_market(base_date, [0.0, 0.0]);
     let mut unreachable = par_quote(quote(0.0, 0.03, maturity), base_date, notional, &market);
-    unreachable.upfront_pct += 0.017;
+    unreachable.upfront_fraction += 0.017;
     let err = engine::calibrate(&envelope(base_date, notional, &[unreachable], &market))
         .expect_err("170 bp error on a 3% tranche must fail calibration");
     assert!(err.to_string().contains("exceeds tolerance"), "{err}");
@@ -507,16 +513,42 @@ fn credit_performance_calibrated_off_grid_accuracy() {
 }
 
 #[test]
+fn tranche_quote_domains_include_whole_pool_and_one_percent_strikes() {
+    let maturity = time::macros::date!(2030 - 06 - 20);
+    for d in [0.005, 0.01, 1.0] {
+        quote(0.0, d, maturity)
+            .validate()
+            .expect("valid contractual layer");
+    }
+    let schema = serde_json::to_value(schemars::schema_for!(CdsTrancheQuote)).expect("schema");
+    let fields = &schema["properties"];
+    for field in ["attachment", "detachment", "upfront_fraction"] {
+        let minimum = if field == "upfront_fraction" {
+            -1.0
+        } else {
+            0.0
+        };
+        assert_eq!(fields[field]["minimum"], minimum);
+        assert_eq!(fields[field]["maximum"], 1.0);
+    }
+}
+
+#[test]
 fn base_correlation_rejects_unanchored_mezzanine_and_whole_portfolio() {
     let base = time::macros::date!(2025 - 03 - 21);
     let maturity = time::macros::date!(2030 - 06 - 20);
     let market = create_market(base, [0.2, 0.3]);
     for (attachment, detachment) in [(0.03, 0.07), (0.0, 1.0)] {
         let q = quote(attachment, detachment, maturity);
-        let request = envelope(base, 1_000_000.0, &[q], &market);
+        let request = envelope(base, cal_utils::STANDARD_NOTIONAL, &[q], &market);
         let error = engine::calibrate(&request)
             .expect_err("one quote cannot identify both endpoints or the entire pool");
-        assert!(error.to_string().contains("does not identify"), "{error}");
+        let expected = if detachment == 1.0 {
+            "detachment point"
+        } else {
+            "does not identify"
+        };
+        assert!(error.to_string().contains(expected), "{error}");
     }
 }
 
@@ -527,9 +559,24 @@ fn base_correlation_rejects_two_quotes_for_the_same_effective_knot() {
     let market = create_market(base, [0.2, 0.3]);
     let quotes = [
         quote(0.0, 0.03, maturity),
-        quote(0.0, 0.03 + 1e-15, maturity),
+        quote(0.0, 0.03_f64.next_up(), maturity),
     ];
-    let error = engine::calibrate(&envelope(base, 1_000_000.0, &quotes, &market))
-        .expect_err("two indistinguishable detachments cannot identify two correlations");
+    let error = engine::calibrate(&envelope(
+        base,
+        cal_utils::STANDARD_NOTIONAL,
+        &quotes,
+        &market,
+    ))
+    .expect_err("two indistinguishable detachments cannot identify two correlations");
+    assert!(
+        error.to_string().contains("colliding detachment"),
+        "{error}"
+    );
+    let mut implicit = envelope(base, cal_utils::STANDARD_NOTIONAL, &quotes, &market);
+    let StepParams::BaseCorrelation(params) = &mut implicit.plan.steps[0].params else {
+        panic!("expected base correlation step");
+    };
+    params.detachment_points.clear();
+    let error = engine::calibrate(&implicit).expect_err("implicit knots must also remain distinct");
     assert!(error.to_string().contains("does not identify"), "{error}");
 }

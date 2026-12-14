@@ -413,7 +413,7 @@ impl Exposure {
     ///
     /// Returns an error when `drawn`, [`Self::undrawn`], or [`Self::ccf`]
     /// violate the core `EadCalculator` invariants (non-finite or negative
-    /// amounts, CCF outside `[0, 1]`).
+    /// amounts, CCF outside `[0, 1]`) or the projected EAD is unrepresentable.
     pub(crate) fn ead_at(&self, t: f64) -> Result<f64> {
         let drawn = match &self.ead_schedule {
             Some(schedule) if !schedule.is_empty() => {
@@ -431,7 +431,7 @@ impl Exposure {
             }
             _ => self.ead,
         };
-        Ok(EadCalculator::new(drawn, self.undrawn, CreditConversionFactor::new(self.ccf)?)?.ead())
+        EadCalculator::new(drawn, self.undrawn, CreditConversionFactor::new(self.ccf)?)?.ead()
     }
 }
 

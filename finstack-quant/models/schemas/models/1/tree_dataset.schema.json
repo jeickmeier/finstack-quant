@@ -1,0 +1,355 @@
+{
+  "$defs": {
+    "TreeEdge": {
+      "additionalProperties": false,
+      "description": "One directed transition on consecutive levels of the retained lattice.",
+      "properties": {
+        "child": {
+          "description": "Local node index in the following level, at `step + 1`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_probability": {
+          "description": "Natural log of the conditional weight when rollback uses log arithmetic.\nUse this value to price rare branches even if `probability` rounds to zero.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "parent": {
+          "description": "Local node index in the departing level.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "probability": {
+          "description": "Conditional transition probability in [0, 1], before discounting.",
+          "format": "double",
+          "type": "number"
+        },
+        "step": {
+          "description": "Actual model step of the departing node.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "parent",
+        "child",
+        "probability"
+      ],
+      "type": "object"
+    },
+    "TreeNode": {
+      "additionalProperties": false,
+      "description": "One state in a pricing lattice. Missing quantities were not computed or\ndo not apply to this model. Values are in the kernel's native price units\nbefore scaling by the position and applying scenario adjustments.",
+      "properties": {
+        "call_friction": {
+          "description": "Extra amount above call proceeds required for the issuer to call,\nin the same price units as `call_value`. This amount is never paid.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "call_value": {
+          "description": "Redemption value on issuer call, excluding call friction.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cash_discount_factor": {
+          "description": "Full one-step factor applied to the expected cash component, including\nthe risk-free discount and any credit or survival adjustment.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cash_value": {
+          "description": "Cash component of the node value in a split convertible model.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cashflow": {
+          "description": "Current contractual payment separate from exercise proceeds.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "continuation": {
+          "description": "Value of holding the instrument before the current exercise decision.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "conversion_value": {
+          "description": "Value delivered on conversion at this node.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cum_exercise_value": {
+          "description": "Exercise alternative immediately before a discrete dividend.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cum_spot": {
+          "description": "Underlying quote immediately before a discrete dividend.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decision": {
+          "description": "Pointwise action before any numerical smoothing of the boundary.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "discount_factor": {
+          "description": "Factor discounting the next level to this node, including any spread.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exercise_value": {
+          "description": "Exercise alternative at this node, in the same units as continuation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hazard_rate": {
+          "description": "Annualized effective decimal default intensity at this state.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Zero-based storage index within this level. Along with step it uniquely\nidentifies a node. Node indices are not ordered by financial value.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "put_value": {
+          "description": "Redemption value on holder put.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "raw_value": {
+          "description": "Pointwise result including current cashflows before boundary smoothing.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "recovery": {
+          "description": "Discounted recovery contribution to continuation in native price units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "short_rate": {
+          "description": "Annualized decimal short rate before any option-adjusted spread.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "spot": {
+          "description": "Underlying quote in its pricing units, ex-dividend on dividend dates.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "state_price": {
+          "description": "Arrow–Debreu price today of one unit payable in this state.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "Zero-based actual grid level, with zero denoting the root.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "survival_probability": {
+          "description": "Conditional probability of surviving the next model interval.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time": {
+          "description": "Elapsed model years from the root on the pricing grid.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "Actual value propagated to the preceding level after any smoothing.\nAbsent for a state lattice used only to generate simulation paths.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "step",
+        "index",
+        "time"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Pricing lattice including observed actions and edges.",
+  "properties": {
+    "basis": {
+      "description": "Owner's description of the kernel quote or notional convention.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "currency": {
+      "description": "ISO currency code of the valuation, when specified by the owner.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "edges": {
+      "description": "Transitions ordered by (step, parent, child). No edges leave the window.",
+      "items": {
+        "$ref": "#/$defs/TreeEdge"
+      },
+      "type": "array"
+    },
+    "end_step": {
+      "description": "Last retained level in the original grid, inclusive.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "model": {
+      "description": "Kernel that ran, which may be embedded in another registered model.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "Complete retained levels ordered by (step, index).",
+      "items": {
+        "$ref": "#/$defs/TreeNode"
+      },
+      "type": "array"
+    },
+    "pre_settlement_pv": {
+      "description": "Present value of payments before settlement, in valuation currency.\nAdd this to the discounted settlement-date position value.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "quantity": {
+      "description": "Multiplier converting the kernel's native units to position units.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "reference_price": {
+      "description": "Quote offset for margined positions, in the kernel's native units.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "root_value": {
+      "description": "Kernel result at the root, even when the selected range starts later.\nAbsent when the lattice supplies states without a valuation rollback.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "settlement_discount_factor": {
+      "description": "Factor discounting a settlement-date root to the valuation date.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "start_step": {
+      "description": "First retained level in the original grid, inclusive.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "total_steps": {
+      "description": "Number of intervals in the complete pricing grid, excluding the root.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "description": "True when any levels, including those before the window, are omitted.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "model",
+    "total_steps",
+    "start_step",
+    "end_step",
+    "truncated",
+    "nodes",
+    "edges"
+  ],
+  "title": "TreeDataset",
+  "type": "object"
+}

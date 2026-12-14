@@ -44,14 +44,18 @@
 //! [`price_from_z_spread`]: crate::bond::pricing::quote_conversions::price_from_z_spread
 //! [`ZSpreadCalculator`]: crate::bond::ZSpreadCalculator
 
-use super::risk_view::{active_model_consumes_credit, with_bond_risk_view};
+use super::risk_view::{
+    active_model_consumes_credit, uses_standard_hazard_fast_path, with_bond_risk_view,
+};
 use crate::bond::Bond;
+use crate::bond::pricing::hazard::PreparedHazardBond;
 use crate::bond::pricing::quote_conversions::BondZSpreadPricingKernel;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::require_hazard_replay;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Fail before the risk view's OAS pin when the bond's hazard curve has no
 /// calibration recipe. Generic CS01 raises this same error, but only after the
@@ -180,6 +184,29 @@ fn oas_bumped_pvs(context: &MetricContext) -> finstack_quant_core::Result<(f64, 
     Ok((base_npv, bumped_npv))
 }
 
+fn resolve_prepared_hazard(
+    context: &MetricContext,
+) -> finstack_quant_core::Result<Option<(Arc<PreparedHazardBond>, f64)>> {
+    let bond: &Bond = context.instrument_as()?;
+    let oas = bond
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_oas
+        .unwrap_or(0.0);
+    if let Some(prepared) = context.ext::<Arc<PreparedHazardBond>>() {
+        return Ok(Some((Arc::clone(prepared), oas)));
+    }
+    if uses_standard_hazard_fast_path(context, bond) {
+        let prepared = Arc::new(PreparedHazardBond::prepare(
+            bond,
+            context.curves.as_ref(),
+            context.as_of,
+        )?);
+        return Ok(Some((prepared, oas)));
+    }
+    Ok(None)
+}
+
 /// Bond parallel CS01 with z-spread fallback.
 ///
 /// Delegates to `GenericParallelCs01` when the active model consumes a credit
@@ -198,8 +225,12 @@ impl MetricCalculator for BondCs01Calculator {
         if uses_credit {
             require_credit_curve_replay(context, "quote-space CS01")?;
             return with_bond_risk_view(context, |ctx| {
-                finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01
-                    .calculate(ctx)
+                let calc = finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01;
+                if let Some((prepared, oas)) = resolve_prepared_hazard(ctx)? {
+                    calc.calculate_with_reval(ctx, |m| prepared.price_with_oas(m, oas))
+                } else {
+                    calc.calculate(ctx)
+                }
             });
         }
 
@@ -266,8 +297,13 @@ impl MetricCalculator for BondBucketedCs01Calculator {
         }
         require_credit_curve_replay(context, "quote-space bucketed CS01")?;
         with_bond_risk_view(context, |ctx| {
-            finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01
-                .calculate(ctx)
+            let calc =
+                finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01;
+            if let Some((prepared, oas)) = resolve_prepared_hazard(ctx)? {
+                calc.calculate_with_reval(ctx, |m| prepared.price_with_oas(m, oas))
+            } else {
+                calc.calculate(ctx)
+            }
         })
     }
 }

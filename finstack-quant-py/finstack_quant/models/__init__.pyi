@@ -23,6 +23,7 @@ Examples
 10.4506
 """
 
+from finstack_quant.models import capture as capture
 from finstack_quant.models import correlation as correlation
 from finstack_quant.models import credit as credit
 from finstack_quant.models import factor as factor
@@ -44,9 +45,9 @@ from finstack_quant.models._closed_form import (
     black76_greeks as black76_greeks,
     black76_price as black76_price,
     black_shifted_price as black_shifted_price,
-    black_shifted_vega as black_shifted_vega,
+    black_shifted_greeks as black_shifted_greeks,
     bs_greeks as bs_greeks,
-    bs_implied_vol as bs_implied_vol,
+    implied_vol as implied_vol,
     bs_price as bs_price,
     bs_price_many as bs_price_many,
     bs_greeks_many as bs_greeks_many,
@@ -77,13 +78,14 @@ __all__ = [
     "black76_greeks",
     "black76_price",
     "black_shifted_price",
-    "black_shifted_vega",
+    "black_shifted_greeks",
     "bs_cos_price",
     "bs_greeks",
-    "bs_implied_vol",
+    "implied_vol",
     "bs_price",
     "bs_price_many",
     "bs_greeks_many",
+    "capture",
     "correlation",
     "credit",
     "factor",

@@ -542,7 +542,7 @@ def add_leveraged_tax_schedule(
     spec : LeveragedTaxSpec
         Serialized ``LeveragedTaxSpec`` with ``ebit_node``, ``interest_expense_node``,
         ``ati_node``, ``statutory_tax_rate`` (decimal in ``[0, 1]``), optional
-        ``interest_limit_pct`` (default ``0.30``), ``nol_utilization_cap_pct``
+        ``interest_limit_fraction`` (default ``0.30``), ``nol_utilization_cap_fraction``
         (default ``0.80``), ``opening_disallowed_interest``, ``opening_nol``,
         and optional ``prefix``.
 

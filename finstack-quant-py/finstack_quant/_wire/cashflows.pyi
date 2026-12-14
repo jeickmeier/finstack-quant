@@ -336,15 +336,9 @@ class PrincipalEventSpec(TypedDict):
     cap_to_outstanding: NotRequired[bool]
     """
     When `true` and `delta < 0`, cap the repayment and its cash leg at the
-    live outstanding balance instead of failing if prior amortization or
-    sweeps reduced the balance below `-delta`.
-    """
-    cash: NotRequired[Money | None]
-    """
-    Optional settlement amount before classification-dependent sign handling.
-    When omitted, amortization and prepayment repayments use `-delta` and
-    draws use `delta`. Amortization and prepayment emit this amount as a
-    receipt; other kinds negate it.
+    live outstanding balance. Uncapped events on the same economic date
+    settle first, followed by capped repayments in input order. A smaller
+    cash receipt is preserved, including zero.
     """
     date: DateWire
     """
@@ -361,6 +355,12 @@ class PrincipalEventSpec(TypedDict):
     payment_date: DateWire
     """
     Cash settlement date, independently adjusted from the economic event date.
+    """
+    settlement_cash: NotRequired[Money | None]
+    """
+    Signed cash in the principal currency, positive for receipts and
+    negative for outflows. Defaults to `-delta` for cash settlements and
+    zero for PIK and write-downs. A zero delta permits cash-only exchanges.
     """
 
 PrincipalExchange: TypeAlias = _host_PrincipalExchange | Literal["none", "initial_and_final"]
@@ -413,13 +413,17 @@ class SculptedPeriod(TypedDict):
     """
     Realized DSCR (`cfads / total_debt_service`), or `None` if `total_debt_service == 0`.
     """
+    capitalized_interest: Money
+    """
+    Unpaid coupon interest added to principal as PIK, excluded from cash debt service.
+    """
     cfads: Money
     """
     Period CFADS aligned to this debt-service period.
     """
     closing_balance: Money
     """
-    Closing principal balance after scheduled principal (before terminal balloon redemption).
+    Closing principal balance after capitalization and scheduled principal (before terminal balloon redemption).
     """
     effective_rate: float
     """
@@ -492,7 +496,8 @@ class SculptingConstraints(TypedDict):
     """
     Enforce non-negative scheduled principal (`P_i >= 0`) in every period
     (default `true`). When `true`, CFADS dips clamp debt capacity so neither
-    negative amortization nor a DSCR breach occurs.
+    negative amortization nor a DSCR breach occurs. Set to `false` to capitalize
+    unpaid coupon interest as PIK during amortization. Fees remain payable in cash.
     """
     target_balloon: NotRequired[Money | None]
     """
@@ -542,14 +547,6 @@ class AccrualConfigDict(TypedDict):
     ex_coupon: NotRequired[ExCouponRule | None]
     """
     Optional ex-coupon rule applied to coupon dates.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Coupon frequency used where the original context supplies none.
-
-    If both frequency sources are absent, ACT/ACT ISMA returns
-    [`InputError::MissingFrequencyForActActIsma`](finstack_quant_core::InputError::MissingFrequencyForActActIsma);
-    Other day counts use their own contractual context.
     """
 
 class CouponLegSpecFloatingMarginProgram(TypedDict):
@@ -605,7 +602,8 @@ class SculptedDebtResultDict(TypedDict):
 
     amortization: AmortizationSpec
     """
-    Ready-to-use [`AmortizationSpec::CustomPrincipal`] pluggable into `TermLoan`, `Bond`, or `CashFlowBuilder`.
+    Dated repayments for rebuilding the schedule. [`AmortizationSpec::Sculpted`]
+    retains negative installments when unpaid interest was capitalized.
     """
     average_dscr: float
     """

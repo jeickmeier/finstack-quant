@@ -394,8 +394,17 @@ tabular_methods!(
     module = "finstack_quant.statements._checks"
 );
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "taxonomy_checks")]
+#[pyfunction]
+fn taxonomy_checks(model: &super::types::PyFinancialModelSpec) -> PyResult<PyCheckSuiteSpec> {
+    finstack_quant_statements::checks::taxonomy_checks(&model.inner)
+        .map(|inner| PyCheckSuiteSpec { inner })
+        .map_err(statements_to_py)
+}
+
 /// Register check types on the parent module.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(pyo3::wrap_pyfunction!(taxonomy_checks, m)?)?;
     m.add_class::<PyCheckConfig>()?;
     m.add_class::<PyFormulaCheckSpec>()?;
     m.add_class::<PyCheckSuiteSpec>()?;

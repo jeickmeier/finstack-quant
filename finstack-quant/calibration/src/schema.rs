@@ -106,7 +106,7 @@ fn cds_upfront_params_examples() -> finstack_quant_core::Result<Vec<Value>> {
         "convention": {"currency": "USD", "doc_clause": "isda_na"},
         "pillar": {"tenor": {"count": 5, "unit": "years"}},
         "coupon_bp": 100.0,
-        "upfront_pct": 0.01,
+        "upfront_fraction": 0.01,
         "upfront_basis": "clean",
         "recovery_rate": 0.4
     }))
@@ -126,7 +126,7 @@ fn cds_tranche_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
         "attachment": 0.03,
         "detachment": 0.07,
         "maturity": "2029-06-20",
-        "upfront_pct": 0.0425,
+        "upfront_fraction": 0.0425,
         "coupon_bp": 100.0,
         "convention": {"currency": "USD", "doc_clause": "isda_na"}
     }))

@@ -31,11 +31,11 @@ fn assert_merton_result(result: &MertonMcResult, run: &MertonMcRun) {
     for value in [
         result.clean_price_pct,
         result.dirty_price_pct,
-        result.expected_loss,
-        result.unexpected_loss,
-        result.expected_shortfall_95,
+        result.expected_loss.expect("benchmark"),
+        result.path_pv_dispersion_fraction,
+        result.expected_shortfall_95.expect("benchmark"),
         result.average_pik_fraction,
-        result.effective_spread_bp,
+        result.effective_spread_bp.expect("benchmark"),
         result.standard_error,
         result.path_statistics.default_rate,
         result.path_statistics.avg_default_time,
@@ -84,6 +84,7 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: (n_paths) / 2,
         seed: 42,
         antithetic: true,
@@ -124,6 +125,7 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: (PATHS) / 2,
         seed: 42,
         antithetic: true,
@@ -164,6 +166,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_on_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -173,6 +176,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_off_run = MertonMcRun {
+        capture: None,
         num_paths: 10_000,
         seed: 42,
         antithetic: false,
@@ -233,9 +237,23 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
 
     let config_toggle = MertonMcConfig::new(reference_merton(), 0.40)
         .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle));
+        .pik_schedule(PikSchedule::Uniform(PikMode::Toggle {
+            cash_rate: 0.08,
+            pik_rate: 0.08,
+        }))
+        .toggle_model(
+            finstack_quant_models::credit::ToggleExerciseModel::threshold(
+                finstack_quant_models::credit::CreditStateVariable::Leverage,
+                0.8,
+                finstack_quant_models::credit::ThresholdDirection::Above,
+            )
+            .expect("model"),
+        )
+        .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
+        .expect("deterministic benchmark");
 
     let run = MertonMcRun {
+        capture: None,
         num_paths: 5_000,
         seed: 42,
         antithetic: true,
@@ -279,6 +297,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .barrier_crossing(BarrierCrossing::Discrete);
     let config_terminal_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -289,6 +308,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .barrier_crossing(BarrierCrossing::BrownianBridge);
     let config_fp_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,

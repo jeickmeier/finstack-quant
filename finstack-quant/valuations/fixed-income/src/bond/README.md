@@ -53,7 +53,7 @@ bond/
 │   ├── settlement.rs        # quote date, accrued interest, ex-coupon windows
 │   └── time_basis.rs        # metric time axis helpers
 └── metrics/                 # bond-specific MetricCalculator impls
-    ├── price_yield_spread/  # clean/dirty price, YTM, YTW, Z, OAS, I-spread, G-spread, DM, ASW, vega
+    ├── price_yield_spread/  # clean/dirty price, YTM, YTW, Z, OAS, I-spread, G-spread, DM, ASW, embedded-option vega
     ├── return_metrics/      # MOIC and XIRR (spot and to-worst)
     ├── accrued.rs  convexity.rs  cs01.rs  default_risk.rs  dv01.rs  yield_dv01.rs
     ├── duration_macaulay.rs  duration_modified.rs  effective.rs  spread_duration.rs  wal.rs
@@ -250,8 +250,7 @@ the stochastic rates-credit path evaluates floating PIK coupons pathwise.
 The Merton MC engine (`pricing::merton_mc`) prices PIK bonds in a
 structural credit framework:
 
-- **Merton model** — asset value follows GBM (or jump diffusion); default is a
-  first-passage barrier breach.
+- **Merton model** — asset value follows GBM with terminal or first-passage default.
 - **Endogenous hazard** — the hazard rate rises with leverage.
 - **Dynamic recovery** — recovery declines as PIK accrual grows the notional.
 - **PIK schedule** — `PikSchedule` / `PikMode` give per-coupon Cash / PIK /
@@ -260,8 +259,19 @@ structural credit framework:
   PIK-versus-cash decisions.
 - **Cash-equivalent metrics** — Z-spread and YTM are computed on an equivalent
   cash-pay structure so PIK and cash-pay bonds are comparable.
-- **Barrier calibration** — `merton_mc::calibration` fits the barrier to a
-  target historical annual PD.
+- **Calibration** — `merton_mc::calibration` fits the barrier or asset volatility
+  to an elected market quote.
+
+The no-default benchmark discounts the contractual cash and accreted
+principal on the same basis as the simulated payments. For toggle dates,
+set `benchmark_pik_schedule` to deterministic cash or PIK elections.
+Without these elections or a positive reference PV, the typed result
+returns null for the benchmark diagnostics and the pricer omits them.
+`expected_loss` divides the mean PV shortfall by the reference PV.
+`expected_shortfall_95` divides each signed shortfall by initial face and
+averages the largest 5% of path mass, including a fractional boundary leg.
+`path_pv_dispersion_fraction` is the physical-leg sample standard deviation
+divided by initial face. Only estimator uncertainty groups antithetic pairs.
 
 Public types: `MertonMcConfig`, `MertonMcResult`, `MertonMcCalibrationSpec`,
 `CalibrationParameter`, `PikSchedule`, `PikMode`, `PathStatistics`,
@@ -315,11 +325,11 @@ Registered for `InstrumentType::Bond` in `metrics/mod.rs`:
 
 | Group | `MetricId` |
 |-------|-----------|
-| Price | `Accrued`, `CleanPrice`, `DirtyPrice` |
+| Price | `Accrued`, `CleanPrice`, `DirtyPrice` in native cash and `CleanPricePct`, `DirtyPricePct` per 100 of positive quote face |
 | Yield | `Ytm`, `Ytw`, `YieldDv01` |
 | Duration / convexity | `DurationMac`, `DurationMod`, `Convexity`, `SpreadDuration`, `WAL` |
 | Spreads | `ZSpread`, `ISpread`, `Oas`, `DiscountMargin`, `ASWPar`, `ASWMarket` |
-| Optionality | `EmbeddedOptionValue`, `Vega` |
+| Optionality | `EmbeddedOptionValue` in signed holder currency, `EmbeddedOptionVega` in that currency per +0.01 of the selected model sigma |
 | Rates risk | `Dv01`, `BucketedDv01` |
 | Credit risk | `Cs01`, `BucketedCs01`, `CrossGammaRatesCredit` |
 | Return floor | `Moic`, `MoicToWorst`, `Xirr`, `XirrToWorst` |
@@ -375,7 +385,7 @@ bounded below by the floor target. When the natural maturity return is below
 the target, the maturity path is the worst case and the metric reports it. The
 floor's actual guarantee (every early-call path meets the target) is verified by
 the unit tests in `pricing/return_floor.rs` and by
-[`tests/return_floor_example.rs`](../../tests/return_floor_example.rs).
+[`tests/fixed-income/return_floor_example.rs`](../../tests/fixed-income/return_floor_example.rs).
 
 ### Convenience limitation
 

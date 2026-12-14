@@ -117,8 +117,8 @@ fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f64) 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw_bond_vol")]
 #[pyfunction]
 #[pyo3(text_signature = "(kappa, sigma, t, expiry, maturity)")]
-fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> f64 {
-    hull_white::hw_bond_vol(kappa, sigma, t, expiry, maturity)
+fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> PyResult<f64> {
+    hull_white::hw_bond_vol(kappa, sigma, t, expiry, maturity).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_zcb_option_price")]
@@ -130,15 +130,22 @@ fn hw1f_zcb_option_price(
     strike: f64,
     bond_vol: f64,
     is_call: bool,
-) -> f64 {
+) -> PyResult<f64> {
     hull_white::hw1f_zcb_option_price(p0_expiry, p0_maturity, strike, bond_vol, is_call)
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_caplet_forward_rate_normal_vol")]
 #[pyfunction]
 #[pyo3(text_signature = "(kappa, sigma, t_fix, accrual)")]
-fn hw1f_caplet_forward_rate_normal_vol(kappa: f64, sigma: f64, t_fix: f64, accrual: f64) -> f64 {
+fn hw1f_caplet_forward_rate_normal_vol(
+    kappa: f64,
+    sigma: f64,
+    t_fix: f64,
+    accrual: f64,
+) -> PyResult<f64> {
     hull_white::hw1f_caplet_forward_rate_normal_vol(kappa, sigma, t_fix, accrual)
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_cap_floor_price")]

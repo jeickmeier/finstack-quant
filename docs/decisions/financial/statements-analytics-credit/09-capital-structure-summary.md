@@ -50,7 +50,7 @@ A contractual cashflow maturity ladder answers a different question from current
 
 ## Evidence
 
-[capital_structure.rs](../../../../finstack-quant/statements-analytics/src/analysis/credit/capital_structure.rs) owns all steps and inline tests. Located evidence includes `ltm_sums_four_quarters_not_the_last_one`, business-day full-year cases, `figures_through_a_class_are_shared_by_its_pari_passu_tranches`, maturity-wall grouping, missing-row propagation, mixed-currency and non-finite-ratio rejection. These are formula/window/contract tests, not economic underwriting approval.
+[capital_structure.rs](../../../../finstack-quant/statements-analytics/src/analysis/credit/capital_structure.rs) owns the calculation. The [capital structure integration tests](../../../../finstack-quant/statements-analytics/tests/analysis/capital_structure.rs) exercise the public API. Located evidence includes `ltm_sums_four_quarters_not_the_last_one`, business-day full-year cases, `figures_through_a_class_are_shared_by_its_pari_passu_tranches`, maturity-wall grouping, missing-row propagation, mixed-currency and non-finite-ratio rejection. These are formula/window/contract tests, not economic underwriting approval.
 
 ## Follow-up tracking
 

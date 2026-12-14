@@ -3,6 +3,7 @@
 //! Yield panel data, factor time series, and forecast results used by DTSM
 //! estimators.
 
+use finstack_quant_core::validation::validate_sorted_strict;
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 
@@ -111,7 +112,9 @@ impl YieldPanel {
     ///
     /// Returns a validation error if `label` is neither a finite number nor a valid tenor.
     pub fn parse_tenor_label(label: &str) -> finstack_quant_core::Result<f64> {
-        if let Ok(value) = label.parse::<f64>() {
+        if let Ok(value) = label.parse::<f64>()
+            && value.is_finite()
+        {
             return Ok(value);
         }
         finstack_quant_core::dates::Tenor::parse(label).map(|tenor| tenor.to_years_approx())
@@ -166,7 +169,7 @@ impl YieldPanel {
     /// Returns a validation error if the rows are empty or ragged, there are fewer than two
     /// observations, a row width does not match the tenor count, a tenor is non-finite,
     /// non-positive, or not strictly ascending, a yield is non-finite, or the supplied date
-    /// count does not match the number of rows.
+    /// count does not match the number of rows or the dates fail to increase strictly.
     pub fn from_rows(
         tenors: Vec<f64>,
         yield_rows: Vec<Vec<f64>>,
@@ -186,7 +189,8 @@ impl YieldPanel {
     ///
     /// # Arguments
     ///
-    /// * `yields` - Yields used by the algorithm, subject to the enclosing type invariants and documented units.
+    /// * `yields` - Finite continuously compounded zero rates as annual decimals.
+    ///   Rows follow observation order and each column corresponds to one tenor.
     /// * `tenors` - Strictly ordered tenor coordinates in year-fraction units.
     /// * `dates` - Ascending observation dates aligned with the series or panel rows
     pub fn new(
@@ -218,6 +222,9 @@ impl YieldPanel {
             )));
         }
 
+        if let Some(dates) = &dates {
+            validate_sorted_strict(dates, "YieldPanel observation dates")?;
+        }
         for r in 0..yields.nrows() {
             for c in 0..yields.ncols() {
                 if !yields[(r, c)].is_finite() {
@@ -267,6 +274,8 @@ impl YieldPanel {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawFactorTimeSeries")]
 #[schemars(!try_from)]
+// Require the key without stripping the null branch from the mean's schema.
+#[schemars(extend("required" = ["factors", "residuals", "r_squared", "r_squared_avg"]))]
 pub struct FactorTimeSeries {
     /// Observation dates copied from the source [`YieldPanel`] (length T)
     /// when the panel carried them; `None` for unlabeled panels.
@@ -279,10 +288,10 @@ pub struct FactorTimeSeries {
     /// Residuals from OLS factor extraction: T x N.
     #[schemars(with = "(Vec<f64>, usize, usize)")]
     pub residuals: DMatrix<f64>,
-    /// R-squared per tenor (length N).
-    pub r_squared: Vec<f64>,
-    /// Overall cross-sectional R-squared (average across tenors).
-    pub r_squared_avg: f64,
+    /// Time-series R-squared per tenor. A constant observed tenor has no score.
+    pub r_squared: Vec<Option<f64>>,
+    /// Unweighted mean when every tenor has a defined score.
+    pub r_squared_avg: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -291,8 +300,9 @@ struct RawFactorTimeSeries {
     dates: Option<Vec<finstack_quant_core::dates::Date>>,
     factors: DMatrix<f64>,
     residuals: DMatrix<f64>,
-    r_squared: Vec<f64>,
-    r_squared_avg: f64,
+    r_squared: Vec<Option<f64>>,
+    #[serde(deserialize_with = "Option::<f64>::deserialize")]
+    r_squared_avg: Option<f64>,
 }
 
 impl TryFrom<RawFactorTimeSeries> for FactorTimeSeries {
@@ -312,8 +322,22 @@ impl TryFrom<RawFactorTimeSeries> for FactorTimeSeries {
 }
 
 impl FactorTimeSeries {
+    pub(super) fn mean_score(scores: &[Option<f64>]) -> finstack_quant_core::Result<Option<f64>> {
+        if scores.iter().any(Option::is_none) {
+            return Ok(None);
+        }
+        let n = scores.len() as f64;
+        finstack_quant_core::math::summation::neumaier_sum(
+            scores.iter().flatten().map(|score| score / n),
+        )
+        .map(Some)
+    }
+
     pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
         let observations = self.factors.nrows();
+        if let Some(dates) = &self.dates {
+            validate_sorted_strict(dates, "FactorTimeSeries observation dates")?;
+        }
         if observations < 2
             || self.factors.ncols() != 3
             || self.residuals.nrows() != observations
@@ -332,12 +356,35 @@ impl FactorTimeSeries {
             .factors
             .iter()
             .chain(self.residuals.iter())
-            .chain(self.r_squared.iter())
             .any(|v| !v.is_finite())
-            || !self.r_squared_avg.is_finite()
+            || self
+                .r_squared
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || *v > 1.0)
+            || self.r_squared_avg != Self::mean_score(&self.r_squared)?
         {
             return Err(finstack_quant_core::Error::Validation(
-                "FactorTimeSeries values must be finite".into(),
+                "FactorTimeSeries requires finite values and consistent tenor scores and mean"
+                    .into(),
+            ));
+        }
+        // Identical factor rows imply identical fitted curves. For a tenor
+        // whose residual also never changes, the observed yield is constant
+        // regardless of the loading matrix. Its score must be absent.
+        let constant = |values: &[f64]| values.iter().all(|x| (*x - values[0]).abs() == 0.0);
+        if self
+            .factors
+            .column_iter()
+            .all(|col| constant(col.as_slice()))
+            && self
+                .residuals
+                .column_iter()
+                .zip(&self.r_squared)
+                .any(|(col, score)| score.is_some() && constant(col.as_slice()))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "FactorTimeSeries requires null scores for constant tenors".into(),
             ));
         }
         Ok(())
@@ -387,6 +434,7 @@ impl TryFrom<RawYieldForecast> for YieldForecast {
         validate_tenors(&raw.tenors)?;
         let n = raw.tenors.len();
         if raw.horizon == 0
+            || u32::try_from(raw.horizon).is_err()
             || raw.yields.len() != n
             || raw.lower_95.len() != n
             || raw.upper_95.len() != n
@@ -526,6 +574,13 @@ mod tests {
     }
 
     #[test]
+    fn tenor_labels_reject_nonfinite_and_non_rust_numbers() {
+        for label in ["1_0", "NaN", "inf", "-inf"] {
+            assert!(YieldPanel::parse_tenor_label(label).is_err());
+        }
+    }
+
+    #[test]
     fn yield_panel_new_rejects_invalid_inputs() {
         assert!(YieldPanel::new(panel(), vec![2.0, 1.0], None).is_err());
         assert!(YieldPanel::new(panel(), vec![1.0, -2.0], None).is_err());
@@ -535,6 +590,10 @@ mod tests {
         assert!(YieldPanel::new(one_row, vec![1.0, 2.0], None).is_err());
 
         assert!(YieldPanel::new(panel(), vec![1.0, 2.0], Some(vec![date(1)])).is_err());
+
+        for dates in [vec![date(1), date(1)], vec![date(2), date(1)]] {
+            assert!(YieldPanel::new(panel(), vec![1.0, 2.0], Some(dates)).is_err());
+        }
 
         let with_nan = DMatrix::from_row_slice(2, 2, &[0.01, f64::NAN, 0.011, 0.021]);
         assert!(YieldPanel::new(with_nan, vec![1.0, 2.0], None).is_err());

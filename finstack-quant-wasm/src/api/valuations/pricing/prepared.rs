@@ -74,7 +74,7 @@ impl JsParsedInstrument {
     /// @param asOf - ISO-8601 valuation date.
     /// @param model - Registered model key. Omit to use the instrument's default.
     /// @param metrics - Exact native metric IDs. Omit to return the valuation without additional requested metrics.
-    /// @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.
+    /// @param extras - Optional object with pricing configuration, market history, explanation and path or tree capture settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.
     /// @returns Valuation result with native money and metric units.
     /// @throws Error - Invalid arguments, missing market inputs, or failed instrument or metric pricing.
     #[wasm_bindgen(unchecked_return_type = "ValuationResult")]
@@ -85,7 +85,7 @@ impl JsParsedInstrument {
         #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] metrics: Option<JsValue>,
         #[wasm_bindgen(
-            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null"
+            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain' | 'capture'> | string | null"
         )]
         extras: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
@@ -101,7 +101,7 @@ impl JsParsedInstrument {
     /// @param model - Registered model key. Omit to use the instrument's default.
     /// @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.
     /// @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.
-    /// @throws Error - Invalid request arguments, including the valuation date, model, or history shape.
+    /// @throws Error - Invalid request arguments, including the valuation date, model, history shape or a capture request on this scalar-only endpoint.
     #[wasm_bindgen(
         js_name = metricValues,
         unchecked_return_type = "{ metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[]"

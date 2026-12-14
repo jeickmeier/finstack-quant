@@ -124,7 +124,7 @@ The roll's construction is atomic with respect to its market/date assignment, bu
 
 ## Evidence and current call path
 
-Owning source: [adapters/time_roll.rs](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs), [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs). Shared projection: [fixing materialization](../cashflows/16-fixing-materialization.md). Inspected inline regression verifies failed projection leaves market/date unchanged. [Production historical-roll audit](../../../../finstack-quant/scenarios/tests/production_historical_roll_audit.rs) and [ParCDS replay tests](../../../../finstack-quant/scenarios/tests/par_cds_bump.rs) locate exact-observation priority, horizon quote replay and zero-day no-replay evidence. These are replay/lifecycle invariants, not a historical market forecasting model.
+Owning source: [adapters/time_roll.rs](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs), [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs). Shared projection: [fixing materialization](../cashflows/16-fixing-materialization.md). Inspected inline regression verifies failed projection leaves market/date unchanged. [Production historical-roll audit](../../../../finstack-quant/scenarios/tests/scenarios/production_historical_roll_audit.rs) and [ParCDS replay tests](../../../../finstack-quant/scenarios/tests/scenarios/par_cds_bump.rs) locate exact-observation priority, horizon quote replay and zero-day no-replay evidence. These are replay/lifecycle invariants, not a historical market forecasting model.
 
 The current adapter calls `condition(new_date)` and delegates canonical
 credit-index rebinding to core. It still discovers fixings via complete

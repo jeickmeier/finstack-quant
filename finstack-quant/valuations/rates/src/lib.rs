@@ -165,10 +165,6 @@ pub use swap_legs::{FixedLegSpec, FloatLegSpec, add_payment_delay};
 pub(crate) use vol_model::HW_SIGMA_BUMP;
 pub use vol_model::VolatilityModel;
 
-// `irs::marginable`'s unit tests `include!` the integration-test helper
-// `tests/support/rates.rs`, which names this crate from outside.
-extern crate self as finstack_quant_valuations_rates;
-
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///
 /// The README is *not* included in the rendered crate documentation — this

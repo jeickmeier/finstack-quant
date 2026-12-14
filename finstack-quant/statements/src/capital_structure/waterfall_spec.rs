@@ -175,10 +175,10 @@ impl WaterfallSpec {
     /// - All configured prepayment priorities appear before `Equity`.
     /// - PIK toggles explicitly identify target instruments
     ///   ([`PikToggleSpec::validate`]).
-    /// - `ecf_sweep.sweep_percentage` (when configured) lies in `[0.0, 1.0]`
+    /// - `ecf_sweep.sweep_fraction` (when configured) lies in `[0.0, 1.0]`
     ///   ([`EcfSweepSpec::validate`]).
     /// - `Sweep` and `ecf_sweep` must be supplied together, including when the
-    ///   sweep percentage is zero.
+    ///   sweep fraction is zero.
     /// - `payment_classes` ids and ranks are unique, each class lists at least
     ///   one instrument, and no instrument appears in more than one class.
     /// - `MandatoryPrepayment` / `VoluntaryPrepayment` require the matching
@@ -195,7 +195,7 @@ impl WaterfallSpec {
     ///
     /// Returns a build error for duplicate priorities, a non-terminal equity
     /// entry, incomplete cash-capping priorities, an empty PIK-toggle target
-    /// set, a sweep percentage outside `[0, 1]`, invalid payment classes, or a
+    /// set, a sweep fraction outside `[0, 1]`, invalid payment classes, or a
     /// prepayment priority and its sizing configuration supplied separately.
     /// The enclosing model and evaluation context check referenced model nodes
     /// and instruments.
@@ -664,7 +664,7 @@ pub struct EcfSweepTier {
     pub max_threshold: f64,
     /// Fraction of positive ECF to sweep when this tier matches: a decimal
     /// in `[0, 1]` (`0.25` for 25%).
-    pub sweep_percentage: f64,
+    pub sweep_fraction: f64,
 }
 
 /// Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
@@ -706,8 +706,8 @@ impl PreSweepLeverageSpec {
 /// or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
 /// period and compared against `tiers` in ascending `max_threshold` order. The
 /// first tier satisfying `metric <= tier.max_threshold` supplies the effective
-/// sweep percentage; values strictly above the highest tier use
-/// [`EcfSweepSpec::sweep_percentage`].
+/// sweep fraction; values strictly above the highest tier use
+/// [`EcfSweepSpec::sweep_fraction`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EcfStepDownSpec {
@@ -733,7 +733,7 @@ impl EcfStepDownSpec {
     ///
     /// Returns a build error when neither or both of `metric` and
     /// `pre_sweep_leverage` are set, `tiers` is empty, any threshold is
-    /// non-finite or not strictly ascending, or any tier's `sweep_percentage`
+    /// non-finite or not strictly ascending, or any tier's `sweep_fraction`
     /// lies outside `[0.0, 1.0]`.
     pub fn validate(&self) -> Result<()> {
         let has_metric = !self.metric.trim().is_empty();
@@ -774,10 +774,10 @@ impl EcfStepDownSpec {
                     "EcfStepDownSpec: `tiers` must be ordered strictly ascending by `max_threshold`.",
                 ));
             }
-            if !(0.0..=1.0).contains(&tier.sweep_percentage) {
+            if !(0.0..=1.0).contains(&tier.sweep_fraction) {
                 return Err(Error::build(format!(
-                    "EcfStepDownSpec: tier `sweep_percentage` must be in [0.0, 1.0], got {}",
-                    tier.sweep_percentage
+                    "EcfStepDownSpec: tier `sweep_fraction` must be in [0.0, 1.0], got {}",
+                    tier.sweep_fraction
                 )));
             }
             prev = Some(tier.max_threshold);
@@ -785,21 +785,21 @@ impl EcfStepDownSpec {
         Ok(())
     }
 
-    /// Resolve the effective sweep percentage for `metric_value`, falling back
-    /// to `default_percentage` when `metric_value` exceeds every tier bound.
+    /// Resolve the effective sweep fraction for `metric_value`, falling back
+    /// to `default_fraction` when `metric_value` exceeds every tier bound.
     ///
     /// # Arguments
     ///
     /// * `metric_value` - Finite evaluated value of the step-down metric in its own units.
-    /// * `default_percentage` - Top-tier sweep percentage from [`EcfSweepSpec::sweep_percentage`].
+    /// * `default_fraction` - Top-tier sweep fraction from [`EcfSweepSpec::sweep_fraction`].
     #[must_use]
-    pub fn resolve_percentage(&self, metric_value: f64, default_percentage: f64) -> f64 {
+    pub fn resolve_fraction(&self, metric_value: f64, default_fraction: f64) -> f64 {
         for tier in &self.tiers {
             if metric_value <= tier.max_threshold {
-                return tier.sweep_percentage;
+                return tier.sweep_fraction;
             }
         }
-        default_percentage
+        default_fraction
     }
 }
 
@@ -858,7 +858,7 @@ pub struct CashTrapSpec {
     /// Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
     /// Defaults to `1.0`.
     #[serde(default = "default_one")]
-    pub trap_percentage: f64,
+    pub trap_fraction: f64,
 }
 
 impl CashTrapSpec {
@@ -866,16 +866,14 @@ impl CashTrapSpec {
     ///
     /// # Errors
     ///
-    /// Returns a build error for a `trap_percentage` outside `(0, 1]` or an
+    /// Returns a build error for a `trap_fraction` outside `(0, 1]` or an
     /// invalid trigger.
     pub fn validate(&self) -> Result<()> {
-        if !self.trap_percentage.is_finite()
-            || self.trap_percentage <= 0.0
-            || self.trap_percentage > 1.0
+        if !self.trap_fraction.is_finite() || self.trap_fraction <= 0.0 || self.trap_fraction > 1.0
         {
             return Err(Error::build(format!(
-                "CashTrapSpec: `trap_percentage` must be in (0, 1], got {}",
-                self.trap_percentage
+                "CashTrapSpec: `trap_fraction` must be in (0, 1], got {}",
+                self.trap_fraction
             )));
         }
         match &self.trigger {
@@ -1095,7 +1093,7 @@ impl RevolverLiquiditySpec {
 ///
 /// ```text
 /// ECF     = cash_measure - Σ deductions + Σ credits
-/// request = sweep_percentage × ECF   when ECF is positive, otherwise zero
+/// request = sweep_fraction × ECF   when ECF is positive, otherwise zero
 /// ```
 ///
 /// The request is paid at par from the cash the earlier priorities left, up
@@ -1122,7 +1120,7 @@ pub struct EcfSweepSpec {
     pub credits: Vec<EcfTerm>,
 
     /// Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
-    pub sweep_percentage: f64,
+    pub sweep_fraction: f64,
 
     /// The facilities the sweep may repay.
     pub facilities: FacilitySelection,
@@ -1139,8 +1137,8 @@ pub struct EcfSweepSpec {
 
     /// Optional metric-driven step-down schedule (for example 50% sweep
     /// stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-    /// matching tier's percentage overrides `sweep_percentage`; values above
-    /// every tier keep `sweep_percentage`.
+    /// matching tier's fraction overrides `sweep_fraction`; values above
+    /// every tier keep `sweep_fraction`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_down: Option<EcfStepDownSpec>,
 }
@@ -1148,7 +1146,7 @@ pub struct EcfSweepSpec {
 impl EcfSweepSpec {
     /// Validate the sweep on its own.
     ///
-    /// `sweep_percentage` must be a finite decimal fraction in `[0.0, 1.0]`
+    /// `sweep_fraction` must be a finite decimal fraction in `[0.0, 1.0]`
     /// (`0.5` sweeps half of excess cash flow), the cash measure and every
     /// input term must name an expression, any `step_down` schedule must be
     /// valid, and a named facility list must be non-empty and free of repeats.
@@ -1157,14 +1155,14 @@ impl EcfSweepSpec {
     ///
     /// # Errors
     ///
-    /// Returns a build error for a percentage outside `[0.0, 1.0]` or not
+    /// Returns a build error for a fraction outside `[0.0, 1.0]` or not
     /// finite, an empty expression, an invalid step-down schedule, or an
     /// invalid facility list.
     pub fn validate(&self) -> Result<()> {
-        if !(0.0..=1.0).contains(&self.sweep_percentage) {
+        if !(0.0..=1.0).contains(&self.sweep_fraction) {
             return Err(Error::build(format!(
-                "EcfSweepSpec: `sweep_percentage` must be in [0.0, 1.0], got {}",
-                self.sweep_percentage
+                "EcfSweepSpec: `sweep_fraction` must be in [0.0, 1.0], got {}",
+                self.sweep_fraction
             )));
         }
         if self
@@ -1320,14 +1318,14 @@ impl WaterfallSpec {
 /// Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
 /// of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
 /// (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
-/// (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+/// (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
 /// When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
 /// dated obligations due `close + window_days`, paid in the period containing
 /// their due date with unpaid arrears carried forward.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementProceedsSweepSpec {
-    /// Contractual proceeds sweep rule (source, sweep percentage, optional
+    /// Contractual proceeds sweep rule (source, sweep fraction, optional
     /// de-minimis threshold, optional reinvestment window, optional order).
     pub rule: finstack_quant_valuations::instruments::fixed_income::loan_terms::ProceedsSweepRule,
     /// Pre-waterfall node or formula yielding non-negative net proceeds for
@@ -1522,7 +1520,7 @@ mod tests {
     }
     use super::*;
 
-    fn sweep_spec(percentage: f64) -> EcfSweepSpec {
+    fn sweep_spec(fraction: f64) -> EcfSweepSpec {
         EcfSweepSpec {
             cash_measure: "ebitda".into(),
             deductions: vec![
@@ -1531,7 +1529,7 @@ mod tests {
                 crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
             ],
             credits: Vec::new(),
-            sweep_percentage: percentage,
+            sweep_fraction: fraction,
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
@@ -1560,13 +1558,13 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_sweep_percentage_outside_unit_interval() {
+    fn validate_rejects_sweep_fraction_outside_unit_interval() {
         for pct in [-0.1, 1.5] {
             let spec = spec_with_sweep(sweep_priorities(), sweep_spec(pct));
             let err = spec
                 .validate()
-                .expect_err("out-of-range sweep_percentage must be rejected");
-            assert!(err.to_string().contains("sweep_percentage"));
+                .expect_err("out-of-range sweep_fraction must be rejected");
+            assert!(err.to_string().contains("sweep_fraction"));
         }
     }
 
@@ -1651,8 +1649,8 @@ mod tests {
         for pct in [-0.1, 1.5, f64::NAN] {
             let err = sweep_spec(pct)
                 .validate()
-                .expect_err("out-of-range sweep_percentage must be rejected");
-            assert!(err.to_string().contains("sweep_percentage"), "{err}");
+                .expect_err("out-of-range sweep_fraction must be rejected");
+            assert!(err.to_string().contains("sweep_fraction"), "{err}");
         }
         sweep_spec(0.0).validate().expect("zero sweep is valid");
         sweep_spec(1.0).validate().expect("full sweep is valid");

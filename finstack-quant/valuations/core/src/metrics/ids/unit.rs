@@ -32,6 +32,14 @@ pub enum MetricUnit {
     /// Percent or percentage-point value (`5.0` = 5%), such as a price quoted
     /// as a percentage of par.
     Percent,
+    /// Exchange price points in the underlying quote convention.
+    PricePoints,
+    /// Exchange index points, including rate indices quoted as 100 minus rate.
+    IndexPoints,
+    /// Quote currency per one unit of base currency.
+    FxRate,
+    /// Currency for one unit of a quoted commodity or price index.
+    CurrencyPerUnit,
     /// Pure number: ratios, multiples, counts, discount factors, flags, epoch
     /// days, index levels, and FX rates.
     Dimensionless,
@@ -49,6 +57,10 @@ impl MetricUnit {
             MetricUnit::BasisPoints => "basis_points",
             MetricUnit::Years => "years",
             MetricUnit::Percent => "percent",
+            MetricUnit::PricePoints => "price_points",
+            MetricUnit::IndexPoints => "index_points",
+            MetricUnit::FxRate => "fx_rate",
+            MetricUnit::CurrencyPerUnit => "currency_per_unit",
             MetricUnit::Dimensionless => "dimensionless",
             MetricUnit::Unknown => "unknown",
         }
@@ -61,7 +73,139 @@ impl std::fmt::Display for MetricUnit {
     }
 }
 
+/// Scale of the value relative to its denominator. A quote or fraction
+/// remains unchanged when a portfolio sizes the holding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricNormalization {
+    /// Full instrument amount in the stated currency.
+    Amount,
+    /// Ratio on the unit scale (0.05 is 5%).
+    Fraction,
+    /// Ratio or quote scaled to a base of 100 (5.0 is 5%).
+    PerHundred,
+    /// Quote per single unit of its denominator.
+    PerUnit,
+    /// Value change for one absolute point of the specified volatility.
+    PerVolPoint,
+    /// Index level quoted by the exchange.
+    IndexLevel,
+}
+
+/// Quantity or reference level underlying a normalized metric.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricDenominator {
+    /// Outstanding principal at the valuation date.
+    CurrentFace,
+    /// Face value specified by the listed bond contract.
+    ContractFace,
+    /// Rate index convention of 100 minus the adjusted rate in percent.
+    RateIndex,
+    /// Single stock or equity index quoted by the contract.
+    EquityUnderlying,
+    /// Exchange total-return clearing index.
+    TotalReturnIndex,
+    /// One unit of the FX pair's base currency.
+    BaseCurrency,
+    /// One exchange-quoted commodity or price-index unit.
+    CommodityUnit,
+    /// Current balance of the receivables pool.
+    PoolBalance,
+    /// Current collateral including funded accounts and claims.
+    CollateralValue,
+    /// Absolute 0.01 change in short-rate model sigma.
+    ShortRateSigma,
+    /// Absolute 0.01 change in market volatility.
+    MarketVolatility,
+    /// One unit of annualized variance in squared decimal returns.
+    AnnualizedVariance,
+    /// Present value of the no-default benchmark.
+    NoDefaultPv,
+    /// Principal at issuance.
+    InitialFace,
+}
+
+/// Economic interpretation owned by a metric calculator, independent of
+/// whether its output can be sized or aggregated in a portfolio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MetricConvention {
+    /// Native unit before any reporting conversion.
+    pub unit: MetricUnit,
+    /// Scale of a declared amount, quote or normalized ratio.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normalization: Option<MetricNormalization>,
+    /// Economic base used in normalization, if applicable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denominator: Option<MetricDenominator>,
+}
+
 impl MetricId {
+    /// Interpretation shared by all calculators of this key. An instrument
+    /// owner resolves a contract-specific quote such as `futures_price`.
+    pub fn convention(&self) -> MetricConvention {
+        use MetricDenominator as D;
+        use MetricNormalization as N;
+        let (normalization, denominator) = match self.base_str() {
+            "clean_price" | "dirty_price" => (Some(N::Amount), None),
+            "clean_price_pct" | "dirty_price_pct" => (Some(N::PerHundred), None),
+            "abs_delinquency" | "abs_charge_off" | "abs_excess_spread" | "abs_payment_rate" => {
+                (Some(N::PerHundred), Some(D::PoolBalance))
+            }
+            "abs_ce_level" => (Some(N::PerHundred), Some(D::CollateralValue)),
+            "embedded_option_vega" | "hw_sigma_vega" => {
+                (Some(N::PerVolPoint), Some(D::ShortRateSigma))
+            }
+            "vega" => (Some(N::PerVolPoint), Some(D::MarketVolatility)),
+            "variance_vega" => (Some(N::PerUnit), Some(D::AnnualizedVariance)),
+            "expected_shortfall_95" | "path_pv_dispersion_fraction" => {
+                (Some(N::Fraction), Some(D::InitialFace))
+            }
+            _ => (None, None),
+        };
+        MetricConvention {
+            unit: self.unit(),
+            normalization,
+            denominator,
+        }
+    }
+
+    pub(crate) fn convention_for(&self, kind: crate::pricer::InstrumentType) -> MetricConvention {
+        use crate::pricer::InstrumentType as I;
+        use MetricDenominator as D;
+        use MetricNormalization as N;
+        use MetricUnit as U;
+        let (unit, normalization, denominator) = match (self.base_str(), kind) {
+            ("clean_price_pct" | "dirty_price_pct", I::Bond) => {
+                (U::Percent, N::PerHundred, D::InitialFace)
+            }
+            (
+                "clean_price_pct" | "dirty_price_pct",
+                I::StructuredCredit | I::StructuredCreditTranche,
+            ) => (U::Percent, N::PerHundred, D::CurrentFace),
+            ("futures_price", I::BondFuture) => (U::PricePoints, N::PerHundred, D::ContractFace),
+            ("futures_price", I::InterestRateFuture) => {
+                (U::IndexPoints, N::IndexLevel, D::RateIndex)
+            }
+            ("futures_price", I::EquityFuture) => (U::PricePoints, N::PerUnit, D::EquityUnderlying),
+            ("futures_price", I::EquityTotalReturnFuture) => {
+                (U::IndexPoints, N::IndexLevel, D::TotalReturnIndex)
+            }
+            ("futures_price", I::FxFuture) => (U::FxRate, N::PerUnit, D::BaseCurrency),
+            ("futures_price", I::CommodityFuture) => {
+                (U::CurrencyPerUnit, N::PerUnit, D::CommodityUnit)
+            }
+            ("expected_loss", I::Bond) => (U::Decimal, N::Fraction, D::NoDefaultPv),
+            _ => return self.convention(),
+        };
+        MetricConvention {
+            unit,
+            normalization: Some(normalization),
+            denominator: Some(denominator),
+        }
+    }
+
     /// Borrow the base identifier without copying qualified coordinates.
     pub fn base_str(&self) -> &str {
         self.as_str()
@@ -73,7 +217,9 @@ impl MetricId {
     /// `bucketed_dv01`); a scalar key is returned unchanged.
     pub fn base(&self) -> MetricId {
         match self.as_str().split_once("::") {
-            Some((base, _)) => MetricId(std::borrow::Cow::Owned(base.to_string())),
+            Some((base, _)) => MetricId::lookup_standard(base)
+                .cloned()
+                .unwrap_or_else(|| MetricId(std::borrow::Cow::Owned(base.to_string()))),
             None => self.clone(),
         }
     }
@@ -131,10 +277,8 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "equity_dividend_yield"
         | "implied_vol"
         | "variance_strike_vol"
-        | "abs_delinquency"
-        | "abs_charge_off"
-        | "abs_excess_spread"
-        | "abs_ce_level"
+        | "expected_shortfall_95"
+        | "path_pv_dispersion_fraction"
         | "abf_facility_irr"
         | "abf_residual_irr"
         | "variance_expected"
@@ -192,9 +336,16 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "parity"
         | "abf_advance_rate_utilization" => Dimensionless,
         // Percentages.
-        "abs_payment_rate" | "abf_borrowing_base_cushion" => Percent,
-        // The breakeven shift, whose unit follows the configured target.
-        "breakeven" => Unknown,
+        "abs_payment_rate"
+        | "abs_delinquency"
+        | "abs_charge_off"
+        | "abs_excess_spread"
+        | "abs_ce_level"
+        | "clean_price_pct"
+        | "dirty_price_pct"
+        | "abf_borrowing_base_cushion" => Percent,
+        // Unit depends on the contract or the configured breakeven target.
+        "futures_price" | "breakeven" => Unknown,
         _ => return None,
     })
 }
@@ -205,6 +356,14 @@ mod tests {
 
     #[test]
     fn desk_metrics_carry_their_documented_units() {
+        assert_eq!(
+            MetricId::VarianceVega.convention(),
+            MetricConvention {
+                unit: MetricUnit::Currency,
+                normalization: Some(MetricNormalization::PerUnit),
+                denominator: Some(MetricDenominator::AnnualizedVariance),
+            }
+        );
         assert_eq!(MetricId::Ytm.unit(), MetricUnit::Decimal);
         assert_eq!(MetricId::ParRate.unit(), MetricUnit::Decimal);
         assert_eq!(MetricId::ZSpread.unit(), MetricUnit::Decimal);
@@ -234,6 +393,13 @@ mod tests {
             (MetricId::ConversionPremium, MetricUnit::Decimal),
             (MetricId::ConversionValue, MetricUnit::Currency),
             (MetricId::BondFloor, MetricUnit::Currency),
+            (MetricId::AbsDelinquency, MetricUnit::Percent),
+            (MetricId::AbsChargeOff, MetricUnit::Percent),
+            (MetricId::AbsExcessSpread, MetricUnit::Percent),
+            (MetricId::AbsCreditEnhancement, MetricUnit::Percent),
+            (MetricId::CleanPricePct, MetricUnit::Percent),
+            (MetricId::DirtyPricePct, MetricUnit::Percent),
+            (MetricId::EmbeddedOptionVega, MetricUnit::Currency),
             (MetricId::AbsPaymentRate, MetricUnit::Percent),
             (MetricId::AbfBorrowingBaseCushion, MetricUnit::Percent),
             (
@@ -245,6 +411,25 @@ mod tests {
         ] {
             assert!(!id.is_custom(), "{id}");
             assert_eq!(id.unit(), unit, "{id}");
+        }
+    }
+
+    #[test]
+    fn model_loss_fractions_keep_their_distinct_denominators() {
+        use crate::pricer::InstrumentType;
+        let loss = MetricId::ExpectedLoss.convention_for(InstrumentType::Bond);
+        assert_eq!(loss.unit, MetricUnit::Decimal);
+        assert_eq!(loss.denominator, Some(MetricDenominator::NoDefaultPv));
+        assert_eq!(
+            MetricId::ExpectedLoss
+                .convention_for(InstrumentType::StructuredCredit)
+                .unit,
+            MetricUnit::Currency
+        );
+        for name in ["expected_shortfall_95", "path_pv_dispersion_fraction"] {
+            let convention = MetricId::custom(name).convention();
+            assert_eq!(convention.unit, MetricUnit::Decimal);
+            assert_eq!(convention.denominator, Some(MetricDenominator::InitialFace));
         }
     }
 

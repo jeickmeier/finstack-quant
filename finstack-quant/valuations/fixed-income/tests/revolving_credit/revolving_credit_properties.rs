@@ -11,6 +11,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
     UtilizationProcess,
 };
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
 /// Helper function to generate deterministic cashflows using the new engine
@@ -64,6 +65,9 @@ fn utilization_process_strategy() -> impl Strategy<Value = UtilizationProcess> {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_failure_persistence(
+        WithSource("proptest-regressions")
+    ))]
     /// Property: Mean-reverting utilization parameters should always produce valid process
     #[test]
     fn prop_utilization_process_valid_params(

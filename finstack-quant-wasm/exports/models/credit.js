@@ -26,6 +26,7 @@ export const credit = {
   SimulatedPaths: wasm.SimulatedPaths,
   DynamicRecoverySpec: wasm.DynamicRecoverySpec,
   EndogenousHazardSpec: wasm.EndogenousHazardSpec,
+  creditState: wasm.creditState,
   ToggleExerciseModel: wasm.ToggleExerciseModel,
   RatingFactorTable: wasm.RatingFactorTable,
   mertonReport: wasm.mertonReport,

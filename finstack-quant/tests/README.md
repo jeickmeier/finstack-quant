@@ -10,7 +10,8 @@ visible at once.
 
 | File | Covers |
 |------|--------|
-| `schema_projection.rs` | Whole-corpus properties of the LLM schema projection |
+| [`umbrella/main.rs`](umbrella/main.rs) | Entry point for the `umbrella` integration target |
+| [`umbrella/schema_projection.rs`](umbrella/schema_projection.rs) | Whole-corpus properties of the LLM schema projection |
 
 Per-pass projection behaviour (single-document rewriting, budget arithmetic,
 handle substitution) is unit-tested inside `finstack_quant_core::schema`. These
@@ -63,11 +64,11 @@ will fail this test until that artifact includes a valid example.
 
 ## Running
 
-`mise run rust-test` covers this directory as part of the workspace nextest run
-(`--lib --test '*'`). To run only these tests:
+`mise run rust-test` includes the umbrella tests in the workspace run.
+To run this target alone, use the following command.
 
 ```bash
-cargo nextest run -p finstack-quant
+mise run rust-test-integration -- finstack-quant umbrella
 ```
 
 Do not invoke `cargo test` directly for the dev loop; it also runs doc tests,

@@ -20,9 +20,30 @@
 //!   NOT used — wrong compounding basis).
 
 use crate::bond::Bond;
+use crate::bond::pricing::hazard::PreparedHazardBond;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
-use finstack_quant_valuations_core::pricer::ModelKey;
+use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricingDispatch};
 use std::sync::Arc;
+
+pub(super) fn uses_standard_hazard_fast_path(context: &MetricContext, bond: &Bond) -> bool {
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    if super::active_model(context, bond) != ModelKey::HazardRate
+        || bond
+            .scenario_pricing_overrides
+            .scenario_spread_shock_bp
+            .is_some()
+        || bond.has_exercise_rights()
+        || (quotes.has_price_driver() && quotes.quoted_oas.is_none())
+    {
+        return false;
+    }
+    match context.clone_pricer_dispatch() {
+        PricingDispatch::InstrumentDefault => true,
+        PricingDispatch::Registered { registry, .. } => {
+            registry.has_canonical_kernel(InstrumentType::Bond, ModelKey::HazardRate)
+        }
+    }
+}
 
 pub(super) fn active_model_consumes_credit(context: &MetricContext, bond: &Bond) -> bool {
     matches!(
@@ -40,7 +61,10 @@ pub(super) fn plain_rate_quote_requires_z_spread(context: &MetricContext, bond: 
 
 /// The selected model, settlement and source market belong to the original
 /// context. Scoped reprices use this view without changing those inputs.
-struct PinnedBond(Arc<Bond>);
+struct PinnedBond {
+    bond: Arc<Bond>,
+    prepared_hazard: Option<Arc<PreparedHazardBond>>,
+}
 
 /// An OAS requested after a rate or credit shock is the same calibrated pin.
 ///
@@ -50,7 +74,7 @@ struct PinnedBond(Arc<Bond>);
 pub(super) fn cached_oas(context: &MetricContext) -> Option<f64> {
     context
         .ext::<PinnedBond>()?
-        .0
+        .bond
         .instrument_pricing_overrides
         .market_quotes
         .quoted_oas
@@ -61,11 +85,19 @@ pub(super) fn cached_oas(context: &MetricContext) -> Option<f64> {
 /// # Arguments
 ///
 /// * `context` - Request supplying the original bond, model and market at the valuation date.
+#[cfg(test)]
 pub(super) fn bond_risk_view(
     context: &MetricContext,
 ) -> finstack_quant_core::Result<Option<Arc<Bond>>> {
+    Ok(resolve_pinned_bond(context)?.map(|pinned| pinned.bond))
+}
+
+fn resolve_pinned_bond(context: &MetricContext) -> finstack_quant_core::Result<Option<PinnedBond>> {
     if let Some(view) = context.ext::<PinnedBond>() {
-        return Ok(Some(Arc::clone(&view.0)));
+        return Ok(Some(PinnedBond {
+            bond: Arc::clone(&view.bond),
+            prepared_hazard: view.prepared_hazard.as_ref().map(Arc::clone),
+        }));
     }
     let bond: &Bond = context.instrument_as()?;
     let quotes = &bond.instrument_pricing_overrides.market_quotes;
@@ -91,7 +123,19 @@ pub(super) fn bond_risk_view(
     } else {
         super::z_pinned(bond.clone(), context.computed_metric(&MetricId::ZSpread)?)
     };
-    Ok(Some(Arc::new(pinned)))
+    let prepared_hazard = if uses_standard_hazard_fast_path(context, &pinned) {
+        Some(Arc::new(PreparedHazardBond::prepare(
+            &pinned,
+            context.curves.as_ref(),
+            context.as_of,
+        )?))
+    } else {
+        None
+    };
+    Ok(Some(PinnedBond {
+        bond: Arc::new(pinned),
+        prepared_hazard,
+    }))
 }
 
 /// Run rate or quote-space spread risk against the quote-reproducing view.
@@ -102,13 +146,18 @@ pub(crate) fn with_bond_risk_view<R>(
     context: &mut MetricContext,
     f: impl FnOnce(&mut MetricContext) -> finstack_quant_core::Result<R>,
 ) -> finstack_quant_core::Result<R> {
-    match bond_risk_view(context)? {
+    match resolve_pinned_bond(context)? {
         None => f(context),
-        Some(risk_bond) => {
-            let result = context.with_instrument(Arc::<Bond>::clone(&risk_bond), f);
+        Some(pinned) => {
+            let result = context.with_instrument(Arc::<Bond>::clone(&pinned.bond), |ctx| {
+                if let Some(prepared) = &pinned.prepared_hazard {
+                    ctx.set_ext(Arc::clone(prepared));
+                }
+                f(ctx)
+            });
             // with_instrument drops all view-specific caches. This pin belongs
             // to the original bond, which has now been restored.
-            context.set_ext(PinnedBond(risk_bond));
+            context.set_ext(pinned);
             result
         }
     }

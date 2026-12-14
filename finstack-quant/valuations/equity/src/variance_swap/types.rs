@@ -93,9 +93,9 @@ pub struct VarianceSwap {
     /// 0.02 = 2%). `None` means a zero dividend yield.
     #[serde(default)]
     pub div_yield_id: Option<PriceId>,
-    /// Variance notional (in variance units)
+    /// Amount in settlement currency per 1.0 of annualized decimal variance.
     pub notional: Money,
-    /// Strike variance (annualized)
+    /// Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     pub strike_variance: f64,
     /// Start date of observation period
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

@@ -86,7 +86,6 @@ LABEL_CLASSES: dict[str, str] = {
     "TenorUnit": _VARIANT,
     "TimeRollMode": _VARIANT,
     "TimeSeriesOp": _VARIANT,
-    "VolHorizon": "the label 'one_step' or 'unconditional'",
 }
 
 _VALIDATES = "validates JSON text; the text is its subject"

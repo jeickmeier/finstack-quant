@@ -14,6 +14,7 @@ from calendar import monthrange
 from datetime import date as dt_date
 import json
 import math
+from types import MappingProxyType
 
 import pandas as pd
 import pytest
@@ -25,7 +26,6 @@ from finstack_quant.models.factor.credit import (
     FactorCovarianceForecast,
     LevelsAtDate,
     PeriodDecomposition,
-    VolHorizon,
     decompose_levels,
     decompose_period,
 )
@@ -357,6 +357,8 @@ def test_decompose_levels_level_index_out_of_range_raises() -> None:
     snap = decompose_levels(model, observed, 0.0100, "2024-03-31")
     with pytest.raises(ValueError, match=r"out of range"):
         snap.level_values(999)
+    with pytest.raises(TypeError, match="bool"):
+        snap.level_values(False)
 
 
 def test_decompose_levels_unknown_issuer_raises() -> None:
@@ -402,6 +404,8 @@ def test_decompose_period_level_deltas() -> None:
     snap_t0 = decompose_levels(model, observed, 0.0100, "2024-02-29")
     snap_t1 = decompose_levels(model, observed, 0.0100, "2024-03-31")
     period = decompose_period(snap_t0, snap_t1)
+    with pytest.raises(TypeError, match="bool"):
+        period.level_deltas(True)
     # Same spreads + same generic → all deltas should be zero.
     for k in range(period.n_levels):
         deltas = period.level_deltas(k)
@@ -421,89 +425,113 @@ def test_decompose_period_date_order_error() -> None:
 # T5 — FactorCovarianceForecast
 
 
-def test_factor_covariance_forecast_one_step_returns_typed_matrix() -> None:
+def test_factor_covariance_forecast_annual_returns_typed_matrix() -> None:
     model = _calibrate()
     fcf = FactorCovarianceForecast(model)
-    covariance = fcf.covariance_at("one_step")
+    covariance = fcf.covariance_at(1.0)
     assert isinstance(covariance, FactorCovarianceMatrix)
     assert len(covariance.data) == covariance.n_factors * covariance.n_factors
     assert covariance.variance(covariance.factor_ids[0]) == pytest.approx(covariance.data[0])
     assert FactorCovarianceMatrix.from_json(covariance.to_json()).factor_ids == covariance.factor_ids
 
 
-def test_factor_covariance_forecast_rejects_unconditional_label() -> None:
-    """The long-run horizon is ``one_step``; there is no separate unconditional label."""
-    fcf = FactorCovarianceForecast(_calibrate())
-    with pytest.raises(ValueError, match="one_step"):
-        fcf.covariance_at("unconditional")
+def test_calibrated_model_rejects_rescaled_matching_horizon_on_restore() -> None:
+    doc = json.loads(_calibrate().to_json())
+    doc["config"]["matching"]["credit_hierarchical"]["horizon_years"] = 0.25
+    with pytest.raises(ValueError, match="annual calibration"):
+        CreditFactorModel.from_json(json.dumps(doc))
 
 
-def test_factor_covariance_forecast_n_steps_scales_variance() -> None:
-    """NSteps(4) covariance should be 4× the OneStep covariance."""
-    model = _calibrate()
-    fcf = FactorCovarianceForecast(model)
-    cov_one = fcf.covariance_at("one_step")
-    cov_four = fcf.covariance_at(VolHorizon.n_steps(4))
-    for a, b in zip(cov_one.data, cov_four.data, strict=True):
-        assert abs(4.0 * a - b) < 1e-10, f"expected 4·{a} ≈ {b}"
+@pytest.mark.parametrize("change", ["mismatched", "missing", "extra", "matching"])
+def test_restoration_checks_the_entire_issuer_variance_basis(change: str) -> None:
+    doc = json.loads(_calibrate().to_json())
+    state = doc["vol_state"]["idiosyncratic"]
+    if change == "mismatched":
+        state["ISSUER-A"]["sample"]["variance"] = 999999.0
+    elif change == "missing":
+        del state["ISSUER-A"]
+    elif change == "extra":
+        state["UNKNOWN"] = state["ISSUER-A"]
+    else:
+        doc["config"]["matching"]["credit_hierarchical"]["issuer_betas"][0]["adder_vol_annualized"] = 4.0
+    with pytest.raises(ValueError, match=r"issuer|matching"):
+        CreditFactorModel.from_json(json.dumps(doc))
 
 
-def test_factor_covariance_forecast_n_steps_zero_is_zero() -> None:
-    model = _calibrate()
-    fcf = FactorCovarianceForecast(model)
-    cov = fcf.covariance_at(VolHorizon.n_steps(0))
-    for v in cov.data:
-        assert abs(v) < 1e-12
+def test_credit_forecast_scales_annual_variances_once() -> None:
+    inp = _fixture_inputs()
+    inp["idiosyncratic_overrides"] = {"ISSUER-A": 0.001}
+    model = CreditCalibrator(_calibration_config()).calibrate(inp)
+    forecast = FactorCovarianceForecast(model)
+    for years in (0.0, 10 / 252, 0.25, 2.0):
+        config = forecast.factor_model_at(years=years)
+        assert config.covariance.data == pytest.approx([v * years for v in model.covariance.data])
+        assert forecast.idiosyncratic_vol("ISSUER-A", years) ** 2 == pytest.approx(100 * years)
+        matching = json.loads(config.to_json())["matching"]["credit_hierarchical"]
+        assert matching["horizon_years"] == years
+        assert matching["issuer_betas"][0]["adder_vol_annualized"] == pytest.approx(10)
+    assert forecast.covariance_at(1.0).data == model.covariance.data
+
+
+def test_ten_business_days_of_annual_credit_variance() -> None:
+    inp = _fixture_inputs()
+    inp["idiosyncratic_overrides"] = {"ISSUER-A": math.sqrt(252) / 10_000}
+    model = CreditCalibrator(_calibration_config()).calibrate(inp)
+    forecast = FactorCovarianceForecast(model)
+    assert forecast.idiosyncratic_vol("ISSUER-A", 10 / 252) ** 2 == pytest.approx(10.0)
 
 
 def test_factor_covariance_forecast_idiosyncratic_vol_unknown_raises() -> None:
     model = _calibrate()
     fcf = FactorCovarianceForecast(model)
     with pytest.raises(ValueError, match="MISSING-ISSUER"):
-        fcf.idiosyncratic_vol("MISSING-ISSUER", "one_step")
+        fcf.idiosyncratic_vol("MISSING-ISSUER", 1.0)
 
 
 def test_factor_covariance_forecast_idiosyncratic_vol_known_issuers() -> None:
     model = _calibrate()
     fcf = FactorCovarianceForecast(model)
     for issuer_id in model.issuer_ids():
-        vol = fcf.idiosyncratic_vol(issuer_id, "one_step")
+        vol = fcf.idiosyncratic_vol(issuer_id, 1.0)
         assert vol >= 0.0, f"idio vol must be non-negative for {issuer_id}"
 
 
-def test_factor_covariance_forecast_invalid_horizon_raises() -> None:
+@pytest.mark.parametrize("years", [-1.0, math.nan, math.inf, -math.inf])
+def test_invalid_forecast_years(years: float) -> None:
     model = _calibrate()
-    fcf = FactorCovarianceForecast(model)
-    with pytest.raises(ValueError, match=r"invalid horizon 'not_a_horizon'|invalid horizon \"not_a_horizon\""):
-        fcf.covariance_at("not_a_horizon")
+    forecast = FactorCovarianceForecast(model)
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        forecast.covariance_at(years)
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        forecast.idiosyncratic_vol(model.issuer_ids()[0], years)
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        forecast.factor_model_at(years)
 
 
-def test_factor_covariance_forecast_horizon_string_is_a_label_not_json_text() -> None:
-    """A JSON descriptor is loaded with ``VolHorizon.parse``; the parameter takes a label."""
+@pytest.mark.parametrize("value", ["one_step", "unconditional", '{"years":1}', {"years": 1}, True, [1]])
+def test_forecast_requires_numeric_years(value: object) -> None:
     model = _calibrate()
-    fcf = FactorCovarianceForecast(model)
-    text = '{"n_steps": 4}'
-    with pytest.raises(ValueError, match=r"VolHorizon\.parse"):
-        fcf.covariance_at(text)
-    with pytest.raises(ValueError, match=r"VolHorizon\.parse"):
-        fcf.idiosyncratic_vol(model.issuer_ids()[0], text)
-    with pytest.raises(ValueError, match=r"VolHorizon\.parse"):
-        fcf.factor_model_at(text)
-    assert fcf.covariance_at(VolHorizon.parse(text)).data == fcf.covariance_at(VolHorizon.n_steps(4)).data
+    forecast = FactorCovarianceForecast(model)
+    with pytest.raises(TypeError):
+        forecast.covariance_at(value)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        forecast.idiosyncratic_vol(model.issuer_ids()[0], value)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        forecast.factor_model_at(value)  # type: ignore[arg-type]
 
 
 def test_factor_covariance_forecast_factor_model_at_runs() -> None:
     model = _calibrate()
     fcf = FactorCovarianceForecast(model)
-    config = fcf.factor_model_at("one_step", "variance")
+    config = fcf.factor_model_at(1.0, "variance")
     assert isinstance(config, FactorModelConfig)
     assert config.factor_ids == config.covariance.factor_ids
     assert config.risk_measure.kind == "variance"
     assert config.risk_measure.confidence is None
-    var_config = fcf.factor_model_at(VolHorizon.n_steps(2), {"var": {"confidence": 0.99}})
+    var_config = fcf.factor_model_at(2.0, {"var": {"confidence": 0.99}})
     assert var_config.risk_measure.kind == "var"
     assert var_config.risk_measure.confidence == pytest.approx(0.99)
-    assert fcf.factor_model_at("one_step").risk_measure.kind == "variance"
+    assert fcf.factor_model_at(1.0).risk_measure.kind == "variance"
     assert FactorModelConfig.from_json(config.to_json()).factor_ids == config.factor_ids
 
 
@@ -521,6 +549,66 @@ def test_idiosyncratic_override_is_decimal_spread_per_sqrt_year() -> None:
     row = model.to_pandas().set_index("issuer_id").loc["ISSUER-A"]
     assert row["adder_vol_annualized"] == pytest.approx(10.0)
     assert row["adder_vol_source"] == "caller_supplied"
+
+
+def test_generic_series_and_tables_align_on_exact_panel_dates() -> None:
+    import polars as pl
+    import pyarrow as pa
+
+    inp = _fixture_inputs()
+    panel = inp["history_panel"]
+    spreads = pd.DataFrame(panel["spreads"], index=pd.to_datetime(panel["dates"]))
+    generic = pd.Series(inp["generic_factor"]["values"], index=spreads.index, name="market")
+    tags = MappingProxyType({k: MappingProxyType(v) for k, v in inp["issuer_tags"]["tags"].items()})
+    spec = MappingProxyType(inp["generic_factor"]["spec"])
+    durations = MappingProxyType({issuer: 3.0 + i for i, issuer in enumerate(tags)})
+    config = {**_calibration_config(), "bucket_weighting": "dts"}
+
+    def calibrate(frame: object, values: object, date_col: str | None = None) -> dict:
+        result = CreditCalibrator.from_dataframe(
+            frame, tags, values, spec, spread_durations=durations, config=config, date_col=date_col
+        )
+        return json.loads(result.to_json())
+
+    inp["spread_durations"] = dict(durations)
+    baseline = json.loads(CreditCalibrator(config).calibrate(inp).to_json())
+    assert calibrate(spreads, generic.tolist()) == baseline
+    reversed_series = generic.iloc[::-1]
+    dated = {"day": reversed_series.index.date.tolist(), "market": reversed_series.tolist()}
+    for values in (
+        reversed_series,
+        reversed_series.to_frame(),
+        pl.DataFrame(dated),
+        pa.table(dated),
+        pd.Series(generic.tolist()),
+        pd.DataFrame({"market": generic.tolist()}),
+        pl.DataFrame({"market": generic.tolist()}),
+        pa.table({"market": generic.tolist()}),
+        pl.Series("market", generic.tolist()),
+    ):
+        assert calibrate(spreads, values) == baseline
+    dated_spreads = spreads.rename_axis("day").reset_index()
+    for values in (pd.DataFrame(dated), pl.DataFrame(dated), pa.table(dated), reversed_series):
+        assert calibrate(dated_spreads, values, date_col="day") == baseline
+
+    extra = pd.Series([0.0], index=[pd.Timestamp("2040-01-01")])
+    for invalid in (
+        generic.iloc[:-1],
+        pd.concat([generic, extra]),
+        pd.concat([generic.iloc[:-1], extra]),
+        pd.concat([generic.iloc[:-1], generic.iloc[:1]]),
+        generic.to_frame().assign(other=1.0),
+    ):
+        with pytest.raises(ValueError, match="generic"):
+            calibrate(spreads, invalid)
+    keyed = pd.Series(dict(durations)).iloc[::-1]
+    table = {"issuer": keyed.index.tolist(), "duration": keyed.tolist()}
+    for source in (keyed, pd.DataFrame(table), pl.DataFrame(table), pa.table(table)):
+        model = CreditCalibrator.from_dataframe(spreads, tags, generic, spec, spread_durations=source, config=config)
+        assert json.loads(model.to_json()) == baseline
+    for unkeyed in (pl.Series(keyed.tolist()), pd.Series(keyed.tolist())):
+        with pytest.raises(TypeError, match="issuer"):
+            CreditCalibrator.from_dataframe(spreads, tags, generic, spec, spread_durations=unkeyed, config=config)
 
 
 def test_from_dataframe_matches_json_path_and_invents_no_generic_ids() -> None:

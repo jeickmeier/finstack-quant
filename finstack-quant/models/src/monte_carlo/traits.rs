@@ -68,6 +68,7 @@
 //! ```
 
 use super::paths::ProcessParams;
+pub use super::payoff::observations::PayoffCapture;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -165,9 +166,12 @@ pub enum StateKey {
     CreditSpread = 3,
     /// Pathwise money-market account `B(t) = exp(∫₀ᵗ r(s) ds)` (numeraire)
     BankAccount = 4,
+    /// Full log-return variance integrated across the arriving Heston QE-M
+    /// interval. Absent at time zero and for other discretizations.
+    HestonIntegratedVariance = 5,
 }
 
-const STATE_ARRAY_LEN: usize = 5;
+const STATE_ARRAY_LEN: usize = StateKey::HestonIntegratedVariance as usize + 1;
 
 /// Resolve a string key to its fixed-slot `StateKey`, if it matches a known key.
 fn resolve_key(key: &str) -> Option<StateKey> {
@@ -177,6 +181,7 @@ fn resolve_key(key: &str) -> Option<StateKey> {
         "short_rate" => Some(StateKey::ShortRate),
         "credit_spread" => Some(StateKey::CreditSpread),
         "bank_account" => Some(StateKey::BankAccount),
+        "heston_integrated_variance" => Some(StateKey::HestonIntegratedVariance),
         _ => None,
     }
 }
@@ -469,6 +474,35 @@ pub trait StochasticProcess: Send + Sync {
         None
     }
 
+    /// Check all opening coordinates before drawing any innovations.
+    ///
+    /// # Arguments
+    ///
+    /// * `initial_state` - Raw coordinates in process order, including any
+    ///   model-owned starting values inserted by the pricing adapter.
+    fn validate_initial_state(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if self.dim() == 0
+            || initial_state.len() != self.dim()
+            || initial_state.iter().any(|x| !x.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "initial_state must hold {} finite coordinates",
+                self.dim()
+            )));
+        }
+        self.validate_initial_domain(initial_state)
+    }
+
+    /// Apply process-specific bounds after shape and finiteness checks.
+    ///
+    /// # Arguments
+    ///
+    /// * `initial_state` - Finite opening vector in the process's native units.
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        let _ = initial_state;
+        Ok(())
+    }
+
     /// Validate that simulation intervals preserve the process's event boundaries.
     ///
     /// # Arguments
@@ -516,7 +550,7 @@ pub trait StochasticProcess: Send + Sync {
 /// Captured-path metadata a process reports about itself.
 ///
 /// Implementations return a [`ProcessParams`] snapshot that lets downstream
-/// consumers of [`crate::monte_carlo::paths::PathDataset`] interpret captured
+/// consumers of [`crate::capture::PathDataset`] interpret captured
 /// paths outside the engine; plain pricing does not need it. The snapshot
 /// should be stable enough for visualization, diagnostics, and serialization:
 ///
@@ -655,6 +689,35 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
         self.step(process, interval.t, interval.dt, x, z, work)
     }
 
+    /// Advance one interval and publish any scheme-specific cell quantities.
+    ///
+    /// Schemes without extra outputs use [`Self::step_at`]. The engine then
+    /// projects the endpoint through [`StochasticProcess::populate_path_state`]
+    /// without discarding the cell outputs.
+    ///
+    /// # Arguments
+    ///
+    /// * `interval` - Grid index, left endpoint and interval width in model years.
+    /// * `process` - Stochastic dynamics whose coefficients drive the step.
+    /// * `x` - Raw process state, overwritten with the next endpoint on success.
+    /// * `z` - Innovations in the scheme's factor order.
+    /// * `work` - Per-path scratch and history of size [`Self::work_size`].
+    /// * `node` - Fresh receiving node for quantities computed during this
+    ///   interval. Discard it if stepping fails.
+    #[inline]
+    fn step_at_with_state(
+        &self,
+        interval: StepInterval,
+        process: &P,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+        node: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = node;
+        self.step_at(interval, process, x, z, work)
+    }
+
     /// Precompute per-run constants that depend on the process and the time
     /// grid but not on the simulated path.
     ///
@@ -708,12 +771,24 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
         "generic"
     }
 
-    /// Fixed number of time steps the discretization was precomputed for, if any.
+    /// Validate the grid and all inputs required by a precomputed scheme.
     ///
-    /// Schemes that preallocate step-indexed kernel tables (such as
-    /// `RoughHestonHybrid`) return `Some(num_steps)` so the engine can reject a
-    /// mismatched [`finstack_quant_core::math::time_grid::TimeGrid`] before stepping.
-    fn expected_num_steps(&self) -> Option<usize> {
+    /// # Arguments
+    ///
+    /// * `process` - Dynamics whose parameters must match any stored weights.
+    /// * `grid` - Exact model-year knots used by the path loop.
+    fn validate_grid(
+        &self,
+        process: &P,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (process, grid);
+        Ok(())
+    }
+
+    /// Required external increment and coupled Brownian slots, if this
+    /// scheme uses both. Single-driver custom schemes need no extra slot.
+    fn coupled_noise_slots(&self) -> Option<(usize, usize)> {
         None
     }
 }
@@ -805,6 +880,59 @@ pub trait Payoff: Send + Sync + Clone {
     /// layout. Missing or invalid required state must be returned as an error.
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()>;
 
+    /// Calendar dates aligned with the simulation knots, including the origin,
+    /// with `None` for numerical substeps or ambiguous dates. An empty slice
+    /// preserves the numeric model clock alone.
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        &[]
+    }
+
+    /// Last economically live simulation knot, inclusive, after early
+    /// redemption. A missing step keeps the full grid. This affects only
+    /// observation storage and never the simulated random stream.
+    fn economic_end(&self) -> Option<usize> {
+        None
+    }
+
+    /// Project economic events and cashflows after each observation, including the origin.
+    ///
+    /// This read-only projection must neither settle the payoff nor consume random draws.
+    /// Projection errors invalidate diagnostics while letting the valuation complete.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Observed state at the current simulation knot, in model units.
+    /// * `currency` - ISO currency used to label signed payment amounts.
+    /// * `path` - Selected trajectory to which events and payments are appended in order.
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (state, currency, path);
+        Ok(())
+    }
+
+    /// Record final payments from an already evaluated settlement, when applicable.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Final observation index on the simulation grid.
+    /// * `time` - Final observation time in years from the model origin.
+    /// * `amount` - Undiscounted settlement in the price currency.
+    /// * `path` - Selected trajectory receiving the payment detail in emission order.
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (step, time, amount, path);
+        Ok(())
+    }
+
     /// Compute final payoff value in the specified currency (undiscounted).
     ///
     /// The returned [`Money`] is in payoff-date units. The generic engine
@@ -831,7 +959,7 @@ pub trait Payoff: Send + Sync + Clone {
     /// would return (for example non-finite or out-of-range payoff amounts).
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        Ok(self.value(currency)?.amount())
+        settlement_amount(self.value(currency)?, currency)
     }
 
     /// Reset all path-local state before simulating the next path.
@@ -854,6 +982,64 @@ pub trait Payoff: Send + Sync + Clone {
         false
     }
 
+    /// Whether this node requires an independent uniform innovation.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Zero-based index on the fixed event grid, including the origin.
+    fn needs_uniform_at(&self, step: usize) -> bool {
+        let _ = step;
+        self.needs_uniform_random()
+    }
+
+    /// An optional read-only diagnostic after a nonterminal event.
+    /// The engine stores the completed settlement at the last node.
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - Settlement currency of the undiscounted amount.
+    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        let _ = currency;
+        Ok(None)
+    }
+
+    /// Exact model-year knots required by a dated schedule, in contractual
+    /// order. Tied observations can share one stored knot.
+    fn event_times(&self) -> &[f64] {
+        &[]
+    }
+
+    /// Require every scheduled event to have a receiving node before draws.
+    ///
+    /// # Arguments
+    ///
+    /// * `grid` - Stored model-year times, including the origin at step zero.
+    fn validate_events(
+        &self,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(step) = self.max_event_step()
+            && step > grid.num_steps()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "payoff expects an event at step {step} but the time grid has only {} steps",
+                grid.num_steps()
+            )));
+        }
+        for &event in self.event_times() {
+            if grid
+                .times()
+                .binary_search_by(|t| t.total_cmp(&event))
+                .is_err()
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "payoff observation at {event} years requires an exact grid knot"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// The largest grid step at which this payoff expects an event, if known.
     ///
     /// The engine validates that the time grid has at least this many steps
@@ -867,6 +1053,20 @@ pub trait Payoff: Send + Sync + Clone {
     fn max_event_step(&self) -> Option<usize> {
         None
     }
+}
+
+/// Extract an undiscounted amount only after checking its settlement currency.
+pub(crate) fn settlement_amount(
+    value: Money,
+    currency: Currency,
+) -> finstack_quant_core::Result<f64> {
+    if value.currency() != currency {
+        return Err(finstack_quant_core::Error::CurrencyMismatch {
+            expected: currency,
+            actual: value.currency(),
+        });
+    }
+    Ok(value.amount())
 }
 
 #[cfg(test)]

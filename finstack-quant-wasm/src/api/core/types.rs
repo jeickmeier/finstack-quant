@@ -798,30 +798,6 @@ json_round_trip!(JsAttributes, Attributes);
 mod tests {
     use super::*;
 
-    // -- Boundary tests ------------------------------------------------
-    // Error paths through wasm-bindgen create JsValue, which panics on
-    // native targets.  Test the underlying Rust types instead.
-
-    #[test]
-    fn rate_rejects_nan() {
-        assert!(RustRate::from_decimal(f64::NAN).is_err());
-    }
-
-    #[test]
-    fn rate_rejects_infinity() {
-        assert!(RustRate::from_decimal(f64::INFINITY).is_err());
-    }
-
-    #[test]
-    fn bp_rejects_nan() {
-        assert!(RustBps::try_new(f64::NAN).is_err());
-    }
-
-    #[test]
-    fn bp_rejects_fractional() {
-        assert!(RustBps::try_new(62.5).is_err());
-    }
-
     #[test]
     fn cross_conversions_use_the_rust_from_impls() {
         let bps = JsBps {

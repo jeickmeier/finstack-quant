@@ -35,7 +35,7 @@ Ordinary accumulation in Sum is a concrete reconciliation concern under the acce
 
 ## Evidence
 
-Owning source: [rollup](../../../../finstack-quant/statements/src/evaluator/rollup.rs). Inspected [rollup tests](../../../../finstack-quant/statements/tests/evaluator_rollup.rs), especially `quarterly_results_roll_up_to_annual_flows_balances_and_ratios`: hand expectations include revenue 460/620, period-end balances, annual margin/leverage and annual-frequency lag growth, and explicit assertions that sources/capital snapshots are empty. The same file locates incomplete-year, fiscal-grid, declared-method and default-Sum cases. This is independent small-formula/contract evidence, not a general accounting certification. No tests were executed.
+Owning source: [rollup](../../../../finstack-quant/statements/src/evaluator/rollup.rs). Inspected [rollup tests](../../../../finstack-quant/statements/tests/statements/evaluator_rollup.rs), especially `quarterly_results_roll_up_to_annual_flows_balances_and_ratios`: hand expectations include revenue 460/620, period-end balances, annual margin/leverage and annual-frequency lag growth, and explicit assertions that sources/capital snapshots are empty. The same file locates incomplete-year, fiscal-grid, declared-method and default-Sum cases. This is independent small-formula/contract evidence, not a general accounting certification. No tests were executed.
 
 ## Follow-up tracking
 

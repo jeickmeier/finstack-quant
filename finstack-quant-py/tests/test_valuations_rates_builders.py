@@ -473,6 +473,33 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert 0.0 < callable_result.price < bullet_result.price < puttable_result.price < 1_500_000.0
     assert 0.0 < hazard_result.price < 1_500_000.0
     assert 0.0 < tree_result.price < 1_500_000.0
+    captured = price_instrument(
+        tree_document, market, AS_OF, model="tree", extras={"capture": {"tree": {"levels": 3}}, "explain": True}
+    )
+    assert captured.price == tree_result.price
+    assert tree_result.capture is None
+    assert captured.capture.error is None
+    tree = captured.capture.tree
+    del captured
+    assert tree is not None
+    assert tree.truncated
+    assert (tree.start_step, tree.end_step) == (0, 2)
+    nodes = tree.nodes_table().to_pandas()
+    edges = tree.edges_table().to_pandas()
+    assert {"cash_discount_factor", "recovery", "call_friction"} <= set(nodes)
+    assert "log_probability" in edges
+    fields = json.loads(tree.to_json())
+    assert tree.settlement_discount_factor == fields.get("settlement_discount_factor")
+    assert tree.pre_settlement_pv == fields.get("pre_settlement_pv")
+    assert f"nodes={len(nodes)}, edges={len(edges)}" in repr(tree)
+    assert nodes["step"].max() == 2
+    assert edges["step"].max() == 1
+    assert nodes["value"].iloc[0] == tree.root_value
+    for mass in edges.groupby(["step", "parent"])["probability"].sum():
+        assert mass == pytest.approx(1.0)
+    assert type(tree).from_json(tree.to_json()).to_json() == tree.to_json()
+    restored_tree = pickle.loads(pickle.dumps(tree))  # noqa: S301 - trusted in-process round trip
+    assert restored_tree.nodes_table().to_pandas().equals(nodes)
     with pytest.raises(ValueError, match="non-callable"):
         price_instrument(callable_bond, market, AS_OF, model="hazard_rate")
 
@@ -574,7 +601,7 @@ def test_term_loan_builder_and_getters() -> None:
         .yield_basis("act_360")
         .stub("none")
         .discount_curve_id("USD-OIS")
-        .amortization({"percent_of_remaining_per_period": {"pct": 0.025}})
+        .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
         .build()
     )
     assert loan.rate == {"fixed": {"rate": 0.06}}
@@ -582,7 +609,7 @@ def test_term_loan_builder_and_getters() -> None:
     assert loan.notional_limit.amount == pytest.approx(10_000_000.0)
     assert loan.stub == StubKind.NONE
     assert loan.settlement_days == 2
-    assert loan.amortization == {"percent_of_remaining_per_period": {"pct": 0.025}}
+    assert loan.amortization == {"percent_of_remaining_per_period": {"fraction": "0.025"}}
     example = TermLoan.example()
     assert loan.to_dict()["rate"] == example.to_dict()["rate"]
     assert TermLoan.example_floating_with_ddtl().ddtl is not None

@@ -31,7 +31,7 @@ Constant positive excess returns therefore give 0 rather than infinity; constant
 The API and crate README explicitly distinguish this feature from annualized analytics risk/reward. Proposed rationale is a simple standardized rolling signal. Constant-window zero, raw versus excess volatility and fixed-period cash input need feature-specific agreement; analytics conventions do not silently override this method. Alternatives include undefined zero-volatility output or an explicit annualization/frequency bridge, neither implemented here.
 
 - Owning [advanced helper](../../../../finstack-quant/features/src/timeseries/advanced.rs) `rolling_sharpe`; selected and count-gated in [time-series rolling](../../../../finstack-quant/features/src/timeseries.rs).
-- Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/transforms.rs): [1,2,3] yields 2 with zero cash and 1 with cash=1, checked at 1e-12 absolute tolerance. These verify a period formula rather than realistic return provenance or zero-volatility economics.
+- Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): [1,2,3] yields 2 with zero cash and 1 with cash=1, checked at 1e-12 absolute tolerance. These verify a period formula rather than realistic return provenance or zero-volatility economics.
 - [Shared scaled SD](04-scaled-statistics-and-quantiles.md) defines the numerical route and sample convention.
 
 No standalone annualized-performance conclusion follows from this output.

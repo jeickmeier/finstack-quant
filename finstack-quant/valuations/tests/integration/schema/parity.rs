@@ -95,6 +95,7 @@ const CANONICAL_AMORTIZATION_VARIANTS: &[&str] = &[
     "none",
     "percent_of_original_per_period",
     "percent_of_remaining_per_period",
+    "sculpted",
     "step_remaining",
     "weighted_schedule",
 ];

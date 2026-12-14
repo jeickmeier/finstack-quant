@@ -45,10 +45,32 @@ def test_params_constant_and_piecewise_agree_with_scalars() -> None:
         HullWhiteParams.piecewise(0.05, [0.5, 1.0], [0.01, 0.02])
 
 
+def test_hull_white_scales_before_rounding_requested_output() -> None:
+    for sigma in (1e-200, 1e200):
+        params = HullWhiteParams.piecewise(0.0, [0.0, 0.5], [sigma, sigma])
+        with pytest.raises(RuntimeError):
+            params.state_variance(1.0)
+        assert params.bond_vol(0.0, 1.0, 2.0) / sigma == pytest.approx(1.0, abs=1e-13)
+        assert hw_bond_vol(0.0, sigma, 0.0, 1.0, 2.0) / sigma == pytest.approx(1.0, abs=1e-13)
+    covariance = HullWhiteParams(1.0, 1e150).state_covariance(1.0, 801.0)
+    assert covariance / 1.5857408692258135e-48 == pytest.approx(1.0, abs=2e-13)
+    assert hw1f_zcb_option_price(0.9, 0.81, 0.9, 0.0, True) == 1.3322676295501878e-17
+    for args, message in (
+        ((-0.03, 0.0, 0.0, 0.25), "kappa"),
+        ((0.03, -0.01, 1.0, 0.25), "non-negative"),
+        ((0.03, 0.01, 1.0, 0.0), "accrual"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            hw1f_caplet_forward_rate_normal_vol(*args)
+
+
 def test_scalar_kernels_satisfy_known_identities() -> None:
     call = hw1f_zcb_option_price(0.98, 0.94, 0.96, 0.03, True)
     put = hw1f_zcb_option_price(0.98, 0.94, 0.96, 0.03, False)
     assert call - put == pytest.approx(0.94 - 0.96 * 0.98)
+    assert hw1f_zcb_option_price(1.0, 1.0, 1.0, 1e-16, True) > 0.0
+    with pytest.raises(ValueError, match="bond option"):
+        hw1f_zcb_option_price(1.0, 1.0, 1.0, -1.0, False)
     ho_lee = hw1f_convexity_adjustment(1e-12, 0.01, 1.0, 1.25)
     assert ho_lee == pytest.approx(0.5 * 0.01**2 * 1.0 * (2.0 * 1.25 - 1.0))
     assert hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25) > 0.0
@@ -59,6 +81,20 @@ def test_scalar_kernels_satisfy_known_identities() -> None:
 def test_convexity_invalid_parameters_remain_visible_at_zero_expiry(invalid: float) -> None:
     assert math.isnan(hw1f_convexity_adjustment(invalid, 0.01, 0.0, 1.0))
     assert math.isnan(hw1f_convexity_adjustment(0.05, invalid, 0.0, 1.0))
+
+
+def test_short_bond_vol_and_delayed_floor() -> None:
+    assert hw_bond_vol(5e-324, 1.0, 0.0, 1.0, 2.5) == 1.5
+    model = HullWhiteParams(1e-10, 0.01)
+    assert hw_bond_vol(1e-10, 0.01, 0.0, 1e-7, 1.0000001) == model.bond_vol(0.0, 1e-7, 1.0000001)
+    assert model.bond_vol(0.0, 1e-7, 1.0000001) == pytest.approx(3.16227766e-6, abs=1e-15)
+    with pytest.raises(ValueError, match="bond option times"):
+        hw_bond_vol(0.0, 0.01, 1.0, 0.5, 2.0)
+    flat = DiscountCurve.flat("USD", datetime.date(2025, 1, 1), 0.0, "act_365f")
+    periods = [(1.0, 1.0, 2.0, 3.0, 1.0)]
+    assert hw1f_cap_floor_price(HullWhiteParams(0.0, 30.0), periods, 0.0, False, flat, flat) == 1.0
+    with pytest.raises(RuntimeError):
+        hw1f_cap_floor_price(HullWhiteParams(0.0, 0.0), [(1.0, 1.0, 2.0, 2.0, 1e-200)], 1e-200, False, flat, flat)
 
 
 def test_cap_floor_parity_with_discount_curve() -> None:

@@ -11,7 +11,7 @@ test('canonical registry name and compiled trailing-period function', () => {
   const registry = statements.Registry.withBuiltins();
   try {
     assert.equal(registry.dependencies, undefined);
-    assert.ok(registry.getDependencies('fin.gross_margin').includes('fin.gross_profit'));
+    assert.ok(registry.getDependencies('fin.net_debt_to_ebitda').includes('fin.net_debt'));
   } finally {
     registry.free();
   }
@@ -187,7 +187,7 @@ test('waterfall validation requires funded prepayment and sweep priorities', () 
     /MandatoryPrepayment|mandatory_prepay/i
   );
   delete waterfall.mandatory_prepayment;
-  waterfall.ecf_sweep = { sweep_percentage: 0.5, cash_measure: 'cash', facilities: 'all_eligible' };
+  waterfall.ecf_sweep = { sweep_fraction: 0.5, cash_measure: 'cash', facilities: 'all_eligible' };
   assert.throws(
     () => statements.validateWaterfallSpecJson(JSON.stringify(waterfall)),
     /Sweep|sweep/i
@@ -377,14 +377,15 @@ test('bundled earnings use reported costs and add D&A back once', () => {
     ]) {
       builder.valueScalar(node, { '2025Q1': value });
     }
+    builder.taxonomy(statements.taxonomyLoad('corporate'));
     builder.addMetricFromRegistry('fin.ebitda_margin', registry);
     builder.addMetricFromRegistry('fin.net_margin', registry);
     const result = evaluateModel(builder.build());
     const expected = {
-      'fin.operating_income': 300,
-      'fin.ebit': 300,
-      'fin.ebitda': 380,
-      'fin.net_income': 195,
+      operating_income: 300,
+      ebit: 300,
+      ebitda: 380,
+      net_income: 195,
       'fin.ebitda_margin': 0.38,
       'fin.net_margin': 0.195,
     };
@@ -403,6 +404,7 @@ test('a bundled margin is unavailable without positive revenue', () => {
     builder.periods('2025Q1..Q1');
     builder.valueScalar('revenue', { '2025Q1': 0 });
     builder.valueScalar('cogs', { '2025Q1': 40 });
+    builder.taxonomy(statements.taxonomyLoad('corporate'));
     builder.addMetricFromRegistry('fin.gross_margin', registry);
     const result = evaluateModel(builder.build());
     assert.deepEqual(result.cells['fin.gross_margin']['2025Q1'], {

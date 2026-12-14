@@ -8,18 +8,22 @@
 //! - Hull-White 1-factor short rate simulation with exact discretization
 //! - Longstaff-Schwartz backward induction with optimal exercise decisions
 //! - Variance reduction via antithetic variates
-//! - Polynomial and Laguerre basis functions for regression
+//! - Regression on the supplied swap-rate basis
 
+use super::capture::{Settlement, SwaptionCapture};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::pricer::basis::BasisFunctions;
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
-use finstack_quant_models::rates::hw1f::FittedHullWhite;
+use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep};
 use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, money_estimate_from_pairs};
+use std::collections::BTreeMap;
 
 /// Contiguous row-major storage for simulated short-rate paths, replacing
 /// `Vec<Vec<f64>>` (one heap allocation per path) with a single flat buffer.
@@ -116,6 +120,8 @@ pub struct SwaptionLsmcPricer {
     config: Hw1fMcConfig,
     /// Hull-White process parameters
     model: FittedHullWhite,
+    // Only cash-settled Bermudans pay the exercise-date amount in cash.
+    cash_dates: BTreeMap<usize, Date>,
 }
 
 impl SwaptionLsmcPricer {
@@ -128,7 +134,16 @@ impl SwaptionLsmcPricer {
     ///   the Philox root seed.
     /// * `model` - Hull–White dynamics fitted to the dated discount curve.
     pub fn with_config(config: Hw1fMcConfig, model: FittedHullWhite) -> Self {
-        Self { config, model }
+        Self {
+            config,
+            model,
+            cash_dates: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn with_cash_dates(mut self, dates: impl Iterator<Item = (usize, Date)>) -> Self {
+        self.cash_dates.extend(dates);
+        self
     }
 
     /// Price a Bermudan swaption using a custom time grid with exact exercise indices.
@@ -138,7 +153,8 @@ impl SwaptionLsmcPricer {
     ///
     /// # Arguments
     ///
-    /// * `exercise_value` - Callback receiving the grid index and decimal short rate; returns the par swap rate, fixed-leg annuity and total immediate exercise value in `currency`.
+    /// * `exercise_value` - Deterministic callback receiving the grid index and decimal short rate; returns the par swap rate, fixed-leg annuity and total immediate exercise value in `currency`.
+    ///   Event projections may evaluate the callback again on a retained pricing state.
     /// * `time_grid` - Custom time grid (should include exercise dates exactly)
     /// * `exercise_indices` - Exact step indices for exercise dates
     /// * `basis` - Basis functions for regression
@@ -183,6 +199,16 @@ impl SwaptionLsmcPricer {
         }
 
         // Step 1: Generate short rate paths using the custom time grid
+        let mut recorder = SwaptionCapture::new(
+            &self.config,
+            currency,
+            time_grid,
+            "hull_white_swaption",
+            || vec!["short_rate".into(), "log_bank".into()],
+        )?;
+        if let Some(capture) = &mut recorder {
+            self.model.record_parameters(capture.recorder.dataset_mut());
+        }
         let paths = self.generate_rate_paths_with_grid(time_grid)?;
 
         // Step 2: Backward induction with exact exercise indices
@@ -192,6 +218,7 @@ impl SwaptionLsmcPricer {
             exercise_indices,
             basis,
             time_grid,
+            recorder,
         )?;
 
         // Each antithetic pair is one estimator; train-only streams do not
@@ -204,12 +231,26 @@ impl SwaptionLsmcPricer {
     /// If antithetic variates are enabled, generates paired paths (Z, -Z)
     /// which reduces variance through negative correlation.
     fn generate_rate_paths_with_grid(&self, time_grid: &TimeGrid) -> Result<FlatRatePaths> {
+        if self.config.num_paths > finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS {
+            return Err(finstack_quant_core::Error::Validation(
+                "Swaption path count exceeds the simulation limit".into(),
+            ));
+        }
+        let stride = time_grid.times().len();
+        let num_paths = self.config.simulated_path_count();
+        let bytes = num_paths as u128 * stride as u128 * (2 * size_of::<f64>()) as u128
+            + time_grid.num_steps() as u128
+                * (size_of::<FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
+        if bytes > MAX_WORKSPACE_BYTES as u128 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Swaption path storage exceeds {MAX_WORKSPACE_BYTES} bytes"
+            )));
+        }
         let intervals = self.model.prepare_grid(time_grid)?;
-        let stride = intervals.len() + 1;
         let r0 = self.model.get_initial_rate()?;
         let rng = PhiloxRng::new(self.config.seed);
         let multiplicity = self.config.split().multiplicity;
-        let mut paths = FlatRatePaths::new(self.config.simulated_path_count(), stride);
+        let mut paths = FlatRatePaths::new(num_paths, stride);
         let mut draws = vec![0.0; 2 * intervals.len()];
         for group in 0..self.config.num_paths {
             let mut stream = rng.substream(group as u64);
@@ -263,7 +304,8 @@ impl SwaptionLsmcPricer {
         exercise_value: &E,
         exercise_steps: &[usize],
         basis: &B,
-        _time_grid: &TimeGrid,
+        time_grid: &TimeGrid,
+        mut recorder: Option<SwaptionCapture>,
     ) -> Result<Vec<f64>>
     where
         B: BasisFunctions,
@@ -305,6 +347,15 @@ impl SwaptionLsmcPricer {
         let mut regression_y = Vec::with_capacity(num_paths / 2); // Discounted continuation values
         let mut train_evals: Vec<Option<(f64, f64, f64)>> = vec![None; num_paths];
         let mut basis_values = vec![0.0; basis.num_basis()];
+
+        let mut continuation_at = |swap_rate, annuity, coefficients: &[f64]| -> f64 {
+            basis.evaluate_with_aux(swap_rate, Some(annuity), &mut basis_values);
+            basis_values
+                .iter()
+                .zip(coefficients)
+                .map(|(value, coefficient)| value * coefficient)
+                .sum()
+        };
 
         for &exercise_step in earlier_steps {
             // Clear buffers for this exercise date (reuse capacity)
@@ -365,17 +416,17 @@ impl SwaptionLsmcPricer {
                     if immediate_value <= 0.0 {
                         continue;
                     }
-                    basis.evaluate_with_aux(swap_rate, Some(annuity), &mut basis_values);
-                    let continuation: f64 = basis_values
-                        .iter()
-                        .zip(&coefficients)
-                        .map(|(value, coefficient)| value * coefficient)
-                        .sum();
+                    let continuation = continuation_at(swap_rate, annuity, &coefficients);
                     if immediate_value > continuation {
                         cashflows[i] = immediate_value;
                         exercise_step_of[i] = exercise_step;
                     }
                 }
+                if let Some(rec) = &mut recorder {
+                    rec.freeze(exercise_step, Some(coefficients));
+                }
+            } else if let Some(rec) = &mut recorder {
+                rec.freeze(exercise_step, None);
             }
         }
 
@@ -387,6 +438,46 @@ impl SwaptionLsmcPricer {
                 cashflows[i] * (-paths.log_banks[i * stride + exercise_step_of[i]]).exp();
         }
 
+        if let Some(capture) = recorder {
+            capture.finish(
+                time_grid,
+                &present_values,
+                1.0,
+                |i| {
+                    let step = exercise_step_of[i];
+                    Settlement {
+                        step,
+                        amount: cashflows[i],
+                        exercise: cashflows[i],
+                        cash: self
+                            .cash_dates
+                            .get(&step)
+                            .map(|&date| (date, (-paths.log_banks[i * stride + step]).exp())),
+                    }
+                },
+                |i, path, last| {
+                    for step in 0..=last {
+                        let index = i * stride + step;
+                        path.point(
+                            time_grid.time(step),
+                            &[paths.data[index], paths.log_banks[index]],
+                            None,
+                        );
+                    }
+                },
+                |i, step, coefficients| {
+                    let Some(coefficients) = coefficients else {
+                        // The pricing kernel skipped this decision.
+                        return Ok((None, None));
+                    };
+                    let (rate, annuity, immediate) =
+                        exercise_value(step, paths.data[i * stride + step])?;
+                    let continuation =
+                        (immediate > 0.0).then(|| continuation_at(rate, annuity, coefficients));
+                    Ok((Some(immediate), continuation))
+                },
+            );
+        }
         Ok(present_values)
     }
 }
@@ -414,6 +505,18 @@ mod tests {
             as_of,
         )
         .expect("fitted")
+    }
+
+    #[test]
+    fn path_storage_is_checked_before_allocating_antithetic_legs() {
+        let grid = TimeGrid::uniform(1.0, 20).expect("grid");
+        for count in [1_000_000, usize::MAX] {
+            assert!(
+                pricer(count, true, false)
+                    .generate_rate_paths_with_grid(&grid)
+                    .is_err()
+            );
+        }
     }
 
     fn pricer(num_paths: usize, antithetic: bool, oos_lsmc: bool) -> SwaptionLsmcPricer {
@@ -455,6 +558,7 @@ mod tests {
                 &[1],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
                 &grid,
+                None,
             )
             .expect("terminal payoffs");
         assert_eq!(values[0], 0.0);
@@ -473,6 +577,7 @@ mod tests {
                 &[1, 2],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
                 &grid,
+                None,
             )
             .expect("sparse policy");
         assert_eq!(values, vec![100.0]);
@@ -516,10 +621,16 @@ mod tests {
                 )
                 .expect("paired estimate");
             assert!((estimate.mean.amount() - mean).abs() < 1e-12);
-            assert!((estimate.stderr - stderr).abs() < 1e-12);
+            assert!((estimate.stderr.expect("sampled estimate") - stderr).abs() < 1e-12);
             assert!((estimate.std_dev.expect("stddev") - std_dev).abs() < 1e-12);
-            assert!((estimate.ci_95.0.amount() - (mean - width)).abs() < 1e-12);
-            assert!((estimate.ci_95.1.amount() - (mean + width)).abs() < 1e-12);
+            assert!(
+                (estimate.ci_95.expect("sampled estimate").0.amount() - (mean - width)).abs()
+                    < 1e-12
+            );
+            assert!(
+                (estimate.ci_95.expect("sampled estimate").1.amount() - (mean + width)).abs()
+                    < 1e-12
+            );
             assert_eq!(estimate.num_paths, if oos { 32 } else { 64 });
             assert_eq!(estimate.num_simulated_paths, estimate.num_paths * 2);
         }
@@ -551,7 +662,7 @@ mod tests {
                 < 1e-12
         );
         assert!(
-            (estimate.stderr
+            (estimate.stderr.expect("sampled estimate")
                 - stats
                     .get_stderr()
                     .expect("finite stderr")
@@ -594,6 +705,7 @@ mod tests {
                     &[1, 2],
                     &PolynomialBasis::new(1).expect("valid regression basis"),
                     &grid,
+                    None,
                 )
                 .expect("split policy");
             for (i, value) in values.iter().enumerate() {
@@ -604,6 +716,149 @@ mod tests {
                 };
                 assert!((value - expected).abs() < 1e-10);
             }
+        }
+    }
+
+    #[test]
+    fn capture_streams_many_exercise_dates_without_retaining_decision_histories() -> Result<()> {
+        use finstack_quant_models::capture::{
+            CaptureRequest, PathRequest, with_capture, with_path_chunks,
+        };
+        use std::{cell::Cell, rc::Rc};
+
+        // Before bounded projection 6.4 million exercise observations alone
+        // exceeded 512 MB, even when no events were requested.
+        const LEGS: usize = 100_002;
+        let pricer = pricer(LEGS / 2, true, false);
+        let grid = TimeGrid::uniform(4.0, 64)?;
+        let steps = (1..=grid.num_steps()).collect::<Vec<_>>();
+        let paths = FlatRatePaths::new(LEGS, steps.len() + 1);
+        let basis = PolynomialBasis::new(2)?;
+        for events in [false, true] {
+            let request = CaptureRequest {
+                paths: Some(PathRequest {
+                    states: false,
+                    events,
+                    cashflows: false,
+                    ..PathRequest::all()
+                }),
+                tree: None,
+            };
+            let next = Rc::new(Cell::new(0));
+            let received = Rc::clone(&next);
+            let (values, capture) = with_path_chunks(
+                move |chunk| {
+                    assert_eq!(chunk.chunk_start, Some(received.get()));
+                    for path in chunk.paths {
+                        assert_eq!(path.path_id, received.get());
+                        assert_eq!(path.settlement, Some(0.0));
+                        assert_eq!(path.pv, 0.0);
+                        assert!(path.times.is_empty());
+                        assert_eq!(path.events.len(), if events { 64 } else { 0 });
+                        if events {
+                            assert_eq!(path.events[0].kind, "insufficient_training");
+                            assert_eq!(path.events[63].kind, "expire");
+                            assert_eq!(path.events[63].value, Some(0.0));
+                        }
+                        received.set(received.get() + 1);
+                    }
+                    Ok(())
+                },
+                || {
+                    with_capture(Some(&request), || {
+                        let recorder = SwaptionCapture::new(
+                            &pricer.config,
+                            Currency::USD,
+                            &grid,
+                            "hull_white_swaption",
+                            || vec!["short_rate".into(), "log_bank".into()],
+                        )?;
+                        pricer.backward_induction_swaption_grid(
+                            &paths,
+                            &|_, rate| Ok((rate, 1.0, 0.0)),
+                            &steps,
+                            &basis,
+                            &grid,
+                            recorder,
+                        )
+                    })
+                },
+            )?;
+            assert_eq!(values, vec![0.0; LEGS]);
+            let capture = capture.expect("requested");
+            assert!(capture.error.is_none(), "{:?}", capture.error);
+            assert_eq!(capture.streamed_paths, LEGS);
+            assert_eq!(next.get(), LEGS);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn capture_projects_only_reachable_exercise_decisions() -> Result<()> {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let pricer = pricer(128, true, true);
+        let grid = TimeGrid::uniform(1.5, 3)?;
+        let basis = PolynomialBasis::new(1)?;
+        let price = || {
+            pricer.price_bermudan_with_grid(
+                |step, rate| Ok((rate, 1.0, if step == 2 { 100.0 } else { 1.0 })),
+                &grid,
+                &[1, 2, 3],
+                &basis,
+                Currency::USD,
+            )
+        };
+        let expected = price()?;
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all().with_payoffs()),
+            tree: None,
+        };
+        let (price, capture) = with_capture(Some(&request), price)?;
+        assert_eq!(price.mean, expected.mean);
+        assert_eq!(price.stderr, expected.stderr);
+        for path in capture.expect("requested").paths.expect("paths").paths {
+            assert_eq!(path.events.len(), 2);
+            assert_eq!(path.events[0].kind, "continue");
+            assert!(path.events[0].continuation.expect("fit") > 1.0);
+            assert_eq!(path.events[1].kind, "exercise");
+            assert!(path.events[1].continuation.expect("fit") < 100.0);
+            assert_eq!(path.events[1].value, Some(100.0));
+            assert_eq!(path.settlement, Some(100.0));
+            assert_eq!(path.payoffs, vec![None, None, Some(100.0)]);
+            assert!(path.cashflows.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn capture_reports_held_out_estimator_streams_and_terminal_payoffs() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let pricer = pricer(64, true, true);
+        let grid = TimeGrid::from_times(vec![0.0, 1.0]).unwrap();
+        let price = || {
+            pricer.price_bermudan_with_grid(
+                |_, r| Ok((r, 1.0, 100.0 + r)),
+                &grid,
+                &[1],
+                &PolynomialBasis::new(2).unwrap(),
+                Currency::USD,
+            )
+        };
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate.mean, plain.mean);
+        assert_eq!(estimate.stderr, plain.stderr);
+        let paths = result.unwrap().paths.unwrap();
+        assert_eq!(paths.paths.len(), 64);
+        for path in paths.paths {
+            assert_eq!((path.outcomes["simulation_path_id"] as usize / 2) % 2, 1);
+            let event = path.events.last().unwrap();
+            assert_eq!(event.kind, "exercise");
+            assert_eq!(event.exercise.unwrap() * (-path.states[3]).exp(), path.pv);
         }
     }
 }

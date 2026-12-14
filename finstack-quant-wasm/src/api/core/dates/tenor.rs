@@ -233,7 +233,7 @@ impl JsTenor {
     ///
     /// * `epoch_days` - Anchor date as days since 1970-01-01.
     /// * `calendar_code` - Registered holiday-calendar identifier used to roll
-    ///   the result; omitted skips adjustment.
+    ///   the result; pass null for no calendar.
     /// * `convention` - Business-day convention name applied whenever
     ///   `calendar_code` is provided; required (there is no default convention).
     ///
@@ -243,23 +243,18 @@ impl JsTenor {
     /// convention is unknown, the calendar is unknown (kind `not_found`), or no
     /// business day is found.
     /// @param epochDays - Anchor date as days since 1970-01-01.
-    /// @param calendarCode - Registered holiday-calendar identifier used to roll the result; omitted skips adjustment.
-    /// @param convention - Business-day convention name applied with `calendarCode`; required (omitting it when `calendarCode` is given throws), there is no default convention.
+    /// @param calendarCode - Registered holiday-calendar identifier used to roll the result; pass null for no calendar.
+    /// @param convention - Business-day convention name applied with `calendarCode`; required (omission throws), there is no default convention.
     #[wasm_bindgen(js_name = addToDate)]
     pub fn add_to_date(
         &self,
         #[wasm_bindgen(js_name = "epochDays", unchecked_param_type = "number")] epoch_days: JsValue,
-        #[wasm_bindgen(
-            js_name = "calendarCode",
-            unchecked_optional_param_type = "string | null"
-        )]
-        calendar_code: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string | null")] convention: Option<
-            JsValue,
-        >,
+        #[wasm_bindgen(js_name = "calendarCode", unchecked_param_type = "string | null")]
+        calendar_code: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] convention: JsValue,
     ) -> Result<i32, JsValue> {
         let date = js_epoch_days(&epoch_days, "epochDays")?;
-        let (calendar, convention) = roll_rule(calendar_code, convention)?;
+        let (calendar, convention) = roll_rule(&calendar_code, &convention)?;
         let end = self
             .inner
             .add_to_date(date, calendar, convention)
@@ -275,7 +270,7 @@ impl JsTenor {
     /// * `as_of_epoch_days` - Start date as days since 1970-01-01.
     /// * `day_count` - Convention used to measure the span.
     /// * `calendar_code` - Registered holiday-calendar identifier used to roll
-    ///   the end date; omitted skips adjustment.
+    ///   the end date; pass null for no calendar.
     /// * `convention` - Business-day convention name applied with the
     ///   calendar; required, there is no default convention.
     /// * `ctx` - Caller's `DayCountContext` for conventions that need one; the
@@ -289,7 +284,7 @@ impl JsTenor {
     /// rolled end precedes the start.
     /// @param asOfEpochDays - Start date as days since 1970-01-01.
     /// @param dayCount - Convention used to measure the span.
-    /// @param calendarCode - Registered holiday-calendar identifier used to roll the end date; omitted skips adjustment.
+    /// @param calendarCode - Registered holiday-calendar identifier used to roll the end date; pass null for no calendar.
     /// @param convention - Business-day convention name; required (omitting it throws), there is no default convention.
     /// @param ctx - Caller's `DayCountContext` for conventions that need one; omitted is the empty context.
     #[wasm_bindgen(js_name = toYearsWithContext)]
@@ -298,18 +293,13 @@ impl JsTenor {
         #[wasm_bindgen(js_name = "asOfEpochDays", unchecked_param_type = "number")]
         as_of_epoch_days: JsValue,
         #[wasm_bindgen(js_name = "dayCount")] day_count: &JsDayCount,
-        #[wasm_bindgen(
-            js_name = "calendarCode",
-            unchecked_optional_param_type = "string | null"
-        )]
-        calendar_code: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "string | null")] convention: Option<
-            JsValue,
-        >,
+        #[wasm_bindgen(js_name = "calendarCode", unchecked_param_type = "string | null")]
+        calendar_code: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] convention: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "DayCountContext")] ctx: &JsDayCountContext,
     ) -> Result<f64, JsValue> {
         let as_of = js_epoch_days(&as_of_epoch_days, "asOfEpochDays")?;
-        let (calendar, convention) = roll_rule(calendar_code, convention)?;
+        let (calendar, convention) = roll_rule(&calendar_code, &convention)?;
         let context = ctx.inner.to_ctx().map_err(to_js_err)?;
         self.inner
             .to_years_with_context(as_of, calendar, convention, day_count.inner, context)

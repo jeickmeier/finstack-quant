@@ -7,6 +7,7 @@ mod adjustments;
 pub(crate) mod builder;
 pub(crate) mod capital_structure;
 pub(crate) mod checks;
+pub(crate) mod coverage;
 mod dsl;
 pub(crate) mod evaluator;
 pub(crate) mod monte_carlo;
@@ -14,6 +15,8 @@ mod parse;
 mod registry;
 mod rollup;
 mod schema;
+pub(crate) mod source;
+pub(crate) mod taxonomy;
 pub(crate) mod types;
 
 pub(crate) use parse::{
@@ -36,6 +39,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     capital_structure::register(py, &m)?;
     builder::register(py, &m)?;
     registry::register(py, &m)?;
+    taxonomy::register(py, &m)?;
+    source::register(py, &m)?;
+    coverage::register(py, &m)?;
     evaluator::register(py, &m)?;
     monte_carlo::register(py, &m)?;
     rollup::register(py, &m)?;
@@ -63,6 +69,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "MetricDefinition",
             "MixedNodeBuilder",
             "ModelBuilder",
+            "MappingDiff",
+            "MappingReport",
             "MonteCarloBreachResult",
             "MonteCarloConfig",
             "MonteCarloResults",
@@ -75,12 +83,16 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "PikToggleSpec",
             "Registry",
             "RollupSpec",
+            "SourceMapping",
+            "SourceTable",
             "StatementResult",
+            "Taxonomy",
             "WaterfallSpec",
             "merge_into_results",
             "normalize",
             "parse_and_compile",
             "parse_formula",
+            "taxonomy_checks",
             "schema",
         ],
     )?;

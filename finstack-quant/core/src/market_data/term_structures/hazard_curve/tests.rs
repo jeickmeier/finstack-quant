@@ -303,9 +303,14 @@ fn triangular_key_rate_bumps_partition_the_parallel_hazard_shift() {
         .expect("valid hazard curve");
     let buckets = [1.0, 3.0, 5.0, 10.0];
     let spec_for = |i: usize| match i {
-        0 => BumpSpec::triangular_key_rate_first_bp(buckets[0], buckets[1], 10.0),
-        3 => BumpSpec::triangular_key_rate_last_bp(buckets[2], buckets[3], 10.0),
-        _ => BumpSpec::triangular_key_rate_bp(buckets[i - 1], buckets[i], buckets[i + 1], 10.0),
+        0 => BumpSpec::triangular_key_rate_bucket_bp(None, buckets[0], Some(buckets[1]), 10.0),
+        3 => BumpSpec::triangular_key_rate_bucket_bp(Some(buckets[2]), buckets[3], None, 10.0),
+        _ => BumpSpec::triangular_key_rate_bucket_bp(
+            Some(buckets[i - 1]),
+            buckets[i],
+            Some(buckets[i + 1]),
+            10.0,
+        ),
     };
     let parallel = curve
         .apply_bump(BumpSpec::parallel_bp(10.0))
@@ -380,7 +385,12 @@ fn conditioned_hazard_bumps_use_live_coordinates_and_leave_expired_knots_untouch
         .unwrap();
     let cond = curve.condition(base + Duration::days(365 * 2)).unwrap();
     let bumped = cond
-        .apply_bump(BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, 10.0))
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(3.0),
+            5.0,
+            Some(7.0),
+            10.0,
+        ))
         .unwrap();
 
     // Live 5Y (source 7Y) shifts +10bp, live 3Y (source 5Y) unchanged, expired 1Y untouched.
@@ -407,8 +417,13 @@ fn conditioned_hazard_bumps_use_live_coordinates_and_leave_expired_knots_untouch
 
     // Negative live intensity under a triangular key-rate bump is rejected atomically.
     assert!(
-        cond.apply_bump(BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, -300.0))
-            .is_err()
+        cond.apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(3.0),
+            5.0,
+            Some(7.0),
+            -300.0
+        ))
+        .is_err()
     );
 }
 

@@ -10,31 +10,35 @@ use crate::monte_carlo::traits::PathState;
 use crate::monte_carlo::traits::Payoff;
 use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::{MAX_WORKSPACE_BYTES, stable_positive_log_ratio};
 use finstack_quant_core::money::Money;
+use finstack_quant_core::validation::{require_finite_f64, validate_f64_finite};
 use finstack_quant_core::{Error, Result};
+use std::sync::Arc;
 
-fn validate_fixing_schedule(fixing_steps: &[usize], initial_count: usize) -> Result<()> {
-    if fixing_steps.is_empty() && initial_count == 0 {
+/// One observation of the simulated spot on an Asian option's model grid.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct AsianFixing {
+    /// Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.
+    pub step: usize,
+    /// Finite, strictly positive level multiplier. Each row counts once in the average.
+    pub multiplier: f64,
+}
+
+fn validate_multipliers(fixings: &[AsianFixing]) -> Result<()> {
+    if fixings
+        .iter()
+        .any(|row| !row.multiplier.is_finite() || row.multiplier <= 0.)
+    {
         return Err(Error::Validation(
-            "Asian payoff requires at least one fixing step or historical fixing".to_string(),
+            "Asian fixing multipliers must be finite and positive".into(),
         ));
     }
     Ok(())
-}
-
-/// Default Asian fixing schedule for convenience pricers.
-///
-/// The engine emits an initial event at step `0` before any simulated move and
-/// then post-step events `1..=num_steps`. Binding-level convenience methods use
-/// the post-step schedule so the initial spot is not included as a fixing.
-///
-/// # Arguments
-///
-/// * `num_steps` - Number of simulated time-grid intervals; the returned
-///   fixing indices are `1..=num_steps` and exclude the time-zero spot.
-#[must_use]
-pub fn default_fixing_steps(num_steps: usize) -> Vec<usize> {
-    (1..=num_steps).collect()
 }
 
 /// Asian averaging method.
@@ -76,75 +80,159 @@ impl std::str::FromStr for AveragingMethod {
     }
 }
 
-/// Aggregated contractual observations at a single simulated time.
+/// Store ratios to the first observed level, so identical levels (including
+/// a single fixing) never pass through exp(log(level)). A literal zero
+/// absorbs the product but does not exempt later observations from validation.
 #[derive(Debug, Clone, Copy, Default)]
-struct FixingWeight {
-    count: usize,
-    total_multiplier: f64,
-    log_multiplier: f64,
+struct GeometricTotal {
+    base: Option<f64>,
+    log_ratios: NeumaierAccumulator,
 }
 
-fn fixing_schedule(steps: &[usize], multipliers: &[f64]) -> Result<Vec<(usize, FixingWeight)>> {
-    if steps.len() != multipliers.len()
-        || multipliers
-            .iter()
-            .any(|&scale| !scale.is_finite() || scale <= 0.0)
-    {
-        return Err(Error::Validation(
-            "Asian fixing multipliers must be finite, positive, and match the fixing count"
-                .to_owned(),
-        ));
-    }
-    let mut pairs: Vec<(usize, f64)> = steps
-        .iter()
-        .copied()
-        .zip(multipliers.iter().copied())
-        .collect();
-    pairs.sort_by_key(|&(step, _)| step);
-
-    let mut schedule: Vec<(usize, FixingWeight)> = Vec::new();
-    for (step, scale) in pairs {
-        if let Some((last_step, weight)) = schedule.last_mut()
-            && *last_step == step
-        {
-            weight.count += 1;
-            weight.total_multiplier += scale;
-            weight.log_multiplier += scale.ln();
-        } else {
-            schedule.push((
-                step,
-                FixingWeight {
-                    count: 1,
-                    total_multiplier: scale,
-                    log_multiplier: scale.ln(),
-                },
+impl GeometricTotal {
+    fn add(&mut self, spot: f64, multiplier: f64) -> Result<()> {
+        if spot < 0.0 || !spot.is_finite() {
+            return Err(Error::Validation(
+                "geometric Asian fixings must be finite and nonnegative".into(),
             ));
         }
+        // Retain identical contractual levels exactly. Only split the logarithm
+        // when the product itself falls outside the normal range.
+        let product = spot * multiplier;
+        let (level, log_multiplier) = if product.is_normal() || spot == 0.0 {
+            (product, 0.)
+        } else {
+            (spot, multiplier.ln())
+        };
+        if level == 0.0 {
+            self.base = Some(0.0);
+        }
+        let base = *self.base.get_or_insert(level);
+        if base != 0.0 {
+            self.log_ratios
+                .add(stable_positive_log_ratio(level, base)? + log_multiplier)?;
+        }
+        Ok(())
     }
-    if schedule.iter().any(|(_, weight)| {
-        !weight.total_multiplier.is_finite() || !weight.log_multiplier.is_finite()
-    }) {
-        return Err(Error::Validation(
-            "Asian fixing multiplier aggregates must be finite".to_owned(),
-        ));
+
+    fn gap(&self, count: f64, strike: f64) -> Result<f64> {
+        let base = self
+            .base
+            .ok_or_else(|| Error::Validation("missing Asian geometric fixings".into()))?;
+        let mean = self.log_ratios.get_total()? / count;
+        if base == 0.0 || mean == 0.0 {
+            return Ok(base - strike);
+        }
+        if strike > 0.0 {
+            let relative = stable_positive_log_ratio(base, strike)? + mean;
+            if relative.abs() < 0.5 {
+                return Ok(strike * relative.exp_m1());
+            }
+        }
+        let level = crate::monte_carlo::discretization::exact::gbm_spot(base, mean)?;
+        Ok(level - strike)
     }
-    Ok(schedule)
 }
 
-/// Historical fixings of a seasoned Asian option, restored before every path.
-///
-/// `Default` is a fresh trade with no past observations.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct AsianFixingHistory {
-    /// Sum of historical spot levels in spot-price units, used for
-    /// arithmetic averaging.
-    pub sum: f64,
-    /// Sum of the natural logarithms of the positive historical spot levels,
-    /// used for geometric averaging.
-    pub log_sum: f64,
-    /// Number of historical fixings represented by `sum` and `log_sum`; zero
-    /// is permitted when future fixings exist.
-    pub count: usize,
+// At most 2^53 observations contribute. Keep the ordinary compensated sum
+// unchanged, including subnormals, and scale only terms that could overflow
+// it. A power of two preserves the significand of the large observations.
+const MAX_UNSCALED_LEVEL: f64 = f64::MAX / (1_u64 << 53) as f64;
+
+fn sum_scale(count: usize) -> f64 {
+    1. / (count as u64).next_power_of_two() as f64
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct FixingTotals {
+    arithmetic: f64,
+    compensation: f64,
+    scaled: NeumaierAccumulator,
+    geometric: GeometricTotal,
+    count: usize,
+}
+
+impl FixingTotals {
+    fn add_arithmetic(&mut self, spot: f64, multiplier: f64, count: usize) -> Result<()> {
+        let level = spot * multiplier;
+        if level.abs() <= MAX_UNSCALED_LEVEL {
+            // Keep the established Kahan order of the simulated observations
+            // for bitwise replay of ordinary paths and captured payoffs.
+            let y = level - self.compensation;
+            let sum = self.arithmetic + y;
+            self.compensation = (sum - self.arithmetic) - y;
+            self.arithmetic = sum;
+            return Ok(());
+        }
+        let scale = sum_scale(count);
+        let scaled = if level.is_finite() {
+            level * scale
+        } else {
+            (spot * scale) * multiplier
+        };
+        validate_f64_finite(scaled, "Asian arithmetic fixing sum")?;
+        self.scaled.add(scaled)
+    }
+
+    fn arithmetic_gap(mut self, strike: f64, mut ordinary: NeumaierAccumulator) -> Result<f64> {
+        let count = self.count as f64;
+        ordinary.add(self.arithmetic)?;
+        if self.scaled.get_total()? == 0.0 {
+            let average = ordinary.get_total()? / count;
+            let gap = average - strike;
+            if gap.abs() > f64::EPSILON * average.abs() {
+                return Ok(gap);
+            }
+        }
+        // Within a rounding step of the strike, subtract before dividing.
+        // Carry both the summation correction and the product residual.
+        ordinary.add(-self.compensation)?;
+        let (sum, weight) = if strike.abs() > MAX_UNSCALED_LEVEL {
+            (&mut self.scaled, count * sum_scale(self.count))
+        } else {
+            (&mut ordinary, count)
+        };
+        let target = strike * weight;
+        sum.add(-target)?;
+        sum.add((-strike).mul_add(weight, target))?;
+        let ordinary = ordinary.get_total()?;
+        let large = self.scaled.get_total()?;
+        if large == 0.0 {
+            return Ok(ordinary / count);
+        }
+        let scale = sum_scale(self.count);
+        Ok((large + ordinary * scale) / (count * scale))
+    }
+
+    fn from_levels(
+        method: AveragingMethod,
+        levels: &[f64],
+        count: usize,
+    ) -> Result<(Self, NeumaierAccumulator)> {
+        let mut observed_sum = NeumaierAccumulator::new();
+        let mut totals = Self {
+            count: levels.len(),
+            ..Self::default()
+        };
+        if method == AveragingMethod::Arithmetic {
+            // Signed contractual observations may cancel. Only a strictly
+            // positive history is also eligible for the geometric control.
+            for &level in levels {
+                if level.abs() > MAX_UNSCALED_LEVEL {
+                    totals.scaled.add(level * sum_scale(count))?;
+                } else {
+                    observed_sum.add(level)?;
+                }
+            }
+            if levels.iter().any(|&level| level <= 0.) {
+                return Ok((totals, observed_sum));
+            }
+        }
+        for &level in levels {
+            totals.geometric.add(level, 1.)?;
+        }
+        Ok((totals, observed_sum))
+    }
 }
 
 /// Asian call or put option.
@@ -152,48 +240,36 @@ pub struct AsianFixingHistory {
 /// Payoff: max(Avg - K, 0) × N for a call and max(K - Avg, 0) × N for a put,
 /// where Avg is computed using the specified averaging method.
 ///
-/// Uses Kahan summation for arithmetic averaging to maintain numerical
+/// Uses compensated summation for arithmetic averaging to maintain numerical
 /// stability when there are many fixing dates (e.g., daily monitoring).
 #[derive(Debug, Clone)]
 pub struct Asian {
-    /// Payoff direction (call or put on the average)
-    pub option_type: OptionType,
-    /// Strike price
-    pub strike: f64,
-    /// Notional
-    pub notional: f64,
-    /// Averaging method
-    pub averaging: AveragingMethod,
-    /// Fixing indices; each entry contributes one observation, including repeats.
-    pub fixing_steps: Vec<usize>,
-    /// Sorted `(step, weight)` schedule for O(1) monotonic lookup without hashing.
-    fixing_schedule: Vec<(usize, FixingWeight)>,
-    /// Cursor into `fixing_schedule` for monotonic engine stepping; reset before each path.
-    next_fixing_idx: usize,
-
-    sum_spots: f64,     // For arithmetic
-    kahan_comp: f64,    // Kahan summation compensation for arithmetic
-    product_spots: f64, // For geometric (stored as log-product)
-    num_fixings_seen: usize,
-
-    initial_sum_spots: f64,
-    initial_product_spots: f64,
-    initial_count: usize,
+    option_type: OptionType,
+    strike: f64,
+    notional: f64,
+    averaging: AveragingMethod,
+    /// Each ordered row contributes one observation, including repeated indices.
+    fixings: Arc<[AsianFixing]>,
+    calendar: Option<Arc<[Option<time::Date>]>>,
+    totals: FixingTotals,
+    history: FixingTotals,
+    observed_sum: NeumaierAccumulator,
 }
 
 impl Asian {
+    observation_calendar!();
+
     /// Create an Asian option with at least one scheduled fixing and no history.
     ///
-    /// Fixing indices may be unsorted or repeated. Each vector entry
-    /// contributes once, including repeated indices. The original vector is retained as contract
-    /// metadata.
+    /// Fixing indices must be nondecreasing. Every repeated index contributes
+    /// an additional observation at the same simulated spot.
     ///
     /// # Arguments
     ///
     /// * `option_type` - Call pays `max(average - strike, 0)`; put pays
     ///   `max(strike - average, 0)`.
-    /// * `strike` - Exercise level in the same price units as simulated spot.
-    /// * `notional` - Scalar multiplier applied to the positive difference
+    /// * `strike` - Finite signed exercise level in the same price units as simulated spot.
+    /// * `notional` - Finite signed multiplier applied to the positive difference
     ///   between the fixing average and `strike`; the payoff currency is
     ///   supplied separately to [`Payoff::value`].
     /// * `averaging` - Arithmetic mean of spot levels or geometric mean formed
@@ -204,7 +280,7 @@ impl Asian {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when `fixing_steps` is empty.
+    /// Rejects nonfinite strike or quantity and empty, unordered or oversized schedules.
     pub fn new(
         option_type: OptionType,
         strike: f64,
@@ -212,81 +288,92 @@ impl Asian {
         averaging: AveragingMethod,
         fixing_steps: Vec<usize>,
     ) -> Result<Self> {
-        Self::with_history(
-            option_type,
-            strike,
-            notional,
-            averaging,
-            fixing_steps,
-            AsianFixingHistory::default(),
-        )
+        Self::with_history(option_type, strike, notional, averaging, fixing_steps, &[])
     }
 
     /// Resume an Asian option after historical fixings have already occurred.
     ///
-    /// `history.sum` is the sum of historical fixing levels and
-    /// `history.log_sum` is the sum of their natural logarithms. The latter
-    /// is used only for geometric averaging. `history.count` is the number of
-    /// historical observations included in those aggregates; future simulated
-    /// fixing steps are appended to this state.
-    ///
-    /// The constructor does not validate that the aggregates, count, and
-    /// `fixing_steps` describe the same schedule, so callers restoring a
-    /// partially observed trade must preserve that invariant.
+    /// Prepare the observed levels once and restore them before each path.
     ///
     /// # Arguments
     ///
     /// * `option_type` - Call pays `max(average - strike, 0)`; put pays
     ///   `max(strike - average, 0)`.
-    /// * `strike` - Exercise level in the same price units as all historical
+    /// * `strike` - Finite signed exercise level in the same price units as all historical
     ///   and future spot fixings.
-    /// * `notional` - Scalar multiplier applied to the positive difference
+    /// * `notional` - Finite signed multiplier applied to the positive difference
     ///   between the fixing average and `strike`; [`Payoff::value`] supplies
     ///   the payoff currency separately.
-    /// * `averaging` - Arithmetic mean using `history.sum`, or geometric mean
-    ///   using `history.log_sum`, combined with future simulated fixings.
-    /// * `fixing_steps` - Owned indices of future path events to observe. Step
-    ///   `0` includes the initial spot; indices may be unsorted or repeated,
-    ///   and every entry contributes once, including repeated indices. An empty
-    ///   vector is valid only when `history.count` is positive, for a fully observed contract.
-    /// * `history` - Aggregates of the historical fixings (spot-level sum,
-    ///   log-spot sum and count), restored before every new path; see
-    ///   [`AsianFixingHistory`].
+    /// * `averaging` - Arithmetic or geometric mean across all observations.
+    /// * `fixing_steps` - Nondecreasing future path indices. Step zero
+    ///   observes initial spot. Tied indices count individually. Supply an
+    ///   empty vector for a fully observed contract.
+    /// * `history` - Ordered finite contractual observations in strike units.
+    ///   Arithmetic allows signed levels. Geometric requires nonnegative levels.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when `fixing_steps` is empty and
-    /// `history.count` is zero, leaving no observations for the average.
+    /// Rejects nonfinite terms, invalid history, unordered steps and empty or oversized contracts.
     pub fn with_history(
         option_type: OptionType,
         strike: f64,
         notional: f64,
         averaging: AveragingMethod,
         fixing_steps: Vec<usize>,
-        history: AsianFixingHistory,
+        history: &[f64],
     ) -> Result<Self> {
-        let AsianFixingHistory {
-            sum: initial_sum,
-            log_sum: initial_product_log,
-            count: initial_count,
-        } = history;
-        validate_fixing_schedule(&fixing_steps, initial_count)?;
-        let fixing_schedule = fixing_schedule(&fixing_steps, &vec![1.0; fixing_steps.len()])?;
+        // Include the input indices, temporary rows and the shared slice
+        // under construction, before expanding a caller-owned schedule.
+        const BYTES_PER_STEP: usize = size_of::<usize>() + 2 * size_of::<AsianFixing>();
+        if fixing_steps.len() > MAX_WORKSPACE_BYTES / BYTES_PER_STEP {
+            return Err(Error::Validation(
+                "Asian fixing schedule exceeds the workspace budget".into(),
+            ));
+        }
+        let fixings = fixing_steps
+            .into_iter()
+            .map(|step| AsianFixing {
+                step,
+                multiplier: 1.,
+            })
+            .collect();
+        Self::from_fixings(option_type, strike, notional, averaging, fixings, history)
+    }
+
+    pub(in crate::monte_carlo) fn from_fixings(
+        option_type: OptionType,
+        strike: f64,
+        notional: f64,
+        averaging: AveragingMethod,
+        fixings: Arc<[AsianFixing]>,
+        history: &[f64],
+    ) -> Result<Self> {
+        validate_f64_finite(strike, "Asian strike")?;
+        validate_f64_finite(notional, "Asian quantity")?;
+        let count = history
+            .len()
+            .checked_add(fixings.len())
+            .filter(|&n| n > 0 && n as u64 <= (1u64 << 53))
+            .ok_or_else(|| {
+                Error::Validation("Asian averaging requires between 1 and 2^53 observations".into())
+            })?;
+        if !fixings.is_sorted_by_key(|row| row.step) {
+            return Err(Error::Validation(
+                "Asian fixing indices must be nondecreasing".into(),
+            ));
+        }
+        validate_multipliers(&fixings)?;
+        let (history, observed_sum) = FixingTotals::from_levels(averaging, history, count)?;
         Ok(Self {
             option_type,
             strike,
             notional,
             averaging,
-            fixing_steps,
-            fixing_schedule,
-            next_fixing_idx: 0,
-            sum_spots: initial_sum,
-            kahan_comp: 0.0,
-            product_spots: initial_product_log,
-            num_fixings_seen: initial_count,
-            initial_sum_spots: initial_sum,
-            initial_product_spots: initial_product_log,
-            initial_count,
+            fixings,
+            calendar: None,
+            observed_sum,
+            totals: history,
+            history,
         })
     }
 
@@ -305,140 +392,166 @@ impl Asian {
     /// # Errors
     ///
     /// Returns an error for non-positive or non-finite multipliers, a length
-    /// mismatch, or non-finite aggregated weights.
+    /// mismatch, or a change after observations have started.
     pub fn with_fixing_multipliers(mut self, multipliers: &[f64]) -> Result<Self> {
-        self.fixing_schedule = fixing_schedule(&self.fixing_steps, multipliers)?;
-        self.next_fixing_idx = 0;
+        if multipliers.len() != self.fixings.len() || self.totals.count != self.history.count {
+            return Err(Error::Validation(
+                "Asian multipliers must cover all future fixings before the first observation"
+                    .into(),
+            ));
+        }
+        for (row, &scale) in Arc::make_mut(&mut self.fixings).iter_mut().zip(multipliers) {
+            row.multiplier = scale;
+        }
+        validate_multipliers(&self.fixings)?;
         Ok(self)
     }
 
-    /// Look up fixing weight for `step` using the monotonic cursor, falling
-    /// back to binary search if events arrive out of order.
+    /// Read the next node's rows in contractual order without advancing the
+    /// cursor. A failed observation leaves both the cursor and totals intact.
     #[inline]
-    fn weight_at(&mut self, step: usize) -> Option<FixingWeight> {
-        if let Some(&(next_step, weight)) = self.fixing_schedule.get(self.next_fixing_idx) {
-            if step == next_step {
-                self.next_fixing_idx += 1;
-                return Some(weight);
-            }
-            if step < next_step {
-                return None;
-            }
-        } else if self
-            .fixing_schedule
-            .last()
-            .is_none_or(|&(last, _)| step > last)
+    fn rows_at(&self, step: usize) -> Result<&[AsianFixing]> {
+        let next = self.totals.count - self.history.count;
+        if next > 0 && step <= self.fixings[next - 1].step {
+            return Err(Error::Validation(
+                "repeated or out-of-order Asian fixing".into(),
+            ));
+        }
+        let remaining = &self.fixings[next..];
+        if let Some(first) = remaining.first()
+            && step > first.step
         {
-            return None;
+            return Err(Error::Validation(format!(
+                "missing Asian fixing at step {}",
+                first.step
+            )));
         }
-        self.fixing_schedule
-            .binary_search_by_key(&step, |&(s, _)| s)
-            .ok()
-            .map(|idx| {
-                self.next_fixing_idx = idx + 1;
-                self.fixing_schedule[idx].1
-            })
+        let count = remaining.iter().take_while(|row| row.step == step).count();
+        Ok(&remaining[..count])
     }
 
     #[inline]
-    fn observe_spot(&mut self, spot: f64, weight: FixingWeight) {
-        let FixingWeight {
-            count,
-            total_multiplier,
-            log_multiplier,
-        } = weight;
-        match self.averaging {
-            AveragingMethod::Arithmetic => {
-                // Use Kahan summation for numerical stability
-                self.kahan_add(spot * total_multiplier);
-            }
-            AveragingMethod::Geometric => {
-                if spot <= 0.0 {
-                    self.product_spots = f64::NEG_INFINITY;
-                } else {
-                    // Store as log-sum for numerical stability
-                    self.product_spots += spot.ln() * count as f64 + log_multiplier;
+    fn observed(&self, spot: f64, rows: &[AsianFixing]) -> Result<FixingTotals> {
+        let mut totals = self.totals;
+        for row in rows {
+            match self.averaging {
+                AveragingMethod::Arithmetic => {
+                    totals.add_arithmetic(
+                        spot,
+                        row.multiplier,
+                        self.history.count + self.fixings.len(),
+                    )?;
                 }
+                AveragingMethod::Geometric => totals.geometric.add(spot, row.multiplier)?,
             }
         }
-        self.num_fixings_seen += count;
+        totals.count += rows.len();
+        Ok(totals)
     }
 
-    /// Compute the average based on accumulated samples.
-    fn compute_average(&self) -> f64 {
-        if self.num_fixings_seen == 0 {
-            return 0.0;
-        }
+    fn complete(&self) -> bool {
+        self.totals.count - self.history.count == self.fixings.len()
+    }
 
-        match self.averaging {
-            AveragingMethod::Arithmetic => self.sum_spots / self.num_fixings_seen as f64,
-            AveragingMethod::Geometric => {
-                // exp(log-sum / n) = (product)^(1/n)
-                (self.product_spots / self.num_fixings_seen as f64).exp()
+    fn settlement(&self) -> Result<f64> {
+        if !self.complete() {
+            return Err(Error::Validation(
+                "Asian payoff requires all scheduled fixings".into(),
+            ));
+        }
+        let count = self.totals.count as f64;
+        let gap = match self.averaging {
+            AveragingMethod::Arithmetic => {
+                self.totals.arithmetic_gap(self.strike, self.observed_sum)?
             }
-        }
-    }
-
-    /// Add a value using Kahan compensated summation.
-    ///
-    /// Kahan summation reduces floating-point error from O(n*ε) to O(ε)
-    /// where ε is machine epsilon. This is critical for options with
-    /// many fixing dates (e.g., 252 daily fixings).
-    #[inline]
-    fn kahan_add(&mut self, value: f64) {
-        let y = value - self.kahan_comp;
-        let t = self.sum_spots + y;
-        self.kahan_comp = (t - self.sum_spots) - y;
-        self.sum_spots = t;
+            AveragingMethod::Geometric => self.totals.geometric.gap(count, self.strike)?,
+        };
+        require_finite_f64(gap, "Asian fixing gap")?;
+        Ok(self.option_type.intrinsic(gap, 0.0) * self.notional)
     }
 }
 
 impl Payoff for Asian {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "asian")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        // A knot can carry multiple contractual observations with distinct
+        // forward multipliers. Read only the rows just applied by on_event.
+        let end = self.totals.count - self.history.count;
+        let rows = &self.fixings[..end];
+        if rows.last().is_some_and(|row| row.step == state.step) {
+            let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            let start = rows.partition_point(|row| row.step < state.step);
+            for row in &rows[start..] {
+                super::record_event(path, state, "asian_fixing", spot * row.multiplier)?;
+            }
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
-        self.fixing_schedule
-            .first()
-            .is_none_or(|&(step, _)| step != 0)
+        self.fixings.first().is_some_and(|row| row.step != 0)
     }
 
     /// Accumulate the spot fixing when the current step is a fixing step.
     ///
     /// # Errors
-    /// Returns an error if `SPOT` is missing or non-finite at a fixing step.
+    /// Returns an error if `SPOT` is missing or non-finite at a fixing step
+    /// or the scaled arithmetic fixing sum overflows.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if let Some(weight) = self.weight_at(state.step) {
+        let rows = self.rows_at(state.step)?;
+        if !rows.is_empty() {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
-            self.observe_spot(spot, weight);
+            self.totals = self.observed(spot, rows)?;
         }
         Ok(())
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let average = self.compute_average();
-        let intrinsic = self.option_type.intrinsic(average, self.strike);
-        Money::from_model_value(intrinsic * self.notional, currency)
+        Money::from_model_value(self.settlement()?, currency)
     }
 
     #[inline]
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let average = self.compute_average();
-        let intrinsic = self.option_type.intrinsic(average, self.strike);
-        super::model_value_amount(intrinsic * self.notional, currency)
+        super::model_value_amount(self.settlement()?, currency)
+    }
+
+    fn snapshot(&self, currency: Currency) -> Result<Option<f64>> {
+        self.complete()
+            .then(|| super::model_value_amount(self.settlement()?, currency))
+            .transpose()
     }
 
     /// The last contracted fixing step: the engine validates that the time
     /// grid reaches it, so configured fixings can never silently fall off
     /// the grid and shrink the average.
     fn max_event_step(&self) -> Option<usize> {
-        self.fixing_schedule.last().map(|&(step, _)| step)
+        self.fixings.last().map(|row| row.step)
     }
 
     fn reset(&mut self) {
-        self.next_fixing_idx = 0;
-        self.sum_spots = self.initial_sum_spots;
-        self.kahan_comp = 0.0;
-        self.product_spots = self.initial_product_spots;
-        self.num_fixings_seen = self.initial_count;
+        self.totals = self.history;
     }
 }
 
@@ -458,21 +571,28 @@ impl AsianPair {
     /// # Arguments
     ///
     /// * `arithmetic` - Arithmetic target with the contractual fixing schedule,
-    ///   historical aggregates, deterministic multipliers and payoff scale.
+    ///   historical observations, deterministic multipliers and payoff scale.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when the supplied target is geometric.
+    /// Returns [`Error::Validation`] for a geometric target or nonpositive history.
     pub(crate) fn new(arithmetic: &Asian) -> Result<Self> {
         if arithmetic.averaging != AveragingMethod::Arithmetic {
             return Err(Error::Validation(
                 "Asian paired pricing requires an arithmetic target".to_owned(),
             ));
         }
+        if arithmetic.history.count > 0 && arithmetic.history.geometric.base.is_none() {
+            return Err(Error::Validation(
+                "Asian geometric control requires strictly positive history".into(),
+            ));
+        }
+        let mut arithmetic = arithmetic.clone();
+        arithmetic.reset();
         let mut geometric = arithmetic.clone();
         geometric.averaging = AveragingMethod::Geometric;
         Ok(Self {
-            arithmetic: arithmetic.clone(),
+            arithmetic,
             geometric,
         })
     }
@@ -488,14 +608,51 @@ impl AsianPair {
 }
 
 impl Payoff for AsianPair {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.arithmetic.observation_dates()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        self.arithmetic.capture_settlement(step, time, amount, path)
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        self.arithmetic.capture(state, currency, path)
+    }
+
+    fn snapshot(&self, currency: Currency) -> Result<Option<f64>> {
+        self.arithmetic.snapshot(currency)
+    }
+
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> Result<()> {
         // Both accumulators share the identical fixing schedule; look up once
         // and forward the observation directly to both.
-        if let Some(weight) = self.arithmetic.weight_at(state.step) {
+        let rows = self.arithmetic.rows_at(state.step)?;
+        if !rows.is_empty() {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
-            self.arithmetic.observe_spot(spot, weight);
-            self.geometric.observe_spot(spot, weight);
+            if spot <= 0.0 {
+                return Err(Error::Validation(
+                    "Asian geometric control requires a positive spot".into(),
+                ));
+            }
+            let arithmetic = self.arithmetic.observed(spot, rows)?;
+            self.geometric.totals = self.geometric.observed(spot, rows)?;
+            self.arithmetic.totals = arithmetic;
         }
         Ok(())
     }
@@ -510,9 +667,7 @@ impl Payoff for AsianPair {
     }
 
     fn max_event_step(&self) -> Option<usize> {
-        self.arithmetic
-            .max_event_step()
-            .max(self.geometric.max_event_step())
+        self.arithmetic.max_event_step()
     }
 
     fn reset(&mut self) {
@@ -522,429 +677,5 @@ impl Payoff for AsianPair {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::monte_carlo::traits::state_keys;
-    use crate::types::OptionMarketParams;
-
-    fn create_state(step: usize, spot: f64) -> PathState {
-        let mut state = PathState::new(step, step as f64 * 0.1);
-        state.set(state_keys::SPOT, spot);
-        state
-    }
-
-    #[test]
-    fn asian_pair_matches_separate_payoffs_with_history_and_repeated_fixings() {
-        for option_type in [OptionType::Call, OptionType::Put] {
-            for notional in [1.0, 250.0] {
-                let history = AsianFixingHistory {
-                    sum: 193.0,
-                    log_sum: 90.0_f64.ln() + 103.0_f64.ln(),
-                    count: 2,
-                };
-                let fixing_steps = vec![2, 0, 2, 4];
-                let multipliers = [1.0, 0.95, 1.08, 1.03];
-                let mut arithmetic = Asian::with_history(
-                    option_type,
-                    100.0,
-                    notional,
-                    AveragingMethod::Arithmetic,
-                    fixing_steps.clone(),
-                    history,
-                )
-                .expect("arithmetic contract")
-                .with_fixing_multipliers(&multipliers)
-                .expect("arithmetic multipliers");
-                let mut geometric = Asian::with_history(
-                    option_type,
-                    100.0,
-                    notional,
-                    AveragingMethod::Geometric,
-                    fixing_steps,
-                    history,
-                )
-                .expect("geometric contract")
-                .with_fixing_multipliers(&multipliers)
-                .expect("geometric multipliers");
-                let mut pair = AsianPair::new(&arithmetic).expect("arithmetic target");
-                assert_eq!(pair.max_event_step(), Some(4));
-
-                // Different paths after each reset expose leakage in either
-                // accumulator while keeping historical fixings intact.
-                for spots in [
-                    [100.0, 1_000.0, 140.0, 1_000.0, 120.0],
-                    [80.0, 1_000.0, 60.0, 1_000.0, 70.0],
-                ] {
-                    pair.reset();
-                    arithmetic.reset();
-                    geometric.reset();
-                    for (step, spot) in spots.into_iter().enumerate() {
-                        let mut paired_state = create_state(step, spot);
-                        let mut arithmetic_state = paired_state.clone();
-                        let mut geometric_state = paired_state.clone();
-                        pair.on_event(&mut paired_state).expect("paired event");
-                        arithmetic
-                            .on_event(&mut arithmetic_state)
-                            .expect("arithmetic event");
-                        geometric
-                            .on_event(&mut geometric_state)
-                            .expect("geometric event");
-                        assert_eq!(paired_state.step, step);
-                        assert_eq!(paired_state.time.to_bits(), (step as f64 * 0.1).to_bits());
-                        assert_eq!(paired_state.spot(), Some(spot));
-                        for (actual, expected) in [
-                            (
-                                pair.value(Currency::USD).expect("paired target"),
-                                arithmetic.value(Currency::USD).expect("separate target"),
-                            ),
-                            (
-                                pair.control_value(Currency::USD).expect("paired control"),
-                                geometric.value(Currency::USD).expect("separate control"),
-                            ),
-                        ] {
-                            assert_eq!(actual.currency(), expected.currency());
-                            assert_eq!(actual.amount().to_bits(), expected.amount().to_bits());
-                        }
-                    }
-                    assert_eq!(pair.arithmetic.num_fixings_seen, 6);
-                    assert_eq!(pair.geometric.num_fixings_seen, 6);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn asian_pair_preserves_fully_observed_payoffs_on_reset() {
-        for option_type in [OptionType::Call, OptionType::Put] {
-            let arithmetic = Asian::with_history(
-                option_type,
-                100.0,
-                1.0,
-                AveragingMethod::Arithmetic,
-                Vec::new(),
-                AsianFixingHistory {
-                    sum: 204.0,
-                    log_sum: 64.0_f64.ln() + 140.0_f64.ln(),
-                    count: 2,
-                },
-            )
-            .expect("fully observed target");
-            let mut geometric = arithmetic.clone();
-            geometric.averaging = AveragingMethod::Geometric;
-            let mut pair = AsianPair::new(&arithmetic).expect("arithmetic target");
-            assert_eq!(pair.max_event_step(), None);
-            for _ in 0..2 {
-                pair.reset();
-                // No future fixing needs a spot, even when events occur.
-                pair.on_event(&mut PathState::new(0, 0.0))
-                    .expect("no fixing at event");
-                assert_eq!(
-                    pair.value(Currency::USD).expect("paired target"),
-                    arithmetic.value(Currency::USD).expect("separate target")
-                );
-                assert_eq!(
-                    pair.control_value(Currency::USD).expect("paired control"),
-                    geometric.value(Currency::USD).expect("separate control")
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn asian_pair_rejects_geometric_target() {
-        let geometric = Asian::new(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Geometric,
-            vec![1],
-        )
-        .expect("geometric contract");
-        assert!(matches!(
-            AsianPair::new(&geometric),
-            Err(Error::Validation(_))
-        ));
-    }
-
-    #[test]
-    fn test_asian_rejects_empty_fixings_without_history() {
-        for option_type in [OptionType::Call, OptionType::Put] {
-            for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-                let error = Asian::new(option_type, 100.0, 1.0, averaging, Vec::new())
-                    .expect_err("an average needs at least one fixing");
-                assert!(matches!(error, Error::Validation(_)));
-
-                let error = Asian::with_history(
-                    option_type,
-                    100.0,
-                    1.0,
-                    averaging,
-                    Vec::new(),
-                    AsianFixingHistory {
-                        sum: 0.0,
-                        log_sum: 0.0,
-                        count: 0,
-                    },
-                )
-                .expect_err("empty history does not supply a fixing");
-                assert!(matches!(error, Error::Validation(_)));
-            }
-        }
-    }
-
-    #[test]
-    fn test_asian_unsorted_duplicate_fixings_preserve_history_on_reset() {
-        let fixing_steps = vec![2, 0, 2];
-        let mut call = Asian::with_history(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps.clone(),
-            AsianFixingHistory {
-                sum: 90.0,
-                log_sum: 90.0_f64.ln(),
-                count: 1,
-            },
-        )
-        .expect("historical and future fixings");
-        let mut put = Asian::with_history(
-            OptionType::Put,
-            120.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps.clone(),
-            AsianFixingHistory {
-                sum: 90.0,
-                log_sum: 90.0_f64.ln(),
-                count: 1,
-            },
-        )
-        .expect("historical and future fixings");
-
-        assert_eq!(call.fixing_steps, fixing_steps);
-        assert_eq!(put.fixing_steps, fixing_steps);
-        for _ in 0..2 {
-            call.reset();
-            put.reset();
-            for (step, spot) in [(0, 100.0), (1, 1_000.0), (2, 140.0)] {
-                let mut state = create_state(step, spot);
-                call.on_event(&mut state).expect("valid call fixing");
-                put.on_event(&mut state).expect("valid put fixing");
-            }
-            assert_eq!(call.num_fixings_seen, 4);
-            assert_eq!(put.num_fixings_seen, 4);
-            assert_eq!(
-                call.value(Currency::USD).expect("valid payoff").amount(),
-                17.5
-            );
-            assert_eq!(
-                put.value(Currency::USD).expect("valid payoff").amount(),
-                2.5
-            );
-        }
-    }
-
-    #[test]
-    fn test_arithmetic_asian_call() {
-        let fixing_steps = vec![0, 5, 10];
-        let mut asian = Asian::new(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps,
-        )
-        .expect("nonempty fixing schedule");
-
-        // Simulate fixings: 90, 100, 110 -> average = 100
-        let mut s0 = create_state(0, 90.0);
-        let mut s1 = create_state(5, 100.0);
-        let mut s2 = create_state(10, 110.0);
-        asian.on_event(&mut s0).expect("valid payoff event");
-        asian.on_event(&mut s1).expect("valid payoff event");
-        asian.on_event(&mut s2).expect("valid payoff event");
-
-        let value = asian.value(Currency::USD).expect("valid payoff");
-        // Average = 100, strike = 100, payoff = 0
-        assert_eq!(value.amount(), 0.0);
-    }
-
-    #[test]
-    fn test_arithmetic_asian_call_itm() {
-        let fixing_steps = vec![0, 5, 10];
-        let mut asian = Asian::new(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps,
-        )
-        .expect("nonempty fixing schedule");
-
-        // Average = (100 + 110 + 120) / 3 = 110
-        let mut s1 = create_state(0, 100.0);
-        asian.on_event(&mut s1).expect("valid payoff event");
-        let mut s2 = create_state(5, 110.0);
-        asian.on_event(&mut s2).expect("valid payoff event");
-        let mut s3 = create_state(10, 120.0);
-        asian.on_event(&mut s3).expect("valid payoff event");
-
-        let value = asian.value(Currency::USD).expect("valid payoff");
-        // max(110 - 100, 0) = 10
-        assert_eq!(value.amount(), 10.0);
-    }
-
-    #[test]
-    fn test_geometric_asian_call() {
-        let fixing_steps = vec![0, 5, 10];
-        let mut asian = Asian::new(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Geometric,
-            fixing_steps,
-        )
-        .expect("nonempty fixing schedule");
-
-        // Geometric average of (80, 100, 125) = (80*100*125)^(1/3) = 100
-        let mut s4 = create_state(0, 80.0);
-        asian.on_event(&mut s4).expect("valid payoff event");
-        let mut s5 = create_state(5, 100.0);
-        asian.on_event(&mut s5).expect("valid payoff event");
-        let mut s6 = create_state(10, 125.0);
-        asian.on_event(&mut s6).expect("valid payoff event");
-
-        let value = asian.value(Currency::USD).expect("valid payoff");
-        let expected_avg = (80.0 * 100.0 * 125.0_f64).powf(1.0 / 3.0);
-        let expected_payoff = (expected_avg - 100.0).max(0.0);
-        assert!((value.amount() - expected_payoff).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_asian_put() {
-        let fixing_steps = vec![0, 5, 10];
-        let mut asian = Asian::new(
-            OptionType::Put,
-            100.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps,
-        )
-        .expect("nonempty fixing schedule");
-
-        // Average = (90 + 95 + 100) / 3 = 95
-        let mut s7 = create_state(0, 90.0);
-        asian.on_event(&mut s7).expect("valid payoff event");
-        let mut s8 = create_state(5, 95.0);
-        asian.on_event(&mut s8).expect("valid payoff event");
-        let mut s9 = create_state(10, 100.0);
-        asian.on_event(&mut s9).expect("valid payoff event");
-
-        let value = asian.value(Currency::USD).expect("valid payoff");
-        // max(100 - 95, 0) = 5
-        assert_eq!(value.amount(), 5.0);
-    }
-
-    #[test]
-    fn test_asian_reset() {
-        let fixing_steps = vec![0, 5, 10];
-        let mut asian = Asian::new(
-            OptionType::Call,
-            100.0,
-            1.0,
-            AveragingMethod::Arithmetic,
-            fixing_steps,
-        )
-        .expect("nonempty fixing schedule");
-
-        let mut s10 = create_state(0, 100.0);
-        asian.on_event(&mut s10).expect("valid payoff event");
-        let mut s11 = create_state(5, 110.0);
-        asian.on_event(&mut s11).expect("valid payoff event");
-        assert_eq!(asian.num_fixings_seen, 2);
-
-        asian.reset();
-        assert_eq!(asian.num_fixings_seen, 0);
-        assert_eq!(asian.sum_spots, 0.0);
-    }
-
-    #[test]
-    fn test_geometric_asian_closed_form() {
-        let price = crate::closed_form::geometric_asian_price(
-            &OptionMarketParams {
-                spot: 100.0,
-                strike: 100.0,
-                rate: 0.05,
-                volatility: 0.2,
-                time_to_expiry: 1.0,
-                dividend_yield: 0.02,
-                option_type: OptionType::Call,
-            },
-            12,
-        );
-
-        assert!(price > 0.0);
-        assert!(price < 10.0);
-    }
-
-    #[test]
-    fn repeated_asian_fixings_allow_distinct_forward_multipliers() {
-        for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-            let mut call = Asian::with_history(
-                OptionType::Call,
-                95.0,
-                1.0,
-                averaging,
-                vec![2, 2],
-                AsianFixingHistory {
-                    sum: 90.0,
-                    log_sum: 90.0_f64.ln(),
-                    count: 1,
-                },
-            )
-            .expect("call")
-            .with_fixing_multipliers(&[1.0, 1.1])
-            .expect("scales");
-            let average = match averaging {
-                AveragingMethod::Arithmetic => 100.0,
-                AveragingMethod::Geometric => {
-                    ((90.0_f64.ln() + 100.0_f64.ln() + 110.0_f64.ln()) / 3.0).exp()
-                }
-            };
-            for _ in 0..2 {
-                call.reset();
-                call.on_event(&mut create_state(2, 100.0)).expect("fixings");
-                assert_eq!(call.num_fixings_seen, 3);
-                assert!(
-                    (call.value(Currency::USD).expect("payoff").amount() - (average - 95.0)).abs()
-                        < 1e-12
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn asian_fixing_multipliers_reject_malformed_vectors() {
-        for multipliers in [
-            vec![],
-            vec![0.0],
-            vec![-1.0],
-            vec![f64::NAN],
-            vec![f64::INFINITY],
-        ] {
-            assert!(
-                Asian::new(
-                    OptionType::Call,
-                    100.0,
-                    1.0,
-                    AveragingMethod::Arithmetic,
-                    vec![1]
-                )
-                .expect("call")
-                .with_fixing_multipliers(&multipliers)
-                .is_err()
-            );
-        }
-    }
-}
+#[path = "tests/asian.rs"]
+mod tests;

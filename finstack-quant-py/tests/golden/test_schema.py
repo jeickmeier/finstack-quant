@@ -105,6 +105,7 @@ def _sabr_fixture_json() -> dict:
         "schema": SCHEMA,
         "metadata": metadata,
         "kind": "sabr_smile",
+        "quote_type": "black_lognormal",
         "alpha": 0.05,
         "beta": 0.5,
         "nu": 0.4,

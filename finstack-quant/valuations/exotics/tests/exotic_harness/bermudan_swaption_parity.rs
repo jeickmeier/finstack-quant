@@ -94,6 +94,8 @@ fn lsmc_proxy_price_is_nonnegative_and_stable() {
         training_groups: 1000,
         rank_tolerance: 1e-12,
         svd_iterations: 1000,
+        terminal_time: 4.0,
+        sampling_times: Vec::new(),
         event_times: vec![1.0, 2.0, 3.0, 4.0],
         exercise_times: vec![1.0, 2.0, 3.0, 4.0],
         config: Hw1fMcConfig {
@@ -104,13 +106,17 @@ fn lsmc_proxy_price_is_nonnegative_and_stable() {
         currency: Currency::USD,
     };
     let est = pricer
-        .price(|| SwaptionProxy {
-            strike: 0.03,
-            dcf: 1.0,
-            notional: 1_000_000.0,
-            accrued: 0.0,
-        })
-        .expect("LSMC pricing should succeed");
+        .price(
+            || SwaptionProxy {
+                strike: 0.03,
+                dcf: 1.0,
+                notional: 1_000_000.0,
+                accrued: 0.0,
+            },
+            None,
+        )
+        .expect("LSMC pricing should succeed")
+        .estimate;
 
     assert!(
         est.mean.amount() >= 0.0,
@@ -123,15 +129,15 @@ fn lsmc_proxy_price_is_nonnegative_and_stable() {
         est.mean.amount()
     );
     assert!(
-        est.stderr >= 0.0,
+        est.stderr.expect("sampled HW1F estimate") >= 0.0,
         "stderr should be non-negative, got {}",
-        est.stderr
+        est.stderr.expect("sampled HW1F estimate")
     );
 
     println!(
         "LSMC PV = {:.2}, stderr = {:.4}, num_paths = {}",
         est.mean.amount(),
-        est.stderr,
+        est.stderr.expect("sampled HW1F estimate"),
         est.num_paths
     );
 }

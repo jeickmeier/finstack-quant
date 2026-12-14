@@ -154,19 +154,140 @@
       ]
     },
     {
+      "check_id": "depreciation_reconciliation",
+      "check_name": "Depreciation Reconciliation",
+      "category": "cross_statement_reconciliation",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "depreciation_reconciliation",
+          "severity": "info",
+          "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'capex'",
+          "nodes": [
+            "ppe",
+            "depreciation",
+            "capex"
+          ]
+        }
+      ]
+    },
+    {
+      "check_id": "capex_reconciliation",
+      "check_name": "Capex Reconciliation",
+      "category": "cross_statement_reconciliation",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "capex_reconciliation",
+          "severity": "info",
+          "message": "Capex Reconciliation skipped: the model has no 'capex'",
+          "nodes": [
+            "capex"
+          ]
+        }
+      ]
+    },
+    {
+      "check_id": "dividend_reconciliation",
+      "check_name": "Dividend Reconciliation",
+      "category": "cross_statement_reconciliation",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "dividend_reconciliation",
+          "severity": "info",
+          "message": "Dividend Reconciliation skipped: the model has no 'dividends', 'dividends_declared'",
+          "nodes": [
+            "dividends",
+            "dividends_declared"
+          ]
+        }
+      ]
+    },
+    {
+      "check_id": "interest_expense_reconciliation",
+      "check_name": "Interest Expense Reconciliation",
+      "category": "cross_statement_reconciliation",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "interest_expense_reconciliation",
+          "severity": "info",
+          "message": "Interest Expense Reconciliation skipped: the model has no capital structure"
+        }
+      ]
+    },
+    {
+      "check_id": "working_capital_consistency",
+      "check_name": "Working Capital Consistency",
+      "category": "internal_consistency",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "working_capital_consistency",
+          "severity": "info",
+          "message": "Working Capital Consistency skipped: the model has no 'change_in_working_capital', 'accounts_receivable', 'accounts_payable'",
+          "nodes": [
+            "change_in_working_capital",
+            "accounts_receivable",
+            "accounts_payable"
+          ]
+        }
+      ]
+    },
+    {
+      "check_id": "effective_tax_rate",
+      "check_name": "Effective Tax Rate",
+      "category": "internal_consistency",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "effective_tax_rate",
+          "severity": "info",
+          "message": "Effective Tax Rate skipped: the model has no 'tax_expense', 'ebt'",
+          "nodes": [
+            "tax_expense",
+            "ebt"
+          ]
+        }
+      ]
+    },
+    {
       "check_id": "growth_rate_consistency",
       "check_name": "Growth Rate Consistency",
       "category": "internal_consistency",
       "outcome": "pass",
       "evaluated": 4,
-      "findings": []
+      "findings": [
+        {
+          "check_id": "growth_rate_consistency",
+          "severity": "warning",
+          "message": "Node 'total_debt' growth 404.3% in 2025Q4 outside [-50%, 100%]",
+          "period": "2025Q4",
+          "materiality": {
+            "absolute": 1779.0,
+            "relative": 4.043181818181818,
+            "reference_value": 440.0,
+            "reference_label": "prior_total_debt"
+          },
+          "nodes": [
+            "total_debt"
+          ]
+        }
+      ]
     },
     {
       "check_id": "non_finite",
       "check_name": "Non-Finite Value",
       "category": "data_quality",
       "outcome": "pass",
-      "evaluated": 32,
+      "evaluated": 40,
       "findings": []
     },
     {
@@ -219,6 +340,40 @@
       "findings": []
     },
     {
+      "check_id": "fcf_sign",
+      "check_name": "FCF Sign",
+      "category": "credit_reasonableness",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "fcf_sign",
+          "severity": "info",
+          "message": "FCF Sign skipped: the model has no 'free_cash_flow'",
+          "nodes": [
+            "free_cash_flow"
+          ]
+        }
+      ]
+    },
+    {
+      "check_id": "liquidity_runway",
+      "check_name": "Liquidity Runway",
+      "category": "credit_reasonableness",
+      "outcome": "unevaluated",
+      "evaluated": 0,
+      "findings": [
+        {
+          "check_id": "liquidity_runway",
+          "severity": "info",
+          "message": "Liquidity Runway skipped: the model has no 'cash_burn'",
+          "nodes": [
+            "cash_burn"
+          ]
+        }
+      ]
+    },
+    {
       "check_id": "trend_ebitda",
       "check_name": "Trend",
       "category": "credit_reasonableness",
@@ -246,13 +401,13 @@
     }
   ],
   "summary": {
-    "total_checks": 11,
+    "total_checks": 19,
     "passed": 10,
     "failed": 1,
     "incomplete": 0,
-    "unevaluated": 0,
+    "unevaluated": 8,
     "errors": 1,
-    "warnings": 2,
-    "infos": 0
+    "warnings": 3,
+    "infos": 8
   }
 }

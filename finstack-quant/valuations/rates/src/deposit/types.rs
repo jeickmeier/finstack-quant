@@ -380,8 +380,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
                     0.0,
                     None,
                 )
-                .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                .with_principal_date(effective_start)
+                .with_principal(
+                    finstack_quant_core::money::Money::zero(cash.currency()),
+                    effective_start,
+                )
                 .build()?
             },
             {
@@ -395,8 +397,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(effective_end)
+                .with_principal(cash.checked_neg(), effective_end)
                 .build()?
             },
             finstack_quant_core::cashflow::CashFlowParams::new(

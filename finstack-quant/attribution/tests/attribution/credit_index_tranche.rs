@@ -7,7 +7,7 @@
 //! credit P&L is the reprice `V(T1 market) − V(T1 market with the T0 index
 //! hazard conditioned to T1)`, both at T1.
 
-use crate::attribution::attribution_support::calibrated_hazard_curve;
+use crate::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, PnlAttribution, TaylorAttributionConfig, attribute_pnl,
     default_waterfall_order,

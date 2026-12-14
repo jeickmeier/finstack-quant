@@ -97,7 +97,8 @@ pub struct Autocallable {
     pub final_barrier: f64,
     /// Type of final payoff (capital protection, participation, knock-in put)
     pub final_payoff_type: FinalPayoffType,
-    /// Cap level for final payoff (maximum return)
+    /// Positive cap on the final spot divided by the initial spot, applied before
+    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
     pub cap_level: f64,
     /// Notional amount
     pub notional: Money,

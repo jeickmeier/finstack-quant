@@ -98,8 +98,8 @@ class RecoveryClaim:
         Raises
         ------
         ValueError
-            If a required field is missing or a keyword is unknown; the
-            amounts themselves are validated by ``allocate_recovery``.
+            If a field is missing, unknown or nonfinite, including supplied
+            collateral. The allocator checks ranges and claim identity.
         TypeError
             If a positional argument is passed.
 

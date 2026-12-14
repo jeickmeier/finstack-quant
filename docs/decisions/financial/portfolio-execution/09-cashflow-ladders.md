@@ -110,7 +110,7 @@ A fail-fast provider loop is an alternative to the implemented collect-all diagn
 
 ## Evidence
 
-[cashflows.rs](../../../../finstack-quant/portfolio/src/cashflows.rs), shared [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs) and [FX helper](../../../../finstack-quant/portfolio/src/fx.rs). Inline tests locate bond events, provider failures, empty placeholders, MBS/CDS-index providers, CF-kind preservation and CIP collapse; [report serialization tests](../../../../finstack-quant/portfolio/tests/report_serialization.rs) exercise wire round trips. Schedule comparisons use production providers; they do not independently establish product-specific cashflow accuracy. [Compensated-summation context](../../../REFERENCES.md#kahan-1965) applies to the f64 net view, while bucket construction uses checked Money addition.
+[cashflows.rs](../../../../finstack-quant/portfolio/src/cashflows.rs), shared [executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs) and [FX helper](../../../../finstack-quant/portfolio/src/fx.rs). Inline tests locate bond events, provider failures, empty placeholders, MBS/CDS-index providers, CF-kind preservation and CIP collapse; [report serialization tests](../../../../finstack-quant/portfolio/tests/portfolio/report_serialization.rs) exercise wire round trips. Schedule comparisons use production providers; they do not independently establish product-specific cashflow accuracy. [Compensated-summation context](../../../REFERENCES.md#kahan-1965) applies to the f64 net view, while bucket construction uses checked Money addition.
 
 ## Follow-up tracking
 

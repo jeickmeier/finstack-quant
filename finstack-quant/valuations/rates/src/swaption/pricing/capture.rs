@@ -1,0 +1,290 @@
+//! Shared held-out decision capture for the swaption LSMC engines.
+//! Keep one fitted policy per exercise date. Project the reachable decisions
+//! from existing pricing states one path at a time in delivery order.
+
+use finstack_quant_core::{
+    Result, currency::Currency, dates::Date, math::time_grid::TimeGrid, money::Money,
+};
+use finstack_quant_models::{
+    capture::{
+        CaptureBudget, CapturedCashflow, CapturedPath, PathRecorder, PricingEvent, path_request,
+        publish,
+    },
+    monte_carlo::results::RunMetadata,
+    rates::hw1f::{Hw1fMcConfig, SampleSplit},
+};
+
+pub(super) struct Settlement {
+    pub step: usize,
+    pub amount: f64,
+    pub exercise: f64,
+    // Only a contractual cash settlement emits a dated payment.
+    pub cash: Option<(Date, f64)>,
+}
+
+struct Policy {
+    step: usize,
+    coefficients: Option<Vec<f64>>,
+}
+
+pub(super) struct SwaptionCapture {
+    pub(super) recorder: PathRecorder,
+    split: SampleSplit,
+    policies: Vec<Policy>,
+    currency: Currency,
+    scratch: CaptureBudget,
+    owner_bytes: usize,
+}
+
+impl SwaptionCapture {
+    pub(super) fn new(
+        config: &Hw1fMcConfig,
+        currency: Currency,
+        grid: &TimeGrid,
+        model: &str,
+        factors: impl FnOnce() -> Vec<String>,
+    ) -> Result<Option<Self>> {
+        let Some(request) = path_request() else {
+            return Ok(None);
+        };
+        let split = config.split();
+        let estimators = if split.oos_lsmc {
+            config.num_paths / 2
+        } else {
+            config.num_paths
+        };
+        let legs = estimators * split.multiplicity;
+        let names = factors();
+        request.storage_bytes(legs, grid.num_steps(), names.len(), false)?;
+        let mut recorder = PathRecorder::new(
+            request,
+            legs,
+            currency,
+            model,
+            &names.iter().map(String::as_str).collect::<Vec<_>>(),
+        )?;
+        let data = recorder.dataset_mut();
+        for factor in &mut data.factors {
+            factor.unit = if factor.name == "log_bank" {
+                "log_ratio"
+            } else {
+                "annual_decimal"
+            }
+            .into();
+        }
+        data.parameters.insert(
+            "training_groups".into(),
+            if split.oos_lsmc {
+                (config.num_paths - estimators) as f64
+            } else {
+                config.num_paths as f64
+            },
+        );
+        data.parameters
+            .insert("out_of_sample".into(), f64::from(split.oos_lsmc));
+        data.parameters
+            .insert("basis_degree".into(), config.basis_degree as f64);
+        data.run = Some(RunMetadata {
+            seed: Some(config.seed),
+            use_parallel: false,
+            antithetic: config.antithetic,
+            chunk_size: 1,
+            num_steps: grid.num_steps(),
+        });
+        Ok(Some(Self {
+            recorder,
+            split,
+            policies: Vec::new(),
+            currency,
+            scratch: CaptureBudget::default(),
+            owner_bytes: 0,
+        }))
+    }
+
+    // Ids in the priced population remain contiguous even when training
+    // and pricing groups alternate. Preserve the original Philox id too.
+    fn selected(&self, physical: usize) -> Option<usize> {
+        if !self.split.is_price(physical) {
+            return None;
+        }
+        let m = self.split.multiplicity;
+        let id = if self.split.oos_lsmc {
+            (physical / m / 2) * m + physical % m
+        } else {
+            physical
+        };
+        self.recorder.includes(id).then_some(id)
+    }
+
+    // Pricing owners may need a stopping index per simulated trajectory.
+    pub(super) fn retain_owner_bytes(&mut self, bytes: usize) {
+        if let Err(error) = self.scratch.charge(bytes) {
+            self.recorder.fail(error.to_string());
+            return;
+        }
+        self.owner_bytes += bytes;
+    }
+
+    // A skipped regression is itself a pricing decision. A scalar-only
+    // export never needs regression coefficients or an event buffer.
+    pub(super) fn freeze(&mut self, step: usize, coefficients: Option<Vec<f64>>) {
+        if !self.recorder.request().events {
+            return;
+        }
+        let bytes = size_of::<Policy>()
+            + coefficients
+                .as_ref()
+                .map_or(0, |v| v.capacity() * size_of::<f64>());
+        if let Err(error) = self.scratch.charge(bytes) {
+            self.recorder.fail(error.to_string());
+            return;
+        }
+        if self.policies.try_reserve(1).is_err() {
+            self.recorder
+                .fail("Unable to allocate swaption capture policies".into());
+            return;
+        }
+        self.policies.push(Policy { step, coefficients });
+    }
+
+    pub(super) fn finish(
+        mut self,
+        grid: &TimeGrid,
+        values: &[f64],
+        scale: f64,
+        settlement: impl Fn(usize) -> Settlement,
+        states: impl Fn(usize, &mut CapturedPath, usize),
+        mut alternatives: impl FnMut(usize, usize, Option<&[f64]>) -> Result<(Option<f64>, Option<f64>)>,
+    ) {
+        let m = self.split.multiplicity;
+        let request = *self.recorder.request();
+        let policy_bytes = self.policies.iter().fold(
+            self.owner_bytes + self.policies.capacity() * size_of::<Policy>(),
+            |bytes, policy| {
+                bytes
+                    + policy
+                        .coefficients
+                        .as_ref()
+                        .map_or(0, |v| v.capacity() * size_of::<f64>())
+            },
+        );
+        'paths: for (physical, &value) in values.iter().enumerate() {
+            let Some(id) = self.selected(physical) else {
+                continue;
+            };
+            let mut path = CapturedPath::new(id);
+            if m == 2 {
+                path.pair(id / 2, id % 2 == 1);
+            }
+            path.pv = value * scale;
+            path.outcomes
+                .insert("simulation_path_id".into(), physical as f64);
+            let Settlement {
+                step: last,
+                amount,
+                exercise: terminal_exercise,
+                cash,
+            } = settlement(physical);
+            let start = self.policies.partition_point(|p| p.step > last);
+            let reachable = &self.policies[start..];
+            let event_count = if request.events {
+                reachable.len() + usize::from(reachable.first().is_none_or(|p| p.step != last))
+            } else {
+                0
+            };
+            let extra = policy_bytes.saturating_add(
+                event_count
+                    .saturating_mul(size_of::<PricingEvent>() + "insufficient_training".len()),
+            );
+            if let Err(error) = self.recorder.reserve_points(&mut path, last + 1, extra) {
+                self.recorder.fail(error.to_string());
+                break;
+            }
+            if path.events.try_reserve_exact(event_count).is_err() {
+                self.recorder
+                    .fail("Unable to allocate swaption capture events".into());
+                break;
+            }
+            path.settlement = Some(amount);
+            if amount > 0.0 {
+                path.outcomes
+                    .insert("exercise_time".into(), grid.time(last));
+                if request.cashflows
+                    && let Some((date, discount)) = cash
+                {
+                    let payment = match Money::from_model_value(amount, self.currency) {
+                        Ok(payment) => payment,
+                        Err(error) => {
+                            self.recorder.fail(error.to_string());
+                            break;
+                        }
+                    };
+                    path.cashflows.push(CapturedCashflow {
+                        step: last,
+                        time: grid.time(last),
+                        payment_time: Some(grid.time(last)),
+                        payment_date: Some(date),
+                        discount_factor: Some(discount),
+                        amount: payment,
+                        component: "cash_settlement".into(),
+                    });
+                }
+            }
+            if request.events {
+                // The pricing kernel selected the stopping step. Frozen
+                // regressions supply the alternative values at visited dates.
+                for policy in reachable.iter().rev() {
+                    let step = policy.step;
+                    let (exercise, continuation) =
+                        match alternatives(physical, step, policy.coefficients.as_deref()) {
+                            Ok(values) => values,
+                            Err(error) => {
+                                self.recorder.fail(error.to_string());
+                                break 'paths;
+                            }
+                        };
+                    let kind = if step == last {
+                        "exercise"
+                    } else if policy.coefficients.is_none() {
+                        "insufficient_training"
+                    } else {
+                        "continue"
+                    };
+                    path.events.push(PricingEvent {
+                        step,
+                        time: grid.time(step),
+                        kind: kind.into(),
+                        value: if step == last {
+                            Some(amount)
+                        } else {
+                            continuation
+                        },
+                        exercise,
+                        continuation,
+                    });
+                }
+                if path.events.last().is_none_or(|event| event.step != last) {
+                    path.events.push(PricingEvent {
+                        step: last,
+                        time: grid.time(last),
+                        kind: if amount > 0.0 { "exercise" } else { "expire" }.into(),
+                        value: Some(amount),
+                        exercise: Some(terminal_exercise),
+                        continuation: None,
+                    });
+                }
+            }
+            if request.states {
+                states(physical, &mut path, last);
+            } else if request.payoffs {
+                path.times.extend_from_slice(&grid.times()[..=last]);
+            }
+            if request.payoffs {
+                path.payoffs.resize(last + 1, None);
+                path.payoffs[last] = Some(amount);
+            }
+            self.recorder.push(path);
+        }
+        publish(self.recorder.finish());
+    }
+}

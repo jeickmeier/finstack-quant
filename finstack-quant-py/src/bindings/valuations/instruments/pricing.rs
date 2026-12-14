@@ -222,7 +222,7 @@ crate::bindings::macros::wire_methods!(
 impl PyPriceExtras {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "PriceExtras.__init__")]
     #[new]
-    #[pyo3(signature = (*, metric_pricing_overrides=None, instrument_pricing_overrides=None, market_history=None, explain=false, config=None))]
+    #[pyo3(signature = (*, metric_pricing_overrides=None, instrument_pricing_overrides=None, market_history=None, explain=false, config=None, capture=None))]
     fn new(
         py: Python<'_>,
         metric_pricing_overrides: Option<&Bound<'_, PyDict>>,
@@ -230,6 +230,7 @@ impl PyPriceExtras {
         market_history: Option<&PyMarketHistory>,
         explain: bool,
         config: Option<PyRef<'_, PyFinstackConfig>>,
+        capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let metric_pricing_overrides = metric_pricing_overrides
             .map(|value| py_to_serde(py, value.as_any(), "metric_pricing_overrides"))
@@ -239,6 +240,7 @@ impl PyPriceExtras {
             .transpose()?;
         Ok(Self {
             inner: PriceExtras {
+                capture: opt_py_to_serde(py, capture, "CaptureRequest")?,
                 metric_pricing_overrides,
                 instrument_pricing_overrides,
                 market_history: market_history.map(|history| history.inner.clone()),
@@ -257,6 +259,16 @@ crate::bindings::macros::py_getters!(PyPriceExtras("PriceExtras", module = "fins
         .clone()
         .map(|inner| PyFinstackConfig { inner });
 });
+
+crate::bindings::macros::serde_getters!(
+    PyPriceExtras(
+        "PriceExtras",
+        module = "finstack_quant.valuations.instruments._pricing"
+    ) | s
+        | {
+            capture = &s.inner.capture;
+        }
+);
 
 /// Read the optional ``extras`` argument of the pricing entry points.
 ///

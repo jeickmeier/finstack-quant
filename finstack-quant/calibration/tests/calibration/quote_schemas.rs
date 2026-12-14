@@ -61,10 +61,14 @@ fn cds_quote_id_and_bump_semantics() {
         },
         pillar: Pillar::Tenor("5Y".parse().unwrap()),
         coupon_bp: 500.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
     };
+    let mut wire = serde_json::to_value(&q2).unwrap();
+    assert_eq!(wire["upfront_fraction"], 0.02);
+    wire["upfront_pct"] = 0.02.into();
+    assert!(serde_json::from_value::<CdsQuote>(wire).is_err());
     // The upfront coupon is contractual (25/100/500/1000bp): bumping it would
     // produce a quote validation rejects, so a spread bump is refused.
     let error = q2
@@ -87,7 +91,7 @@ fn cds_tranche_quote_id() {
         attachment: 0.03,
         detachment: 0.07,
         maturity: d(2029, time::Month::June, 20),
-        upfront_pct: -2.5,
+        upfront_fraction: -0.025,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,
@@ -95,6 +99,10 @@ fn cds_tranche_quote_id() {
         },
     };
     assert_eq!(q.id().as_str(), "CDX-IG-3-7");
+    let mut wire = serde_json::to_value(&q).unwrap();
+    assert_eq!(wire["upfront_fraction"], -0.025);
+    wire["upfront_pct"] = (-0.025).into();
+    assert!(serde_json::from_value::<CdsTrancheQuote>(wire).is_err());
 }
 
 #[test]
@@ -204,7 +212,7 @@ fn quote_serialization_roundtrip() {
         attachment: 0.03,
         detachment: 0.07,
         maturity: d(2029, time::Month::June, 20),
-        upfront_pct: -2.5,
+        upfront_fraction: -0.025,
         coupon_bp: 500.0,
         convention: CdsConventionKey {
             currency: Currency::USD,
@@ -216,7 +224,7 @@ fn quote_serialization_roundtrip() {
         serde_json::from_str(&tranche_json).expect("deserialize tranche");
     let CdsTrancheQuote {
         coupon_bp,
-        upfront_pct,
+        upfront_fraction,
         ..
     } = tranche_parsed;
     assert!(
@@ -224,8 +232,8 @@ fn quote_serialization_roundtrip() {
         "tranche roundtrip spread mismatch: expected 500.0, got {coupon_bp}"
     );
     assert!(
-        (upfront_pct + 2.5).abs() < tolerances::TIGHT,
-        "tranche roundtrip upfront mismatch: expected -2.5, got {upfront_pct}"
+        (upfront_fraction + 0.025).abs() < tolerances::TIGHT,
+        "tranche roundtrip upfront mismatch: expected -0.025, got {upfront_fraction}"
     );
 
     let infl = InflationQuote::InflationSwap {
@@ -331,22 +339,6 @@ fn quote_denies_unknown_fields() {
       "extra": 1
     }"#;
     assert!(serde_json::from_str::<CdsQuote>(cds_bad).is_err());
-
-    let tranche_bad = r#"
-    {
-      "type": "cds_tranche",
-      "id": "CDX-IG-3-7",
-      "index": "CDX.NA.IG",
-      "series": 46,
-      "attachment": 0.03,
-      "detachment": 0.07,
-      "maturity": "2029-06-20",
-      "upfront_pct": -2.5,
-      "coupon_bp": 500.0,
-      "convention": { "currency": "USD", "doc_clause": "cr14" },
-      "extra": "nope"
-    }"#;
-    assert!(serde_json::from_str::<CdsTrancheQuote>(tranche_bad).is_err());
 
     let infl_bad = r#"
     {

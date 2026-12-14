@@ -71,7 +71,7 @@ use crate::InputError;
 use crate::Result;
 use crate::market_data::bumps::{BumpMode, BumpSpec, BumpUnits, Bumpable};
 use crate::math::interp::{ExtrapolationPolicy, Interp, InterpStyle};
-use crate::types::CurveId;
+use crate::types::{CurveId, TrancheStrike};
 
 /// Shape diagnostics for a base correlation curve.
 ///
@@ -240,11 +240,11 @@ impl BaseCorrelationCurve {
     ///
     /// Returns a validation error for an invalid detachment.
     pub fn get_correlation(&self, detachment_pct: f64) -> Result<f64> {
-        if !(0.0..=100.0).contains(&detachment_pct) {
-            return Err(crate::Error::Validation(format!(
-                "base correlation detachment must be finite and in [0, 100], got {detachment_pct}"
-            )));
-        }
+        let detachment_pct = TrancheStrike::from_percent(detachment_pct)
+            .map_err(|err| {
+                crate::Error::Validation(format!("invalid detachment on {}: {err}", self.id))
+            })?
+            .as_percent();
         match &self.interp {
             Some(interp) => interp.interp(detachment_pct),
             None => Ok(self.correlations[0]),
@@ -319,18 +319,17 @@ impl BaseCorrelationCurve {
         detachment_filter: Option<&[f64]>,
         points: f64,
     ) -> crate::Result<Self> {
-        if !points.is_finite()
-            || detachment_filter.is_some_and(|values| values.iter().any(|v| !v.is_finite()))
-        {
+        if !points.is_finite() {
             return Err(crate::Error::Validation(
-                "base correlation bump and detachment filter must be finite".to_string(),
+                "base correlation bump must be finite".to_string(),
             ));
         }
         let mut selected = vec![detachment_filter.is_none(); self.len()];
-        for target in detachment_filter.unwrap_or_default() {
+        for &target in detachment_filter.unwrap_or_default() {
+            let target = TrancheStrike::from_percent(target)?.as_percent();
             let index = self
                 .detachment_points
-                .binary_search_by(|point| point.total_cmp(target))
+                .binary_search_by(|point| point.total_cmp(&target))
                 .map_err(|_| {
                     crate::Error::Validation(format!("unknown detachment {target}% on {}", self.id))
                 })?;
@@ -451,16 +450,9 @@ impl BaseCorrelationCurveBuilder {
             return Err(InputError::TooFewPoints.into());
         }
 
-        // Sort by detachment using total_cmp so NaNs cannot panic.
         let mut sorted_points = self.points;
-        sorted_points.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        for (detachment, corr) in &sorted_points {
-            if !detachment.is_finite() || !(0.0..=100.0).contains(detachment) {
-                return Err(crate::Error::Validation(
-                    "base correlation detachment must be finite and in [0, 100]".to_string(),
-                ));
-            }
+        for (detachment, corr) in &mut sorted_points {
+            *detachment = TrancheStrike::from_percent(*detachment)?.as_percent();
             if !corr.is_finite() || *corr < 0.0 || *corr > 1.0 {
                 return Err(crate::Error::Validation(
                     "base correlation must be finite and in [0, 1]".to_string(),
@@ -468,6 +460,7 @@ impl BaseCorrelationCurveBuilder {
             }
         }
 
+        sorted_points.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (kvec, cvec): (Vec<f64>, Vec<f64>) = sorted_points.into_iter().unzip();
 
         let interp = if kvec.len() == 1 {

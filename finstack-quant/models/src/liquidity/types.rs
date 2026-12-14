@@ -1,238 +1,259 @@
-//! Core data types for liquidity risk modeling.
-//!
-//! This module defines the per-instrument liquidity profile, liquidity tier
-//! classification, and configuration parameters used throughout the liquidity
-//! submodule.
-
-use finstack_quant_core::Result;
+//! Quote measurements and capacity scenarios.
 
 use super::invalid_input;
+use finstack_quant_core::Result;
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+use finstack_quant_core::validation::validate_f64_non_negative;
 use serde::{Deserialize, Serialize};
 
-/// How [`LiquidityProfile::spread_volatility`] should be interpreted.
-///
-/// Bangia et al. (1999) phrase the LVaR add-on in terms of the volatility of the
-/// **relative** (proportional) spread. Some data providers quote spread
-/// volatility in absolute price units instead. This enum selects the convention;
-/// the LVaR calculator normalizes absolute spread volatilities to relative
-/// before combining with `z_alpha` and position value.
-///
-/// The default is [`SpreadVolatilityKind::Relative`] to match the original
-/// Bangia convention.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum SpreadVolatilityKind {
-    /// Standard deviation of the relative (fractional) bid-ask spread
-    /// (`spread / mid`). This matches Bangia et al. (1999).
-    #[default]
-    Relative,
-    /// Standard deviation of the absolute bid-ask spread in price units
-    /// (`ask - bid`). The LVaR calculator divides by `mid` before use.
-    Absolute,
+// The public variants can be built directly in Rust. Enforce their schema
+// on output as well, before a JSON serializer can turn NaN into null.
+fn serialize_nonnegative<S: serde::Serializer>(
+    value: &f64,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    validate_f64_non_negative(*value, "liquidity quantity").map_err(serde::ser::Error::custom)?;
+    serializer.serialize_f64(*value)
 }
 
-/// Market microstructure data for a single instrument.
-///
-/// Users supply this data from their market data systems; the module does not
-/// fetch it.
-///
-/// # Units
-///
-/// - Prices (`mid`, `bid`, `ask`) are in the instrument's native currency.
-/// - `avg_daily_volume` is in shares/contracts per day.
-/// - `spread_volatility` is the standard deviation of the relative spread
-///   (spread / mid) by default; see [`SpreadVolatilityKind`].
-///
-/// # References
-///
-/// - Bid-ask spread conventions: `docs/REFERENCES.md#hasbrouck-2007`
-#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
+fn deserialize_spread<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<f64, D::Error> {
+    let value = f64::deserialize(deserializer)?;
+    validate_f64_non_negative(value, "spread_volatility").map_err(serde::de::Error::custom)?;
+    Ok(value)
+}
+
+/// Observed standard deviation of the **full** spread, including its scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum SpreadVolatility {
+    /// Decimal relative spread standard deviation.
+    Relative(
+        #[serde(
+            serialize_with = "serialize_nonnegative",
+            deserialize_with = "deserialize_spread"
+        )]
+        #[schemars(range(min = 0.0))]
+        f64,
+    ),
+    /// Absolute spread standard deviation in currency per traded unit.
+    Absolute(
+        #[serde(
+            serialize_with = "serialize_nonnegative",
+            deserialize_with = "deserialize_spread"
+        )]
+        #[schemars(range(min = 0.0))]
+        f64,
+    ),
+}
+
+/// Validated quote and historical statistics for one instrument.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "RawProfile")]
+#[schemars(!try_from,deny_unknown_fields,extend("required"=["instrument_id","bid","ask","avg_daily_volume","observation_days","spread_volatility"]))]
 pub struct LiquidityProfile {
-    /// Instrument identifier (must match `Position::instrument_id`).
-    pub instrument_id: String,
-
-    /// Mid-price (average of bid and ask).
-    pub mid: f64,
-
-    /// Best bid price.
-    pub bid: f64,
-
-    /// Best ask price.
-    pub ask: f64,
-
-    /// Average daily trading volume in shares/contracts.
-    pub avg_daily_volume: f64,
-
-    /// Standard deviation of the bid-ask spread.
-    ///
-    /// Used in the Bangia et al. (1999) LVaR formula. Set to 0.0 if
-    /// spread volatility data is unavailable (degrades to exogenous LVaR).
-    ///
-    /// The interpretation (relative vs. absolute) is controlled by
-    /// [`Self::spread_volatility_kind`], which defaults to
-    /// [`SpreadVolatilityKind::Relative`] (the original Bangia convention).
-    pub spread_volatility: f64,
-
-    /// Interpretation of [`Self::spread_volatility`]: relative or absolute
-    /// (`relative` when omitted from the wire form).
-    #[serde(default)]
-    pub spread_volatility_kind: SpreadVolatilityKind,
+    /// Trimmed case-sensitive instrument identifier.
+    instrument_id: String,
+    /// Quoted bid in currency per unit.
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    bid: f64,
+    /// Quoted ask in currency per unit.
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    ask: f64,
+    /// Average daily volume in units per trading day.
+    #[schemars(range(min = 0.0))]
+    avg_daily_volume: f64,
+    /// Observation window in trading days.
+    #[schemars(range(min = 1))]
+    observation_days: u32,
+    /// Full-spread standard deviation, null if unavailable.
+    spread_volatility: Option<SpreadVolatility>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LiquidityProfileWire {
+struct RawProfile {
     instrument_id: String,
-    mid: f64,
     bid: f64,
     ask: f64,
     avg_daily_volume: f64,
-    spread_volatility: f64,
-    #[serde(default)]
-    spread_volatility_kind: SpreadVolatilityKind,
+    observation_days: u32,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    spread_volatility: Option<SpreadVolatility>,
 }
 
-impl<'de> Deserialize<'de> for LiquidityProfile {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let wire = LiquidityProfileWire::deserialize(deserializer)?;
-        let profile = Self::new(
-            wire.instrument_id,
-            wire.mid,
-            wire.bid,
-            wire.ask,
-            wire.avg_daily_volume,
-            wire.spread_volatility,
+impl TryFrom<RawProfile> for LiquidityProfile {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: RawProfile) -> Result<Self> {
+        Self::new(
+            raw.instrument_id,
+            raw.bid,
+            raw.ask,
+            raw.avg_daily_volume,
+            raw.observation_days,
+            raw.spread_volatility,
         )
-        .map_err(serde::de::Error::custom)?
-        .with_spread_volatility_kind(wire.spread_volatility_kind);
-        Ok(profile)
     }
 }
 
 impl LiquidityProfile {
-    /// Create a new liquidity profile with validation.
+    /// Validate a quote and the selected historical window.
     ///
-    /// # Errors
+    /// # Arguments
     ///
-    /// Returns `finstack_quant_core::Error::Validation` if:
-    /// - `mid`, `bid`, `ask` are not finite or non-positive
-    /// - `bid > ask` (crossed market)
-    /// - `avg_daily_volume` is not finite or negative
-    /// - `spread_volatility` is not finite or negative
+    /// * `instrument_id` - Case-sensitive nonempty identifier without surrounding whitespace.
+    /// * `bid` - Positive finite bid in currency per traded unit.
+    /// * `ask` - Finite ask at or above bid in the same unit.
+    /// * `avg_daily_volume` - Nonnegative average units traded per trading day.
+    /// * `observation_days` - Positive trading-day count for the historical inputs.
+    /// * `spread_volatility` - Optional nonnegative full-spread SD with explicit units.
     pub fn new(
         instrument_id: impl Into<String>,
-        mid: f64,
         bid: f64,
         ask: f64,
         avg_daily_volume: f64,
-        spread_volatility: f64,
+        observation_days: u32,
+        spread_volatility: Option<SpreadVolatility>,
     ) -> Result<Self> {
-        if !mid.is_finite() || mid <= 0.0 {
-            return Err(invalid_input("mid must be finite and positive"));
-        }
-        if !bid.is_finite() || bid <= 0.0 {
-            return Err(invalid_input("bid must be finite and positive"));
-        }
-        if !ask.is_finite() || ask <= 0.0 {
-            return Err(invalid_input("ask must be finite and positive"));
-        }
-        if bid > ask {
-            return Err(invalid_input(format!(
-                "crossed market: bid ({bid}) > ask ({ask})"
-            )));
-        }
-        if mid < bid || mid > ask {
-            return Err(invalid_input(format!(
-                "mid ({mid}) must lie within [bid ({bid}), ask ({ask})]"
-            )));
-        }
-        if !avg_daily_volume.is_finite() || avg_daily_volume < 0.0 {
+        let instrument_id = instrument_id.into();
+        if instrument_id.is_empty() || instrument_id.trim() != instrument_id {
             return Err(invalid_input(
-                "avg_daily_volume must be finite and non-negative",
+                "instrument_id must be nonempty and already trimmed",
             ));
         }
-        if !spread_volatility.is_finite() || spread_volatility < 0.0 {
+        if !bid.is_finite() || !ask.is_finite() || bid <= 0.0 || bid > ask {
+            return Err(invalid_input("quotes must be finite with 0 < bid <= ask"));
+        }
+        if !avg_daily_volume.is_finite() || avg_daily_volume < 0.0 || observation_days == 0 {
             return Err(invalid_input(
-                "spread_volatility must be finite and non-negative",
+                "avg_daily_volume must be finite and nonnegative and observation_days positive",
             ));
         }
-
+        if let Some(SpreadVolatility::Absolute(sd) | SpreadVolatility::Relative(sd)) =
+            spread_volatility
+        {
+            validate_f64_non_negative(sd, "spread_volatility")?;
+        }
         Ok(Self {
-            instrument_id: instrument_id.into(),
-            mid,
+            instrument_id,
             bid,
             ask,
             avg_daily_volume,
+            observation_days,
             spread_volatility,
-            spread_volatility_kind: SpreadVolatilityKind::default(),
         })
     }
 
-    /// Override the [`SpreadVolatilityKind`] for this profile.
-    ///
-    /// Defaults to [`SpreadVolatilityKind::Relative`] (Bangia convention); use
-    /// [`SpreadVolatilityKind::Absolute`] when the stored `spread_volatility`
-    /// is in absolute price units (e.g., the standard deviation of `ask - bid`).
-    #[must_use]
-    pub fn with_spread_volatility_kind(mut self, kind: SpreadVolatilityKind) -> Self {
-        self.spread_volatility_kind = kind;
-        self
+    /// Case-sensitive instrument identifier.
+    pub fn instrument_id(&self) -> &str {
+        &self.instrument_id
     }
-
-    /// Spread volatility expressed as a fraction of mid-price.
-    ///
-    /// For [`SpreadVolatilityKind::Relative`] this is the stored value; for
-    /// [`SpreadVolatilityKind::Absolute`] the stored value is divided by `mid`.
-    /// Returns 0.0 when `mid` is non-positive.
-    #[inline]
-    pub fn relative_spread_volatility(&self) -> f64 {
-        match self.spread_volatility_kind {
-            SpreadVolatilityKind::Relative => self.spread_volatility,
-            SpreadVolatilityKind::Absolute => {
-                if self.mid > 0.0 {
-                    self.spread_volatility / self.mid
-                } else {
-                    0.0
-                }
-            }
-        }
+    /// Bid price in currency per unit.
+    pub fn bid(&self) -> f64 {
+        self.bid
     }
-
-    /// Absolute bid-ask spread.
-    #[inline]
+    /// Ask price in currency per unit.
+    pub fn ask(&self) -> f64 {
+        self.ask
+    }
+    /// Average traded units per trading day.
+    pub fn avg_daily_volume(&self) -> f64 {
+        self.avg_daily_volume
+    }
+    /// Historical observation window in trading days.
+    pub fn observation_days(&self) -> u32 {
+        self.observation_days
+    }
+    /// Optional tagged full-spread standard deviation as observed.
+    pub fn spread_volatility(&self) -> Option<SpreadVolatility> {
+        self.spread_volatility
+    }
+    /// Arithmetic quote midpoint in currency per unit.
+    pub fn mid(&self) -> f64 {
+        self.bid.midpoint(self.ask)
+    }
+    /// Full bid-ask spread in currency per unit.
     pub fn spread(&self) -> f64 {
         self.ask - self.bid
     }
-
-    /// Relative spread as a fraction of mid-price.
-    #[inline]
-    pub fn relative_spread(&self) -> f64 {
-        self.spread() / self.mid
+    /// Half the full spread in currency per unit. Rejects nonzero underflow.
+    pub fn half_spread(&self) -> Result<f64> {
+        rational_to_f64(&((rational(self.ask)? - rational(self.bid)?) / rational(2.0)?))
     }
-
-    /// Half-spread (one-way transaction cost at mid).
-    #[inline]
-    pub fn half_spread(&self) -> f64 {
-        0.5 * self.spread()
+    /// Full spread as a fraction of the unrounded arithmetic midpoint.
+    pub fn relative_spread(&self) -> Result<f64> {
+        let (bid, ask) = (rational(self.bid)?, rational(self.ask)?);
+        rational_to_f64(&((&ask - &bid) * rational(2.0)? / (ask + bid)))
+    }
+    /// Relative full-spread SD. Divides absolute SD by a fixed quote midpoint,
+    /// which can differ from the historical SD of varying relative spreads.
+    pub fn relative_spread_volatility(&self) -> Result<Option<f64>> {
+        match self.spread_volatility {
+            None => Ok(None),
+            Some(SpreadVolatility::Relative(sd)) => Ok(Some(sd)),
+            Some(SpreadVolatility::Absolute(sd)) => rational_to_f64(
+                &(rational(sd)? * rational(2.0)? / (rational(self.ask)? + rational(self.bid)?)),
+            )
+            .map(Some),
+        }
     }
 }
 
-/// Liquidity tier classification based on days-to-liquidate.
+/// Modelled unwind time for known capacity.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LiquidationHorizon {
+    /// A finite horizon including the zero quantity case.
+    Finite {
+        /// Fractional trading days.
+        #[serde(serialize_with = "serialize_nonnegative")]
+        #[schemars(range(min = 0.0))]
+        days: f64,
+    },
+    /// A nonzero quantity cannot trade at the given ADV and participation.
+    NoCapacity,
+}
+
+/// Estimate unwind time using a constant fraction of average daily volume.
 ///
-/// Tiers follow a common industry convention where Tier 1 is the most
-/// liquid (intraday liquidation) and Tier 5 is the least liquid
-/// (months to unwind). The thresholds are configurable via
-/// [`liquidity_tier`].
+/// # Arguments
 ///
-/// # References
-///
-/// - AIFMD liquidity bucketing: `docs/REFERENCES.md#aifmd-liquidity-management`
+/// * `position_quantity` - Finite signed shares or contracts. Zero needs zero days.
+/// * `adv` - Finite nonnegative average daily volume in the same units.
+/// * `participation_rate` - Fraction of each day's ADV available, in [0, 1].
+pub fn days_to_liquidate(
+    position_quantity: f64,
+    adv: f64,
+    participation_rate: f64,
+) -> Result<LiquidationHorizon> {
+    if !position_quantity.is_finite()
+        || !adv.is_finite()
+        || adv < 0.0
+        || !(0.0..=1.0).contains(&participation_rate)
+    {
+        return Err(invalid_input(
+            "quantity must be finite, ADV finite and nonnegative, participation_rate in [0,1]",
+        ));
+    }
+    if position_quantity == 0.0 {
+        return Ok(LiquidationHorizon::Finite { days: 0.0 });
+    }
+    if adv == 0.0 || participation_rate == 0.0 {
+        return Ok(LiquidationHorizon::NoCapacity);
+    }
+    let days = rational_to_f64(
+        &(rational(position_quantity.abs())? / (rational(adv)? * rational(participation_rate)?)),
+    )?;
+    Ok(LiquidationHorizon::Finite { days })
+}
+
+/// Liquidity tiers under four caller-selected trading-day cutoffs.
 #[derive(
     Clone,
     Copy,
@@ -248,15 +269,15 @@ impl LiquidityProfile {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum LiquidityTier {
-    /// Tier 1: < 1 day to liquidate (highly liquid).
+    /// Below the first cutoff.
     Tier1,
-    /// Tier 2: 1-5 days to liquidate.
+    /// At or above the first cutoff and below the second.
     Tier2,
-    /// Tier 3: 5-20 days to liquidate.
+    /// At or above the second cutoff and below the third.
     Tier3,
-    /// Tier 4: 20-60 days to liquidate.
+    /// At or above the third cutoff and below the fourth.
     Tier4,
-    /// Tier 5: > 60 days to liquidate (illiquid).
+    /// At or above the fourth cutoff.
     Tier5,
 }
 
@@ -271,9 +292,6 @@ impl std::fmt::Display for LiquidityTier {
         }
     }
 }
-
-/// Default days-to-liquidate thresholds `[tier1_max, tier2_max, tier3_max, tier4_max]` in trading days.
-pub const DEFAULT_HORIZON_GRID_DAYS: [f64; 4] = [1.0, 5.0, 20.0, 60.0];
 
 fn validate_tier_thresholds(tier_thresholds: [f64; 4]) -> Result<[f64; 4]> {
     let mut prev = 0.0;
@@ -294,37 +312,19 @@ fn validate_tier_thresholds(tier_thresholds: [f64; 4]) -> Result<[f64; 4]> {
     Ok(tier_thresholds)
 }
 
-/// Classify a position into a liquidity tier based on days-to-liquidate.
-///
-/// A horizon below `tier1_max` is Tier 1, below `tier2_max` Tier 2, and so on;
-/// a horizon at or above `tier4_max` is Tier 5.
+/// Classify a finite unwind horizon. Equality enters the next tier.
 ///
 /// # Arguments
 ///
-/// * `days_to_liquidate` - Estimated trading days needed to liquidate the
-///   position under the selected participation assumption.
-/// * `thresholds` - Optional upper bounds of Tiers 1-4 in trading days,
-///   `[tier1_max, tier2_max, tier3_max, tier4_max]`. `None` uses
-///   `DEFAULT_HORIZON_GRID_DAYS` (`[1, 5, 20, 60]`).
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] when `days_to_liquidate`
-/// is `NaN` or negative, or when supplied thresholds are non-finite, not
-/// positive, or not strictly ascending.
-pub fn liquidity_tier(
-    days_to_liquidate: f64,
-    thresholds: Option<[f64; 4]>,
-) -> Result<LiquidityTier> {
-    if days_to_liquidate.is_nan() || days_to_liquidate < 0.0 {
-        return Err(invalid_input(format!(
-            "days_to_liquidate must be non-negative and not NaN, got {days_to_liquidate}"
-        )));
+/// * `days_to_liquidate` - Finite nonnegative fractional trading days.
+/// * `thresholds` - Four strictly increasing finite positive trading-day cutoffs.
+pub fn liquidity_tier(days_to_liquidate: f64, thresholds: [f64; 4]) -> Result<LiquidityTier> {
+    if !days_to_liquidate.is_finite() || days_to_liquidate < 0.0 {
+        return Err(invalid_input(
+            "days_to_liquidate must be finite and nonnegative",
+        ));
     }
-    let [t1, t2, t3, t4] = match thresholds {
-        Some(tier_thresholds) => validate_tier_thresholds(tier_thresholds)?,
-        None => DEFAULT_HORIZON_GRID_DAYS,
-    };
+    let [t1, t2, t3, t4] = validate_tier_thresholds(thresholds)?;
     let tier = if days_to_liquidate < t1 {
         LiquidityTier::Tier1
     } else if days_to_liquidate < t2 {
@@ -337,200 +337,4 @@ pub fn liquidity_tier(
         LiquidityTier::Tier5
     };
     Ok(tier)
-}
-
-/// Compute the number of trading days required to liquidate a position
-/// at the given participation rate.
-///
-/// # Arguments
-///
-/// * `position_quantity` - Absolute number of shares/contracts to liquidate.
-/// * `adv` - Average daily volume.
-/// * `participation_rate` - Fraction of ADV to trade per day.
-///
-/// # Returns
-///
-/// Days to fully liquidate. Returns `f64::INFINITY` if ADV or participation
-/// rate is zero or negative, and `f64::NAN` if any input is non-finite.
-pub fn days_to_liquidate(position_quantity: f64, adv: f64, participation_rate: f64) -> f64 {
-    if !position_quantity.is_finite() || !adv.is_finite() || !participation_rate.is_finite() {
-        return f64::NAN;
-    }
-    if adv < 0.0 || participation_rate < 0.0 {
-        return f64::INFINITY;
-    }
-    let qty = position_quantity.abs();
-    if qty == 0.0 {
-        return 0.0;
-    }
-    let daily_capacity = participation_rate * adv;
-    if daily_capacity <= 0.0 {
-        return f64::INFINITY;
-    }
-    qty / daily_capacity
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn valid_profile_construction() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 0.001)?;
-        assert_eq!(p.instrument_id, "AAPL");
-        Ok(())
-    }
-
-    #[test]
-    fn profile_rejects_negative_mid() {
-        let result = LiquidityProfile::new("X", -1.0, 1.0, 2.0, 100.0, 0.0);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn profile_rejects_crossed_market() {
-        let result = LiquidityProfile::new("X", 100.0, 101.0, 99.0, 100.0, 0.0);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn profile_rejects_negative_volume() {
-        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, -1.0, 0.0);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn profile_rejects_nan_spread_vol() {
-        let result = LiquidityProfile::new("X", 100.0, 99.0, 101.0, 100.0, f64::NAN);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn spread_calculations() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("TEST", 100.0, 99.0, 101.0, 1000.0, 0.01)?;
-        assert!((p.spread() - 2.0).abs() < 1e-10);
-        assert!((p.relative_spread() - 0.02).abs() < 1e-10);
-        assert!((p.half_spread() - 1.0).abs() < 1e-10);
-        Ok(())
-    }
-
-    #[test]
-    fn tier_classification() -> Result<()> {
-        let thresholds = Some([1.0, 5.0, 20.0, 60.0]);
-        assert_eq!(liquidity_tier(0.5, thresholds)?, LiquidityTier::Tier1);
-        assert_eq!(liquidity_tier(1.0, thresholds)?, LiquidityTier::Tier2);
-        assert_eq!(liquidity_tier(3.0, thresholds)?, LiquidityTier::Tier2);
-        assert_eq!(liquidity_tier(5.0, thresholds)?, LiquidityTier::Tier3);
-        assert_eq!(liquidity_tier(19.0, thresholds)?, LiquidityTier::Tier3);
-        assert_eq!(liquidity_tier(20.0, thresholds)?, LiquidityTier::Tier4);
-        assert_eq!(liquidity_tier(59.0, thresholds)?, LiquidityTier::Tier4);
-        assert_eq!(liquidity_tier(60.0, thresholds)?, LiquidityTier::Tier5);
-        assert_eq!(liquidity_tier(100.0, thresholds)?, LiquidityTier::Tier5);
-        Ok(())
-    }
-
-    #[test]
-    fn tier_defaults_and_custom_thresholds() -> Result<()> {
-        assert_eq!(liquidity_tier(3.0, None)?, LiquidityTier::Tier2);
-        assert_eq!(
-            liquidity_tier(3.0, Some([0.5, 2.0, 10.0, 30.0]))?,
-            LiquidityTier::Tier3
-        );
-        assert_eq!(
-            liquidity_tier(12.0, Some([1.0, 2.0, 3.0, 4.0]))?,
-            LiquidityTier::Tier5
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn tier_thresholds_must_be_positive_finite_and_ascending() {
-        for bad in [
-            [-1.0, 0.0, 1.0, 2.0],
-            [0.0, 1.0, 2.0, 3.0],
-            [4.0, 3.0, 2.0, 1.0],
-            [1.0, 1.0, 2.0, 3.0],
-            [1.0, f64::NAN, 2.0, 3.0],
-            [1.0, 2.0, 3.0, f64::INFINITY],
-        ] {
-            assert!(
-                liquidity_tier(3.0, Some(bad)).is_err(),
-                "{bad:?} must be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn tier_serde_labels_are_lowercase() {
-        use finstack_quant_core::wire::serde_label;
-        assert_eq!(serde_label(&LiquidityTier::Tier1).unwrap(), "tier1");
-        assert_eq!(serde_label(&LiquidityTier::Tier5).unwrap(), "tier5");
-    }
-
-    #[test]
-    fn days_to_liquidate_basic() {
-        // 100k shares, ADV=1M, 10% participation = 100k/100k = 1 day
-        assert!((super::days_to_liquidate(100_000.0, 1_000_000.0, 0.10) - 1.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn days_to_liquidate_zero_adv() {
-        assert!(super::days_to_liquidate(100.0, 0.0, 0.10).is_infinite());
-    }
-
-    #[test]
-    fn days_to_liquidate_zero_participation() {
-        assert!(super::days_to_liquidate(100.0, 1000.0, 0.0).is_infinite());
-    }
-
-    #[test]
-    fn serde_round_trip_profile() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let p = LiquidityProfile::new("AAPL", 150.0, 149.90, 150.10, 50_000_000.0, 0.001)?;
-        let json = serde_json::to_string(&p)?;
-        let p2: LiquidityProfile = serde_json::from_str(&json)?;
-        assert_eq!(p, p2);
-        Ok(())
-    }
-
-    #[test]
-    fn minor12_profile_serde_rejects_invalid_mid_and_unknown_fields() {
-        let invalid_mid = r#"{
-            "instrument_id": "AAPL",
-            "mid": 0.0,
-            "bid": 149.90,
-            "ask": 150.10,
-            "avg_daily_volume": 50000000.0,
-            "spread_volatility": 0.001,
-            "spread_volatility_kind": "relative"
-        }"#;
-        let err = serde_json::from_str::<LiquidityProfile>(invalid_mid)
-            .expect_err("minor 12: zero mid must fail serde validation");
-        assert!(err.to_string().contains("mid"), "unexpected error: {err}");
-
-        let unknown_field = r#"{
-            "instrument_id": "AAPL",
-            "mid": 150.0,
-            "bid": 149.90,
-            "ask": 150.10,
-            "avg_daily_volume": 50000000.0,
-            "spread_volatility": 0.001,
-            "spread_volatility_kind": "relative",
-            "extra": true
-        }"#;
-        let err = serde_json::from_str::<LiquidityProfile>(unknown_field)
-            .expect_err("minor 12: unknown liquidity profile fields must fail");
-        assert!(
-            err.to_string().contains("unknown field"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn serde_round_trip_tier() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let tier = LiquidityTier::Tier3;
-        let json = serde_json::to_string(&tier)?;
-        let t2: LiquidityTier = serde_json::from_str(&json)?;
-        assert_eq!(tier, t2);
-        Ok(())
-    }
 }

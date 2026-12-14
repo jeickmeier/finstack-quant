@@ -35,25 +35,10 @@
 //! - Albrecher et al. (2007) - "The Little Heston Trap" `docs/REFERENCES.md#albrecher-2007-little-heston-trap`
 
 pub(crate) mod fourier_prices;
-pub(crate) mod params;
-#[cfg(test)]
-mod strip_pricer;
-
-#[cfg(test)]
-pub(crate) use fourier_prices::heston_put_price_fourier;
-pub(crate) use params::HestonFourierSettings;
-#[cfg(test)]
-pub(crate) use strip_pricer::HestonStripPricer;
-
-#[cfg(test)]
-pub(crate) use fourier_prices::heston_call_prices_fourier;
-
-#[cfg(test)]
-use fourier_prices::black_scholes_call;
-#[cfg(test)]
-use params::{HESTON_TAIL_DIAGNOSTIC_THRESHOLD, SUPPORTED_GL_ORDERS};
-#[cfg(test)]
-use strip_pricer::heston_pj_with_diagnostics;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../tests/performance/heston_probabilities.rs"]
+mod performance_tests;

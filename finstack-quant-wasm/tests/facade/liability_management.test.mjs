@@ -11,55 +11,63 @@ await init({
 
 const lm = models.credit.liabilityManagement;
 
-test('an exchange offer is recommended only beyond the tender hurdle', () => {
-  const hurdle = lm.tenderRecommendationHurdle();
-  assert.ok(hurdle > 0);
-  const clear = lm.analyzeExchangeOffer({
-    old_pv: 45,
-    new_pv: 80,
-    consent_fee: 2,
-    equity_sweetener_value: 3,
-    exchange_type: 'discount',
+const usd = (amount) => ({ amount, currency: 'USD' });
+const offer = {
+  position_id: 'loan-42',
+  valuation_date: '2026-03-31',
+  exchange_type: 'discount',
+  holdout_pv: usd('60'),
+  replacement_claims_pv: usd('75'),
+  tender_cash_pv: usd('2'),
+  equity_pv: usd('3'),
+  minimum_gain: usd('20'),
+  old_par: usd('50'),
+};
+
+test('exchange gains use exact currency and a strict explicit hurdle', () => {
+  const at = lm.analyzeExchangeOffer(lm.exchangeOffer(JSON.stringify(offer)));
+  assert.deepEqual(at.offer, offer);
+  assert.deepEqual(at.pv_gain, usd('20'));
+  assert.deepEqual(at.breakeven_holdout_pv, usd('80'));
+  assert.equal(at.clears_hurdle, false);
+  assert.equal(at.tender_pv_per_old_par, 1.6);
+  const above = lm.analyzeExchangeOffer({
+    ...offer,
+    old_par: null,
+    tender_cash_pv: usd('2.00000000000000000001'),
   });
-  const marginal = lm.analyzeExchangeOffer({
-    old_pv: 100,
-    new_pv: 100.5,
-    consent_fee: 0.5,
-    equity_sweetener_value: 0.25,
-    exchange_type: 'par_for_par',
-  });
-  // 85 of consideration against 45 of hold-out value clears the hurdle;
-  // 101.25 against 100 does not.
-  assert.equal(clear.tender_total, 85);
-  assert.equal(clear.delta_npv, 40);
-  assert.equal(clear.tender_recommended, true);
-  assert.equal(marginal.tender_total, 101.25);
-  assert.equal(marginal.tender_recommended, false);
-  assert.throws(
-    () =>
-      lm.analyzeExchangeOffer({
-        old_pv: 45,
-        new_pv: 80,
-        consent_fee: -1,
-        equity_sweetener_value: 0,
-        exchange_type: 'uptier',
-      }),
-    (e) => e.kind === 'validation'
-  );
+  assert.equal(above.clears_hurdle, true);
+  assert.deepEqual(above.pv_gain, usd('20.00000000000000000001'));
+  assert.equal(above.tender_pv_per_old_par, null);
+  for (const invalid of [
+    { old_pv: 1 },
+    { minimum_gain: usd('-1') },
+    { old_par: usd('0') },
+    { holdout_pv: { amount: '60', currency: 'CAD' } },
+    { equity_pv: usd('79228162514264337593543950335') },
+  ]) {
+    for (const check of [lm.exchangeOffer, lm.analyzeExchangeOffer]) {
+      assert.throws(
+        () => check({ ...offer, ...invalid }),
+        (e) => e.kind === 'validation'
+      );
+    }
+  }
 });
 
-test('a liability-management exercise reports its effects and rejects a price in points', () => {
+test('a liability-management exercise reports signed fractions and rejects zero price', () => {
   const tender = lm.analyzeLme({
     lme_type: 'tender_offer',
     notional: 1000,
-    repurchase_price_pct: 0.6,
-    opt_acceptance_pct: 0.8,
+    purchase_price_fraction: 0.6,
+    participation_fraction: 0.8,
     ebitda: 125,
   });
   // 80% of 1,000 accepted at 60 cents: 800 retired for 480.
   assert.equal(tender.notional_reduction, 800);
   assert.equal(tender.cost, 480);
   assert.equal(tender.discount_capture, 320);
+  assert.equal(tender.discount_capture_fraction, 0.4);
   assert.equal(tender.leverage_impact.pre_leverage, 8);
   assert.equal(tender.leverage_impact.post_leverage, 1.6);
   assert.throws(
@@ -67,10 +75,40 @@ test('a liability-management exercise reports its effects and rejects a price in
       lm.analyzeLme({
         lme_type: 'open_market_repurchase',
         notional: 1000,
-        repurchase_price_pct: 60,
-        opt_acceptance_pct: 0.8,
+        purchase_price_fraction: 0,
+        participation_fraction: 0.8,
         ebitda: null,
       }),
     (e) => e.kind === 'validation'
   );
+});
+
+test('issuer fractions belong to one transaction type and survive JSON round trips', () => {
+  const extension = {
+    lme_type: 'amend_and_extend',
+    notional: 500,
+    participation_fraction: 0.75,
+    fee_fraction: 0.02,
+  };
+  const result = lm.analyzeLme(lm.lmeTerms(JSON.stringify(extension)));
+  assert.equal(result.cost, 7.5);
+  assert.equal(result.discount_capture_fraction, null);
+  const dropdown = { lme_type: 'dropdown', asset_basis: 'IP rights', transfer_fraction: 0.35 };
+  assert.equal(lm.analyzeLme(dropdown).remaining_holder_impact_fraction, 0.35);
+  for (const invalid of [
+    { ...extension, repurchase_price_pct: 0.6 },
+    { ...extension, purchase_price_fraction: 0.6 },
+    { ...extension, opt_acceptance_pct: 0.9 },
+    { ...extension, fee_fraction: -0.02 },
+    { ...dropdown, participation_fraction: 0.4 },
+  ]) {
+    assert.throws(
+      () => lm.lmeTerms(invalid),
+      (e) => e.kind === 'validation'
+    );
+    assert.throws(
+      () => lm.analyzeLme(invalid),
+      (e) => e.kind === 'validation'
+    );
+  }
 });

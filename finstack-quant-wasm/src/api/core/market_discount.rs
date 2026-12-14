@@ -4,11 +4,11 @@ use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string};
 use finstack_quant_core::market_data::traits::Discounting;
 use std::sync::Arc;
 
+use super::curve_args::js_compounding;
 use crate::utils::wire::js_date;
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::DiscountCurve as RustDiscountCurve;
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
@@ -223,7 +223,7 @@ impl JsDiscountCurve {
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Flat `[t0, z0, t1, z1, …]` array: times in years and zero rates as decimals (`0.05` is 5%), with strictly increasing times.
-    /// @param compounding - Compounding of the zero rates: `"continuous"`, `"simple"`, `"periodic(1)"`, `"semi_annual"`, `"quarterly"` or `"monthly"`.
+    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
     /// @param dayCount - Explicit curve day-count convention label.
     /// @param interp - Explicit interpolation style label.
     /// @param extrapolation - Explicit tail extrapolation policy label.
@@ -232,7 +232,7 @@ impl JsDiscountCurve {
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
         #[wasm_bindgen(js_name = "baseDate", unchecked_param_type = "string")] base_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] points: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] compounding: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
         #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] interp: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
@@ -240,9 +240,7 @@ impl JsDiscountCurve {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
-        let compounding = js_string(&compounding, "compounding")?
-            .parse::<Compounding>()
-            .map_err(to_js_err)?;
+        let compounding = js_compounding(&compounding)?;
         let day_count = js_string(&day_count, "dayCount")?
             .parse::<DayCount>()
             .map_err(to_js_err)?;
@@ -351,16 +349,14 @@ impl JsDiscountCurve {
     /// `validation`) for `t <= 0`, a date on or before `baseDate`, a malformed
     /// date, an unknown compounding, or a year fraction that cannot be computed.
     /// @param t - Strictly positive time from the curve base date in years (`number`) or an ISO-8601 target date strictly after `baseDate`. Dated horizons subtract the base coordinate from the target coordinate on the original source clock.
-    /// @param compounding - `"continuous"`, `"simple"`, `"periodic(1)"`, `"semi_annual"`, `"quarterly"` or `"monthly"`.
+    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
     #[wasm_bindgen(js_name = zeroRate)]
     pub fn zero_rate(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number | string")] t: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] compounding: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
     ) -> Result<f64, JsValue> {
-        let comp = js_string(&compounding, "compounding")?
-            .parse::<Compounding>()
-            .map_err(to_js_err)?;
+        let comp = js_compounding(&compounding)?;
         match js_time_point(&t, "t")? {
             TimePoint::Years(t) => self.inner.zero_rate(t, comp).map_err(to_js_err),
             TimePoint::Date(d) => self.inner.zero_rate_on_date(d, comp).map_err(to_js_err),

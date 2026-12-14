@@ -646,7 +646,7 @@ class NormalizationResult(_FactoryOnly):
         """
         ...
     @property
-    def addbacks_pct_of_adjusted(self) -> float | None:
+    def addbacks_share_of_adjusted(self) -> float | None:
         """Return applied adjustments as a decimal share of positive ``final_value``.
 
         Returns
@@ -805,7 +805,7 @@ def merge_into_results(results: StatementResult, config: NormalizationConfig) ->
     ...
 
 class Adjustment(_FactoryOnly):
-    """A normalization adjustment: a fixed add-back or a percentage of a node.
+    """A normalization adjustment: a fixed add-back or a fraction of a node.
 
     Examples
     --------
@@ -853,8 +853,8 @@ class Adjustment(_FactoryOnly):
         ...
 
     @staticmethod
-    def percentage(id: str, name: str, node_id: str, percentage: float) -> Adjustment:
-        """Build an adjustment equal to a percentage of another node.
+    def fraction(id: str, name: str, node_id: str, fraction: float) -> Adjustment:
+        """Build an adjustment equal to a fraction of another node.
 
         Parameters
         ----------
@@ -863,9 +863,9 @@ class Adjustment(_FactoryOnly):
         name : str
             Human-readable label carried into the result.
         node_id : str
-            Node whose reported value in the same period the percentage is
+            Node whose reported value in the same period the fraction is
             applied to. It must share the target's units.
-        percentage : float
+        fraction : float
             Signed decimal fraction (``0.05`` = 5%), not percentage points.
 
         Returns
@@ -878,8 +878,8 @@ class Adjustment(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.statements import Adjustment
-        >>> Adjustment.percentage("a2", "Rent add-back", "revenue", 0.05).value_type
-        'percentage_of_node'
+        >>> Adjustment.fraction("a2", "Rent add-back", "revenue", 0.05).value_type
+        'fraction_of_node'
 
         """
         ...
@@ -988,14 +988,14 @@ class Adjustment(_FactoryOnly):
     @property
     def value_type(self) -> str:
         """
-        ``"fixed"`` or ``"percentage_of_node"``.
+        ``"fixed"`` or ``"fraction_of_node"``.
 
         This property does not raise.
 
         Returns
         -------
         str
-            ``"fixed"`` or ``"percentage_of_node"``.
+            ``"fixed"`` or ``"fraction_of_node"``.
         """
         ...
 

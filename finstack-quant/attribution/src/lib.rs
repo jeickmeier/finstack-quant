@@ -144,6 +144,9 @@ pub(crate) mod spec;
 mod tables;
 pub(crate) mod target_currency;
 pub(crate) mod taylor;
+#[cfg(test)]
+#[path = "../tests/support/attribution_test_utils.rs"]
+mod test_utils;
 pub(crate) mod waterfall;
 
 pub use credit_cascade::CreditFactorDetailOptions;

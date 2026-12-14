@@ -2,32 +2,32 @@
 //!
 //! Exposes [`PyCreditFactorModel`], [`PyCreditCalibrator`], [`PyLevelsAtDate`],
 //! [`PyPeriodDecomposition`], the free functions [`decompose_levels`] and
-//! [`decompose_period`], [`PyVolHorizon`], and [`PyFactorCovarianceForecast`].
+//! [`decompose_period`], and [`PyFactorCovarianceForecast`].
 
 use super::config::{PyFactorCovarianceMatrix, PyFactorModelConfig};
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_indexed_table_rows, extract_keyed_table_rows,
-    extract_numeric_table_column, is_dataframe_like, is_missing_cell, is_pandas_series,
-    materialize_arrow_input, table_column_names, table_column_to_pylist,
+    extract_numeric_table_column, extract_optional_dated_panel, integer, is_dataframe_like,
+    is_missing_cell, is_pandas_dataframe, is_pandas_series, is_polars_series,
+    materialize_arrow_input, real, table_column_names, table_column_to_pylist,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, typed_or_label,
-    wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, decomposition_to_py, value_error};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
-use finstack_quant_factor::credit::VolHorizon;
 use finstack_quant_factor::credit::calibration::{
     CreditCalibrationConfig, CreditCalibrationInputs, GenericFactorSeries, HistoryPanel,
     IssuerTagPanel,
 };
 use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, GenericFactorSpec, IssuerTags};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyMapping, PySlice, PyTuple};
 use std::collections::BTreeMap;
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel")]
@@ -153,6 +153,16 @@ fn extract_calibration_config(
     }
 }
 
+/// Materialize any collections.abc.Mapping for the strict JSON decoder.
+fn mapping_dict<'py>(mapping: &Bound<'py, PyMapping>) -> PyResult<Bound<'py, PyDict>> {
+    if let Ok(dict) = mapping.cast::<PyDict>() {
+        return Ok(dict.clone());
+    }
+    let dict = PyDict::new(mapping.py());
+    dict.update(mapping)?;
+    Ok(dict)
+}
+
 /// Convert DataFrame/dict tags into an `IssuerId -> IssuerTags` map.
 fn extract_issuer_tags_map(
     py: Python<'_>,
@@ -160,7 +170,11 @@ fn extract_issuer_tags_map(
     label: &str,
 ) -> PyResult<BTreeMap<IssuerId, IssuerTags>> {
     if !is_dataframe_like(tags)? {
-        return py_to_serde(py, tags, label);
+        let rows = PyDict::new(py);
+        for (issuer, row) in mapping_dict(tags.cast::<PyMapping>()?)?.iter() {
+            rows.set_item(issuer, mapping_dict(row.cast::<PyMapping>()?)?)?;
+        }
+        return py_to_serde(py, &rows, label);
     }
 
     let keyed =
@@ -191,6 +205,11 @@ fn extract_issuer_f64_map(
     label: &str,
     col_hint: &str,
 ) -> PyResult<BTreeMap<IssuerId, f64>> {
+    if is_polars_series(obj)? || (is_pandas_series(obj)? && default_range_index(obj)?) {
+        return Err(crate::errors::type_error(format!(
+            "{label} requires issuer keys"
+        )));
+    }
     let pairs: Option<Vec<(String, f64)>> = if is_pandas_series(obj)? {
         Some(extract_indexed_table_rows(obj, label, |item| {
             item.str()?.extract::<String>()
@@ -228,7 +247,77 @@ fn extract_issuer_f64_map(
         }
         return Ok(values_by_issuer);
     }
-    py_to_serde(py, obj, label)
+    let mapping = obj.cast::<PyMapping>().map_err(|_| {
+        crate::errors::type_error(format!(
+            "{label} requires an issuer-keyed mapping, indexed Series or two-column table"
+        ))
+    })?;
+    py_to_serde(py, mapping_dict(mapping)?.as_any(), label)
+}
+
+/// Only a default pandas RangeIndex denotes unlabeled observations.
+fn default_range_index(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let index = obj.getattr("index")?;
+    Ok(
+        index.is_instance(&obj.py().import("pandas")?.getattr("RangeIndex")?)?
+            && index.getattr("start")?.eq(0)?
+            && index.getattr("step")?.eq(1)?,
+    )
+}
+
+fn extract_generic_series(
+    obj: &Bound<'_, PyAny>,
+    spec: GenericFactorSpec,
+    dates: &[Date],
+    date_col: Option<&str>,
+) -> PyResult<GenericFactorSeries> {
+    let one_column = || value_error("generic requires exactly one numeric value column");
+    let pandas_frame = is_pandas_dataframe(obj)?;
+    let pandas_series = is_pandas_series(obj)?;
+    if pandas_series || (pandas_frame && obj.getattr("columns")?.len()? == 1) {
+        let values = if pandas_frame {
+            obj.getattr("iloc")?
+                .get_item((PySlice::full(obj.py()), 0))?
+        } else {
+            obj.clone()
+        };
+        if !default_range_index(&values)? {
+            let observations = extract_indexed_table_rows(&values, "generic", py_to_date)?;
+            return GenericFactorSeries::from_dated(spec, dates, observations).map_err(core_to_py);
+        }
+        return Ok(GenericFactorSeries {
+            spec,
+            values: extract_f64_vec(&values, "generic")?,
+        });
+    }
+    if !is_dataframe_like(obj)? {
+        return Ok(GenericFactorSeries {
+            spec,
+            values: extract_f64_vec(obj, "generic")?,
+        });
+    }
+    let table = materialize_arrow_input(obj)?;
+    let names = table_column_names(&table)?;
+    let date_col = date_col.filter(|name| names.iter().any(|column| column.as_str() == *name));
+    let panel = if pandas_frame {
+        if names.len() != 2 || date_col.is_none() {
+            return Err(one_column());
+        }
+        crate::bindings::dataframe_utils::extract_dataframe_panel(&table, date_col, "generic")?
+    } else if let Some(panel) = extract_optional_dated_panel(&table, date_col)? {
+        panel
+    } else {
+        let [column] = names.as_slice() else {
+            return Err(one_column());
+        };
+        return Ok(GenericFactorSeries {
+            spec,
+            values: extract_numeric_table_column(&table, column)?,
+        });
+    };
+    let [values]: [Vec<f64>; 1] = panel.columns.try_into().map_err(|_| one_column())?;
+    GenericFactorSeries::from_dated(spec, dates, panel.dates.into_iter().zip(values))
+        .map_err(core_to_py)
 }
 
 /// Convert pandas, Polars, or Arrow objects into the Rust panel types and hand
@@ -237,7 +326,7 @@ fn inputs_from_dataframe(
     spreads: &Bound<'_, PyAny>,
     tags: &Bound<'_, PyAny>,
     generic: &Bound<'_, PyAny>,
-    generic_spec: &Bound<'_, PyDict>,
+    generic_spec: &Bound<'_, PyMapping>,
     spread_durations: Option<&Bound<'_, PyAny>>,
     date_col: Option<&str>,
 ) -> PyResult<CreditCalibrationInputs> {
@@ -262,8 +351,12 @@ fn inputs_from_dataframe(
     }
 
     let tag_map = extract_issuer_tags_map(py, tags, "issuer tags")?;
-    let values = extract_f64_vec(generic, "generic")?;
-    let spec: GenericFactorSpec = py_to_serde(py, generic_spec.as_any(), "GenericFactorSpec")?;
+    let spec = py_to_serde(
+        py,
+        mapping_dict(generic_spec)?.as_any(),
+        "GenericFactorSpec",
+    )?;
+    let generic_factor = extract_generic_series(generic, spec, &dates, date_col)?;
 
     let spread_durations: BTreeMap<IssuerId, f64> = spread_durations
         .map(|obj| extract_issuer_f64_map(py, obj, "spread_durations", "duration"))
@@ -276,7 +369,7 @@ fn inputs_from_dataframe(
             spreads: panel,
         },
         IssuerTagPanel { tags: tag_map },
-        GenericFactorSeries { spec, values },
+        generic_factor,
         spread_durations,
     )
     .map_err(core_to_py)
@@ -314,7 +407,7 @@ impl PyCreditCalibrator {
         spreads: &Bound<'_, PyAny>,
         tags: &Bound<'_, PyAny>,
         generic: &Bound<'_, PyAny>,
-        generic_spec: &Bound<'_, PyDict>,
+        generic_spec: &Bound<'_, PyMapping>,
         spread_durations: Option<&Bound<'_, PyAny>>,
         config: Option<&Bound<'_, PyDict>>,
         date_col: Option<&str>,
@@ -405,7 +498,7 @@ impl PyLevelsAtDate {
     fn level_values<'py>(
         &self,
         py: Python<'py>,
-        level_index: usize,
+        #[pyo3(from_py_with = integer)] level_index: usize,
     ) -> PyResult<Bound<'py, PyDict>> {
         let lev = self.inner.level(level_index).map_err(core_to_py)?;
         let d = PyDict::new(py);
@@ -499,7 +592,7 @@ impl PyPeriodDecomposition {
     fn level_deltas<'py>(
         &self,
         py: Python<'py>,
-        level_index: usize,
+        #[pyo3(from_py_with = integer)] level_index: usize,
     ) -> PyResult<Bound<'py, PyDict>> {
         let lev = self.inner.level(level_index).map_err(core_to_py)?;
         let d = PyDict::new(py);
@@ -590,100 +683,6 @@ fn decompose_period(
     Ok(PyPeriodDecomposition::from_inner(result))
 }
 
-typed_or_label!(
-    fn extract_vol_horizon -> VolHorizon,
-    PyVolHorizon,
-    "VolHorizon or the label \"one_step\"",
-    |label| match label.trim() {
-        "one_step" => Ok(VolHorizon::OneStep),
-        other => Err(crate::errors::value_error(format!(
-            "invalid horizon {other:?}: a string is the label \"one_step\"; \
-             build any other horizon with VolHorizon.n_steps or VolHorizon.years, or load a \
-             descriptor with VolHorizon.parse"
-        ))),
-    }
-);
-
-#[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon")]
-#[pyclass(
-    name = "VolHorizon",
-    module = "finstack_quant.models.factor.credit",
-    frozen,
-    eq,
-    from_py_object
-)]
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct PyVolHorizon {
-    pub(crate) inner: VolHorizon,
-}
-
-impl PyVolHorizon {
-    pub(crate) fn from_inner(inner: VolHorizon) -> Self {
-        Self { inner }
-    }
-}
-
-py_getters!(PyVolHorizon("VolHorizon", module = "finstack_quant.models.factor.credit") |s| {
-    kind -> &'static str = s.inner.kind();
-    n -> Option<usize> = match s.inner {
-        VolHorizon::NSteps(n) => Some(n),
-        _ => None,
-    };
-    years_value -> Option<f64> = match s.inner {
-        VolHorizon::Years(years) => Some(years),
-        _ => None,
-    };
-});
-
-#[pymethods]
-impl PyVolHorizon {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.one_step")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls)")]
-    fn one_step(_cls: &Bound<'_, PyType>) -> Self {
-        Self::from_inner(VolHorizon::OneStep)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.n_steps")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, n)")]
-    fn n_steps(_cls: &Bound<'_, PyType>, n: usize) -> Self {
-        Self::from_inner(VolHorizon::NSteps(n))
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.years")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, years)")]
-    fn years(_cls: &Bound<'_, PyType>, years: f64) -> PyResult<Self> {
-        VolHorizon::years(years)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.parse")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, s)")]
-    fn parse(_cls: &Bound<'_, PyType>, s: &str) -> PyResult<Self> {
-        VolHorizon::parse(s)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let parse = py.get_type::<Self>().getattr("parse")?;
-        Ok((parse, (self.inner.descriptor(),)))
-    }
-
-    fn __repr__(&self) -> String {
-        match self.inner {
-            VolHorizon::OneStep => "VolHorizon.one_step()".to_owned(),
-            VolHorizon::NSteps(n) => format!("VolHorizon.n_steps({n})"),
-            VolHorizon::Years(years) => format!("VolHorizon.years({years})"),
-        }
-    }
-}
-
 #[doc = pydoc!("finstack_quant.models.factor.credit", "FactorCovarianceForecast")]
 #[pyclass(
     name = "FactorCovarianceForecast",
@@ -709,14 +708,13 @@ impl PyFactorCovarianceForecast {
     fn covariance_at(
         &self,
         py: Python<'_>,
-        horizon: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = real)] years: f64,
     ) -> PyResult<PyFactorCovarianceMatrix> {
-        let h = extract_vol_horizon(horizon)?;
         let cov = py
             .detach(|| {
                 let forecast =
                     finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-                forecast.covariance_at(h)
+                forecast.covariance_at(years)
             })
             .map_err(core_to_py)?;
         Ok(PyFactorCovarianceMatrix::from_inner(cov))
@@ -727,33 +725,31 @@ impl PyFactorCovarianceForecast {
         &self,
         py: Python<'_>,
         issuer_id: &str,
-        horizon: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = real)] years: f64,
     ) -> PyResult<f64> {
-        let h = extract_vol_horizon(horizon)?;
         let id = IssuerId::new(issuer_id);
         py.detach(|| {
             let forecast =
                 finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-            forecast.idiosyncratic_vol(&id, h)
+            forecast.idiosyncratic_vol(&id, years)
         })
         .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "FactorCovarianceForecast.factor_model_at")]
-    #[pyo3(signature = (horizon, risk_measure = None))]
+    #[pyo3(signature = (years, risk_measure = None))]
     fn factor_model_at(
         &self,
         py: Python<'_>,
-        horizon: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = real)] years: f64,
         risk_measure: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyFactorModelConfig> {
-        let h = extract_vol_horizon(horizon)?;
         let measure = super::risk::functions::extract_risk_measure(risk_measure)?;
         let config = py
             .detach(|| {
                 let forecast =
                     finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-                forecast.factor_model_at(h, measure)
+                forecast.factor_model_at(years, measure)
             })
             .map_err(core_to_py)?;
         Ok(PyFactorModelConfig::from_inner(config))
@@ -776,6 +772,5 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFactorCovarianceForecast>()?;
     m.add_function(pyo3::wrap_pyfunction!(decompose_levels, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(decompose_period, m)?)?;
-    m.add_class::<PyVolHorizon>()?;
     Ok(())
 }

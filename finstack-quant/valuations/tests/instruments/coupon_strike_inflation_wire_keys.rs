@@ -130,7 +130,7 @@ fn contractual_rate_reference(
     use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by_id_strict};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_core::types::IndexId;
-    use finstack_quant_models::closed_form::black_call;
+    use finstack_quant_models::closed_form::black76_price;
     use finstack_quant_valuations::instruments::PayReceive;
     use finstack_quant_valuations::instruments::rates::cap_floor::CapFloor;
     use finstack_quant_valuations::instruments::rates::fra::ForwardRateAgreement;
@@ -259,7 +259,14 @@ fn contractual_rate_reference(
                 .expect("payment DF")
                 * period.accrual_year_fraction
                 * cap.notional.amount()
-                * black_call(forward, strike, sigma, expiry)
+                * black76_price(
+                    forward,
+                    strike,
+                    sigma,
+                    expiry,
+                    finstack_quant_models::types::OptionType::Call,
+                )
+                .expect("valid option inputs")
         })
         .sum()
 }

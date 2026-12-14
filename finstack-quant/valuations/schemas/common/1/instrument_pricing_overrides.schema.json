@@ -298,7 +298,7 @@
           ]
         },
         "mc_target_ci_half_width": {
-          "description": "Optional absolute target for the Monte Carlo confidence-interval\nhalf-width in instrument currency.\n\nEngines that support adaptive sampling may stop before `mc_paths` after\ntheir minimum sample count when this positive finite target is reached.\nThe rates-credit bond engine always consumes its fixed estimator budget\nand validates this target against the final 95% confidence interval.",
+          "description": "Optional absolute target for the Monte Carlo confidence-interval\nhalf-width in instrument currency.\n\nThe Heston, piecewise GBM and rates-credit bond engines consume\ntheir full budgets. They reject the completed estimate if its\n95% confidence interval exceeds this positive finite half-width.",
           "format": "double",
           "type": [
             "number",
@@ -338,7 +338,7 @@
               "type": "null"
             }
           ],
-          "description": "Pool-granularity policy for structured-credit copula default models.\n\nWhen set, overrides the default\n[`PoolGranularity::PerName`]\nfinite-pool simulation. Pass\n`PoolGranularity::LargeHomogeneous` to opt into the closed-form LHP\nfast-path for genuinely granular pools. Ignored by non-copula default\nmodels and by non-structured-credit instruments."
+          "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -418,16 +418,16 @@
       "type": "object"
     },
     "PoolGranularity": {
-      "description": "AssetPool-granularity policy for the structured-credit default engine.\n\nSelects whether each scenario realizes defaults name-by-name (finite-pool\ncopula simulation) or applies the closed-form LHP conditional default\nprobability uniformly to the pool.",
+      "description": "Explicit resolution of each name's period default.",
       "oneOf": [
         {
           "const": "per_name",
-          "description": "Simulate each name's default independently conditional on the\nsystematic factor (finite-pool copula). Captures name-level lumpiness;\nthe correct default for concentrated pools. This is the default.",
+          "description": "Realize a binary indicator per eligible name.",
           "type": "string"
         },
         {
-          "const": "large_homogeneous",
-          "description": "Apply the closed-form LHP conditional default probability uniformly to\nevery name. This is the `N → ∞` limit of [`Self::PerName`] — an\nacceptable, faster approximation only for genuinely granular pools.",
+          "const": "conditional_fraction",
+          "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
           "type": "string"
         }
       ]

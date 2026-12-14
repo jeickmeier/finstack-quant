@@ -61,6 +61,13 @@ contract. The pre-release policy is documented in
 contains a typed `InstrumentEnvelope`; implementations may retain raw bytes
 only after typed validation succeeds.
 
+The optional `capture` field on `ValuationResult` uses the same
+[`PricingCapture`](../finstack-quant/models/src/capture/mod.rs) as direct
+model pricing. An in-memory result embeds the selected datasets. A
+successful streamed export records the delivered count and leaves the path
+dataset absent. Preserve the individual chunks separately to replay the
+export. See [pricing paths and lattice windows](PRICING_CAPTURE.md).
+
 ## Generated component schemas
 
 The registries also publish reusable, runtime-backed components:

@@ -71,7 +71,7 @@
         },
         "notional": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Variance notional (in quote currency units)"
+          "description": "Amount in quote currency per 1.0 of annualized decimal variance."
         },
         "observation_business_day_convention": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
@@ -155,7 +155,7 @@
           "description": "Start date of observation period"
         },
         "strike_variance": {
-          "description": "Strike variance (annualized)",
+          "description": "Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.",
           "format": "double",
           "type": "number"
         },

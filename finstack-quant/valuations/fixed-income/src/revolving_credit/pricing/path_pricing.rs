@@ -1,6 +1,5 @@
 //! Deterministic single-path revolving-credit pricing.
 
-use super::results::PathResult;
 use super::unified::RevolvingCreditPricer;
 use crate::revolving_credit::cashflow_engine::{
     CashflowEngine, PathAwareCashflowSchedule, ThreeFactorPathData,
@@ -41,13 +40,17 @@ impl RevolvingCreditPricer {
     /// * `market` - Curves and optional hazard used for discounting and survival.
     /// * `as_of` - Valuation date; survival is conditioned on this date.
     /// * `path_schedule` - Contractual or path-generated cashflows plus optional
-    ///   3-factor path data, moved into the returned [`PathResult`].
+    ///   3-factor path data. The caller retains the full schedule and factor state.
+    ///
+    /// # Returns
+    ///
+    /// Present value and draw-option cost, respectively, in commitment currency.
     pub fn price_single_path(
         facility: &RevolvingCredit,
         market: &MarketContext,
         as_of: Date,
-        path_schedule: PathAwareCashflowSchedule,
-    ) -> Result<PathResult> {
+        path_schedule: &PathAwareCashflowSchedule,
+    ) -> Result<(Money, Money)> {
         let disc_curve = market.get_discount(&facility.discount_curve_id)?;
 
         // Compute survival probabilities
@@ -219,7 +222,7 @@ impl RevolvingCreditPricer {
                     };
 
                 let exposure_at_grid =
-                    Self::exposure_at_grid(facility, as_of, &future_grid, &path_schedule)?;
+                    Self::exposure_at_grid(facility, as_of, &future_grid, path_schedule)?;
 
                 // Conditioned survival starting at the active commitment date (so forward-start
                 // facilities integrate no phantom default exposure prior to issue_date).
@@ -294,15 +297,11 @@ impl RevolvingCreditPricer {
             _ => 0.0,
         };
 
-        Ok(PathResult {
-            pv: Money::from_model_value(total_pv, facility.commitment.currency())?,
-            path_data: path_schedule.path_data,
-            cashflows: path_schedule.schedule,
-            draw_option_cost: Money::from_model_value(
-                draw_option_cost,
-                facility.commitment.currency(),
-            )?,
-        })
+        let currency = facility.commitment.currency();
+        Ok((
+            Money::from_model_value(total_pv, currency)?,
+            Money::from_model_value(draw_option_cost, currency)?,
+        ))
     }
 
     /// Option cost of the path's draws.
@@ -401,8 +400,8 @@ impl RevolvingCreditPricer {
             as_of,
             &crate::loan_terms::LoanScheduleAdjustments::default(),
         )?;
-        let result = Self::price_single_path(facility, market, as_of, schedule)?;
-        Ok(result.pv)
+        let (pv, _) = Self::price_single_path(facility, market, as_of, &schedule)?;
+        Ok(pv)
     }
 
     pub(crate) fn compute_dynamic_survival_at_dates(

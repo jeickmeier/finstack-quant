@@ -1,51 +1,103 @@
 {
+  "$defs": {
+    "CreditStateVariable": {
+      "description": "Observable feature selected by a threshold or logistic rule.",
+      "oneOf": [
+        {
+          "const": "hazard_rate",
+          "description": "Annual decimal default intensity, measured on the identified basis.",
+          "type": "string"
+        },
+        {
+          "const": "distance_to_default",
+          "description": "Signed distance on the caller's measure and horizon.",
+          "type": "string"
+        },
+        {
+          "const": "leverage",
+          "description": "Debt divided by assets, with debt scope identified by the caller.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/models/1/credit_state.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Observable credit state at a point in time.",
-  "properties": {
-    "accreted_notional": {
-      "description": "Accreted (PIK-augmented) notional outstanding.",
-      "format": "double",
-      "type": "number"
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "One observed credit feature and its interpretation.",
+      "properties": {
+        "basis": {
+          "description": "Nonempty source and definition, including measure and horizon when relevant.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "feature",
+          "type": "string"
+        },
+        "value": {
+          "description": "Signed distance or nonnegative annual intensity or leverage ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "variable": {
+          "$ref": "#/$defs/CreditStateVariable",
+          "description": "Metric supplied to the exercise rule."
+        }
+      },
+      "required": [
+        "type",
+        "variable",
+        "value",
+        "basis"
+      ],
+      "type": "object"
     },
-    "asset_value": {
-      "description": "Fair value of the firm's assets, if available.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "coupon_due": {
-      "default": 0.0,
-      "description": "Cash coupon amount due at this decision date.",
-      "format": "double",
-      "type": "number"
-    },
-    "distance_to_default": {
-      "description": "Distance-to-default (number of standard deviations from the default point).",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "hazard_rate": {
-      "description": "Current hazard rate (annualised instantaneous default intensity).",
-      "format": "double",
-      "type": "number"
-    },
-    "leverage": {
-      "description": "Leverage ratio (debt / assets).",
-      "format": "double",
-      "type": "number"
+    {
+      "additionalProperties": false,
+      "description": "Two eligible actions in the same monetary units.",
+      "properties": {
+        "asset_value": {
+          "description": "Positive firm asset value immediately before the coupon.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cash_outflow": {
+          "description": "Cash outflow under the cash election.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "debt": {
+          "description": "Positive outstanding modeled debt before either action.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "pik_addition": {
+          "description": "Principal capitalized under the PIK election.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "type": {
+          "const": "equity_comparison",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "asset_value",
+        "debt",
+        "cash_outflow",
+        "pik_addition"
+      ],
+      "type": "object"
     }
-  },
-  "required": [
-    "hazard_rate",
-    "leverage",
-    "accreted_notional"
   ],
-  "title": "CreditState",
-  "type": "object"
+  "title": "CreditState"
 }

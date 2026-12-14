@@ -217,7 +217,7 @@ Map-shaped results are plain objects, never ES2015 `Map`s — bindings must seri
 through `crate::utils::to_js_value`, never `serde_wasm_bindgen::to_value`, whose
 `Map` output `JSON.stringify` silently drops. The facade itself never calls
 `JSON.parse`. `mise run wasm-lint` enforces the serializer rule; the allowlisted
-shapes are pinned by `tests/return_shapes.rs`, a module of the native `wasm` test binary
+shapes are pinned by `tests/wasm/return_shapes.rs`, a module of the native `wasm` test binary
 that `mise run rust-test` runs; run it alone with
 `mise run rust-test-filter -- finstack-quant-wasm return_shapes --integration wasm`.
 
@@ -287,9 +287,18 @@ plain object/array, and objects get the same unknown-field checks as text;
 No value crosses as a `bigint`: a returned 64-bit Monte Carlo seed is a decimal string,
 in a result and on a pricer handle alike.
 
-**Determinism.** Simulation entry points are seeded; where the seed is optional
-(`models.monteCarlo.priceHeston`) the Rust registry supplies a fixed
-default, so the same seed and path count always reproduce the same estimate.
+**Determinism.** The Rust registry supplies a fixed seed when callers omit
+one, including for `models.monteCarlo.priceHeston`. Reusing the same market,
+model, grid, path count and seed reproduces the estimate. Monte Carlo Asian prices and
+likelihood-ratio Greeks also require the same averaging convention, fixing
+rows and observed history.
+
+**Discrete Asian pricing.** `models.asianOptionPrice(params)` takes observed
+levels, projected time-forward pairs and an independent payment time and
+discount factor. Supply both arrays even if one is empty. Each entry has equal
+weight, including repeated projected times. Use `geometric` for the exact
+lognormal price or `arithmetic` for a two-moment approximation to the future
+contribution with the observed amount held fixed.
 
 **Serde strictness.** JSON envelopes deny unknown fields and are versioned
 (`finstack_quant.instrument/1`, `finstack_quant.calibration/1`, …). See

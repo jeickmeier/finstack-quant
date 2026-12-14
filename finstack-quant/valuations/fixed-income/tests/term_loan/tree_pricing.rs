@@ -92,6 +92,40 @@ fn callable_loan_tree_pv_is_below_straight() {
 }
 
 #[test]
+fn capture_reconciles_settlement_carry_across_coupon_outside_root_window() {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let mut loan = build_callable_loan(date!(2025 - 01 - 01));
+    loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+    let as_of = date!(2025 - 03 - 31);
+    let market = base_market(as_of);
+    let settlement = loan.settlement_date(as_of).unwrap();
+    assert_eq!(settlement, date!(2025 - 04 - 01));
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 2,
+            levels: 2,
+            ..TreeWindow::default()
+        }),
+    };
+    let price = || {
+        finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
+            .price_callable(&loan, &market, as_of)
+    };
+    let (pv, capture) = with_capture(Some(&request), price).unwrap();
+    assert_eq!(pv, price().unwrap());
+    let tree = capture.unwrap().tree.unwrap();
+    assert!(tree.nodes.iter().all(|n| n.step >= 2));
+    let df = tree.settlement_discount_factor.unwrap();
+    let prior = tree.pre_settlement_pv.unwrap();
+    let curve = market.get_discount("USD-OIS").unwrap();
+    assert_eq!(df, curve.df_between_dates(as_of, settlement).unwrap());
+    let coupon = 10_000_000. * 0.06 * 90. / 360.;
+    assert!((prior - df * coupon).abs() < 1e-6);
+    assert!((pv.amount() - (tree.root_value.unwrap() * df + prior)).abs() < 1e-6);
+}
+
+#[test]
 fn friction_cost_increases_callable_value_monotonically() {
     let as_of = date!(2025 - 01 - 01);
     let market = base_market(as_of);
@@ -218,6 +252,55 @@ fn oas_round_trip_near_zero_at_model_price() {
         "OAS should be near 0 when using model-implied price. oas_bp={}",
         oas_bp
     );
+}
+
+#[test]
+fn captured_joint_term_loan_is_the_same_rollback() {
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let as_of = date!(2025 - 01 - 01);
+    let mut loan = build_callable_loan(as_of);
+    loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
+    loan.instrument_pricing_overrides
+        .model_config
+        .call_friction_cents = Some(50.);
+    loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+    let market = base_market(as_of)
+        .insert(
+            HazardCurve::builder("USD-HAZ")
+                .base_date(as_of)
+                .recovery_rate(0.4)
+                .knots([(5.0, 0.03)])
+                .day_count(DayCount::Act365F)
+                .build()
+                .expect("hazard"),
+        )
+        .expect("market");
+    let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
+    let price = || pricer.price_callable(&loan, &market, as_of);
+    let expected = price().expect("base");
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 20,
+            levels: 2,
+            ..Default::default()
+        }),
+    };
+    let (actual, capture) = with_capture(Some(&request), price).expect("capture");
+    assert_eq!(actual, expected);
+    let tree = capture.expect("requested").tree.expect("two levels");
+    assert_eq!(tree.nodes.len(), 21 * 21 + 22 * 22);
+    assert_eq!(tree.edges.len(), 4 * 21 * 21);
+    assert_eq!(tree.currency.as_deref(), Some("USD"));
+    assert!(tree.nodes.iter().all(|n| n.short_rate.is_some()
+        && n.hazard_rate.is_some()
+        && n.call_value.is_some()
+        && n.call_friction == Some(50_000.)
+        && n.recovery.is_some_and(|value| value > 0.)
+        && n.continuation.is_some()
+        && n.raw_value == n.value));
+    tree.validate().expect("joint transitions");
 }
 
 #[test]

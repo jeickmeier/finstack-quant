@@ -217,7 +217,7 @@ fn checks() -> Vec<Check> {
             "term_loan",
             vec![(
                 s("amortization"),
-                json!({"percent_of_original_per_period": {"pct": 0.01}}),
+                json!({"percent_of_original_per_period": {"fraction": "0.01"}}),
             )],
             "1282141.293427806641662734845",
         ),
@@ -594,6 +594,14 @@ fn retired_term_loan_keys_are_rejected() {
             json!({"linear": {"start": "2025-01-01", "end": "2026-01-01"}}),
         ),
         ("custom", json!({"custom": []})),
+        (
+            "pct",
+            json!({"percent_of_original_per_period": {"pct": 0.01}}),
+        ),
+        (
+            "pct",
+            json!({"percent_of_remaining_per_period": {"pct": 0.01}}),
+        ),
         ("bp", json!({"percent_of_original_per_period": {"bp": 100}})),
     ] {
         let err = serde_json::from_value::<AmortizationSpec>(old)

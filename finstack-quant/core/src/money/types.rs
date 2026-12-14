@@ -60,42 +60,6 @@ fn write_grouped_int(w: &mut impl fmt::Write, int_str: &str, sep: char) -> fmt::
     Ok(())
 }
 
-/// Fixed-capacity stack buffer implementing `fmt::Write` for zero-alloc Money formatting.
-struct StackFmtBuf {
-    buf: [u8; 64],
-    len: usize,
-}
-
-impl StackFmtBuf {
-    #[inline]
-    fn new() -> Self {
-        Self {
-            buf: [0; 64],
-            len: 0,
-        }
-    }
-
-    #[inline]
-    fn as_str(&self) -> &str {
-        // Only valid UTF-8 written via `fmt::Write::write_str`.
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
-    }
-}
-
-impl fmt::Write for StackFmtBuf {
-    #[inline]
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let bytes = s.as_bytes();
-        let next = self.len + bytes.len();
-        if next > self.buf.len() {
-            return Err(fmt::Error);
-        }
-        self.buf[self.len..next].copy_from_slice(bytes);
-        self.len = next;
-        Ok(())
-    }
-}
-
 /// Formatting options for [`Money::format_with`].
 ///
 /// Configuration-aware formatting and Display delegate to this canonical formatter.
@@ -270,32 +234,20 @@ impl Money {
             w.write_str(self.currency.code())?;
             w.write_char(' ')?;
         }
-        let Some(sep) = opts.group else {
-            return write!(w, "{rounded:.dp$}");
-        };
-        let mut raw_buf = StackFmtBuf::new();
-        if write!(raw_buf, "{rounded:.dp$}").is_ok() {
-            let raw = raw_buf.as_str();
-            match raw.split_once('.') {
-                Some((int_part, frac_part)) => {
-                    write_grouped_int(w, int_part, sep)?;
-                    w.write_char('.')?;
-                    w.write_str(frac_part)
-                }
-                None => write_grouped_int(w, raw, sep),
-            }
-        } else {
-            // Unreachable for valid Decimal (<= 59 chars), safe fallback.
-            let raw = format!("{rounded:.dp$}");
-            match raw.split_once('.') {
-                Some((int_part, frac_part)) => {
-                    write_grouped_int(w, int_part, sep)?;
-                    w.write_char('.')?;
-                    w.write_str(frac_part)
-                }
-                None => write_grouped_int(w, &raw, sep),
-            }
+        // Decimal's fixed-size formatter can overflow when padding a large
+        // integer. Render its own scale and pad the fraction on the output.
+        let mut raw_buf = crate::decimal::StackBuf::<64>::new();
+        write!(raw_buf, "{rounded}")?;
+        let raw = raw_buf.as_str()?;
+        let (integer, fraction) = raw.split_once('.').unwrap_or((raw, ""));
+        match opts.group {
+            Some(sep) => write_grouped_int(w, integer, sep)?,
+            None => w.write_str(integer)?,
         }
+        if dp > 0 {
+            write!(w, ".{fraction:0<dp$}")?;
+        }
+        Ok(())
     }
 
     /// Construct from a finite f64 without ingest rounding.

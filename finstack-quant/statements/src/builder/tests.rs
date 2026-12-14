@@ -19,49 +19,46 @@ fn metric_imports_share_templates_and_reject_conflicts() {
     // A node of the same name with another definition is a conflict, and
     // the import is atomic: its dependency is not added either.
     let mut conflicting = base();
-    conflicting.value("fin.gross_margin", &[(period, AmountOrScalar::scalar(0.4))]);
+    conflicting.value(
+        "fin.net_debt_to_ebitda",
+        &[(period, AmountOrScalar::scalar(0.4))],
+    );
     let error = conflicting
-        .add_metric_from_registry("fin.gross_margin", &registry)
+        .add_metric_from_registry("fin.net_debt_to_ebitda", &registry)
         .map(|_| ())
         .expect_err("conflict");
     assert!(
         error.to_string().contains("already defined differently"),
         "{error}"
     );
-    assert!(!conflicting.nodes().contains_key("fin.gross_profit"));
-    assert!(conflicting.with_builtin_metrics().map(|_| ()).is_err());
+    assert!(!conflicting.nodes().contains_key("fin.net_debt"));
     assert_eq!(conflicting.nodes().len(), 1);
 
     // Two imports share the unchanged template of a common dependency.
     let mut shared = base();
     shared
-        .add_metric_from_registry("fin.gross_margin", &registry)
+        .add_metric_from_registry("fin.net_debt_to_ebitda", &registry)
         .expect("first import");
-    let template = shared.nodes()["fin.gross_profit"].clone();
+    let template = shared.nodes()["fin.net_debt"].clone();
     shared
-        .add_metric_from_registry("fin.gross_profit", &registry)
+        .add_metric_from_registry("fin.net_debt", &registry)
         .expect("second import shares the node");
-    shared
-        .with_builtin_metrics()
-        .expect("catalogue shares both");
-    assert_eq!(shared.nodes()["fin.gross_profit"], template);
+    assert_eq!(shared.nodes()["fin.net_debt"], template);
 
     // An intentional override is a named edit after the import.
     let mut overridden = base();
     overridden
-        .add_metric_from_registry("fin.gross_profit", &registry)
+        .add_metric_from_registry("fin.net_debt", &registry)
         .expect("import");
     overridden
         .replace_node(
-            NodeSpec::new("fin.gross_profit", NodeType::Calculated)
-                .with_formula("revenue - cogs - freight"),
+            NodeSpec::new("fin.net_debt", NodeType::Calculated)
+                .with_formula("total_debt - cash - escrow"),
         )
         .expect("explicit override");
     assert_eq!(
-        overridden.nodes()["fin.gross_profit"]
-            .formula_text
-            .as_deref(),
-        Some("revenue - cogs - freight")
+        overridden.nodes()["fin.net_debt"].formula_text.as_deref(),
+        Some("total_debt - cash - escrow")
     );
 }
 

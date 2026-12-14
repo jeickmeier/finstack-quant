@@ -61,7 +61,8 @@ impl MetricId {
     /// Units: currency per share.
     pub const EquityForwardPrice: Self = Self(Cow::Borrowed("equity_forward_price"));
 
-    /// Exchange or model futures price for futures-style instruments.
+    /// Contract lifecycle mark in the exchange quote convention. The producing
+    /// instrument determines the unit and the denominator.
     pub const FuturesPrice: Self = Self(Cow::Borrowed("futures_price"));
 
     /// Futures basis, typically futures price less spot or CTD-implied fair value.
@@ -102,6 +103,10 @@ impl MetricId {
     ///
     /// Units: currency per 1 vol point.
     pub const Vega: Self = Self(Cow::Borrowed("vega"));
+
+    /// Embedded bond option PV change in native currency per absolute 0.01
+    /// move in the short-rate model sigma.
+    pub const EmbeddedOptionVega: Self = Self(Cow::Borrowed("embedded_option_vega"));
 
     /// Hull-White short-rate volatility sensitivity (model vega).
     ///
@@ -294,7 +299,8 @@ impl MetricId {
 
     // Variance Swap Metrics
 
-    /// Vega expressed per variance point (variance swap sensitivity)
+    /// Signed PV sensitivity per +1.0 of remaining annualized forward variance
+    /// in squared decimal units. Divide by 10,000 for one squared percentage point.
     pub const VarianceVega: Self = Self(Cow::Borrowed("variance_vega"));
 
     /// Expected variance under the pricing model

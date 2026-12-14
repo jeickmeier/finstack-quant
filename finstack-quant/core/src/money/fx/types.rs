@@ -25,7 +25,7 @@ pub enum FxConversionPolicy {
 impl std::fmt::Display for FxConversionPolicy {
     /// Writes the serde label (`cashflow_date` or `period_end`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::wire::serde_label(self).map_err(|_| std::fmt::Error)?)
+        crate::wire::write_serde_label(self, f)
     }
 }
 

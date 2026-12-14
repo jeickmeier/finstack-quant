@@ -89,7 +89,7 @@ pub(crate) fn calibrate_hull_white_to_cap_floors_with_fn(
                 quote.is_cap,
             )
         })
-        .collect();
+        .collect::<finstack_quant_core::Result<_>>()?;
     let vegas: Vec<f64> = quotes
         .iter()
         .zip(&schedules)
@@ -100,7 +100,7 @@ pub(crate) fn calibrate_hull_white_to_cap_floors_with_fn(
                 schedule,
                 quote.strike,
                 quote.volatility,
-            );
+            )?;
             require_quote_vega(raw, SWAPTION_VEGA_FLOOR, &cap_floor_quote_label(quote))
         })
         .collect::<finstack_quant_core::Result<Vec<f64>>>()?;
@@ -139,7 +139,7 @@ pub(crate) fn calibrate_hull_white_to_cap_floors_with_fn(
         let model = HullWhiteParams::constant(fixed, sigma)?;
         let residuals =
             compute_cap_floor_vol_residuals(&model, quotes, &schedules, discount_df, forward_df)?;
-        let moneyness = cap_floor_moneyness_summary(quotes, forward_df, &schedules);
+        let moneyness = cap_floor_moneyness_summary(quotes, forward_df, &schedules)?;
         let report = enrich_cap_floor_report(
             CalibrationReport::for_type_with_tolerance(
                 "hull_white_1f_cap_floor",
@@ -193,7 +193,7 @@ pub(crate) fn calibrate_hull_white_to_cap_floors_with_fn(
         compute_cap_floor_vol_residuals(&model, quotes, &schedules, discount_df, forward_df)?;
     let report = quote_fit_report(report, residuals, config.fit_tolerance);
 
-    let moneyness = cap_floor_moneyness_summary(quotes, forward_df, &schedules);
+    let moneyness = cap_floor_moneyness_summary(quotes, forward_df, &schedules)?;
     let report = enrich_cap_floor_report(
         report.with_metadata("type", "hull_white_1f_cap_floor".to_string()),
         params.kappa,
@@ -310,14 +310,14 @@ fn cap_floor_moneyness_summary(
     quotes: &[CapFloorQuote],
     forward_df: &(dyn Fn(f64) -> f64 + Sync),
     schedules: &[CapFloorSchedule],
-) -> MoneynessSummary {
+) -> finstack_quant_core::Result<MoneynessSummary> {
     let mut max_dist = 0.0_f64;
     let mut sum_dist = 0.0_f64;
     let mut count = 0_usize;
     for (quote, schedule) in quotes.iter().zip(schedules) {
         for period in &schedule.periods {
-            let fwd = scheduled_forward_rate(forward_df, period);
-            if !fwd.is_finite() || fwd.abs() < 1e-12 {
+            let fwd = scheduled_forward_rate(forward_df, period)?;
+            if fwd.abs() < 1e-12 {
                 continue;
             }
             let dist = ((quote.strike - fwd) / fwd).abs();
@@ -328,14 +328,14 @@ fn cap_floor_moneyness_summary(
             }
         }
     }
-    if count == 0 {
+    Ok(if count == 0 {
         MoneynessSummary::default()
     } else {
         MoneynessSummary {
             max: max_dist,
             mean: sum_dist / count as f64,
         }
-    }
+    })
 }
 
 pub(super) fn validate_cap_floor_quote(
@@ -616,7 +616,7 @@ pub(crate) fn bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
             quote.strike,
             quote.volatility,
             quote.is_cap,
-        );
+        )?;
         let model_price = |candidate: f64| -> finstack_quant_core::Result<f64> {
             let mut candidate_sigmas = sigmas.clone();
             candidate_sigmas.push(candidate);

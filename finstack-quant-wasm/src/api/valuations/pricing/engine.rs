@@ -32,13 +32,12 @@ pub(crate) fn price_result_with_context(
     model: &str,
     metrics: Vec<String>,
     extras: PriceExtras,
-) -> Result<ValuationResult, JsValue> {
+) -> finstack_quant_core::Result<ValuationResult> {
     let options =
         extras.into_pricing_options(finstack_quant_calibration::recalibration::pricing_options());
     finstack_quant_valuations::pricer::price_instrument(
         instrument, market, as_of, model, &metrics, options,
     )
-    .map_err(to_js_err)
 }
 
 /// Validate a canonical v1 instrument envelope after optional metric-pricing
@@ -139,6 +138,7 @@ pub fn validate_instrument_json(
 /// curve, survival probability, present value) summing to the price, capped at
 /// 1000 entries; other models get one `computation_step` entry stating that no
 /// per-flow decomposition exists.
+/// `capture` - optional request retaining sampled pricing paths or a bounded tree window.
 /// @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
 /// `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
 /// model, requested date, declared market dependencies, scenario adjustment and,
@@ -176,7 +176,7 @@ pub fn price_instrument(
 /// @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
 /// @param asOf - ISO-8601 valuation date used to resolve market inputs and option state.
 /// @param model - Registered model key; omit or pass "default" to use the instrument's default.
-/// @param extras - Optional pricing overrides and configuration in the same units as priceInstrument.
+/// @param extras - Optional pricing overrides and configuration in the same units as priceInstrument. Scalar Greek requests reject capture.
 /// @returns Applicable Greek values in native metric units and in STANDARD_OPTION_GREEKS order.
 /// @throws TypeError - An input has an incompatible JavaScript type.
 /// @throws Error - An input or model is invalid, required market data is missing, pricing fails, or a Greek is non-finite.
@@ -203,7 +203,7 @@ pub fn standard_option_greeks(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
+        unchecked_optional_param_type = "Omit<generated.valuations.PriceExtras, 'capture'> | string | null"
     )]
     extras: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -300,7 +300,8 @@ impl PriceRequest {
             self.model.as_deref().unwrap_or("default"),
             self.metrics,
             self.extras,
-        )?;
+        )
+        .map_err(to_js_err)?;
         valuation_result_value(&result)
     }
 }
@@ -417,7 +418,7 @@ pub fn metrics_for_instrument(
 ///   key has a unit only when Rust declares one; one the standard registry holds gets the group
 ///   `"Instrument Specific"`, any other gets no group; malformed or obsolete
 ///   encodings are rejected.
-/// @returns Ordered metadata records preserving original keys, decoded components, the coordinates that order them, native unit families, display groups, and bucket eligibility.
+/// @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
 /// @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
 /// @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
 ///

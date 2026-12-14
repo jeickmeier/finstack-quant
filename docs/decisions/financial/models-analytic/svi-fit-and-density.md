@@ -266,7 +266,7 @@ Constrained SSVI or arbitrage-penalized multistart are unimplemented alternative
 
 ### Implementation and validation evidence
 
-[svi.rs](../../../../finstack-quant/models/src/volatility/svi.rs). Synthetic fit recovery/noisy-fit rejection tests establish objective behavior; `durrleman_g_matches_finite_difference_density` checks the derivative formula. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/vol_models_quantlib_tests.rs) uses50-digit mpmath formula values, not independently calibrated market parameters. References: [SVI](../../../REFERENCES.md#gatheral-2004-svi), [SVI arbitrage](../../../REFERENCES.md#gatheral-jacquier-2014-svi).
+[svi.rs](../../../../finstack-quant/models/src/volatility/svi.rs). Synthetic fit recovery/noisy-fit rejection tests establish objective behavior; `durrleman_g_matches_finite_difference_density` checks the derivative formula. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) uses50-digit mpmath formula values, not independently calibrated market parameters. References: [SVI](../../../REFERENCES.md#gatheral-2004-svi), [SVI arbitrage](../../../REFERENCES.md#gatheral-jacquier-2014-svi).
 
 The equity target fits each expiry, separately scans a fixed density grid
 when enabled, and replays the original quotes on the published strike

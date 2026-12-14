@@ -127,12 +127,20 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
         };
         let expected = inst.notional.amount()
             * (-0.03_f64).exp()
-            * finstack_quant_models::closed_form::black_call(1.20, strike, 0.15, 1.0);
+            * finstack_quant_models::closed_form::black76_price(
+                1.20,
+                strike,
+                0.15,
+                1.0,
+                finstack_quant_models::types::OptionType::Call,
+            )
+            .expect("valid option inputs");
         assert!(
-            (result.value.amount() - expected).abs() < 5.0 * diagnostics.standard_error,
+            (result.value.amount() - expected).abs()
+                < 5.0 * diagnostics.standard_error.expect("sampling error"),
             "expiry-only barrier must equal vanilla within MC uncertainty: actual={}, expected={expected}, stderr={}",
             result.value.amount(),
-            diagnostics.standard_error
+            diagnostics.standard_error.expect("sampling error")
         );
     }
 }
@@ -741,7 +749,12 @@ fn mc_barrier_put_honours_option_type() {
     else {
         panic!("MC barrier result must include typed diagnostics");
     };
-    assert!(diagnostics.standard_error.is_finite());
+    assert!(
+        diagnostics
+            .standard_error
+            .expect("sampling error")
+            .is_finite()
+    );
     assert!(diagnostics.estimator_paths > 0);
     assert!(diagnostics.simulated_paths >= diagnostics.estimator_paths);
     assert_eq!(
@@ -758,6 +771,36 @@ fn mc_barrier_put_honours_option_type() {
         Some(expected_maturity_time),
         "time grid must end at contractual maturity"
     );
+
+    use finstack_quant_models::monte_carlo::pricer::path_dependent::{
+        SobolConstruction, SobolProfile,
+    };
+    use finstack_quant_models::monte_carlo::results::Sampling;
+    let profile = SobolProfile {
+        seed: u64::MAX,
+        replicates: 3,
+        points_per_replicate: 16,
+        construction: SobolConstruction::BrownianBridge,
+    };
+    let mut config = PathDependentPricerConfig::sobol(profile).unwrap();
+    config.steps_per_year = 8.0;
+    let qmc = FxBarrierOptionMcPricer { config }
+        .price_dyn(&mc_option, &market, as_of)
+        .expect("Sobol barrier diagnostics");
+    let wire = serde_json::to_string(&qmc).unwrap();
+    let restored: finstack_quant_valuations_core::results::ValuationResult =
+        serde_json::from_str(&wire).unwrap();
+    let Some(finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(details)) =
+        restored.details
+    else {
+        panic!("expected typed Sobol diagnostics");
+    };
+    assert_eq!(details.seed, profile.seed);
+    assert_eq!((details.estimator_paths, details.simulated_paths), (3, 48));
+    assert!(details.standard_error.is_none());
+    assert!(matches!(details.sampling, Sampling::Sobol {
+        profile: used,times,use_parallel:false,replicate_std_dev
+    } if used == profile && times == details.time_grid && replicate_std_dev > 0.0));
 
     let analytical_pv = analytical_option
         .value(&market, as_of)

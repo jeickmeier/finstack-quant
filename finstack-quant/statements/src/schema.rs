@@ -4,11 +4,14 @@ use serde_json::Value;
 
 use crate::adjustments::{NormalizationConfig, NormalizationResult};
 use crate::checks::CheckSuiteSpec;
+use crate::coverage::MappingReport;
 use crate::evaluator::{
     DatedCell, MonteCarloBreachResult, MonteCarloBreachSpec, MonteCarloConfig, MonteCarloResults,
     PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
+use crate::source::{MappingDiff, RowSuggestion, SourceMapping, SourceTable};
+use crate::taxonomy::Taxonomy;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
 /// Canonical `$id` of a statements-owned schema file, as a `&'static str`
@@ -97,9 +100,9 @@ fn normalization_examples() -> finstack_quant_core::Result<Vec<Value>> {
                 id: "run_rate_synergies".to_string(),
                 name: "Run-rate cost synergies".to_string(),
                 category: Some("synergies".to_string()),
-                value: AdjustmentValue::PercentageOfNode {
+                value: AdjustmentValue::FractionOfNode {
                     node_id: "revenue".to_string(),
-                    percentage: 0.02,
+                    fraction: 0.02,
                 },
                 cap: None,
             },
@@ -227,6 +230,194 @@ fn metric_registry_examples() -> finstack_quant_core::Result<Vec<Value>> {
             }]
         }),
     )
+}
+
+/// One income-statement section in thousands from a numeric frame, with a
+/// missing cell, and one section of text cells as a parsed document has them.
+fn source_table_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<SourceTable>(serde_json::json!({
+        "sections": [{
+            "id": "income",
+            "headers": ["FY2023", "FY2024"],
+            "rows": [
+                { "label": "Total net sales", "cells": [1100.0, 1200.0] },
+                { "label": "Product costs", "cells": [-640.0, -700.0] },
+                { "label": "Adjusted EBITDA", "cells": [null, 310.0] }
+            ]
+        }, {
+            "id": "Consolidated Balance Sheets",
+            "headers": ["June 30, 2025", "December 31, 2024"],
+            "rows": [
+                { "label": "Current assets:", "cells": [null, null] },
+                { "label": "Cash and cash equivalents", "cells": ["$ 420", "$ 380"] },
+                { "label": "Bank overdraft", "cells": ["(12)", "-"] }
+            ]
+        }]
+    }))
+}
+
+/// A mapping with a summed item, a sign flip, a kept line and an ignored one.
+fn mapping_report_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<MappingReport>(serde_json::json!({
+        "taxonomy": "corporate",
+        "items": [
+            {
+                "id": "ebitda",
+                "name": "EBITDA",
+                "status": "reported",
+                "rows": [{
+                    "node": "src.income.adjusted_ebitda",
+                    "section": "income",
+                    "label": "Adjusted EBITDA",
+                    "row": 6
+                }],
+                "reported_periods": ["2025Q1", "2025Q2"],
+                "derivation": "ebit + depreciation_amortization",
+                "derived_periods": ["2025Q3", "2025Q4"]
+            },
+            {
+                "id": "cfo",
+                "name": "Cash from operations",
+                "status": "no_data",
+                "rows": [{
+                    "node": "src.cash_flow.cash_from_operations",
+                    "section": "cash_flow",
+                    "label": "Cash from operations",
+                    "row": 4
+                }],
+                "cumulative": ["src.cash_flow.cash_from_operations.ytd"]
+            },
+            {
+                "id": "gross_profit",
+                "name": "Gross profit",
+                "status": "missing",
+                "needs": ["cogs"],
+                "blocks": ["fin.gross_margin"]
+            }
+        ],
+        "metrics": [
+            { "id": "fin.ebitda_margin", "name": "EBITDA Margin", "status": "available" },
+            {
+                "id": "fin.gross_margin",
+                "name": "Gross Margin",
+                "status": "blocked",
+                "missing": [{ "id": "gross_profit", "needs": ["cogs"] }]
+            },
+            {
+                "id": "fin.fcf_to_debt",
+                "name": "FCF to Debt",
+                "status": "no_data",
+                "no_data": ["cfo", "capex"]
+            }
+        ],
+        "unmapped": [{
+            "node": "src.income.headcount",
+            "section": "income",
+            "label": "Headcount",
+            "row": 7
+        }],
+        "findings": [{
+            "code": "negative_item",
+            "message": "'cogs' is negative in every period it is reported; its normal sign is positive, so a mapping row may need \"sign\": -1",
+            "item": "cogs",
+            "rows": [{
+                "node": "src.income.cost_of_sales",
+                "section": "income",
+                "label": "Cost of sales",
+                "row": 2
+            }]
+        }]
+    }))
+}
+
+/// An exact proposal and a ranked near miss.
+fn row_suggestion_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    let mut examples =
+        finstack_quant_core::schema::example_from_json::<RowSuggestion>(serde_json::json!({
+            "source": "Total net sales",
+            "section": "Consolidated Statements of Operations",
+            "occurrence": 1,
+            "row": 1,
+            "status": "exact",
+            "to": "revenue",
+            "candidates": [{ "item": "revenue", "score": 1.0, "alias": "total net sales" }]
+        }))?;
+    examples.extend(finstack_quant_core::schema::example_from_json::<
+        RowSuggestion,
+    >(serde_json::json!({
+        "source": "Adjusted EBITDA",
+        "section": "Key metrics",
+        "occurrence": 1,
+        "row": 1,
+        "status": "ranked",
+        "candidates": [{ "item": "ebitda", "score": 0.5, "alias": "ebitda" }]
+    }))?);
+    Ok(examples)
+}
+
+/// A next-period document with a new column, a renamed row and a row no
+/// longer reported.
+fn mapping_diff_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<MappingDiff>(serde_json::json!({
+        "new_rows": [
+            { "source": "Cost of revenue", "section": "income", "occurrence": 1, "row": 2 }
+        ],
+        "gone_rows": [
+            { "source": "Cost of sales", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Inventories", "section": "balance", "to": "inventory" }
+        ],
+        "new_columns": [{ "header": "Q3 2025", "section": "income", "column": 1 }],
+        "gone_columns": [{ "header": "Q2 2025", "period": "2025Q2" }]
+    }))
+}
+
+fn source_mapping_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<SourceMapping>(serde_json::json!({
+        "taxonomy": "corporate",
+        "scale": 1000.0,
+        "currency": "USD",
+        "dash": "zero",
+        "sections": { "Consolidated Statements of Operations": "income" },
+        "columns": [
+            { "header": "FY2023", "period": "2023" },
+            { "header": "FY2024", "period": "2024" },
+            { "header": "% change", "ignore": "a comparison, not a period" },
+            { "header": "LTM Jun-25", "period": "2025Q2", "basis": "ltm" },
+            { "section": "income", "column": 5, "period": "2025Q2" }
+        ],
+        "rows": [
+            { "source": "Total net sales", "section": "income", "to": "revenue" },
+            { "source": "Product costs", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Service costs", "section": "income", "to": "cogs", "sign": -1 },
+            { "source": "Other", "section": "income", "occurrence": 2, "kind": "flow" },
+            { "source": "Headcount", "section": "income", "kind": "stock", "scale": 1.0, "unit": "scalar" },
+            { "source": "Deferred comp", "section": "income", "ignore": "below the line" }
+        ]
+    }))
+}
+
+/// A two-item taxonomy: a reported flow and an item derived from it.
+fn taxonomy_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    finstack_quant_core::schema::example_from_json::<Taxonomy>(serde_json::json!({
+        "id": "corporate",
+        "schema_version": 1,
+        "items": [{
+            "id": "revenue",
+            "name": "Revenue",
+            "statement": "income",
+            "kind": "flow",
+            "normal_sign": "positive",
+            "description": "Net revenue for the period.",
+            "aliases": ["rev", "total revenue", "net sales"]
+        }, {
+            "id": "gross_profit",
+            "name": "Gross profit",
+            "statement": "income",
+            "kind": "flow",
+            "normal_sign": "either",
+            "derivation": "revenue - cogs"
+        }]
+    }))
 }
 
 /// A seeded 1,000-path run reporting the 5th, 50th and 95th percentiles of
@@ -392,6 +583,54 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Namespaced catalog of reusable metric definitions."
     )
     .with_examples(metric_registry_examples),
+    finstack_quant_core::schema_artifact!(
+        Taxonomy,
+        "statements",
+        "taxonomy",
+        Input,
+        "Standard line items of one statement layout: statement, flow or balance, aliases and derivations."
+    )
+    .with_examples(taxonomy_examples),
+    finstack_quant_core::schema_artifact!(
+        SourceTable,
+        "statements",
+        "source_table",
+        Input,
+        "A borrower's statements as reported: sections of column headers and labelled rows of numbers."
+    )
+    .with_examples(source_table_examples),
+    finstack_quant_core::schema_artifact!(
+        SourceMapping,
+        "statements",
+        "source_mapping",
+        Input,
+        "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign."
+    )
+    .with_examples(source_mapping_examples),
+    finstack_quant_core::schema_artifact!(
+        RowSuggestion,
+        "statements",
+        "row_suggestion",
+        Output,
+        "The standard item proposed for one reported row, or the ranked candidates when none is certain."
+    )
+    .with_examples(row_suggestion_examples),
+    finstack_quant_core::schema_artifact!(
+        MappingDiff,
+        "statements",
+        "mapping_diff",
+        Output,
+        "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections."
+    )
+    .with_examples(mapping_diff_examples),
+    finstack_quant_core::schema_artifact!(
+        MappingReport,
+        "statements",
+        "mapping_report",
+        Output,
+        "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings."
+    )
+    .with_examples(mapping_report_examples),
     finstack_quant_core::schema_artifact!(
         MonteCarloConfig,
         "statements",

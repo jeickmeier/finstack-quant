@@ -1111,7 +1111,7 @@
   "description": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",
   "examples": [
     {
-      "admin_cost_pct": 0.05,
+      "admin_cost_fraction": 0.05,
       "cases": [
         {
           "name": "distressed_1.5x",
@@ -1141,7 +1141,7 @@
     }
   ],
   "properties": {
-    "admin_cost_pct": {
+    "admin_cost_fraction": {
       "default": 0.0,
       "description": "Restructuring and professional fees as a decimal fraction of enterprise\nvalue in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).",
       "format": "double",

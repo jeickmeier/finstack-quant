@@ -1290,7 +1290,7 @@ fn tier1_sculpt_llcr_with_external_discount_curve_and_brent_uplift() {
 }
 
 #[test]
-fn tier1_sculpt_to_table_all_15_columns_and_conservation() {
+fn tier1_sculpt_to_table_all_columns_and_conservation() {
     let issue = d(2025, Month::January, 1);
     let mat = d(2029, Month::January, 1);
     let req = SculptingRequest {
@@ -1322,7 +1322,6 @@ fn tier1_sculpt_to_table_all_15_columns_and_conservation() {
     let res = sculpt_debt(&req, None).expect("sculpt with grace + fees + balloon");
     let table = res.to_table().expect("to_table");
 
-    // Verify ALL 15 columns cell-for-cell (including nonzero fees, interest, opening/closing, etc.)!
     assert_sculpt_table_matches_periods(&table, &res.periods, "USD");
     assert!(res.periods.iter().all(|p| p.fees.amount() > 0.0));
 
@@ -1352,16 +1351,18 @@ fn tier1_sculpt_to_table_all_15_columns_and_conservation() {
     assert!((balloon_dec - dec!(40)).abs() < dec!(0.0001));
     assert_eq!(sum_prin + balloon_dec, res.sized_principal.amount_decimal());
 
-    // Lagged payment_lag_days: 2 case so payment_date != accrual_end on ALL 4 rows:
-    // guards fused 1-pass to_table() and amort_by_econ_date lookup against confusing payment_date with accrual_end!
+    // Lagging settlement leaves contractual coverage and balances unchanged.
     let mut lagged_req = req;
     lagged_req.schedule.payment_lag_days = 2;
-    lagged_req.periodic_fee_bp = Decimal::ZERO;
     let res_lag = sculpt_debt(&lagged_req, None).expect("lagged sculpt");
     let table_lag = res_lag.to_table().expect("lagged to_table");
     assert_sculpt_table_matches_periods(&table_lag, &res_lag.periods, "USD");
     let mut lag_sum_prin = Decimal::ZERO;
-    for p in &res_lag.periods {
+    for (p, unlagged) in res_lag.periods.iter().zip(&res.periods) {
+        assert_eq!(p.fees, unlagged.fees);
+        assert_eq!(p.total_debt_service, unlagged.total_debt_service);
+        assert_eq!(p.closing_balance, unlagged.closing_balance);
+        assert_eq!(p.actual_dscr, unlagged.actual_dscr);
         assert!(
             p.payment_date > p.accrual_end,
             "payment_lag_days=2 must produce payment_date > accrual_end ({} vs {})",

@@ -72,6 +72,7 @@ class HazardCurve:
         Raises
         ------
         TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
             If a date or quote has an incompatible Python type.
         ValueError
             If the dated grid, clock, policies or quotes fail validation.
@@ -184,6 +185,8 @@ class HazardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``hazard_rate`` is non-finite or negative, ``recovery_rate``
             is outside ``[0, 1]``, or ``day_count`` is invalid or requires an
@@ -231,6 +234,8 @@ class HazardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``points`` is empty or lacks a positive time, a probability is
             outside ``(0, 1]`` or increases with time, ``recovery_rate`` is
@@ -375,6 +380,8 @@ class HazardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``t2 < t1``.
         """
@@ -430,6 +437,8 @@ class HazardCurve:
 
         Raises
         ------
+        TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
             If ``recovery_rate`` is outside ``[0, 1]``.
         """

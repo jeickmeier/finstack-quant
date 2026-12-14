@@ -213,10 +213,10 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
 
     // Now compute reference gamma/vanna by explicitly bumping the PriceCurve
     // This validates that the Greeks implementation bumps PriceCurve, not spot
-    let bump_pct = 0.01; // Default spot_bump_decimal
+    let bump_fraction = 0.01; // Default spot_bump_decimal
     let vol_bump = 0.01; // Default vol_bump_decimal
     let forward_price = option.forward_price(&market, as_of)?;
-    let bump_size = forward_price * bump_pct;
+    let bump_size = forward_price * bump_fraction;
 
     // Reference gamma: bump PriceCurve up/down and use central FD
     let forward_curve_id = CurveId::new("CL-FWD");
@@ -226,7 +226,7 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
             bump_type: BumpType::Parallel,
             mode: BumpMode::Multiplicative,
             units: BumpUnits::Percent,
-            value: bump_pct * 100.0,
+            value: bump_fraction * 100.0,
         },
     };
     let bump_down = MarketBump::PriceCurve {
@@ -235,7 +235,7 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
             bump_type: BumpType::Parallel,
             mode: BumpMode::Multiplicative,
             units: BumpUnits::Percent,
-            value: -bump_pct * 100.0,
+            value: -bump_fraction * 100.0,
         },
     };
 
@@ -464,15 +464,12 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
                     .clone()
                     .insert(flat_price_curve("CL-FWD", as_of, f, 2.0))
                     .expect("insert market curve");
-                let greeks = option.option_greeks(
-                    &market,
-                    as_of,
-                    &finstack_quant_valuations::instruments::OptionGreeksRequest {
-                        greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
-                        base_pv: None,
-                        bumps: GreekBumps::default(),
-                    },
-                )?;
+                let request = finstack_quant_valuations::instruments::OptionGreeksRequest {
+                    greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
+                    base_pv: None,
+                    bumps: GreekBumps::default(),
+                };
+                let greeks = option.option_greeks(&market, as_of, &request)?;
                 assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
                 let df = market
                     .get_discount("USD-OIS")?
@@ -514,17 +511,28 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
                         .instrument_pricing_overrides
                         .market_quotes
                         .implied_volatility = Some(1e-10);
+                    // Unit gamma and vega underflow at this volatility. Check
+                    // the limiting delta independently from live price changes.
+                    assert!(option.option_greeks(&market, as_of, &request).is_err());
+                    for bumped in [&mut up, &mut down] {
+                        bumped
+                            .instrument_pricing_overrides
+                            .market_quotes
+                            .implied_volatility = Some(1e-10);
+                    }
+                    let slope = (up.value(&up_market, as_of)?.amount()
+                        - down.value(&down_market, as_of)?.amount())
+                        / 0.002;
+                    assert!((slope - fd).abs() < 1e-5);
+
+                    // Both wings are over nine standard deviations from ATM at
+                    // 2% volatility and the regular Greek bundle is representable.
+                    option
+                        .instrument_pricing_overrides
+                        .market_quotes
+                        .implied_volatility = Some(0.02);
                     let limit = option
-                        .option_greeks(
-                            &market,
-                            as_of,
-                            &finstack_quant_valuations::instruments::OptionGreeksRequest {
-                                greek:
-                                    finstack_quant_valuations::instruments::OptionGreekKind::Delta,
-                                base_pv: None,
-                                bumps: GreekBumps::default(),
-                            },
-                        )?
+                        .option_greeks(&market, as_of, &request)?
                         .delta
                         .expect("limit");
                     assert!((limit - fd).abs() < 1e-5);

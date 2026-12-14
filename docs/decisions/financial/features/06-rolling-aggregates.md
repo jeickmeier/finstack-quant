@@ -35,8 +35,8 @@ Alternatives include compensated/rebased sums, population rather than sample z-s
 ## Evidence
 
 - Owning [rolling dispatch/kernel](../../../../finstack-quant/features/src/timeseries.rs): `rolling`, `RollingOp`; [shared statistics](../../../../finstack-quant/features/src/types.rs).
-- Inspected `transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std` and `transform_timeseries_supports_mvp_rolling_and_ewma_ops` in [transform tests](../../../../finstack-quant/features/tests/transforms.rs): hand sample SD and inclusive z-score values.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): a missing current row still emits mean; scaled z-score comparisons; 1e308 mean remains finite while a truly excessive sum errors. These do not independently qualify all mixed-sign intermediate sums.
+- Inspected `transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std` and `transform_timeseries_supports_mvp_rolling_and_ewma_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): hand sample SD and inclusive z-score values.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): a missing current row still emits mean; scaled z-score comparisons; 1e308 mean remains finite while a truly excessive sum errors. These do not independently qualify all mixed-sign intermediate sums.
 
 ## Follow-up tracking
 

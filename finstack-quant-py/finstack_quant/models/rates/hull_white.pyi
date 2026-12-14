@@ -101,8 +101,8 @@ class HullWhiteParams:
         -------
         float
             The Hull-White ``kappa``; larger values pull the short rate back
-            to its time-dependent mean faster (``0.05`` is a ~20-year
-            half-life scale).
+            to its time-dependent mean faster (``0.05`` gives a half-life of
+            approximately 13.86 years).
 
         Notes
         -----
@@ -218,7 +218,7 @@ class HullWhiteParams:
         ValueError
             If either model time is negative or non-finite.
         RuntimeError
-            If the earlier-time state variance is outside the representable range.
+            If the requested covariance is outside the representable range.
 
         Examples
         --------
@@ -251,7 +251,7 @@ class HullWhiteParams:
             If the time ordering ``t <= expiry <= maturity`` is violated or a
             time is negative/non-finite.
         RuntimeError
-            If the variance integral is outside the representable range.
+            If the requested bond volatility is outside the representable range.
 
         Examples
         --------
@@ -392,9 +392,12 @@ def hw_bond_vol(kappa: float, sigma: float, t: float, expiry: float, maturity: f
         Total (not annualized) lognormal bond-price volatility
         ``B(expiry, maturity) * sigma * sqrt(var)``.
 
-    Notes
-    -----
-    This helper does not raise; a negative variance window is floored at zero.
+    Raises
+    ------
+    ValueError
+        If inputs are negative or nonfinite, or valuation, expiry and maturity are out of order.
+    RuntimeError
+        If the requested bond volatility is outside the representable range.
 
     Examples
     --------
@@ -416,13 +419,13 @@ def hw1f_zcb_option_price(
     Parameters
     ----------
     p0_expiry : float
-        Discount factor to the option expiry.
+        Positive finite discount factor to the option expiry.
     p0_maturity : float
-        Discount factor to the bond maturity.
+        Positive finite discount factor to the bond maturity.
     strike : float
-        Strike bond price per unit face.
+        Positive finite strike bond price per unit face.
     bond_vol : float
-        Total bond-price volatility from :func:`hw_bond_vol` or
+        Finite nonnegative total bond-price volatility from :func:`hw_bond_vol` or
         :meth:`HullWhiteParams.bond_vol`.
     is_call : bool
         ``True`` for a call on the bond, ``False`` for a put.
@@ -430,12 +433,14 @@ def hw1f_zcb_option_price(
     Returns
     -------
     float
-        Present value per unit face, floored at zero.
+        Present value per unit face, equal to discounted intrinsic value at zero volatility.
 
-    Notes
-    -----
-    This helper does not raise; the intrinsic value is returned when
-    ``bond_vol`` is (numerically) zero.
+    Raises
+    ------
+    ValueError
+        If the discount factors or strike are nonpositive, volatility is negative or a number is nonfinite.
+    RuntimeError
+        If the discounted strike or premium is unrepresentable.
 
     Examples
     --------
@@ -448,28 +453,31 @@ def hw1f_zcb_option_price(
     ...
 
 def hw1f_caplet_forward_rate_normal_vol(kappa: float, sigma: float, t_fix: float, accrual: float) -> float:
-    """Return the annualized normal volatility of a forward rate implied by Hull-White.
+    """Approximate caplet normal volatility from the annualized log bond-ratio deviation.
 
     Parameters
     ----------
     kappa : float
-        Mean-reversion speed in inverse years.
+        Finite nonnegative mean-reversion speed in inverse years.
     sigma : float
-        Short-rate volatility in absolute rate units per square-root year.
+        Finite nonnegative short-rate volatility in absolute rate units per square-root year.
     t_fix : float
-        Caplet fixing time in years (``> 0``).
+        Finite nonnegative caplet fixing time in years.
     accrual : float
-        Accrual period of the underlying rate in years (``> 0``).
+        Finite positive accrual fraction of the underlying rate in years.
 
     Returns
     -------
     float
-        Normal vol in absolute rate units per square-root year; ``0.0`` when
-        any input is non-positive.
+        Normal volatility proxy in absolute rate units per square-root year.
+        Zero fixing time or zero short-rate volatility gives ``0.0``.
 
-    Notes
-    -----
-    This helper does not raise.
+    Raises
+    ------
+    ValueError
+        If a parameter is negative or nonfinite, or the accrual fraction is zero.
+    RuntimeError
+        If the positive volatility is outside the representable range.
 
     Examples
     --------
@@ -508,12 +516,15 @@ def hw1f_cap_floor_price(
     Returns
     -------
     float
-        Present value per unit notional.
+        Present value per unit notional. A caplet or floorlet with just time
+        value rounds to zero below the binary64 rounding threshold.
 
     Raises
     ------
     ValueError
         If a period, strike, or curve lookup is invalid.
+    RuntimeError
+        If a price is nonfinite or a positive intrinsic value is lost.
     TypeError
         If either required curve is omitted, ``None``, or not a ``DiscountCurve``.
 

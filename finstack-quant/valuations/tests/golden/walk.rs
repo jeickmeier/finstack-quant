@@ -1,7 +1,7 @@
 //! Walk-test for validating every committed golden fixture.
 
-use crate::golden::golden::pricing_common::requested_metrics;
-use crate::golden::golden::schema::{Body, GoldenFixture, Market, SCHEMA};
+use crate::golden::pricing_common::requested_metrics;
+use crate::golden::schema::{Body, GoldenFixture, Market, SCHEMA};
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::metrics::MetricId;
@@ -30,6 +30,7 @@ const ZERO_RISK_METRICS_REQUIRING_REASON: &[&str] = &[
     "delta",
     "duration_mod",
     "dv01",
+    "embedded_option_vega",
     "foreign_rho",
     "gamma",
     "inflation01",
@@ -580,7 +581,7 @@ mod tests {
         fixture.expected.insert("dv01".to_string(), 0.0);
         fixture.tolerances.insert(
             "dv01".to_string(),
-            crate::golden::golden::schema::ToleranceEntry {
+            crate::golden::schema::ToleranceEntry {
                 abs: Some(1e-9),
                 rel: None,
                 tolerance_reason: None,

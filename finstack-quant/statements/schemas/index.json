@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
-      "bytes": 477966,
+      "bytes": 479987,
       "kind": "input",
       "path": "schemas/statements/1/financial_model_spec.schema.json",
       "summary": "Statement model graph: periods, nodes and the Value > Forecast > Formula precedence.",
@@ -44,6 +44,24 @@
       "summary": "One forecast method with its typed parameters, in the wire shape of ForecastSpec.",
       "title": "ForecastSpec",
       "type_name": "ForecastSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
+      "bytes": 12920,
+      "kind": "output",
+      "path": "schemas/statements/1/mapping_diff.schema.json",
+      "summary": "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.",
+      "title": "MappingDiff",
+      "type_name": "MappingDiff"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_report.schema.json",
+      "bytes": 12856,
+      "kind": "output",
+      "path": "schemas/statements/1/mapping_report.schema.json",
+      "summary": "What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.",
+      "title": "MappingReport",
+      "type_name": "MappingReport"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/metric_registry.schema.json",
@@ -101,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/normalization_config.schema.json",
-      "bytes": 32271,
+      "bytes": 32339,
       "kind": "component",
       "path": "schemas/statements/1/normalization_config.schema.json",
       "summary": "Add-back and deduction catalog applied to a target metric such as EBITDA.",
@@ -136,13 +154,49 @@
       "type_name": "RollupSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
+      "bytes": 4207,
+      "kind": "output",
+      "path": "schemas/statements/1/row_suggestion.schema.json",
+      "summary": "The standard item proposed for one reported row, or the ranked candidates when none is certain.",
+      "title": "RowSuggestion",
+      "type_name": "RowSuggestion"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
+      "bytes": 34609,
+      "kind": "input",
+      "path": "schemas/statements/1/source_mapping.schema.json",
+      "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",
+      "title": "SourceMapping",
+      "type_name": "SourceMapping"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
+      "bytes": 4366,
+      "kind": "input",
+      "path": "schemas/statements/1/source_table.schema.json",
+      "summary": "A borrower's statements as reported: sections of column headers and labelled rows of numbers.",
+      "title": "SourceTable",
+      "type_name": "SourceTable"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
-      "bytes": 127945,
+      "bytes": 128049,
       "kind": "output",
       "path": "schemas/statements/1/statement_result.schema.json",
       "summary": "Evaluated node values per period, with policy stamps.",
       "title": "StatementResult",
       "type_name": "StatementResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/taxonomy.schema.json",
+      "bytes": 5161,
+      "kind": "input",
+      "path": "schemas/statements/1/taxonomy.schema.json",
+      "summary": "Standard line items of one statement layout: statement, flow or balance, aliases and derivations.",
+      "title": "Taxonomy",
+      "type_name": "Taxonomy"
     }
   ],
   "schema_index_version": 1

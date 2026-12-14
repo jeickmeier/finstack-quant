@@ -137,7 +137,7 @@ impl JsHullWhiteParams {
     /// # Errors
     ///
     /// @throws `TypeError` for a non-number, a validation error for a negative or non-finite model time,
-    /// or a computation error when the integrated state variance is outside the representable range.
+    /// or a computation error when the requested covariance is outside the representable range.
     #[wasm_bindgen(js_name = stateCovariance)]
     pub fn state_covariance(
         &self,
@@ -161,7 +161,7 @@ impl JsHullWhiteParams {
     /// # Errors
     ///
     /// @throws `TypeError` for a non-number, a validation error for negative, non-finite or unordered times,
-    /// or a computation error when the integrated state variance is outside the representable range.
+    /// or a computation error when the requested bond volatility is outside the representable range.
     #[wasm_bindgen(js_name = bondVol)]
     pub fn bond_vol(
         &self,
@@ -214,7 +214,8 @@ pub fn hw1f_convexity_adjustment(
 ///
 /// # Errors
 ///
-/// Throws a `TypeError` if an argument is not a number.
+/// @throws `TypeError` for non-numbers, a validation error for negative or nonfinite
+/// parameters or unordered times, and a computation error for unrepresentable results.
 #[wasm_bindgen(js_name = hwBondVol)]
 pub fn hw_bond_vol(
     #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
@@ -223,26 +224,28 @@ pub fn hw_bond_vol(
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(hull_white::hw_bond_vol(
+    hull_white::hw_bond_vol(
         js_f64(&kappa, "kappa")?,
         js_f64(&sigma, "sigma")?,
         js_f64(&t, "t")?,
         js_f64(&expiry, "expiry")?,
         js_f64(&maturity, "maturity")?,
-    ))
+    )
+    .map_err(to_js_err)
 }
 
 /// Price of a European option on a zero-coupon bond (Jamshidian 1989).
-/// @param p0Expiry - Discount factor to the option expiry.
-/// @param p0Maturity - Discount factor to the bond maturity.
-/// @param strike - Strike price of the bond, per unit of face value.
-/// @param bondVol - Integrated bond-price volatility, as returned by `hwBondVol`.
+/// @param p0Expiry - Positive finite discount factor to the option expiry.
+/// @param p0Maturity - Positive finite discount factor to the bond maturity.
+/// @param strike - Positive finite strike price of the bond per unit of face value.
+/// @param bondVol - Finite nonnegative total bond-price volatility, as returned by `hwBondVol`.
 /// @param isCall - `true` for a call on the bond, `false` for a put.
 /// @returns The option price per unit of face value.
 ///
 /// # Errors
 ///
-/// Throws a `TypeError` if an argument has the wrong JavaScript type.
+/// Throws a `TypeError` for incompatible JavaScript arguments, a `validation`
+/// error for invalid inputs or a `computation` error for out-of-range results.
 #[wasm_bindgen(js_name = hw1fZcbOptionPrice)]
 pub fn hw1f_zcb_option_price(
     #[wasm_bindgen(js_name = "p0Expiry", unchecked_param_type = "number")] p0_expiry: JsValue,
@@ -251,25 +254,27 @@ pub fn hw1f_zcb_option_price(
     #[wasm_bindgen(js_name = "bondVol", unchecked_param_type = "number")] bond_vol: JsValue,
     #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(hull_white::hw1f_zcb_option_price(
+    hull_white::hw1f_zcb_option_price(
         js_f64(&p0_expiry, "p0Expiry")?,
         js_f64(&p0_maturity, "p0Maturity")?,
         js_f64(&strike, "strike")?,
         js_f64(&bond_vol, "bondVol")?,
         js_bool(&is_call, "isCall")?,
-    ))
+    )
+    .map_err(to_js_err)
 }
 
-/// Normal volatility of a caplet's forward rate implied by Hull-White one-factor.
-/// @param kappa - Mean-reversion speed per year.
-/// @param sigma - Short-rate volatility per square-root year, as a decimal.
-/// @param tFix - Fixing time of the forward rate in years.
-/// @param accrual - Accrual year fraction of the forward-rate period.
-/// @returns The annualized normal (Bachelier) volatility of the forward rate, as a decimal.
+/// Approximate caplet normal volatility from the annualized log bond-ratio deviation.
+/// @param kappa - Finite nonnegative mean-reversion speed per year.
+/// @param sigma - Finite nonnegative decimal short-rate volatility per square-root year.
+/// @param tFix - Finite nonnegative fixing time in years.
+/// @param accrual - Finite positive accrual year fraction of the forward-rate period.
+/// @returns An annualized decimal normal-volatility proxy, zero for a zero fixing time or zero volatility.
 ///
 /// # Errors
 ///
-/// Throws a `TypeError` if an argument is not a number.
+/// @throws `TypeError` for non-numbers, a validation error for invalid model inputs
+/// or a computation error for an unrepresentable positive result.
 #[wasm_bindgen(js_name = hw1fCapletForwardRateNormalVol)]
 pub fn hw1f_caplet_forward_rate_normal_vol(
     #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
@@ -277,12 +282,13 @@ pub fn hw1f_caplet_forward_rate_normal_vol(
     #[wasm_bindgen(js_name = "tFix", unchecked_param_type = "number")] t_fix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] accrual: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(hull_white::hw1f_caplet_forward_rate_normal_vol(
+    hull_white::hw1f_caplet_forward_rate_normal_vol(
         js_f64(&kappa, "kappa")?,
         js_f64(&sigma, "sigma")?,
         js_f64(&t_fix, "tFix")?,
         js_f64(&accrual, "accrual")?,
-    ))
+    )
+    .map_err(to_js_err)
 }
 
 /// Price of a cap or floor under Hull-White one-factor, per unit notional.
@@ -299,6 +305,8 @@ pub fn hw1f_caplet_forward_rate_normal_vol(
 ///
 /// Throws an error if either required curve handle is missing or has the wrong type.
 /// Throws a `validation` error if a period, strike, or curve value is invalid.
+/// Throws a computation error for a nonfinite premium or lost positive intrinsic value.
+/// Pure time value below the binary64 rounding threshold returns zero.
 #[wasm_bindgen(js_name = hw1fCapFloorPrice)]
 pub fn hw1f_cap_floor_price(
     params: &JsHullWhiteParams,

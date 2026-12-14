@@ -92,6 +92,15 @@ impl Default for StochasticPrepaySpec {
 
 impl StochasticPrepaySpec {
     /// Create a factor-correlated prepayment spec.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_spec` - Deterministic prepayment curve validated by [`Self::build`].
+    ///   The first monthly prepayment rate is at seasoning one.
+    /// * `factor_loading` - Systematic loading clamped to `[-1, 1]`. A positive
+    ///   loading raises prepayments when the factor rises.
+    /// * `cpr_volatility` - Scale of the lognormal shock to the annual
+    ///   prepayment rate, clamped to `[0, 1]`.
     pub fn factor_correlated(
         base_spec: PrepaymentModelSpec,
         factor_loading: f64,
@@ -154,11 +163,19 @@ impl StochasticPrepaySpec {
 
     /// Build the stochastic prepayment model from this specification.
     ///
-    /// Returns None for deterministic specs (caller should use the underlying
-    /// PrepaymentModelSpec directly).
-    pub fn build(&self) -> Option<Box<dyn StochasticPrepayment>> {
-        match self {
-            StochasticPrepaySpec::Deterministic(_) => None,
+    /// Returns `Ok(None)` for deterministic specs. The caller uses the
+    /// validated underlying prepayment curve directly.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an invalid base curve. Month-specific
+    /// curve checks run at evaluation.
+    pub fn build(&self) -> finstack_quant_core::Result<Option<Box<dyn StochasticPrepayment>>> {
+        Ok(match self {
+            StochasticPrepaySpec::Deterministic(base) => {
+                base.validate()?;
+                None
+            }
 
             StochasticPrepaySpec::FactorCorrelated {
                 base_spec,
@@ -168,7 +185,7 @@ impl StochasticPrepaySpec {
                 base_spec.clone(),
                 *factor_loading,
                 *cpr_volatility,
-            ))),
+            )?)),
 
             StochasticPrepaySpec::RichardRoll {
                 base_cpr,
@@ -201,7 +218,7 @@ impl StochasticPrepaySpec {
                 *factor_loading,
                 *cpr_volatility,
             ))),
-        }
+        })
     }
 
     /// Check if this is a stochastic specification.
@@ -231,6 +248,43 @@ mod tests {
     }
 
     #[test]
+    fn factor_correlated_prepayment_rejects_bad_curves_and_preserves_zero() {
+        for base in [
+            PrepaymentModelSpec::constant_cpr(1.01),
+            PrepaymentModelSpec::vector(vec![]),
+        ] {
+            assert!(
+                StochasticPrepaySpec::factor_correlated(base, 0.4, 0.2)
+                    .build()
+                    .is_err()
+            );
+        }
+        let model = StochasticPrepaySpec::factor_correlated(
+            PrepaymentModelSpec::constant_cpr(0.0),
+            0.4,
+            0.2,
+        )
+        .build()
+        .unwrap()
+        .unwrap();
+        let mut state = model.initial_state(0, 0.5);
+        assert_eq!(
+            model
+                .sample_smm(1, &[2.0], 0.05, 1.0, &mut state, 0.5)
+                .unwrap(),
+            0.0
+        );
+        assert_eq!(model.expected_smm(1).unwrap(), 0.0);
+        assert!(model.conditional_smm(0, &[], 0.05, 1.0).is_err());
+        assert!(
+            model
+                .sample_smm(0, &[], 0.05, 1.0, &mut state, 0.5)
+                .is_err()
+        );
+        assert!(model.expected_smm(0).is_err());
+    }
+
+    #[test]
     fn test_factor_correlated_spec() {
         let spec =
             StochasticPrepaySpec::factor_correlated(PrepaymentModelSpec::psa(1.0), 0.4, 0.20);
@@ -238,7 +292,7 @@ mod tests {
         assert!(spec.is_stochastic());
         assert_eq!(spec.factor_loading(), Some(0.4));
 
-        let model = spec.build();
+        let model = spec.build().unwrap();
         assert!(model.is_some());
     }
 
@@ -249,7 +303,7 @@ mod tests {
         assert!(spec.is_stochastic());
         assert!(spec.factor_loading().is_some());
 
-        let model = spec.build();
+        let model = spec.build().unwrap();
         assert!(model.is_some());
 
         let model = model.expect("Should build Richard-Roll model");
@@ -263,9 +317,14 @@ mod tests {
         assert!(spec.is_stochastic());
         assert!(spec.factor_loading().is_some());
 
-        let model = spec.build().expect("regime-switching model should build");
+        let model = spec
+            .build()
+            .unwrap()
+            .expect("regime-switching model should build");
         assert!(format!("{model:?}").starts_with("RegimeSwitchingPrepay"));
-        assert!(model.conditional_smm(24, &[2.0], 0.05, 1.0) > model.expected_smm(24).unwrap());
+        assert!(
+            model.conditional_smm(24, &[2.0], 0.05, 1.0).unwrap() > model.expected_smm(24).unwrap()
+        );
     }
 
     #[test]
@@ -273,7 +332,12 @@ mod tests {
         let spec = StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::psa(1.0));
 
         assert!(!spec.is_stochastic());
-        assert!(spec.build().is_none());
+        assert!(spec.build().unwrap().is_none());
+        assert!(
+            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::constant_cpr(1.1))
+                .build()
+                .is_err()
+        );
     }
 
     #[test]

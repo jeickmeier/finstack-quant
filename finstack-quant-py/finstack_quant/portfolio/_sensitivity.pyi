@@ -279,8 +279,9 @@ def compute_factor_sensitivities(
     as_of : datetime.date | str
         Valuation date for pricing and spot FX.
     bump_config : BumpSizeConfig | None, optional
-        ``BumpSizeConfig`` as a dict. Defaults to 1 bp / 1 % per
-        factor type. A credit bp is a CDS par-spread bp: a hazard curve named by
+        ``BumpSizeConfig`` as a dict. Defaults to one basis point for rates
+        and credit, 1% relative for equities, commodities and FX, and one
+        absolute volatility point. A hazard curve named by
         a credit factor is re-solved from its shocked par spreads, so it needs
         a calibration recipe.
 
@@ -342,7 +343,9 @@ def compute_pnl_profiles(
     as_of : datetime.date | str
         Valuation date for pricing and spot FX.
     bump_config : BumpSizeConfig | None, optional
-        ``BumpSizeConfig`` as a dict.
+        ``BumpSizeConfig`` as a dict. ``equity_pct`` also sizes commodity
+        price moves (``5`` moves ``80`` to ``84``). A volatility point
+        adds ``0.01`` to decimal volatility.
     n_points : int, optional
         Odd number of scenario grid points in ``3..=1001``; ``None`` selects 5
         (shifts ``[-2, -1, 0, 1, 2]``).

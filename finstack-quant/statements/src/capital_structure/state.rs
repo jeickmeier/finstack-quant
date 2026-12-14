@@ -25,11 +25,11 @@ use rust_decimal::Decimal;
 pub(crate) struct ActiveCovenantFlags {
     /// Block equity distributions while an uncured breach with `BlockDistributions` is active.
     pub(crate) block_distributions: bool,
-    /// Minimum ECF sweep percentage enforced by active `CashSweep` breach consequences.
+    /// Minimum ECF sweep fraction enforced by active `CashSweep` breach consequences.
     pub(crate) covenant_sweep_floor: f64,
     /// Halt dynamic revolver liquidity auto-draws while an uncured `DrawStop` or `Default` is active.
     pub(crate) draw_stop_active: bool,
-    /// Active covenant cash-trap percentages keyed by optional target reserve id.
+    /// Active covenant cash-trap fractions keyed by optional target reserve id.
     pub(crate) trapped_reserves: IndexMap<Option<String>, f64>,
     /// Currently active covenant penalty margin (in basis points) applied per instrument id.
     pub(crate) active_rate_penalties: IndexMap<String, Decimal>,

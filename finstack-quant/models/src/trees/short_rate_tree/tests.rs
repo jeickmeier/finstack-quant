@@ -1,8 +1,6 @@
 use super::black_karasinski::{compute_probabilities, transition_index, transition_offsets};
 use super::*;
-use crate::trees::tree_framework::{
-    NodeState, TreeValuator, tree_df, tree_rate_from_df, tree_to_continuous,
-};
+use crate::trees::tree_framework::{NodeState, TreeValuator};
 use crate::volatility::{VolatilityConvention, convert_atm_volatility};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
@@ -11,6 +9,27 @@ use finstack_quant_core::{Error, Result};
 use time::Month;
 
 const TEST_CURVE_ID: &str = "USD-OIS";
+
+#[test]
+fn remediation_invalid_oas_fails_before_rollback() {
+    for config in [
+        ShortRateTreeConfig::ho_lee(8, 0.01),
+        ShortRateTreeConfig::black_karasinski(8, 0.2, 0.1),
+    ] {
+        let mut tree = ShortRateTree::new(config);
+        tree.calibrate(&create_flat_curve(0.05), 1.0).unwrap();
+        for bp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            assert!(
+                tree.price(bp, Compounding::Continuous, &ConstantValuator)
+                    .is_err()
+            );
+        }
+        assert!(
+            tree.price(0.0, Compounding::Simple, &ConstantValuator)
+                .is_err()
+        );
+    }
+}
 
 struct InvalidDiscountCurve<'a>(&'a DiscountCurve);
 
@@ -280,8 +299,8 @@ fn tree_compounding_rate_from_df_inverts_df() {
     ] {
         for rate in [-0.01, 0.0, 0.025, 0.10] {
             let dt = 0.25;
-            let df = tree_df(compounding, rate, dt);
-            let recovered = tree_rate_from_df(compounding, df, dt);
+            let df = compounding.df_from_rate(rate, dt).unwrap();
+            let recovered = compounding.rate_from_df(df, dt).unwrap();
             assert!(
                 (recovered - rate).abs() < 1e-12,
                 "{compounding:?}: rate_from_df(df({rate})) = {recovered}"
@@ -640,6 +659,8 @@ fn test_normal_to_lognormal_vol_conversion() {
         VolatilityConvention::Lognormal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
 
@@ -655,6 +676,8 @@ fn test_normal_to_lognormal_vol_conversion() {
         VolatilityConvention::Normal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
     assert!(
@@ -674,6 +697,8 @@ fn test_lognormal_to_normal_vol_conversion() {
         VolatilityConvention::Normal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
 
@@ -689,6 +714,8 @@ fn test_lognormal_to_normal_vol_conversion() {
         VolatilityConvention::Lognormal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
     assert!(
@@ -708,6 +735,8 @@ fn test_vol_conversion_roundtrip() {
         VolatilityConvention::Lognormal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
     let back_to_normal = convert_atm_volatility(
@@ -716,6 +745,8 @@ fn test_vol_conversion_roundtrip() {
         VolatilityConvention::Normal,
         rate_level,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect("valid conversion");
 
@@ -733,6 +764,8 @@ fn test_normal_to_lognormal_errors_on_zero_rate() {
         VolatilityConvention::Lognormal,
         0.0,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect_err("should error");
     assert!(!err.to_string().is_empty());
@@ -746,6 +779,8 @@ fn test_normal_to_lognormal_errors_on_negative_rate() {
         VolatilityConvention::Lognormal,
         -0.01,
         1.0,
+        1e-12,
+        1e-9,
     )
     .expect_err("should error");
     assert!(!err.to_string().is_empty());
@@ -773,22 +808,25 @@ fn test_calibration_result_quality_helpers_cover_thresholds() {
 }
 
 #[test]
-fn compounding_conventions_stay_finite_for_deeply_negative_rates() {
+fn invalid_compounding_is_never_repaired() {
+    assert!(Compounding::Simple.df_from_rate(-1.0, 1.0).is_err());
     for compounding in [
         Compounding::Simple,
         Compounding::SEMI_ANNUAL,
-        Compounding::QUARTERLY,
         Compounding::MONTHLY,
     ] {
-        let df = tree_df(compounding, -100.0, 0.5);
-        let continuous = tree_to_continuous(compounding, -100.0, 0.5);
+        let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(4, 0.01));
+        tree.config.compounding = compounding;
+        tree.calibrate(&create_flat_curve(-0.005), 1.0).unwrap();
         assert!(
-            df.is_finite() && df > 0.0,
-            "{compounding:?} discount factor should stay positive and finite, got {df}"
+            tree.price(0.0, Compounding::Continuous, &ConstantValuator)
+                .unwrap()
+                > 1.0
         );
+        tree.rates[0][0] = -100.0;
         assert!(
-            continuous.is_finite(),
-            "{compounding:?} continuous equivalent should stay finite, got {continuous}"
+            tree.price(0.0, Compounding::Continuous, &ConstantValuator)
+                .is_err()
         );
     }
 }
@@ -1118,8 +1156,17 @@ fn computed_probabilities_sum_to_one_in_release_builds() {
 /// Valuator reading every node datum a short-rate tree hands to valuators.
 struct NodeProbeValuator;
 
+impl NodeProbeValuator {
+    fn check_state(state: &NodeState) {
+        assert!(state.interest_rate.is_some_and(f64::is_finite));
+        assert!((state.oas_bp - 125.0).abs() < 1e-10);
+        assert_eq!((state.hazard_rate, state.df), (None, None));
+    }
+}
+
 impl TreeValuator for NodeProbeValuator {
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+        Self::check_state(state);
         let rate = state
             .interest_rate
             .ok_or_else(|| Error::Internal("probe node missing interest rate".into()))?;
@@ -1128,15 +1175,10 @@ impl TreeValuator for NodeProbeValuator {
     }
 
     fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
+        Self::check_state(state);
         let rate = state.interest_rate.unwrap_or(0.0);
         let oas_bp = state.oas_bp;
-        Ok(continuation_value
-            + 1e-3 * rate * dt
-            + 1e-6 * oas_bp
-            + 1e-9 * state.step as f64
-            + state.hazard_rate.unwrap_or(0.0)
-            + state.spot.unwrap_or(0.0)
-            + state.df.unwrap_or(0.0))
+        Ok(continuation_value + 1e-3 * rate * dt + 1e-6 * oas_bp + 1e-9 * state.step as f64)
     }
 }
 
@@ -1265,4 +1307,59 @@ fn bdt_solver_failure_is_immediate_and_preserves_previous_calibration() {
             .price(0.0, Compounding::Continuous, &ConstantValuator)
             .expect("previous price")
     );
+}
+
+#[test]
+fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let curve = create_flat_curve(0.05);
+    for config in [
+        ShortRateTreeConfig::ho_lee(8, 0.01),
+        ShortRateTreeConfig::bdt(8, 0.2),
+        ShortRateTreeConfig::black_karasinski(8, 0.2, 0.8),
+    ] {
+        let mut tree = ShortRateTree::new(config);
+        tree.calibrate(&curve, 2.0)?;
+        let price = || tree.price(25.0, Compounding::Continuous, &ConstantValuator);
+        let request = CaptureRequest {
+            tree: Some(TreeWindow {
+                levels: 9,
+                ..Default::default()
+            }),
+            paths: None,
+        };
+        let expected = price()?;
+        let (actual, capture) = with_capture(Some(&request), price)?;
+        let data = capture.unwrap().tree.unwrap();
+        data.validate()?;
+        assert!(!data.truncated);
+        assert_eq!(expected.to_bits(), actual.to_bits());
+        assert_eq!(data.nodes[0].value, Some(expected));
+        for state in &data.nodes {
+            assert_eq!(
+                state.short_rate,
+                Some(tree.rate_at_node(state.step, state.index)?)
+            );
+            if state.step < data.total_steps {
+                let mut expectation = 0.0;
+                for edge in data
+                    .edges
+                    .iter()
+                    .filter(|e| e.step == state.step && e.parent == state.index)
+                {
+                    let child = data
+                        .nodes
+                        .iter()
+                        .find(|n| n.step == edge.step + 1 && n.index == edge.child)
+                        .unwrap();
+                    expectation += edge.probability * child.value.unwrap();
+                }
+                assert!(
+                    (state.value.unwrap() - state.discount_factor.unwrap() * expectation).abs()
+                        < 1e-14
+                );
+            }
+        }
+    }
+    Ok(())
 }

@@ -22,13 +22,12 @@ pub const CORRELATION_BUMP: f64 = 0.01;
 
 /// Number of vol points in one unit (1.00) of absolute implied volatility.
 ///
-/// Vega is reported per **vol point** (1% = 0.01) across the library
-/// (see `closed_form::greeks::bs_vega`). Second-order vol Greeks must use the
-/// same axis: volga (`∂²V/∂σ²`) is reported per **vol point squared**, so a
+/// The valuation vega metric is quoted per volatility point (0.01).
+/// Second-order volatility Greeks use the same axis: volga (`∂²V/∂σ²`) is reported per **vol point squared**, so a
 /// finite difference taken in absolute-vol units must be multiplied by
 /// `(1 vol point)² = (0.01)²` — equivalently divided by
 /// `(bump_abs * VOL_POINTS_PER_ABSOLUTE_VOL)²`.
-pub const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
+pub const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 
 /// Effective scalar implied volatility, when supplied by the instrument.
 ///
@@ -183,9 +182,31 @@ pub fn bump_active_volatility<I: crate::instruments::Instrument + Clone>(
 pub fn min_grid_vol(
     surface: &finstack_quant_core::market_data::surfaces::VolSurface,
 ) -> finstack_quant_core::Result<Option<f64>> {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    if expiries.is_empty() || strikes.is_empty() {
+        return Ok(None);
+    }
+    let vols = surface.vols();
+    if vols.len() == expiries.len().saturating_mul(strikes.len()) {
+        let mut min_vol = f64::INFINITY;
+        let mut all_valid = true;
+        for &vol in vols {
+            if !vol.is_finite() || vol < 0.0 {
+                all_valid = false;
+                break;
+            }
+            if vol < min_vol {
+                min_vol = vol;
+            }
+        }
+        if all_valid {
+            return Ok(Some(min_vol));
+        }
+    }
     let mut min_vol: Option<f64> = None;
-    for &expiry in surface.expiries() {
-        for &strike in surface.secondary_values() {
+    for &expiry in expiries {
+        for &strike in strikes {
             // Exact grid points evaluate to the stored vol with no interpolation.
             let vol = finstack_quant_models::volatility::get_surface_vol(surface, expiry, strike)?;
             min_vol = Some(min_vol.map_or(vol, |m: f64| m.min(vol)));
@@ -396,7 +417,7 @@ pub fn scaled_central_diff_by_width(
 ///
 /// * `context` - Original market context containing the price to bump
 /// * `price_id` - ID of the price scalar to bump (e.g., equity spot price)
-/// * `bump_pct` - Relative bump size as decimal (e.g., 0.01 for 1%)
+/// * `bump_fraction` - Relative bump size as decimal (e.g., 0.01 for 1%)
 ///
 /// # Returns
 ///
@@ -411,10 +432,10 @@ pub fn scaled_central_diff_by_width(
 pub fn bump_scalar_price(
     context: &finstack_quant_core::market_data::context::MarketContext,
     price_id: &str,
-    bump_pct: f64,
+    bump_fraction: f64,
 ) -> finstack_quant_core::Result<finstack_quant_core::market_data::context::MarketContext> {
     let mut bumped = context.clone();
-    bumped.apply_price_bump_fraction_in_place(price_id, bump_pct)?;
+    bumped.apply_price_bump_fraction_in_place(price_id, bump_fraction)?;
     Ok(bumped)
 }
 

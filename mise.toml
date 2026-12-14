@@ -236,7 +236,7 @@ run = "cargo build --workspace --exclude finstack-quant-py --exclude finstack-qu
 description = "Build every workspace test binary and gen_* generator without running them"
 hide = true
 run = [
-  "cargo nextest run --workspace --exclude finstack-quant-py --lib --test '*' --no-run",
+  "cargo nextest run --workspace --exclude finstack-quant-py --tests --no-run",
 ]
 
 [tasks.rust-test]
@@ -277,7 +277,7 @@ if [ "${usage_coverage:-false}" = "true" ]; then
 else
   run_tests() { cargo nextest run "$@"; }
 fi
-run_tests --workspace --exclude finstack-quant-py --lib --test '*' $ignored --no-fail-fast
+run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fast
 if [ "${usage_coverage:-false}" = "true" ]; then
   mkdir -p coverage/rust
   exclude='(tests?/|test-support/|target/|\.cargo/|finstack-quant-py/)'
@@ -300,7 +300,7 @@ flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
-cargo nextest run -p "${usage_package?}" --lib --test '*' $ignored --no-fail-fast
+cargo nextest run -p "${usage_package?}" --tests $ignored --no-fail-fast
 '''
 
 [tasks.rust-test-integration]
@@ -334,7 +334,7 @@ elif [ -n "${usage_integration:-}" ]; then
 elif [ "${usage_lib:-false}" = "true" ]; then
   set -- --lib
 else
-  set -- --lib --test '*'
+  set -- --tests
 fi
 cargo nextest run -p "${usage_package?}" "$@" $ignored --no-fail-fast -- "${usage_filter?}"
 '''

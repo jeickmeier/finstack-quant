@@ -29,6 +29,8 @@
     "models": [],
     "metrics": [],
     "returned_types": [
+      "finstack_quant.models.monte_carlo.MonteCarloResult",
+      "finstack_quant.models.monte_carlo.LsmcResult",
       "finstack_quant.models.monte_carlo.MoneyEstimate",
       "finstack_quant.models.monte_carlo.Estimate",
       "finstack_quant.models.monte_carlo.PathSummary",
@@ -37,7 +39,7 @@
     "expected_exceptions": [],
     "support_notes": [
       "EuropeanPricer, PathDependentPricer and LsmcPricer are fixed-GBM helpers; their models field is empty because no registry model key is supplied.",
-      "European serial and parallel estimates replay identically with the same seed, grid and inputs.",
+      "The full-run MoneyEstimate is available through result.estimate. European serial and parallel estimates replay identically with the same seed, grid and inputs.",
       "For one-step LsmcPricer antithetics, num_paths=N counts independent pair means and num_simulated_paths=2N counts generated trajectories. Compare with 2N plain samples at the same raw-path budget.",
       "simulate_paths includes the initial state and selects a built-in process and scheme by spec; with antithetic=True it stores each stream followed by its mirrored partner. It does not expose engine or custom-process injection.",
       "Four times as many independent samples halves the theoretical standard-error scale, not the realized absolute error of every seed.",
@@ -144,25 +146,27 @@
       "lsmc_ci95_high"
     ],
     "returned_types": [
+      "finstack_quant.models.monte_carlo.MonteCarloResult",
+      "finstack_quant.models.monte_carlo.LsmcResult",
       "finstack_quant.models.monte_carlo.MoneyEstimate",
       "finstack_quant.models.monte_carlo.PathSummary",
       "finstack_quant.valuations.ValuationResult"
     ],
     "expected_exceptions": [
       {
-        "operation": "finstack_quant.models.monte_carlo.LsmcPricer.price_american_put_unbiased",
+        "operation": "finstack_quant.models.monte_carlo.LsmcPricer.price_american_unbiased",
         "type": "ValueError",
-        "condition": "pricing_seed equals the training seed; the message identifies pricing_seed."
+        "condition": "The pricing_start offset falls inside the training streams. The message identifies pricing_start."
       }
     ],
     "support_notes": [
-      "asian_option_price with arithmetic averaging is the Turnbull-Wakeman approximation; geometric averaging uses the exact benchmark. One terminal fixing reduces both to the matched European contract.",
+      "asian_option_price takes observed levels, projected fixing times and forwards, and a separate payment discount. Arithmetic averaging uses the two-moment lognormal approximation. Geometric averaging is exact under GBM. With no history and one terminal fixing both match the European price.",
       "barrier_option_price prices continuous monitoring and accepts no monitoring-frequency parameter. The discrete sweep uses nested observations on the same captured fine paths.",
-      "price_american_put_unbiased evaluates a fitted exercise policy on independent pricing paths. Its Monte Carlo interval does not include exercise-grid or learned-policy error.",
-      "No exercise-boundary object is exposed by LsmcPricer. A clearly labelled prescribed schematic is independent of engine output; actual spot-price and path-count plots report held-out policy values with sampling bars and explicit policy/grid-error limits.",
+      "price_american_unbiased evaluates a fitted exercise policy on independent pricing paths. Its Monte Carlo interval does not include exercise-grid or learned-policy error.",
+      "LsmcResult.exercise_boundary reports fitted crossings at the exercise dates. The held-out price and path-count plots use result.estimate, with sampling error conditional on the fitted policy.",
       "Fixed-strike lookback is computed directly on captured GBM paths and dominates the matched terminal vanilla payoff path by path. The continuous fixed-strike helper is deliberately excluded: its M>=K branch calls the floating-strike formula, creating a discontinuity at K=M (17.216802 at K=100 versus 19.167624 at K=100.000001 for S=M=100, r=5%, q=0, sigma=20%, T=1). No analytical accuracy claim is made for the substituted discrete payoff.",
       "quanto_option_price is validated by a correlation sweep with domestic-currency-per-foreign FX quotation and unit contractual conversion: effective foreign-equity drift r_f-q-rho*sigma_s*sigma_fx; equal domestic/foreign rates with rho=0 reduce to the vanilla formula.",
-      "The mapped exotic_rates notebook prices an explicitly configured co-terminal Bermudan with both registered Hull-White 1F tree and Monte Carlo models. Seed replay, path count, finite standard error and a fixture-specific cross-method tolerance execute. The default LSMC diagnostic is not a held-out policy-error bound; this registered wrapper does not expose the independent pricing_seed argument of the standalone GBM helper."
+      "The mapped exotic_rates notebook prices an explicitly configured co-terminal Bermudan with both registered Hull-White 1F tree and Monte Carlo models. Seed replay, path count, finite standard error and a fixture-specific cross-method tolerance execute. The registered wrapper supplies its own simulation settings. The standalone GBM helper accepts an explicit pricing_start stream offset."
     ],
     "source_cells": [
       {

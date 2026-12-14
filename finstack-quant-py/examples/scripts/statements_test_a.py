@@ -108,9 +108,9 @@ NORMALIZATION_DOCUMENT: Final[dict[str, Any]] = {
             "id": "management_fee",
             "name": "Management fee",
             "value": {
-                "type": "percentage_of_node",
+                "type": "fraction_of_node",
                 "node_id": "revenue",
-                "percentage": 0.01,
+                "fraction": 0.01,
             },
             # Self-referential cap (base_node == target_node) with
             # base_mode omitted: exercises Rust's default
@@ -125,15 +125,15 @@ SYNTHETIC_CLASSIFICATIONS: Final = (
     "fixed",
     "fixed",
     "fixed",
-    "percentage_of_node",
-    "percentage_of_node",
+    "fraction_of_node",
+    "fraction_of_node",
     "fixed",
     "run_rate",
     "run_rate",
     "annualization",
     "annualization",
 )
-SUPPORTED_CLASSIFICATIONS: Final = frozenset({"fixed", "percentage_of_node"})
+SUPPORTED_CLASSIFICATIONS: Final = frozenset({"fixed", "fraction_of_node"})
 
 EXPECTED_NORMALIZATION: Final = {
     # The management-fee percentage (1% of revenue) is now self-referentially
@@ -335,7 +335,7 @@ The model and normalization contracts are mechanically ready. Empirical
 - Status: **PASS**
 - Five input types derive `JsonSchema`
 - Artifact: `finstack-quant/statements/schemas/statements/1/normalization_config.schema.json`
-- Supported variants: `fixed`, `percentage_of_node`
+- Supported variants: `fixed`, `fraction_of_node`
 
 ## Reproducibility
 

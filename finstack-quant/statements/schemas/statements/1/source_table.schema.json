@@ -1,0 +1,161 @@
+{
+  "$defs": {
+    "SourceCell": {
+      "anyOf": [
+        {
+          "description": "A figure a host has already read, from a numeric frame. A zero is a\nknown zero.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "The cell as a parsed document writes it (`\"(1,234)\"`, `\"12.3%\"`,\n`\"-\"`). It is read when a mapping is applied, in the mapping's number\nformat.",
+          "type": "string"
+        }
+      ],
+      "description": "One reported cell."
+    },
+    "SourceRow": {
+      "additionalProperties": false,
+      "description": "One reported row.",
+      "properties": {
+        "cells": {
+          "description": "One cell per header, in header order, in the document's own units and\nsigns. `null` is an empty cell: a missing observation.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SourceCell"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "The borrower's label, as reported. A parsed document may leave it\nblank.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "cells"
+      ],
+      "type": "object"
+    },
+    "SourceSection": {
+      "additionalProperties": false,
+      "description": "One reported table: column headers and labelled rows.",
+      "properties": {
+        "headers": {
+          "description": "Header of each value column, as reported (for example `\"FY2024\"`). A\nparsed document may leave a header blank or repeat one; a mapping\naddresses such a column by its position.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "Identifier of the table within the document (for example `\"income\"`,\nor the heading above a markdown table). Part of a row's identity. A\nmapping may give it a shorter name.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "Rows in reported order.",
+          "items": {
+            "$ref": "#/$defs/SourceRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "headers",
+        "rows"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements/1/source_table.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A borrower's statements as reported: sections of column headers and labelled rows of numbers.",
+  "examples": [
+    {
+      "sections": [
+        {
+          "headers": [
+            "FY2023",
+            "FY2024"
+          ],
+          "id": "income",
+          "rows": [
+            {
+              "cells": [
+                1100.0,
+                1200.0
+              ],
+              "label": "Total net sales"
+            },
+            {
+              "cells": [
+                -640.0,
+                -700.0
+              ],
+              "label": "Product costs"
+            },
+            {
+              "cells": [
+                null,
+                310.0
+              ],
+              "label": "Adjusted EBITDA"
+            }
+          ]
+        },
+        {
+          "headers": [
+            "June 30, 2025",
+            "December 31, 2024"
+          ],
+          "id": "Consolidated Balance Sheets",
+          "rows": [
+            {
+              "cells": [
+                null,
+                null
+              ],
+              "label": "Current assets:"
+            },
+            {
+              "cells": [
+                "$ 420",
+                "$ 380"
+              ],
+              "label": "Cash and cash equivalents"
+            },
+            {
+              "cells": [
+                "(12)",
+                "-"
+              ],
+              "label": "Bank overdraft"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "sections": {
+      "description": "The tables of the document, in document order. Section ids are unique\nafter [`fold_label`].",
+      "items": {
+        "$ref": "#/$defs/SourceSection"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sections"
+  ],
+  "title": "SourceTable",
+  "type": "object"
+}

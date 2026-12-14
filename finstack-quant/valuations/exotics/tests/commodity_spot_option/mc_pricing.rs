@@ -361,7 +361,7 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
         }
     };
     let base = details(&unit);
-    assert!(base.standard_error > 0.0);
+    assert!(base.standard_error.expect("sampling error") > 0.0);
     assert_eq!(
         (base.estimator_paths, base.simulated_paths, base.seed),
         (2000, 2000, 123)
@@ -369,22 +369,29 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
     assert_eq!(base.time_grid.len(), 13);
     assert_eq!(base.time_grid[0], 0.0);
     assert_eq!(*base.time_grid.last().unwrap(), 1.0);
-    assert!(!base.antithetic && !base.sobol && !base.brownian_bridge);
+    assert_eq!(
+        base.sampling,
+        finstack_quant_models::monte_carlo::results::Sampling::Independent
+    );
     let replay = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
     assert_eq!(unit.value, replay.value);
-    assert_eq!(base.standard_error, details(&replay).standard_error);
+    assert_eq!(
+        base.standard_error.expect("sampling error"),
+        details(&replay).standard_error.expect("sampling error")
+    );
     call.quantity = 10.0;
     call.multiplier = 100.0;
     let scaled = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
     assert!((scaled.value.amount() - 1000.0 * unit.value.amount()).abs() < 1e-8);
     assert_eq!(
-        details(&scaled).standard_error,
-        1000.0 * base.standard_error
+        details(&scaled).standard_error.expect("sampling error"),
+        1000.0 * base.standard_error.expect("sampling error")
     );
     call.instrument_pricing_overrides.model_config.mc_paths = Some(8000);
     let larger = price_with_mc_registry(&call, &params, &market, as_of).unwrap();
     assert_eq!(details(&larger).estimator_paths, 8000);
-    let ratio = details(&larger).standard_error / details(&scaled).standard_error;
+    let ratio = details(&larger).standard_error.expect("sampling error")
+        / details(&scaled).standard_error.expect("sampling error");
     assert!(
         (0.4..0.6).contains(&ratio),
         "SE scales with inverse sqrt(paths): {ratio}"

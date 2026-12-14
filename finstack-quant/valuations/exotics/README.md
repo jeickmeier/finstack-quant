@@ -16,7 +16,7 @@ no other instrument family. The multi-asset `Basket` is not here: its legs are
 
 | Directory | Prices | Model |
 |-----------|--------|-------|
-| `asian_option/` | Average-price / average-strike options | Kemna-Vorst (geometric, exact), Turnbull-Wakeman (arithmetic), GBM and Heston Monte Carlo |
+| `asian_option/` | Fixed-strike calls and puts on a discrete average | Exact geometric pricing, two-moment lognormal approximation for arithmetic averaging, GBM and Heston Monte Carlo |
 | `barrier_option/` | Knock-in / knock-out options | Reiner-Rubinstein (continuous), Broadie-Glasserman correction (discrete), PDE, GBM and Heston Monte Carlo |
 | `lookback_option/` | Fixed- and floating-strike lookbacks | Conze-Viswanathan, Monte Carlo |
 | `range_accrual/`, `callable_range_accrual/` | Coupons accruing while an index stays in a range, optionally issuer-callable | Static replication, Hull-White 1F Monte Carlo (LSMC for the call) |
@@ -29,6 +29,12 @@ use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 let asian = AsianOption::example().unwrap();
 assert_eq!(asian.averaging_method, AveragingMethod::Arithmetic);
 ```
+
+For both `AsianOption` and `CommodityAsianOption`, supply strictly increasing
+`fixing_dates` through expiry. Include a `past_fixings` entry for every
+scheduled observation on or before the valuation date. Only arithmetic
+commodity contracts allow zero or negative realized levels. The analytical
+pricers use each pending date's forward and discount once at payment.
 
 ## Commodity (`src/commodity/`)
 
@@ -49,7 +55,7 @@ rustdoc.
 | `commodity_forward/` | Physically or cash-settled forwards and futures | Cost of carry `F(T) = S · exp((r − y + u)·T)` with convenience yield `y` and storage cost `u`; `SettlementType` = `Physical` / `Cash`; optional `CommodityConvention` preset supplies settlement lag and calendar |
 | `commodity_swap/` | Fixed-for-floating price swaps | Floating leg is the business-day average of daily prices over each settlement period; NPV (payer of fixed) = floating PV − fixed PV |
 | `commodity_spot_option/` | European and American options on a commodity | `ModelKey::Black76` for Europeans; a binomial tree on spot (or futures-implied spot) for Americans; `SchwartzSmith(SchwartzSmithParams)` two-factor Monte Carlo under `ModelKey::MonteCarloSchwartzSmith` |
-| `commodity_asian_option/` | Average-price options on commodity forwards | `AveragingMethod::Geometric` → Kemna–Vorst (1990), exact closed form; `AveragingMethod::Arithmetic` → Turnbull–Wakeman (1991), roughly 1% against Monte Carlo. Forward prices are read per fixing date from the price curve; default `ModelKey::AsianTurnbullWakeman` |
+| `commodity_asian_option/` | Average-price options on commodity forwards | `ModelKey::AsianTurnbullWakeman` uses the contract's averaging method and one forward per pending date. Geometric pricing is exact under the lognormal model. Arithmetic pricing matches two moments of the projected contribution and keeps realized levels fixed. |
 | `commodity_spread_option/` | Options on the spread between two correlated commodity prices (crack, spark, location) | Kirk (1995) approximation; payoff `max(S1 − S2 − K, 0)` for calls |
 | `commodity_swaption/` | Options to enter a commodity swap at a fixed price | Black-76 on the **annuity-weighted** forward swap rate: `call = DF · annuity · [F·N(d₁) − K·N(d₂)]` |
 | `averaging.rs` | Not an instrument. `pub(crate)` business-day averaging shared by the swap floating leg and the swaption forward swap rate | Windows are half-open `[start, end)` so a payment date is never observed twice; the final period sets `include_end = true` so swap maturity is observed exactly once |
@@ -77,8 +83,8 @@ type is the shared `instruments::SettlementType`.
 
 `CommodityUnderlyingParams` — `commodity_type`, `ticker`, `unit`, `currency` —
 is the shared underlying type at `instruments::commodity::CommodityUnderlyingParams`, and
-`AveragingMethod` comes from `instruments::AveragingMethod` (defined in
-`../exotics/asian_option/`), not from this directory.
+`AveragingMethod` comes from
+`finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod`.
 
 Inside a leaf, `metrics/`, `pricer.rs`, `traits.rs` and `types.rs` are
 `pub(crate)` or private; supported items surface through each leaf's `pub use`.
@@ -130,8 +136,9 @@ test-support crate live in `tests/`, compiled into the single `exotics` target
 (`mise run rust-test-crate -- finstack-quant-valuations-exotics`):
 `barrier_option/`, `lookback_option/`, `exotic_harness/`, `commodity/`
 (forwards and swaps), `commodity_spot_option/`, `commodity_asian_option/`,
-`commodity_spread_option/`, `commodity_swaption/`, `test_asian_cv_notional`,
-and `test_cross_impl_parity`. Tests that round-trip `InstrumentJson`
+`commodity_spread_option/` and `commodity_swaption/`. The Asian control-variate
+and cross-pricer parity tests run under `exotic_harness/`.
+Tests that round-trip `InstrumentJson`
 (`commodity_spot_option/metrics.rs`), use the composite/basket instruments, or
 reach another family (`production_barrier_ndf_audit.rs`) stay in the umbrella's
 `../tests/`.

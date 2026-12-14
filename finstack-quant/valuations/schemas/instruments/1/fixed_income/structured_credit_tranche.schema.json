@@ -281,19 +281,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -305,19 +304,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -388,6 +386,42 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                      },
+                      {
+                        "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
           ],
           "type": "object"
         },
@@ -1331,7 +1365,7 @@
       "oneOf": [
         {
           "const": "discrete",
-          "description": "Discrete monitoring: default if `V(t_i) < B(t_i)` at time steps.",
+          "description": "Discrete monitoring: default if `V(t_i) <= B(t_i)` at origin or any monitored node.",
           "type": "string"
         },
         {
@@ -2184,6 +2218,7 @@
           "items": {
             "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {
@@ -2722,7 +2757,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "description": "One-factor Gaussian copula.\n\nSimple and fast, but lacks tail dependence.",
           "properties": {
             "type": {
               "const": "gaussian",
@@ -2758,11 +2793,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nOne shared clipped-normal loading draw independent of the market factor.",
           "properties": {
             "loading_volatility": {
-              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "description": "Standard deviation of the loading before clipping.",
               "format": "double",
+              "maximum": 0.5,
+              "minimum": 0.0,
               "type": "number"
             },
             "type": {
@@ -2780,13 +2817,21 @@
           "additionalProperties": false,
           "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
           "properties": {
+            "sector_share": {
+              "description": "Fraction of shared variance assigned to the sector, in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
             "type": {
-              "const": "multi_factor",
+              "const": "two_factor_gaussian",
               "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "sector_share"
           ],
           "type": "object"
         }
@@ -3444,21 +3489,21 @@
       ]
     },
     "CreditStateVariable": {
-      "description": "Which credit metric drives the toggle decision.",
+      "description": "Observable feature selected by a threshold or logistic rule.",
       "oneOf": [
         {
           "const": "hazard_rate",
-          "description": "Use the hazard rate.",
+          "description": "Annual decimal default intensity, measured on the identified basis.",
           "type": "string"
         },
         {
           "const": "distance_to_default",
-          "description": "Use the distance-to-default.",
+          "description": "Signed distance on the caller's measure and horizon.",
           "type": "string"
         },
         {
           "const": "leverage",
-          "description": "Use the leverage ratio.",
+          "description": "Debt divided by assets, with debt scope identified by the caller.",
           "type": "string"
         }
       ]
@@ -4152,6 +4197,66 @@
         "base_hazard_rate",
         "base_leverage",
         "leverage_hazard_map"
+      ],
+      "type": "object"
+    },
+    "EquityComparison": {
+      "additionalProperties": false,
+      "description": "Validated comparison of two actions under a common discretely monitored GBM.",
+      "properties": {
+        "asset_vol": {
+          "description": "Nonnegative annual decimal volatility of assets.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive horizon in model years.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Positive number of paired paths.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "risk_free_rate": {
+          "description": "Finite continuously compounded annual decimal risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG seed, serialized as a decimal string."
+        },
+        "steps": {
+          "description": "Positive number of discrete observation intervals including maturity.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG stream, serialized as a decimal string."
+        },
+        "work_budget": {
+          "description": "Maximum admitted path-step pairs per decision, a positive safe integer.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "steps",
+        "horizon",
+        "risk_free_rate",
+        "asset_vol",
+        "seed",
+        "stream",
+        "work_budget"
       ],
       "type": "object"
     },
@@ -5694,6 +5799,17 @@
           "$ref": "#/$defs/BarrierCrossing",
           "description": "Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.\n\nDefault: `BrownianBridge` when the Merton model uses `FirstPassage`,\notherwise `Discrete`."
         },
+        "benchmark_pik_schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PikSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deterministic cash or PIK elections for toggle dates in the no-default\nbenchmark only. Fixed cash, PIK and split dates keep their contract.\nWithout these elections a live toggle leaves loss and spread unavailable."
+        },
         "calibration": {
           "anyOf": [
             {
@@ -5706,7 +5822,7 @@
           "description": "Optional market-calibration specification.\n\nWhen set, the pricer first calibrates a structural parameter\n(barrier or asset vol) to match a market quote using low-path MC\nwith common random numbers, then re-prices with full paths."
         },
         "cashflow_dfs": {
-          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The flat rate is\nstill used for the Merton risk-neutral drift.",
+          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The model's own\nrisk-free rate drives asset drift on either discount basis.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -5747,7 +5863,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional endogenous (leverage-dependent) hazard rate model."
+          "description": "Explicit annual leverage-intensity map required by a hazard toggle.\nThis map does not drive structural default."
         },
         "merton": {
           "$ref": "#/$defs/MertonModel",
@@ -5777,7 +5893,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional toggle exercise model for PIK/cash coupon decisions.\nActive only for coupon dates where [`PikSchedule`] resolves to\n[`PikMode::Toggle`]."
+          "description": "Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].\nEach equity comparison advances the configured PCG stream by\n`(path * leg_count + leg) * coupon_count + coupon`, all zero-based.\nNonzero volatility requires streams disjoint from the outer simulation\nwhen seeds match. A distance trigger requires positive remaining maturity."
         }
       },
       "required": [
@@ -5995,40 +6111,6 @@
           "type": "object"
         }
       ]
-    },
-    "OptimalToggle": {
-      "additionalProperties": false,
-      "description": "Optimal toggle configuration using nested Monte Carlo simulation.\n\nAt each coupon date the toggle runs a small nested MC to estimate the\nequity value (call-option payoff on the firm's assets) under two\nscenarios:\n\n1. **Cash** – the firm pays out the coupon, reducing asset value by\n   the coupon amount while notional stays unchanged.\n2. **PIK** – the coupon accretes to notional (no cash outflow), so\n   asset value is preserved but the default barrier rises.\n\nPIK is elected when the estimated equity value under PIK exceeds\nthat under cash.  The nested simulation uses a simple GBM forward\nevolution of asset value with a first-passage barrier check.",
-      "properties": {
-        "asset_vol": {
-          "description": "Annualised asset volatility for the nested GBM simulation.",
-          "format": "double",
-          "type": "number"
-        },
-        "horizon": {
-          "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
-          "format": "double",
-          "type": "number"
-        },
-        "nested_paths": {
-          "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "risk_free_rate": {
-          "description": "Risk-free rate (continuous) used as drift in the nested simulation.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "nested_paths",
-        "asset_vol",
-        "risk_free_rate",
-        "horizon"
-      ],
-      "type": "object"
     },
     "OtcMarginSpec": {
       "additionalProperties": false,
@@ -6553,11 +6635,15 @@
                 "cash_fraction": {
                   "description": "Fraction paid in cash (e.g. 0.5 for 50%).",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 },
                 "pik_fraction": {
                   "description": "Fraction accreted to notional.",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 }
               },
@@ -6574,14 +6660,41 @@
           "type": "object"
         },
         {
-          "const": "toggle",
-          "description": "Deferred to the [`ToggleExerciseModel`] on the config.\nFalls back to `Cash` if no toggle model is set.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Two eligible alternatives. The selected annual decimal rate replaces\nthe scheduled coupon rate for this payment only.",
+          "properties": {
+            "toggle": {
+              "additionalProperties": false,
+              "properties": {
+                "cash_rate": {
+                  "description": "Nonnegative annual decimal rate if paid in cash.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "pik_rate": {
+                  "description": "Nonnegative annual decimal rate if capitalized.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cash_rate",
+                "pik_rate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "toggle"
+          ],
+          "type": "object"
         }
       ]
     },
     "PikSchedule": {
-      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);\n```",
+      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)])?;\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::stepped(vec![(0.0, PikMode::toggle(0.08, 0.10)?), (3.0, PikMode::Cash)])?;\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -7174,7 +7287,7 @@
     },
     "ProceedsSweepRule": {
       "additionalProperties": false,
-      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_fraction`.",
       "properties": {
         "application_order": {
           "anyOf": [
@@ -7211,7 +7324,7 @@
           "$ref": "#/$defs/ProceedsSource",
           "description": "Triggering proceeds source category (unique per rule list)."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
           "format": "double",
           "type": "number"
@@ -7219,7 +7332,7 @@
       },
       "required": [
         "source",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -8857,18 +8970,16 @@
           "description": "Copula-based default correlation model.\n\nUses Li (2000) framework with specified copula.",
           "properties": {
             "base_cdr": {
-              "description": "Base annual CDR",
-              "format": "double",
-              "type": "number"
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Unconditional annual default probability in [0, 1]."
             },
             "copula_spec": {
               "$ref": "#/$defs/CopulaSpec",
               "description": "Copula specification"
             },
             "correlation": {
-              "description": "Asset correlation",
-              "format": "double",
-              "type": "number"
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Latent asset correlation in [0, 1]."
             },
             "model": {
               "const": "copula",
@@ -9218,21 +9329,19 @@
       ]
     },
     "StochasticToggle": {
-      "description": "Stochastic (sigmoid) toggle configuration.",
+      "additionalProperties": false,
+      "description": "Logistic toggle configuration.",
       "properties": {
         "intercept": {
-          "description": "Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.",
           "format": "double",
           "type": "number"
         },
         "sensitivity": {
-          "description": "Sensitivity (slope) of the logistic function with respect to the state variable.",
           "format": "double",
           "type": "number"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         }
       },
       "required": [
@@ -9970,33 +10079,31 @@
       "type": "object"
     },
     "ThresholdDirection": {
-      "description": "Direction for threshold comparison.",
+      "description": "Strict threshold direction. Equality elects cash.",
       "oneOf": [
         {
           "const": "above",
-          "description": "PIK when state > threshold (e.g., hazard rate above limit).",
+          "description": "Pay in kind above the threshold.",
           "type": "string"
         },
         {
           "const": "below",
-          "description": "PIK when state < threshold (e.g., distance-to-default below limit).",
+          "description": "Pay in kind below the threshold.",
           "type": "string"
         }
       ]
     },
     "ThresholdToggle": {
+      "additionalProperties": false,
       "description": "Hard threshold toggle configuration.",
       "properties": {
         "direction": {
-          "$ref": "#/$defs/ThresholdDirection",
-          "description": "Direction for comparison."
+          "$ref": "#/$defs/ThresholdDirection"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         },
         "threshold": {
-          "description": "Threshold value.",
           "format": "double",
           "type": "number"
         }
@@ -10009,11 +10116,11 @@
       "type": "object"
     },
     "ToggleExerciseModel": {
-      "description": "Toggle exercise model for PIK/cash decision.",
+      "description": "Election rule for one eligible coupon.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hard threshold: PIK when credit metric crosses boundary.",
+          "description": "Strict feature trigger.",
           "properties": {
             "threshold": {
               "$ref": "#/$defs/ThresholdToggle"
@@ -10026,7 +10133,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Stochastic: PIK probability is smooth sigmoid of credit state.",
+          "description": "Conditional logistic probability.",
           "properties": {
             "stochastic": {
               "$ref": "#/$defs/StochasticToggle"
@@ -10039,14 +10146,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Optimal exercise via nested Monte Carlo simulation.",
+          "description": "Single-coupon paired simulation of cash and PIK equity.",
           "properties": {
-            "optimal_exercise": {
-              "$ref": "#/$defs/OptimalToggle"
+            "equity_comparison": {
+              "$ref": "#/$defs/EquityComparison"
             }
           },
           "required": [
-            "optimal_exercise"
+            "equity_comparison"
           ],
           "type": "object"
         }

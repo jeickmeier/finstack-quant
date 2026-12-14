@@ -23,7 +23,8 @@ use serde_json::Value;
 /// # Arguments
 ///
 /// * `$ty` - Contract type in scope at the call site; must implement
-///   [`SerdeSchema`](crate::schema::SerdeSchema).
+///   [`SerdeSchema`](crate::schema::SerdeSchema) for inputs and components.
+///   Output documents require `Serialize` and `JsonSchema`.
 /// * `$family` - Schema family directory (for example `"analytics"`).
 /// * `$file` - Snake-case file stem inside the family's `1/` directory.
 /// * `$kind` - [`SchemaKind`](crate::schema::SchemaKind) variant name: `Input`, `Output` or `Component`.
@@ -58,7 +59,7 @@ macro_rules! schema_artifact {
         )
     };
     ($ty:ident, $family:literal, $file:literal, $kind:ident, $summary:literal, title = $title:expr_2021) => {
-        $crate::schema::SchemaArtifact::new::<$ty>(
+        $crate::schema_artifact!(@register $kind, $ty,
             concat!("schemas/", $family, "/1/", $file, ".schema.json"),
             concat!(
                 "https://finstack_quant.dev/schemas/",
@@ -68,9 +69,14 @@ macro_rules! schema_artifact {
                 ".schema.json"
             ),
             $title,
-            $summary,
+            $summary
         )
-        .with_kind($crate::schema::SchemaKind::$kind)
+    };
+    (@register Output, $ty:ident, $($arg:expr_2021),+) => {
+        $crate::schema::SchemaArtifact::output::<$ty>($($arg),+)
+    };
+    (@register $kind:ident, $ty:ident, $($arg:expr_2021),+) => {
+        $crate::schema::SchemaArtifact::new::<$ty>($($arg),+).with_kind($crate::schema::SchemaKind::$kind)
     };
 }
 
@@ -130,7 +136,7 @@ fn schedule_spec_examples() -> Result<Vec<Value>> {
 
 /// The schedule generated from [`schedule_spec_example`].
 fn schedule_examples() -> Result<Vec<Value>> {
-    example(&crate::dates::ScheduleBuilder::from(schedule_spec_example()?).build()?)
+    example(&crate::dates::Schedule::from_spec(schedule_spec_example()?)?)
 }
 
 /// A three-band illustrative scorecard scale covering `[0, 100]`; its numbers

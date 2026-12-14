@@ -752,7 +752,8 @@ class LatentMultiFactor:
         Raises
         ------
         ValueError
-            If ``independent_z`` does not contain exactly ``num_factors``
-            draws.
+            If the draw count differs from ``num_factors`` or any draw is non-finite.
+        RuntimeError
+            If the correlation transform or volatility scaling overflows.
         """
         ...

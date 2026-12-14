@@ -19,8 +19,11 @@ use arrow::record_batch::{RecordBatch, RecordBatchIterator};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use numpy::PyArray1;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyCapsule, PyDict, PyList, PyString};
+use pyo3::types::{PyBytes, PyCapsule, PyDict, PyInt, PyList};
 
+use crate::bindings::dataframe_utils::{
+    extract_real_f64, index_integer, is_bool_scalar, observation_iter,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::{
     record_batch_to_html, record_batch_to_pandas, record_batch_to_py_dict,
@@ -234,8 +237,8 @@ enum SeriesValues {
     NullableInt64(Vec<Option<i64>>),
 }
 
-enum RawSeriesItem {
-    Int(i64),
+enum RawSeriesItem<'py> {
+    Int(Bound<'py, PyInt>),
     Float(f64),
     Null,
 }
@@ -275,15 +278,8 @@ fn validate_label_len(labels: &[String], values_len: usize) -> PyResult<()> {
     Ok(())
 }
 
-fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesItem>> {
-    if values.is_instance_of::<PyString>() || values.is_instance_of::<PyBytes>() {
-        return Err(type_error(
-            "values must be a sequence or array of numbers, not str or bytes",
-        ));
-    }
-    let iter = values
-        .try_iter()
-        .map_err(|_| type_error("values must be an iterable of int, float, or None"))?;
+fn parse_raw_series_items<'py>(values: &Bound<'py, PyAny>) -> PyResult<Vec<RawSeriesItem<'py>>> {
+    let iter = observation_iter(values, "values must be a sequence of real numbers or None")?;
     let mut items = Vec::new();
     for entry in iter {
         let item = entry?;
@@ -291,19 +287,19 @@ fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesIt
             items.push(RawSeriesItem::Null);
             continue;
         }
-        if crate::bindings::dataframe_utils::is_bool_scalar(&item) {
+        if is_bool_scalar(&item) {
             return Err(type_error(
                 "LabeledSeries values cannot be booleans; pass numeric values or None",
             ));
         }
-        if let Ok(i) = item.extract::<i64>() {
+        // Narrow only once the entire column's dtype is known.
+        if let Some(i) = index_integer(&item)? {
             items.push(RawSeriesItem::Int(i));
-        } else if let Ok(f) = item.extract::<f64>() {
-            items.push(RawSeriesItem::Float(f));
         } else {
-            return Err(type_error(
-                "LabeledSeries values must be int, float, or None",
-            ));
+            items.push(RawSeriesItem::Float(extract_real_f64(
+                &item,
+                "LabeledSeries values",
+            )?));
         }
     }
     Ok(items)
@@ -319,6 +315,19 @@ pub struct PyLabeledSeries {
 }
 
 impl PyLabeledSeries {
+    fn unique_index(&self, key: &str) -> PyResult<Option<usize>> {
+        let mut matches = self
+            .labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label.as_str() == key);
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(value_error(format!("duplicate series label {key:?}")));
+        }
+        Ok(first.map(|(index, _)| index))
+    }
+
     /// Construct a non-nullable float64 [`PyLabeledSeries`] from Rust vectors.
     pub(crate) fn from_f64(
         name: impl Into<String>,
@@ -493,7 +502,7 @@ impl PyLabeledSeries {
             let ints = items
                 .into_iter()
                 .map(|item| match item {
-                    RawSeriesItem::Int(i) => Ok(Some(i)),
+                    RawSeriesItem::Int(i) => i.extract::<i64>().map(Some),
                     RawSeriesItem::Null => Ok(None),
                     RawSeriesItem::Float(_) => {
                         Err(type_error("dtype='int64' requires integer values or None"))
@@ -503,14 +512,20 @@ impl PyLabeledSeries {
             Self::from_opt_i64(name, index, ints)?
         } else {
             let floats = items.into_iter().map(|item| match item {
-                RawSeriesItem::Int(i) => Some(i as f64),
-                RawSeriesItem::Float(f) => Some(f),
-                RawSeriesItem::Null => None,
+                RawSeriesItem::Int(i) => i.extract::<f64>().map(Some),
+                RawSeriesItem::Float(f) => Ok(Some(f)),
+                RawSeriesItem::Null => Ok(None),
             });
             if has_null {
-                Self::from_opt_f64(name, index, floats.collect())?
+                Self::from_opt_f64(name, index, floats.collect::<PyResult<_>>()?)?
             } else {
-                Self::from_f64(name, index, floats.flatten().collect())?
+                Self::from_f64(
+                    name,
+                    index,
+                    floats
+                        .filter_map(Result::transpose)
+                        .collect::<PyResult<_>>()?,
+                )?
             }
         };
         Ok(series.with_index_name(index_name))
@@ -532,7 +547,7 @@ impl PyLabeledSeries {
         label: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
         if let Ok(key) = label.extract::<&str>()
-            && let Some(idx) = self.labels.iter().position(|item| item == key)
+            && let Some(idx) = self.unique_index(key)?
         {
             return self.py_value_at(py, idx);
         }
@@ -548,7 +563,7 @@ impl PyLabeledSeries {
         default: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         if let Ok(key) = label.extract::<&str>()
-            && let Some(idx) = self.labels.iter().position(|item| item == key)
+            && let Some(idx) = self.unique_index(key)?
         {
             return self.py_value_at(py, idx);
         }
@@ -580,6 +595,9 @@ impl PyLabeledSeries {
     fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
         for (idx, label) in self.labels.iter().enumerate() {
+            if dict.contains(label.as_str())? {
+                return Err(value_error(format!("duplicate series label {label:?}")));
+            }
             dict.set_item(label.as_str(), self.py_value_at(py, idx)?)?;
         }
         Ok(dict)

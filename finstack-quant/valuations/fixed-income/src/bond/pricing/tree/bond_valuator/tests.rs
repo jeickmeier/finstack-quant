@@ -115,6 +115,7 @@ fn within_step_recovery_has_stable_zero_denominator_limit() {
 
 #[test]
 fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
     let valuator = node_test_valuator(0.0, 100.0, [None; 2], [None; 2], 100.0, Some(0.4), 0.0);
     let rate = 0.03_f64;
     let hazard = 0.10_f64;
@@ -142,6 +143,25 @@ fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
         (actual - expected).abs() < 1.0e-12,
         "actual={actual}, expected={expected}"
     );
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    for deterministic in [true, false] {
+        let (pv, capture) = with_capture(Some(&request), || {
+            if deterministic {
+                valuator.price_deterministic_rates_credit(&tree, 0.0, Compounding::Continuous)
+            } else {
+                tree.price_with_node_coupons(0.0, &valuator, &[])
+            }
+        })
+        .unwrap();
+        let data = capture.unwrap().tree.unwrap();
+        let node = data.nodes.iter().find(|node| node.step == 0).unwrap();
+        assert!((node.recovery.unwrap() - recovery).abs() < 1e-12);
+        let discounted = node.discount_factor.unwrap() * node.survival_probability.unwrap();
+        assert!((pv - (100. * discounted + node.recovery.unwrap())).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -162,6 +182,98 @@ fn terminal_put_replaces_redemption_and_preserves_coupon() {
 
     let actual = valuator.value_at_maturity(&state).expect("terminal value");
     assert_eq!(actual, 1_150.0);
+}
+
+#[test]
+fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_quant_core::Result<()>
+{
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
+    use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
+
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(date!(2025 - 01 - 01))
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (0.5, 0.98), (1.0, 0.96)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()?;
+    let hw = HullWhiteTree::calibrate(HullWhiteTreeConfig::new(0.03, 0.01, 2), &curve, 1.0, &[])?;
+    let mut joint = RatesCreditTree::new(RatesCreditConfig {
+        steps: 2,
+        ..RatesCreditConfig::default()
+    });
+    joint.calibrate(&RatesCreditCalibrationTargets {
+        times: vec![0.0, 0.5, 1.0],
+        discount_factors: vec![1.0, 0.98, 0.96],
+        survival_probabilities: vec![1.0, 0.99, 0.98],
+        recovery_rate: 0.4,
+    })?;
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 2,
+            levels: 1,
+            ..TreeWindow::default()
+        }),
+    };
+    for (put, call, action, proceeds) in [
+        (Some(110.0), None, "put", 110.0),
+        (None, Some(95.0), "call", 95.0),
+        (None, Some(105.0), "hold", 100.0),
+        (None, None, "maturity", 100.0),
+    ] {
+        let mut bond =
+            node_test_valuator(5.0, 100.0, [None, call], [None, put], 100.0, Some(0.4), 0.0);
+        bond.time_steps.insert(1, 0.5);
+        bond.step_discount_factors = vec![1.0, 0.98, 0.96];
+        bond.outstanding_principal_vec.insert(1, 100.0);
+        bond.cashflow_vec.insert(1, 0.0);
+        bond.redemption_vec.insert(1, 0.0);
+        bond.cashflow_components
+            .push(vec![(100.0, 0.0), (5.0, 0.0)]);
+        bond.redemption_components.push(vec![(100.0, 0.0)]);
+        bond.call_vec.insert(1, None);
+        bond.put_vec.insert(1, None);
+
+        let check = |price: &dyn Fn() -> finstack_quant_core::Result<f64>| -> finstack_quant_core::Result<()> {
+            let expected = price()?;
+            let (pv, capture) = with_capture(Some(&request), price)?;
+            assert_eq!(pv.to_bits(), expected.to_bits());
+            let tree = capture.unwrap().tree.unwrap();
+            tree.validate()?;
+            assert_eq!(tree.root_value, Some(expected));
+            for node in tree.nodes {
+                assert_eq!(node.step, 2);
+                assert_eq!(node.decision.as_deref(), Some(action));
+                assert_eq!(node.put_value, put);
+                assert_eq!(node.call_value, call);
+                assert_eq!(node.call_friction, call.map(|_| 0.));
+                assert_eq!(node.continuation, Some(100.0));
+                assert_eq!(node.cashflow, Some(5.0));
+                assert_eq!(node.exercise_value, matches!(action, "put" | "call").then_some(proceeds));
+                assert_eq!(node.raw_value, Some(proceeds + 5.0));
+                assert_eq!(node.value, node.raw_value);
+            }
+            Ok(())
+        };
+        check(&|| joint.price_with_node_coupons(20.0, &bond, &[]))?;
+        for basis in [Compounding::Continuous, Compounding::SEMI_ANNUAL] {
+            check(&|| bond.price_with_hw_tree(&hw, 20.0, basis))?;
+            check(&|| bond.price_deterministic_discount_curve(20.0, basis))?;
+            check(&|| bond.price_deterministic_rates_credit(&joint, 20.0, basis))?;
+            for config in [
+                ShortRateTreeConfig::ho_lee(2, 0.01),
+                ShortRateTreeConfig::bdt(2, 0.20),
+                ShortRateTreeConfig::black_karasinski(2, 0.20, 0.1),
+            ] {
+                let mut tree = ShortRateTree::new(config);
+                tree.calibrate(&curve, 1.0)?;
+                check(&|| tree.price(20.0, basis, &bond))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -276,8 +388,10 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
             {
                 let cash = money(-1_000.0);
                 CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                    .with_principal_date(issue)
+                    .with_principal(
+                        finstack_quant_core::money::Money::zero(cash.currency()),
+                        issue,
+                    )
                     .build()
                     .expect("valid cashflow")
             },
@@ -291,8 +405,7 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
                     0.0,
                     None,
                 )
-                .with_principal_delta(cash.checked_neg())
-                .with_principal_date(date!(2024 - 06 - 01))
+                .with_principal(cash.checked_neg(), date!(2024 - 06 - 01))
                 .build()
                 .expect("valid cashflow")
             },
@@ -304,15 +417,13 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money(50.0))
-            .with_principal_date(date!(2024 - 12 - 01))
+            .with_principal(money(50.0), date!(2024 - 12 - 01))
             .build()
             .expect("valid cashflow"),
             {
                 let cash = money(850.0);
                 CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(maturity)
+                    .with_principal(cash.checked_neg(), maturity)
                     .build()
                     .expect("valid cashflow")
             },
@@ -377,8 +488,10 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             {
                 let cash = money(-1_000.0);
                 CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(finstack_quant_core::money::Money::zero(cash.currency()))
-                    .with_principal_date(issue)
+                    .with_principal(
+                        finstack_quant_core::money::Money::zero(cash.currency()),
+                        issue,
+                    )
                     .build()
                     .expect("valid cashflow")
             },
@@ -398,16 +511,14 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
             {
                 let cash = money(200.0);
                 CashFlowParams::new(as_of, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(as_of)
+                    .with_principal(cash.checked_neg(), as_of)
                     .build()
                     .expect("valid cashflow")
             },
             {
                 let cash = money(800.0);
                 CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(maturity)
+                    .with_principal(cash.checked_neg(), maturity)
                     .build()
                     .expect("valid cashflow")
             },

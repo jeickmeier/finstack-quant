@@ -15,7 +15,7 @@ use finstack_quant_cashflows::builder::{
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
-use finstack_quant_core::cashflow::{CFKind, CashFlow};
+use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::wire::DecimalWire;
@@ -375,30 +375,28 @@ impl JsCashFlowBuilder {
 
     /// Add a dated principal event (draw, repayment or other balance change).
     ///
-    /// @param date - ISO-8601 economic date on which the outstanding balance changes.
-    /// @param paymentDate - ISO-8601 cash settlement date of the event.
-    /// @param delta - `Money` wire object: change in outstanding balance (positive increases it, negative repays).
-    /// @param kind - `CFKind` wire string of the emitted flow, for example `"amortization"` or `"revolving_draw"`.
-    /// @param cash - Optional `Money` wire object: cash paid or received when it differs from `delta` (OID, fees); omitted means equal to `delta`.
+    /// Use a positive `delta` for draws and a negative one for repayments.
+    /// Optional `settlement_cash` is positive for receipts and negative for
+    /// outflows. It defaults to `-delta` for draws and repayments. A zero
+    /// balance change permits a cash-only exchange. PIK and write-downs
+    /// require zero cash and equal economic and payment dates.
+    /// Set `cap_to_outstanding` (default false) to limit a repayment and its
+    /// cash leg to the outstanding balance. Uncapped changes on the same
+    /// economic date precede capped repayments in input order.
+    /// For `"pre_payment"`, `application_order`
+    /// overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
+    /// `"forward_order"`.
+    ///
+    /// @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
     /// @returns The builder, for chaining.
-    /// @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
+    /// @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects non-principal kinds, invalid balance or cash directions, invalid noncash dates, currency mismatches and negative closing balances.
     #[wasm_bindgen(js_name = addPrincipalEvent)]
     pub fn add_principal_event(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
-        #[wasm_bindgen(js_name = "paymentDate", unchecked_param_type = "string")]
-        payment_date: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "MoneyValue")] delta: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CFKind")] kind: JsValue,
-        #[wasm_bindgen(unchecked_optional_param_type = "MoneyValue | null")] cash: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrincipalEventSpec")]
+        spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.add_principal_event(
-            js_date(&date, "date")?,
-            js_date(&payment_date, "paymentDate")?,
-            js_wire::<Money>(&delta, "delta")?,
-            js_opt_wire::<Money>(cash.as_ref(), "cash")?,
-            js_wire::<CFKind>(&kind, "kind")?,
-        );
+        let _ = self.inner.add_principal_event(js_wire(&spec, "spec")?);
         Ok(())
     }
 
@@ -542,7 +540,7 @@ impl JsCashFlowBuilder {
     /// Step dates cut the coupon horizon; see the window-boundary rule on
     /// `CashFlowBuilder`.
     ///
-    /// @param steps - `[isoDate, CouponType]` pairs ordered by date: each split applies up to (not including) its date; periods after the last step pay cash.
+    /// @param steps - `[isoDate, CouponType]` pairs in strictly increasing date order. Each split applies up to its exclusive end date. Periods after the last step inherit the base coupon's payment type.
     /// @returns The builder, for chaining.
     /// @throws If `steps` is not an array of `[isoDate, CouponType]` pairs (kind `validation`).
     #[wasm_bindgen(js_name = paymentSplitProgram)]

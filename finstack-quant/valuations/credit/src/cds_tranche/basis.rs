@@ -1,6 +1,7 @@
 //! Contractual pool history and dependence model for an index tranche.
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::types::{TrancheInterval, TrancheStrike};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::correlation::CopulaSpec;
 
@@ -69,8 +70,10 @@ impl TrancheCopula {
                     || fit.index_version != tranche.index_version
                     || fit.maturity != tranche.maturity
                     || fit.discount_curve_id != tranche.discount_curve_id
-                    || (100.0 * fit.attachment - tranche.attach_pct).abs() > 1e-12
-                    || (100.0 * fit.detachment - tranche.detach_pct).abs() > 1e-12
+                    || TrancheStrike::from_fraction(fit.attachment)?
+                        != TrancheStrike::from_percent(tranche.attach_pct)?
+                    || TrancheStrike::from_fraction(fit.detachment)?
+                        != TrancheStrike::from_percent(tranche.detach_pct)?
                 {
                     return Err(Error::Validation(format!(
                         "Student-t fit {fit_id} is bound to a different index, tranche or discount source"
@@ -109,10 +112,85 @@ pub(super) fn validate_events(events: &[TrancheCreditEvent]) -> Result<()> {
     Ok(())
 }
 
+/// Recovery consumes the tranche from its detachment downwards. Reflect
+/// whichever operand is nearer one to retain the small distance to the cap.
+pub(super) fn recovery_hit_pct(recovered: f64, detach_pct: f64) -> f64 {
+    if detach_pct <= 50.0 {
+        (1.0 - recovered).mul_add(-100.0, detach_pct)
+    } else {
+        recovered.mul_add(100.0, detach_pct - 100.0)
+    }
+}
+
+/// Loss consumes the band from below and recovered principal from above.
+/// Both prior shares and outstanding are relative to original tranche face.
+#[derive(Clone, Copy)]
+pub(super) struct Erosion {
+    pub(super) interval: TrancheInterval,
+    pub(super) prior_loss: f64,
+    pub(super) prior_wd: f64,
+    pub(super) outstanding: f64,
+    pub(super) pool_factor: f64,
+    pub(super) remaining_attach_pct: f64,
+    pub(super) remaining_detach_pct: f64,
+    pub(super) eff_attach: f64,
+    pub(super) eff_detach: f64,
+}
+
+impl Erosion {
+    pub(super) fn new(interval: TrancheInterval, loss: f64, recovered: f64) -> Result<Self> {
+        // Work in the quoted coordinates until after netting. Rounding
+        // two fractional strikes first can change the payoff by an entire
+        // default state on a band a few floating-point steps wide.
+        let a = interval.attachment_pct();
+        let d = interval.detachment_pct();
+        let width = d - a;
+        let loss_hit = loss.mul_add(100.0, -a);
+        let recovery_hit = recovery_hit_pct(recovered, d);
+        let pool_factor = (1.0 - loss.max(recovered)) - loss.min(recovered);
+        let prior_loss = (loss_hit / width).clamp(0.0, 1.0);
+        let exhausted = loss_hit >= width || recovery_hit >= width || pool_factor == 0.0;
+        let prior_wd = if exhausted {
+            1.0 - prior_loss
+        } else {
+            recovery_hit.max(0.0) / width
+        };
+        let outstanding = 1.0 - prior_loss - prior_wd;
+        let remaining_attach_pct = (-loss_hit).max(0.0);
+        let remaining_detach_pct = loss.mul_add(-100.0, d).min(100.0 * pool_factor).max(0.0);
+        let (eff_attach, eff_detach) = if exhausted {
+            (0.0, 0.0)
+        } else {
+            let lower = (remaining_attach_pct / 100.0) / pool_factor;
+            let upper = ((remaining_detach_pct / 100.0) / pool_factor).min(1.0);
+            if pool_factor <= 0.0 || lower >= upper || outstanding <= 0.0 {
+                return Err(Error::Validation(
+                    "positive tranche interval cannot be resolved after loss and recovery".into(),
+                ));
+            }
+            (lower, upper)
+        };
+        Ok(Self {
+            interval,
+            prior_loss,
+            prior_wd,
+            outstanding,
+            pool_factor,
+            remaining_attach_pct,
+            remaining_detach_pct,
+            eff_attach,
+            eff_detach,
+        })
+    }
+
+    pub(super) fn exhausted(self) -> bool {
+        self.outstanding == 0.0
+    }
+}
+
 pub(super) fn accrued_outstanding(
     events: &[TrancheCreditEvent],
-    a: f64,
-    d: f64,
+    interval: TrancheInterval,
     day_count: DayCount,
     start: Date,
     end: Date,
@@ -121,14 +199,13 @@ pub(super) fn accrued_outstanding(
     let mut loss: f64 = 0.0;
     let mut recovery: f64 = 0.0;
     let mut accrued = 0.0;
-    let outstanding = |l: f64, r: f64| (d.min(1.0 - r) - a.max(l)).max(0.0) / (d - a);
     for event in events.iter().filter(|event| event.date < end) {
         let effective = event
             .date
             .next_day()
             .ok_or_else(|| Error::Validation("tranche event date out of range".into()))?;
         if effective > anchor {
-            accrued += outstanding(loss, recovery)
+            accrued += Erosion::new(interval, loss, recovery)?.outstanding
                 * day_count.year_fraction(anchor, effective, DayCountContext::default())?;
             anchor = effective;
         }
@@ -136,7 +213,7 @@ pub(super) fn accrued_outstanding(
         recovery += event.recovered;
     }
     Ok(accrued
-        + outstanding(loss, recovery)
+        + Erosion::new(interval, loss, recovery)?.outstanding
             * day_count.year_fraction(anchor, end, DayCountContext::default())?)
 }
 
@@ -155,8 +232,7 @@ mod tests {
         }];
         let accrual = accrued_outstanding(
             &events,
-            0.03,
-            0.07,
+            TrancheInterval::from_percent(3.0, 7.0).expect("valid strikes"),
             DayCount::Act360,
             date!(2025 - 01 - 01),
             date!(2025 - 01 - 31),

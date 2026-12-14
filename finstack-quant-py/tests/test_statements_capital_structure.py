@@ -38,9 +38,9 @@ def _debt_envelope_json(instrument_id: str) -> dict:
 
 class TestEcfSweepSpec:
     def test_construct_with_minimum_args(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         assert ecf.cash_measure == "ebitda"
-        assert ecf.sweep_percentage == 0.5
+        assert ecf.sweep_fraction == 0.5
         assert ecf.deductions == []
         assert ecf.credits == []
         assert ecf.facilities == "all_eligible"
@@ -57,7 +57,7 @@ class TestEcfSweepSpec:
                 {"type": "paid_scheduled_principal"},
             ],
             credits=[{"type": "input", "expression": "asset_sale_proceeds"}],
-            sweep_percentage=0.75,
+            sweep_fraction=0.75,
             facilities={"named": ["TL-A"]},
         )
         assert ecf.facilities == {"named": ["TL-A"]}
@@ -66,10 +66,10 @@ class TestEcfSweepSpec:
 
     def test_rejects_unknown_fields(self) -> None:
         with pytest.raises(ValueError, match="ebitda_node"):
-            statements.EcfSweepSpec(ebitda_node="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+            statements.EcfSweepSpec(ebitda_node="ebitda", sweep_fraction=0.5, facilities="all_eligible")
 
     def test_json_roundtrip(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities={"named": ["X"]})
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities={"named": ["X"]})
         restored = statements.EcfSweepSpec.from_json(ecf.to_json())
         assert restored.to_json() == ecf.to_json()
 
@@ -133,7 +133,7 @@ class TestWaterfallSpec:
             statements.WaterfallSpec(priority_of_payments=["nonexistent"])
 
     def test_with_ecf_and_pik(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         pik = statements.PikToggleSpec(
             liquidity_metric="cash", threshold=1e6, elections=[{"instrument_id": "TL", "pik_fraction": "1"}]
         )
@@ -147,7 +147,7 @@ class TestWaterfallSpec:
 
     @pytest.mark.parametrize("percentage", [0.0, 0.5])
     def test_validate_requires_explicit_sweep_priority(self, percentage: float) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=percentage, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=percentage, facilities="all_eligible")
         ws = statements.WaterfallSpec(ecf_sweep=ecf, available_cash_node="cash")
         with pytest.raises(ValueError, match="requires the `Sweep` priority"):
             ws.validate()
@@ -158,7 +158,7 @@ class TestWaterfallSpec:
             ws.validate()
 
     def test_validate_rejects_sweep_after_equity(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible")
         ws = statements.WaterfallSpec(
             priority_of_payments=["fees", "interest", "amortization", "equity", "sweep"],
             ecf_sweep=ecf,
@@ -170,7 +170,7 @@ class TestWaterfallSpec:
             ws.validate()
 
     def test_json_roundtrip(self) -> None:
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.25, facilities="all_eligible")
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.25, facilities="all_eligible")
         ws = statements.WaterfallSpec(
             priority_of_payments=SWEEP_PRIORITIES,
             available_cash_node="free_cash_flow",
@@ -264,7 +264,7 @@ class TestModelBuilderCapitalStructure:
 
     def test_waterfall_attaches_to_model(self) -> None:
         loan = TermLoan.example()
-        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_percentage=0.5, facilities={"named": [loan.id]})
+        ecf = statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities={"named": [loan.id]})
         first_lien = statements.PaymentClassSpec("1L", 0, [loan.id])
         ws = statements.WaterfallSpec(
             priority_of_payments=SWEEP_PRIORITIES,
@@ -342,25 +342,59 @@ class TestModelBuilderForecasts:
         b.compute("bonus", "revenue * 0.01")
         b.where_clause("bonus", "revenue > 50")
         b.with_meta("source", {"system": "unit-test"})
-        b.add_metric_from_registry("fin.gross_profit", statements.Registry.with_builtins())
+        registry = statements.Registry.with_builtins()
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_metric_from_registry("fin.gross_margin", registry)
         model = b.build()
-        assert model.has_node("fin.gross_profit")
-        # The whole catalogue reads inputs this model does not define.
+        # The taxonomy derives the subtotal the metric reads.
+        assert model.has_node("gross_profit")
+        assert model.has_node("fin.gross_margin")
+        # A named metric makes its inputs mandatory; the error lists them all.
         b = statements.ModelBuilder.from_spec(model)
-        b.with_builtin_metrics()
-        with pytest.raises(ValueError, match="Unknown identifier"):
+        b.add_metric_from_registry("fin.debt_to_ebitda", registry)
+        with pytest.raises(ValueError, match=r"'fin\.debt_to_ebitda' is missing 'total_debt', 'ebitda'"):
             b.build()
+        # The whole catalogue is offered; the metrics this model cannot
+        # compute are left out.
+        b = statements.ModelBuilder.from_spec(model)
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_available_metrics(registry)
+        offered = b.build()
+        assert offered.has_node("fin.cogs_as_pct_revenue")
+        assert not offered.has_node("fin.debt_to_ebitda")
         assert '"where_text":"revenue > 50"' in model.to_json()
 
     def test_metric_registry_add_metric_from_registry(self) -> None:
         registry = statements.Registry.with_builtins()
-        assert registry.has("fin.gross_profit")
+        # The earnings subtotals are taxonomy items, not metrics.
+        assert not registry.has("fin.gross_profit")
+        assert registry.has("fin.gross_margin")
         b = statements.ModelBuilder("metric")
         b.periods("2025Q1..Q1", None)
         b.value("revenue", [("2025Q1", 100.0)])
         b.value("cogs", [("2025Q1", 40.0)])
-        b.add_metric_from_registry("fin.gross_profit", registry)
-        assert b.build().has_node("fin.gross_profit")
+        b.taxonomy(statements.Taxonomy.load("corporate"))
+        b.add_metric_from_registry("fin.gross_margin", registry)
+        model = b.build()
+        assert model.has_node("gross_profit")
+        assert model.has_node("fin.gross_margin")
+
+    def test_taxonomy_lists_standard_items_and_round_trips(self) -> None:
+        assert statements.Taxonomy.builtin_ids() == ["corporate"]
+        taxonomy = statements.Taxonomy.load("corporate")
+        assert taxonomy.id == "corporate"
+        items = {item["id"]: item for item in taxonomy.items}
+        assert len(items) == 47
+        assert items["ebitda"]["derivation"] == "ebit + depreciation_amortization"
+        assert items["cash"]["kind"] == "stock"
+        assert "net sales" in items["revenue"]["aliases"]
+        assert statements.Taxonomy.from_json(taxonomy.to_json()).to_json() == taxonomy.to_json()
+        with pytest.raises(KeyError, match="corporate"):
+            statements.Taxonomy.load("banking")
+        document = json.loads(taxonomy.to_json())
+        document["items"][0]["derivation"] = "not_an_item + 1"
+        with pytest.raises(ValueError, match="not an item"):
+            statements.Taxonomy.from_json(json.dumps(document))
 
     def test_financial_model_from_json_runs_semantic_validation(self) -> None:
         with pytest.raises(ValueError, match="Model must have at least one period"):

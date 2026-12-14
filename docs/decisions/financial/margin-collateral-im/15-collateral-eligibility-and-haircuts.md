@@ -47,7 +47,7 @@ Inspected hand/invariant tests cover maturity10y selecting1.5%, zero Treasury FX
 
 Implementation and data: [src/types/collateral.rs](../../../../finstack-quant/margin/src/types/collateral.rs), [src/types/serde_validation.rs](../../../../finstack-quant/margin/src/types/serde_validation.rs), [src/calculators/im/haircut.rs](../../../../finstack-quant/margin/src/calculators/im/haircut.rs), [data/margin/collateral_schedules.v1.json](../../../../finstack-quant/margin/data/margin/collateral_schedules.v1.json).
 
-Existing evidence: [src/types/collateral.rs](../../../../finstack-quant/margin/src/types/collateral.rs), [src/calculators/im/haircut.rs](../../../../finstack-quant/margin/src/calculators/im/haircut.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/types/collateral.rs](../../../../finstack-quant/margin/src/types/collateral.rs), [src/calculators/im/haircut.rs](../../../../finstack-quant/margin/src/calculators/im/haircut.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

@@ -6,25 +6,34 @@
 //! [`Registry::load_builtins()`](crate::registry::Registry::load_builtins).
 //!
 //! Metrics are organized into namespaces:
-//! - `fin.*` - Standard financial metrics
-//!   - `fin_basic.json` - Basic metrics (gross_profit, net_income, etc.)
+//! - `fin.*` - Standard financial ratios and multiples
 //!   - `fin_credit.json` - Credit, cash-flow leverage, and working-capital metrics
 //!   - `fin_margins.json` - Margin calculations
 //!   - `fin_returns.json` - Return metrics (ROE, ROA, ROIC, etc.)
 //!   - `fin_leverage.json` - Leverage ratios
 //!
+//! ## Inputs are taxonomy items
+//!
+//! A bundled metric reads unqualified model nodes (`revenue`, `ebitda`,
+//! `total_debt`). Every one is an item of the `corporate`
+//! [`Taxonomy`](crate::taxonomy::Taxonomy). The earnings subtotals
+//! (`gross_profit`, `operating_income`, `ebit`, `ebitda`, `ebt`,
+//! `net_income`) are items too, not metrics: a model reports them or its
+//! taxonomy derives them.
+//!
 //! ## Reported-cost convention
 //!
-//! Bundled metrics read `cogs` and `opex` as reported costs, with their
-//! depreciation and amortization included. `depreciation` and `amortization`
-//! are the D&A included in those lines, added back once in EBITDA:
+//! `cogs` and `opex` are reported costs, with their depreciation and
+//! amortization included. `depreciation` and `amortization` are the D&A
+//! included in those lines, added back once in EBITDA. The taxonomy derives:
 //!
-//! - `fin.gross_profit = revenue - cogs`
-//! - `fin.operating_income = fin.gross_profit - opex`
-//! - `fin.ebit = fin.operating_income`
-//! - `fin.ebitda = fin.ebit + depreciation + amortization`
-//! - `fin.ebt = fin.ebit - interest_expense`
-//! - `fin.net_income = fin.ebt - tax_expense`
+//! - `gross_profit = revenue - cogs`
+//! - `operating_income = gross_profit - opex`
+//! - `ebit = operating_income`
+//! - `depreciation_amortization = depreciation + amortization`
+//! - `ebitda = ebit + depreciation_amortization`
+//! - `ebt = ebit - interest_expense`
+//! - `net_income = ebt - tax_expense`
 //!
 //! The margins and cost ratios are `ratio(numerator, revenue)`, which is
 //! unavailable when revenue is missing, zero or negative.
@@ -41,7 +50,6 @@
 /// binaries do not depend on a source-tree `data/metrics` directory at runtime.
 pub(crate) fn builtin_metric_sources() -> &'static [&'static str] {
     &[
-        include_str!("../../data/metrics/fin_basic.json"),
         include_str!("../../data/metrics/fin_credit.json"),
         include_str!("../../data/metrics/fin_leverage.json"),
         include_str!("../../data/metrics/fin_margins.json"),

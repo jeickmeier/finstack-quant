@@ -36,8 +36,8 @@ The finite-observation clock is expressly documented. Proposed rationale is comp
 ## Evidence
 
 - Owning [time-series implementation](../../../../finstack-quant/features/src/timeseries.rs): `PreparedOp::parse`, `for_each_finite_lag`, `shifted_ratio`, `lag`, `diff`; [ordering contract](01-ordering-keys-and-partitions.md).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): unsorted per-entity returns/lags and `periods=2` differences across a None row. Expected returns are hand-sized examples with 1e-12 absolute tolerance.
-- Inspected `rolling_windows_and_slope_preserve_row_gaps` in [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs) contrasts row windows with a finite-observation lag.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): unsorted per-entity returns/lags and `periods=2` differences across a None row. Expected returns are hand-sized examples with 1e-12 absolute tolerance.
+- Inspected `rolling_windows_and_slope_preserve_row_gaps` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs) contrasts row windows with a finite-observation lag.
 
 Located tests do not establish those numerical boundaries.
 

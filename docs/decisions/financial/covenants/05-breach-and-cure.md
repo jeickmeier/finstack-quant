@@ -33,7 +33,7 @@ Static control flow permits backdated calls after later history updates; a boole
 
 ## Evidence
 
-Owning [tracking, active-breach selection and validation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs) and [historical contract](../../../../finstack-quant/covenants/src/engine/types.rs). The [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs) cover retained window terms, inactive and waived assessments, checked deadline overflow and stale snapshots. [Engine conventions](../../../../finstack-quant/covenants/tests/engine_conventions.rs) cover persistent episodes and recovery before deadline. These tests passed against current behavior.
+Owning [tracking, active-breach selection and validation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs) and [historical contract](../../../../finstack-quant/covenants/src/engine/types.rs). The [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs) cover retained window terms, inactive and waived assessments, checked deadline overflow and stale snapshots. [Engine conventions](../../../../finstack-quant/covenants/tests/covenants/engine_conventions.rs) cover persistent episodes and recovery before deadline. These tests passed against current behavior.
 
 ## Follow-up tracking
 

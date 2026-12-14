@@ -214,7 +214,7 @@ for (const family of ['rate', 'cds', 'cds_tranche', 'inflation', 'vol', 'xccy'])
     assert.ok(examples.length > 0);
     for (const example of examples) {
       assert.deepEqual(facade.calibration.schema.validate(selector, example), []);
-      if (family === 'cds_tranche') assert.equal(example.upfront_pct, 0.0425);
+      if (family === 'cds_tranche') assert.equal(example.upfront_fraction, 0.0425);
     }
   });
 }

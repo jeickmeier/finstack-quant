@@ -87,7 +87,7 @@ Source evidence covers the kernel, tenor admission and parameter schedules. Insp
 [Input validation](../../../../finstack-quant/margin/src/regulatory/frtb/types.rs) ·
 [Weights](../../../../finstack-quant/margin/src/regulatory/frtb/params/commodity.rs) ·
 [Correlation rules](../../../../finstack-quant/margin/src/regulatory/frtb/params/mod.rs) ·
-[Commodity charge tests](../../../../finstack-quant/margin/tests/frtb_sba_charges.rs) ·
+[Commodity charge tests](../../../../finstack-quant/margin/tests/margin/frtb_sba_charges.rs) ·
 [FRTB reference index](../../../REFERENCES.md#bcbs-frtb-minimum-capital-requirements).
 
 Reconciliation and qualification work is tracked in the [regulatory-margin/XVA follow-ups](../FOLLOW_UPS.md#margin-regulatory-capital-and-xva).

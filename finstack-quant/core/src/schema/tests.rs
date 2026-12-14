@@ -235,6 +235,29 @@ fn packaging_externalizes_a_self_recursive_root_definition() {
 }
 
 #[test]
+fn output_artifacts_need_no_deserializer() {
+    #[derive(serde::Serialize, schemars::JsonSchema)]
+    struct Calculated {
+        value: f64,
+    }
+    let artifact = crate::schema_artifact!(
+        Calculated,
+        "models",
+        "calculated",
+        Output,
+        "Computed value."
+    );
+    assert_eq!(artifact.kind, SchemaKind::Output);
+    for kind in [SchemaKind::Input, SchemaKind::Component] {
+        assert!(artifact.with_kind(kind).generate().is_err());
+    }
+    assert_eq!(
+        artifact.generate().unwrap()["properties"]["value"]["type"],
+        "number"
+    );
+}
+
+#[test]
 fn generated_schema_preserves_derived_assertions() {
     #[allow(dead_code)]
     #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -1089,4 +1112,21 @@ fn bundle_rejects_what_it_cannot_inline_exactly() {
     );
     let fragment = json!({"$ref": format!("{id}#/$defs/Inner")});
     assert!(super::bundle(&fragment, &no_resolver).is_err(), "fragment");
+}
+
+#[test]
+fn regression_bundle_preserves_local_refs_in_both_orders() {
+    let id = "https://finstack_quant.dev/schemas/common/1/money.schema.json";
+    for (leaf, parent) in [("A", "B"), ("B", "A")] {
+        let root = json!({"$ref":id,"$defs":{(leaf):{"type":"string"}}});
+        let imported = json!({"$ref":format!("#/$defs/{parent}"), "$defs":{
+            (leaf):{"type":"integer"}, (parent):{"type":"array","items":{"$ref":format!("#/$defs/{leaf}")}}
+        }});
+        let bundle = super::bundle(&root, &|_: &str| Some(imported.clone())).expect("bundle");
+        let canonical = jsonschema::validator_for(&imported).expect("canonical");
+        let validator = jsonschema::validator_for(&bundle).expect("bundled");
+        for value in [json!([42]), json!(["42"])] {
+            assert_eq!(validator.is_valid(&value), canonical.is_valid(&value));
+        }
+    }
 }

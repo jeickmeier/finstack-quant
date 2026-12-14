@@ -28,14 +28,44 @@ const materializationParseNanos: number = materializationPhases.parse;
 const materializationTimingAvailable: boolean = materializationReport.timing_available;
 const materializationDependencies: number = materializationReport.dependencies;
 
-const discountFromArray = new core.DiscountCurve({
+declare const price: () => ValuationResult;
+declare const receive: () => void;
+const streamedPrice: ValuationResult = models.capture.withPathChunks((chunk) => {
+  chunk.outcomesTable();
+  chunk.simulationTable();
+}, price);
+// @ts-expect-error The consumer must finish before the next chunk arrives.
+models.capture.withPathChunks(async () => {}, price);
+// @ts-expect-error A price returning a promise outlives its capture scope.
+models.capture.withPathChunks(receive, async () => price());
+declare const deferredChunk: () => Generator<number>;
+declare const deferredPrice: () => AsyncGenerator<ValuationResult>;
+// @ts-expect-error Returning a generator leaves the consumer body unexecuted.
+models.capture.withPathChunks(deferredChunk, price);
+// @ts-expect-error An async generator cannot produce a price synchronously.
+models.capture.withPathChunks(receive, deferredPrice);
+
+const discountInputs = {
   id: 'USD-OIS',
   baseDate: '2025-01-01',
   knots: numberValues,
-  interp: 'monotone_convex',
-  extrapolation: 'extend',
-  dayCount: 'act_365f',
-});
+};
+const interp = 'monotone_convex';
+const extrapolation = 'extend';
+const dayCount = 'act_365f';
+const discountOptions = { ...discountInputs, interp, extrapolation, dayCount };
+const discountFromArray = new core.DiscountCurve(discountOptions);
+// @ts-expect-error A discount curve requires an interpolation style.
+new core.DiscountCurve({ ...discountInputs, extrapolation, dayCount });
+// @ts-expect-error A discount curve requires an extrapolation policy.
+new core.DiscountCurve({ ...discountInputs, interp, dayCount });
+// @ts-expect-error A discount curve requires a day count.
+new core.DiscountCurve({ ...discountInputs, interp, extrapolation });
+// @ts-expect-error The constructor rejects validation presets.
+new core.DiscountCurve({ ...discountOptions, validationMode: 'market_standard' });
+// @ts-expect-error The constructor rejects forward floors.
+new core.DiscountCurve({ ...discountOptions, forwardFloor: -0.01 });
+
 const discountFromTyped = new core.DiscountCurve({
   id: 'USD-OIS-TYPED',
   baseDate: '2025-01-01',
@@ -79,6 +109,9 @@ const cubeFromTyped = new core.VolCube(
   new Float64Array([0.04])
 );
 
+const context = new core.DayCountContext(null, null, null, [0, 90]);
+const period: readonly [number, number] | undefined = context.couponPeriod;
+new core.DayCountContext(null, null, null, period);
 const clock = new core.VolatilityClock(19723, 'act_365f');
 const fxVolFromArrays = new core.FxDeltaVolSurface(
   'EURUSD',
@@ -108,6 +141,24 @@ const fxVolFromTyped = new core.FxDeltaVolSurface(
 
 const forwardFactors: Float64Array = forwardFromTyped.factors;
 const expiries: Float64Array = fxVolFromTyped.expiries;
+const asian = {
+  strike: 100,
+  option_type: 'call' as const,
+  averaging: 'geometric' as const,
+  volatility: 0.2,
+  payment_time: 1.5,
+  payment_df: 0.97,
+  observed_fixings: [98],
+  projected_fixings: [{ time: 1, forward: 101 }],
+};
+const asianPrice: number = models.asianOptionPrice(asian);
+// @ts-expect-error The actual fixing schedule replaces a positional count.
+models.asianOptionPrice(asian, 12);
+// @ts-expect-error Averaging methods use strict lowercase labels.
+models.asianOptionPrice({ ...asian, averaging: 'Geometric' });
+// @ts-expect-error A projected time needs its own forward.
+models.asianOptionPrice({ ...asian, projected_fixings: [{ time: 1 }] });
+
 const pillarVols: Float64Array = models.volatility.getFxDeltaPillarVols(fxVolFromArrays, 0);
 const fxStrike: number = models.volatility.deltaToStrike(true, 0.25, 1.1, 0.12, 1);
 const fxDelta: number = models.volatility.strikeToDelta(true, 1.12, 1.1, 0.12, 1);
@@ -135,6 +186,7 @@ owned.forEach((value) => value.free());
 
 void forwardFactors;
 void expiries;
+void asianPrice;
 void pillarVols;
 void fxStrike;
 void fxDelta;
@@ -142,6 +194,7 @@ void factorAttribution;
 void materializationParseNanos;
 void materializationTimingAvailable;
 void materializationDependencies;
+void streamedPrice;
 
 features.riskScaledWeights([1, -1], ['d', 'd'], [0.1, 0.1]);
 features.rankToWeights([1, 2], ['d', 'd']);
@@ -224,8 +277,25 @@ void [
 import type {
   AmortizationSpec,
   CashFlowAccrual,
+  DefaultModelSpec,
+  PrepaymentModelSpec,
+  RecoveryModelSpec,
   StepUpCouponSpec,
 } from '../../types/generated/cashflows/cashflows.js';
+const defaultModel: DefaultModelSpec = cashflows.defaultModelSpecVector(new Float64Array([0.02]));
+const prepaymentModel: PrepaymentModelSpec = cashflows.prepaymentModelSpecCmbsWithLockout(12, 0.1);
+const recoveryModel: RecoveryModelSpec = cashflows.recoveryModelSpecWithSeverityVector(
+  cashflows.recoveryModelSpecWithLag(0.4, 6),
+  [0.6]
+);
+cashflows.defaultModelSpecMdr(defaultModel, 1);
+cashflows.prepaymentModelSpecSmm(prepaymentModel, 1);
+cashflows.recoveryModelSpecRecoveryRate(recoveryModel, 1);
+// @ts-expect-error rate vectors require numbers
+cashflows.prepaymentModelSpecVector(['0.02']);
+// @ts-expect-error a default curve cannot replace the base recovery specification
+cashflows.recoveryModelSpecWithSeverityVector(defaultModel, [0.6]);
+
 type PrincipalDates = Extract<
   AmortizationSpec,
   { custom_principal: unknown }
@@ -265,6 +335,12 @@ declare const priced: ReturnType<typeof valuations.instruments.priceInstrument>;
 // @ts-expect-error `ValuationResult` declares no `notAField`
 void priced.notAField;
 declare const cashflowBuilder: ReturnType<typeof cashflows.CashFlowSchedule.builder>;
+declare const sculpted: ReturnType<typeof cashflows.sculptDebt>;
+const capitalizedAmount: string = sculpted.periods[0].capitalized_interest.amount;
+cashflowBuilder.amortization({
+  sculpted: { items: [['2026-01-01', { amount: '-10', currency: 'USD' }]] },
+});
+void capitalizedAmount;
 // @ts-expect-error the facade's `build(market?)` takes a `MarketContext`, not a string
 cashflowBuilder.build('USD-OIS');
 
@@ -294,3 +370,39 @@ const rebuiltPosition = new portfolio.Position(
 );
 heldDeposit.free();
 rebuiltPosition.free();
+
+const month = core.Tenor.parse('1M');
+month.addToDate(0, null, 'unadjusted');
+month.toYearsWithContext(0, core.DayCount.act360(), null, 'unadjusted');
+// @ts-expect-error An explicit convention is required.
+month.addToDate(0, null);
+// @ts-expect-error An explicit convention is required.
+month.toYearsWithContext(0, core.DayCount.act360(), null);
+// @ts-expect-error Use null to omit the calendar.
+month.addToDate(0, undefined, 'unadjusted');
+// @ts-expect-error Use null to omit the calendar.
+month.toYearsWithContext(0, core.DayCount.act360(), undefined, 'unadjusted');
+const discountSource = core.DiscountCurve.flat('D', '2025-01-02', 0.04, 'act_365f');
+discountSource.zeroRate(1, core.compoundingPeriodic(2));
+const projectionMarket = new core.MarketContext();
+projectionMarket.insertDiscountWithProjection(discountSource, null);
+// @ts-expect-error Only explicit null clears a projection.
+projectionMarket.insertDiscountWithProjection(discountSource);
+core.PriceCurve.fromDates({
+  id: 'P',
+  baseDate: '2025-01-02',
+  points: [
+    ['2025-01-02', 1],
+    ['2025-02-03', 2],
+  ],
+  kind: 'price',
+  dayCount: 'bus_252',
+  calendarId: 'nyse',
+  interp: 'linear',
+  extrapolation: 'flat',
+});
+
+// @ts-expect-error Dated curves require one named options object.
+core.PriceCurve.fromDates('P', '2025-01-02', [], 'price', 'act_365f', 'linear', 'flat');
+// @ts-expect-error The typed periodic frequency is numeric.
+discountSource.zeroRate(1, { periodic: '2' });

@@ -965,6 +965,7 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
@@ -1090,6 +1091,7 @@ fn strict_policy_rejects_dropped_credit_factor_ids() {
             // rule so the only unmatched surface is the credit drop.
             matching: MatchingConfig::Cascade(vec![
                 MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+                    horizon_years: 1.0,
                     dependency_filter: Default::default(),
                     hierarchy: CreditHierarchySpec {
                         levels: vec![HierarchyDimension::Rating],
@@ -1205,6 +1207,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
@@ -1362,6 +1365,7 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
@@ -1450,6 +1454,44 @@ fn credit_hierarchy_sensitivities_reject_finite_quantity_and_beta_overflow() {
             .to_string()
             .contains("non-finite assignment-weighted credit sensitivity")
     );
+}
+
+#[test]
+fn forecast_scales_systematic_and_residual_variance_once() {
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("long", 2.0), ("hedge", -1.0)]);
+    let annual = credit_hierarchy_model()
+        .analyze(&portfolio, &market, as_of)
+        .unwrap();
+    assert!(annual.total_risk > annual.residual_risk && annual.residual_risk > 0.0);
+    for years in [0.0, 10.0 / 252.0, 0.25, 2.0] {
+        let mut config = credit_hierarchy_config(UnmatchedPolicy::Warn);
+        let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
+            unreachable!("credit hierarchy fixture")
+        };
+        credit.horizon_years = years;
+        config.covariance = FactorCovarianceMatrix::new(
+            config.covariance.factor_ids().to_vec(),
+            config
+                .covariance
+                .as_slice()
+                .iter()
+                .map(|v| v * years)
+                .collect(),
+        )
+        .unwrap();
+        let restored = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        let model = FactorModel::from_config(restored).unwrap();
+        let actual = model.analyze(&portfolio, &market, as_of).unwrap();
+        for (value, reference) in [
+            (actual.total_risk, annual.total_risk),
+            (actual.residual_risk, annual.residual_risk),
+        ] {
+            assert!((value - years * reference).abs() <= 1e-10 * reference.abs().max(1.0));
+        }
+    }
 }
 
 #[test]

@@ -33,7 +33,7 @@ Missing current rows stay None; the method never imputes them. Repeated applicat
 The source names a Hampel filter and supplies normal-consistency constants; it does not record independent provenance for the selected window direction, threshold or zero-MAD choice. Proposed rationale is limiting isolated signal spikes with robust local estimates. Prior-only or symmetric windows, a zero-MAD floor and explicit no-filter decisions on flat windows would differ; none is active.
 
 - Owning [advanced helper](../../../../finstack-quant/features/src/timeseries/advanced.rs) `hampel_value`; [parse/count controls](../../../../finstack-quant/features/src/timeseries.rs); [normal constants](../../../../finstack-quant/features/src/types.rs).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs) replace the spike in [1,2,3,100,4] using three-row windows; [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs), `hampel_replaces_a_spike_in_a_flat_history_at_any_scale`, checks [a,a,100a] for a=1e-150,1,1e150. Eager negative-threshold rejection is also inspected.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) replace the spike in [1,2,3,100,4] using three-row windows; [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs), `hampel_replaces_a_spike_in_a_flat_history_at_any_scale`, checks [a,a,100a] for a=1e-150,1,1e150. Eager negative-threshold rejection is also inspected.
 
 ## Follow-up tracking
 

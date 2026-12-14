@@ -62,7 +62,7 @@ A spread-return factor model is not the same object as the equity-return regress
 
 Calibrated factors depend on hierarchy, issuer tags, minimum bucket support, observation frequency and weighting. A requested bucket may be pruned when it lacks enough names. A saved model records those choices so a later decomposition can use the same factor definitions.
 
-The covariance returned by this calibration is annualized. Its `OneStep` wrapper exposes that stored covariance; `NSteps(12)` literally scales it by twelve. It is not an instruction to annualize monthly covariance a second time. Read the calibration frequency and result convention together.
+The calibrated covariance is annualized. Forecasts take an explicit fraction of a year. A ten-business-day forecast on a 252-day basis multiplies both systematic and issuer residual variances by `10 / 252`. Volatility scales by the square root of that fraction.
 
 </Standard>
 
@@ -260,7 +260,6 @@ from finstack_quant.models.factor.credit import (
     CreditCalibrator,
     CreditFactorModel,
     FactorCovarianceForecast,
-    VolHorizon,
     decompose_levels,
     decompose_period,
 )
@@ -460,27 +459,27 @@ from finstack_quant.models.factor.risk import (
 
 fcf = FactorCovarianceForecast(model)
 
-# One-step annualized covariance
-cov_one = fcf.covariance_at("one_step")
-factor_ids = cov_one.factor_ids
-data = cov_one.to_numpy()
+# Annual covariance
+cov_annual = fcf.covariance_at(1.0)
+factor_ids = cov_annual.factor_ids
+data = cov_annual.to_numpy()
 
 print(f"Covariance matrix shape: {data.shape}")
 print("Diagonal variances (annualized):")
 print(pd.Series(np.diag(data), index=factor_ids).to_string(float_format="{:.6f}".format))
 
-# NSteps(12) covariance = 12 × one-step (Sample vol model); a VolHorizon or a
-# descriptor string such as '{"n_steps": 12}' are both accepted.
-cov_12 = fcf.covariance_at(VolHorizon.n_steps(12))
-one_step_variance = cov_one.variance(factor_ids[0])
-ratio = cov_12.variance(factor_ids[0]) / one_step_variance if one_step_variance else float("nan")
-print(f"\nNSteps(12) / OneStep ratio (should be 12.0): {ratio:.4f}")
+# Ten business days on a 252-day basis scale annual variance by 10 / 252.
+years = 10 / 252
+cov_ten_day = fcf.covariance_at(years)
+annual_variance = cov_annual.variance(factor_ids[0])
+ratio = cov_ten_day.variance(factor_ids[0]) / annual_variance if annual_variance else float("nan")
+print(f"\nTen-day / annual variance ratio: {ratio:.4f}")
 
 # Per-issuer idiosyncratic vol
 idiosyncratic = pd.Series({
-    issuer_id: fcf.idiosyncratic_vol(issuer_id, "one_step") for issuer_id in model.issuer_ids()
+    issuer_id: fcf.idiosyncratic_vol(issuer_id, 1.0) for issuer_id in model.issuer_ids()
 })
-print("\nPer-issuer idiosyncratic vol (one-step, annualized):")
+print("\nPer-issuer idiosyncratic vol (annualized):")
 print(idiosyncratic.to_string(float_format="{:.6f}".format))
 
 # Explicit illustrative dollar exposures per native factor unit, aligned by ID.

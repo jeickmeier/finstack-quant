@@ -1497,7 +1497,8 @@ class PositionRiskDecomposition(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed, position IDs are blank or duplicate, the VaR count is wrong,
+            or an ES row has no matching VaR position.
 
         Examples
         --------
@@ -1668,7 +1669,8 @@ class PositionRiskDecomposition(_FactoryOnly):
         ``var_contributions`` and ``es_contributions`` are both keyed by
         position, so they are joined on ``position_id`` into one table. Rows
         follow ``var_contributions`` order; an ES column is null for a position
-        that has no matching ES entry.
+        that has no matching ES entry. Duplicate position IDs in either
+        contribution list raise a `ValueError` before joining the rows.
 
         The portfolio-level scalars (:attr:`portfolio_var`,
         :attr:`portfolio_es`, :attr:`confidence`, :attr:`method`) are header

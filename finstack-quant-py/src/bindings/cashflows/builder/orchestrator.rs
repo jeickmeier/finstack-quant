@@ -4,9 +4,9 @@ use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::CashFlowBuilder;
 use pyo3::prelude::*;
 
-use crate::bindings::core::cashflow::extract_cf_kind;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::errors::core_to_py;
 
 use super::schedule::PyCashFlowSchedule;
@@ -79,25 +79,12 @@ impl PyCashFlowBuilder {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.add_principal_event")]
-    #[pyo3(signature = (date, payment_date, delta, kind, cash=None))]
     fn add_principal_event<'py>(
         mut slf: PyRefMut<'py, Self>,
-        date: &Bound<'py, PyAny>,
-        payment_date: &Bound<'py, PyAny>,
-        delta: PyMoney,
-        kind: &Bound<'py, PyAny>,
-        cash: Option<PyMoney>,
+        spec: &Bound<'py, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let date = py_to_date(date)?;
-        let payment_date = py_to_date(payment_date)?;
-        let kind = extract_cf_kind(kind)?;
-        let _ = slf.inner.add_principal_event(
-            date,
-            payment_date,
-            delta.inner,
-            cash.map(|c| c.inner),
-            kind,
-        );
+        let spec = py_to_serde(spec.py(), spec, "PrincipalEventSpec")?;
+        let _ = slf.inner.add_principal_event(spec);
         Ok(slf)
     }
 

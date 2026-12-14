@@ -5,7 +5,9 @@
  * the codec over the engine's own schemas and examples.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { z } from 'zod';
 import { createWireCodec } from '../../codec/codec.mjs';
 
 const SEED = { type: 'string', pattern: '^(?:0|[1-9][0-9]{0,19})$' };
@@ -186,4 +188,35 @@ test('retains structured paths for wire enums, integers and escaped literal keys
   assert.equal(invalid.success, false);
   assert.deepEqual(invalid.error.issues[0].path, ['a/b~1']);
   assert.match(invalid.error.issues[0].message, /\/a~1b~01:/);
+});
+
+test('schema unions report structural errors on both codec paths', () => {
+  const branches = [{ type: 'integer' }, { type: 'number' }];
+  const unique = createWireCodec({ oneOf: branches });
+  const either = createWireCodec({ anyOf: branches });
+  assert.equal(either.stringify(2), '2');
+  assert.equal(either.parse('2'), 2);
+  assert.throws(() => unique.stringify(2), z.ZodError);
+  assert.throws(() => unique.parse('2'), z.ZodError);
+  const source = new URL(
+    '../../../finstack-quant/core/schemas/dates/1/period_plan.schema.json',
+    import.meta.url
+  );
+  const plan = createWireCodec(JSON.parse(readFileSync(source, 'utf8')));
+  const invalid = { calendar: 'invalid', periods: [] };
+  assert.throws(() => plan.stringify(invalid), z.ZodError);
+  assert.throws(() => plan.parse(JSON.stringify(invalid)), z.ZodError);
+  assert.throws(() => plan.stringify({ ...invalid, periods: [1n] }), TypeError);
+  const tagged = createWireCodec({
+    type: 'object',
+    additionalProperties: {
+      oneOf: ['a', 'b'].map((kind) => ({
+        type: 'object',
+        properties: { kind: { const: kind }, x: { type: 'number' } },
+        required: ['kind', 'x'],
+      })),
+    },
+  });
+  const result = tagged.validator.safeParse({ 'a/b~1': { kind: 'a', x: false } });
+  assert.deepEqual(result.error.issues[0].path, ['a/b~1', 'x']);
 });

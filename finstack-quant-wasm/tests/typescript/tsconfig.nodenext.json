@@ -9,5 +9,5 @@
     "skipLibCheck": false,
     "types": []
   },
-  "files": ["nodenext.ts", "../../types/generated/index.ts"]
+  "files": ["nodenext.ts", "../../types/generated/index.ts", "../../examples/pricing-capture.ts"]
 }

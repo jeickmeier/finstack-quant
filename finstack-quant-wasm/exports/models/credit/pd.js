@@ -12,6 +12,7 @@ import * as wasm from '../../../pkg/finstack_quant_wasm.js';
  * ```
  */
 export const pd = {
+  masterScaleGrade: wasm.masterScaleGrade,
   MasterScale: wasm.MasterScale,
   pitToTtc: wasm.pitToTtc,
   ttcToPit: wasm.ttcToPit,

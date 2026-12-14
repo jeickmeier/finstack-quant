@@ -261,9 +261,9 @@ The authoritative contract, including the full Rust-only inventory, is
 | Path | Contents |
 |------|----------|
 | [`tests/attribution/`](tests/attribution) | One module per feature area: invariants, per-factor suites, QuantLib parity, schema and serialization contracts, rounding policy |
-| [`tests/market_restore.rs`](tests/market_restore.rs) | `MarketSnapshot` / `MarketRestoreFlags` round-trip behavior |
-| [`tests/cross_factor_attribution_tests.rs`](tests/cross_factor_attribution_tests.rs) | Cross-factor / interaction residual behavior |
-| [`tests/credit_carry_split.rs`](tests/credit_carry_split.rs) | Credit carry decomposition split |
+| [`tests/attribution/market_restore.rs`](tests/attribution/market_restore.rs) | `MarketSnapshot` / `MarketRestoreFlags` round-trip behavior |
+| [`tests/attribution/cross_factor_attribution_tests.rs`](tests/attribution/cross_factor_attribution_tests.rs) | Cross-factor / interaction residual behavior |
+| [`tests/attribution/credit_carry_split.rs`](tests/attribution/credit_carry_split.rs) | Credit carry decomposition split |
 | [`benches/attribution.rs`](benches/attribution.rs) | Per-method cost against the `pnl_bridge` baseline |
 | [`benches/attribution_scale.rs`](benches/attribution_scale.rs) | Scaling with factor and tenor count |
 
@@ -279,8 +279,8 @@ Entries live in [`docs/REFERENCES.md`](../../docs/REFERENCES.md):
 ## Verification
 
 ```bash
-cargo clippy -p finstack-quant-attribution --lib --bins --tests --examples --all-features -- -D warnings
-cargo nextest run -p finstack-quant-attribution --lib --test '*'
+mise run rust-lint-crate -- finstack-quant-attribution --all-features
+mise run rust-test-crate -- finstack-quant-attribution
 cargo bench -p finstack-quant-attribution --bench attribution
 ```
 

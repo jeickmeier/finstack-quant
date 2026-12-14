@@ -511,14 +511,14 @@ class ExcessCollateral:
         """
         ...
 
-    def excess_percentage(self) -> float:
+    def excess_fraction(self) -> float:
         """
-        Excess as a percentage of required.
+        Excess divided by the required value.
 
         Returns
         -------
         float
-            Fractional excess vs required.
+            Decimal fraction (0.10 for 10%), or zero for a nonpositive requirement.
 
         Notes
         -----
@@ -526,7 +526,7 @@ class ExcessCollateral:
 
         Examples
         --------
-        >>> isinstance(ExcessCollateral(110.0, 100.0, "USD").excess_percentage(), float)
+        >>> isinstance(ExcessCollateral(110.0, 100.0, "USD").excess_fraction(), float)
         True
         """
         ...
@@ -537,12 +537,12 @@ class ExcessCollateral:
         Export the result as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``collateral_value``, ``required_value``, ``excess``,
-        ``excess_percentage``, ``has_excess``, ``has_shortfall``,
+        ``excess_fraction``, ``has_excess``, ``has_shortfall``,
         ``currency``.
 
         The three amount columns are floats in ``currency``; ``excess`` is
         ``collateral_value - required_value`` and is negative on a shortfall.
-        ``excess_percentage`` is a decimal fraction of ``required_value``
+        ``excess_fraction`` is a decimal fraction of ``required_value``
         (``0.1`` = 10% over-collateralised).
 
         Returns

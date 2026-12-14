@@ -38,7 +38,7 @@ The accepted check contract uses lazy observation consumption and distinguishes 
 
 ## Evidence
 
-[Formula check implementation](../../../../finstack-quant/statements/src/checks/formula.rs), [dependency helper](../../../../finstack-quant/statements/src/utils/formula.rs), [formula check tests](../../../../finstack-quant/statements/tests/checks/formula_check_tests.rs) and [unit regressions](../../../../finstack-quant/statements/tests/finance_accounting_regressions.rs) are the evidence. Inspected tests cover missing current cells, non-finite inputs, lag before history, capital-structure references and division by zero over finite inputs. They demonstrate canonical-engine integration, not an independent financial model comparison.
+[Formula check implementation](../../../../finstack-quant/statements/src/checks/formula.rs), [dependency helper](../../../../finstack-quant/statements/src/utils/formula.rs), [formula check tests](../../../../finstack-quant/statements/tests/checks/formula_check_tests.rs) and [unit regressions](../../../../finstack-quant/statements/tests/statements/finance_accounting_regressions.rs) are the evidence. Inspected tests cover missing current cells, non-finite inputs, lag before history, capital-structure references and division by zero over finite inputs. They demonstrate canonical-engine integration, not an independent financial model comparison.
 
 ## Follow-up tracking
 

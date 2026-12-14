@@ -199,9 +199,9 @@ impl SwaptionHullWhitePricer {
         let terminal: Vec<f64> = vec![0.0; tree.num_nodes(n)];
 
         // Backward induction with exercise at expiry step only
-        let pv = tree.backward_induction(&terminal, |step, values| {
+        let pv = tree.backward_induction(&terminal, |step, values, observed| {
             if step != exercise_step {
-                return;
+                return Ok(());
             }
             let exercise_values: Vec<f64> = (0..values.len())
                 .map(|index| {
@@ -219,10 +219,16 @@ impl SwaptionHullWhitePricer {
                         },
                     )
                 })
-                .collect();
+                .collect::<finstack_quant_core::Result<_>>()?;
+            super::hw_cashflows::record_exercise(observed, &exercise_values);
             smoothed_max(values, &exercise_values);
+            Ok(())
         })?;
 
+        finstack_quant_models::capture::update_tree(|data| {
+            data.currency = Some(swaption.notional.currency().to_string());
+            data.basis = Some("position".into());
+        });
         Ok(pv)
     }
 }

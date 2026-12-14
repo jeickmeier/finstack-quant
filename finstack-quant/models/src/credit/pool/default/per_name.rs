@@ -1,247 +1,142 @@
-//! Per-name copula default simulation for finite structured-credit pools.
-//!
-//! The scalar-`Z` engine (`CopulaBasedDefault::conditional_mdr`)
-//! returns the *conditional* default probability `P(default | Z)` and applies
-//! that single marginal default rate (MDR) uniformly to every asset. That is
-//! the large-homogeneous-pool (LHP) limit: the realized default-count
-//! distribution is a deterministic function of `Z` with **zero idiosyncratic
-//! dispersion**. For a concentrated CLO (50-150 names) name-level lumpiness is
-//! the dominant risk and the LHP limit materially mis-prices the
-//! mezzanine/equity tranches (Glasserman §9; O'Kane Ch. 18-19).
-//!
-//! This module realizes per-name defaults: each name `i` draws its own
-//! idiosyncratic shock `εᵢ`, forms the copula latent variable
-//! `Aᵢ = √ρ·Z + √(1−ρ)·εᵢ` (Gaussian) — or the Student-t analogue with a
-//! shared mixing variable `W` — and defaults in the period when `Aᵢ` crosses
-//! the per-name threshold `c = Φ⁻¹(PDₜ)` (`t_ν⁻¹(PDₜ)` for Student-t).
-//!
-//! The latent-variable and mixing-variable maths are **not** reimplemented
-//! here — they are delegated to the existing copula kernels via
-//! [`Copula::latent_variable`] and [`Copula::sample_mixing`].
-//!
-//! # LHP fast-path
-//!
-//! As `N → ∞` the realized default fraction converges (law of large numbers)
-//! to `E[1{Aᵢ ≤ c} | Z] = `[`Copula::conditional_default_prob`]. The LHP
-//! fast-path applies exactly that conditional probability to the whole pool,
-//! so it is the genuine `N → ∞` limit of this per-name model — selectable via
-//! [`PoolGranularity`] for pools granular enough that the limit is an
-//! acceptable, faster approximation.
+//! Finite and conditional pool defaults under one shared period realization.
 
-use crate::correlation::{Copula, CopulaSpec};
+use crate::correlation::{
+    ConditionalDefault, Copula, CopulaSpec, PreparedCopula, PreparedMarginal,
+};
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
-use finstack_quant_core::Result;
+use finstack_quant_core::{Error, Result};
 
-/// AssetPool-granularity policy for the structured-credit default engine.
-///
-/// Selects whether each scenario realizes defaults name-by-name (finite-pool
-/// copula simulation) or applies the closed-form LHP conditional default
-/// probability uniformly to the pool.
+/// Explicit resolution of each name's period default.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum PoolGranularity {
-    /// Simulate each name's default independently conditional on the
-    /// systematic factor (finite-pool copula). Captures name-level lumpiness;
-    /// the correct default for concentrated pools. This is the default.
-    #[default]
+    /// Realize a binary indicator per eligible name.
     PerName,
-
-    /// Apply the closed-form LHP conditional default probability uniformly to
-    /// every name. This is the `N → ∞` limit of [`Self::PerName`] — an
-    /// acceptable, faster approximation only for genuinely granular pools.
-    LargeHomogeneous,
+    /// Apply each name's conditional probability, omitting idiosyncratic dispersion.
+    ConditionalFraction,
 }
 
-/// Finite-pool per-name copula default simulator.
-///
-/// Holds the copula kernel and asset correlation. One instance is shared
-/// (via clone of the cheap `Arc`-backed copula) across all scenario paths;
-/// each path drives it with its own [`PhiloxRng`] substream.
+/// Copula preparation reused across periods and scenarios of one pool.
 pub struct PerNameCopulaDefault {
-    /// Copula kernel — provides `latent_variable` / `sample_mixing` /
-    /// `conditional_default_prob`. Never reimplemented here.
     copula: Box<dyn Copula>,
-    /// Asset correlation `ρ`.
-    correlation: f64,
-    /// Validated copula specification used for threshold inversion.
-    copula_spec: CopulaSpec,
+    prepared: PreparedCopula,
 }
 
 impl PerNameCopulaDefault {
-    /// Build a per-name simulator from a copula specification.
-    ///
-    /// # Errors
-    ///
-    /// Propagates copula construction failures (e.g. invalid Student-t
-    /// degrees of freedom) instead of silently substituting a Gaussian
-    /// copula, which would drop the requested tail dependence.
-    ///
-    /// Rejects [`CopulaSpec::MultiFactor`]: the per-name engine supplies a
-    /// single systematic factor `Z` per period and has no channel for sector
-    /// factor realizations, so a multi-factor copula cannot be simulated
-    /// name-by-name here — the trait-level latent construction would silently
-    /// collapse it to a one-factor Gaussian.
+    /// Validate a single-systematic pool family and prepare the common loading.
     ///
     /// # Arguments
-    ///
-    /// * `copula_spec` - Copula family and parameters used for latent-variable draws.
-    /// * `correlation` - Asset correlation as a finite decimal in `[0.0, 0.99]`.
+    /// * `copula_spec` - Gaussian, Student-t or random factor loading law.
+    /// * `correlation` - Finite latent asset correlation in [0, 1].
     pub fn new(copula_spec: &CopulaSpec, correlation: f64) -> Result<Self> {
-        if matches!(copula_spec, CopulaSpec::MultiFactor) {
-            return Err(finstack_quant_core::Error::Validation(
-                "per-name default simulation does not support multi-factor copulas: the \
-                 engine provides a single systematic factor per period and cannot resolve \
-                 sector factor realizations; use a Gaussian, Student-t, or RFL copula, or \
-                 price through the semi-analytic tranche engine"
-                    .into(),
+        if copula_spec.is_two_factor_gaussian() {
+            return Err(Error::Validation(
+                "pool defaults cannot supply the sector shock for a multi-factor copula".into(),
             ));
         }
-        // Latent factor uses `sqrt(rho)*Z + sqrt(1-rho)*eps`; reject values
-        // outside [0, 0.99] (constructors clamp, but public fields / JSON do not).
-        if !correlation.is_finite() || !(0.0..=0.99).contains(&correlation) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "asset correlation {correlation} is outside the supported \
-                 range [0.0, 0.99]. The single-factor latent variable is \
-                 sqrt(rho)*Z + sqrt(1-rho)*eps, which requires rho in [0, 1); \
-                 0.99 is the practical ceiling for a numerically stable \
-                 idiosyncratic term."
-            )));
-        }
         Ok(Self {
-            copula: copula_spec.build().map_err(|e| {
-                finstack_quant_core::Error::Validation(format!(
-                    "per-name copula construction failed for {copula_spec:?}: {e}"
-                ))
-            })?,
-            correlation,
-            copula_spec: copula_spec.clone(),
+            copula: copula_spec.build()?,
+            prepared: copula_spec.prepare(correlation)?,
         })
     }
 
-    fn threshold(&self, pd: f64) -> Result<f64> {
-        self.copula_spec
-            .default_threshold(pd.clamp(1e-10, 1.0 - 1e-10))
+    fn period(&self, z: f64, rng: &mut PhiloxRng) -> Result<ConditionalDefault> {
+        if self.copula.num_factors() == 1 {
+            return self.prepared.condition(&[z]);
+        }
+        let mixing = if self.prepared.requires_mixing() {
+            self.copula.sample_mixing(rng.next_u01())?
+        } else {
+            0.0
+        };
+        self.prepared.condition(&[z, mixing])
     }
 
-    /// Reuse the barrier for consecutive equal marginals (homogeneous pools)
-    /// without reordering names or changing which error is reported first.
-    fn thresholds<'a>(&'a self, marginal_pd: &'a [f64]) -> impl Iterator<Item = Result<f64>> + 'a {
+    fn resolve<T>(
+        &self,
+        z: f64,
+        pds: &[f64],
+        rng: &mut PhiloxRng,
+        out: &mut Vec<T>,
+        mut evaluate: impl FnMut(&ConditionalDefault, usize, PreparedMarginal) -> Result<T>,
+    ) -> Result<()> {
+        if !z.is_finite() {
+            return Err(Error::Validation(
+                "pool systematic shock must be finite".into(),
+            ));
+        }
+        if pds.is_empty() {
+            out.clear();
+            return Ok(());
+        }
+        let spec = self.copula.spec();
         let mut previous = None;
-        marginal_pd.iter().map(move |pd| {
-            if let Some((bits, threshold)) = previous
-                && pd.to_bits() == bits
-            {
-                return Ok(threshold);
-            }
-            let threshold = self.threshold(*pd)?;
-            previous = Some((pd.to_bits(), threshold));
-            Ok(threshold)
-        })
+        let mut marginals = Vec::with_capacity(pds.len());
+        for &pd in pds {
+            let marginal = match previous {
+                Some((last, value)) if last == pd.to_bits() => value,
+                _ => spec.prepare_marginal(pd)?,
+            };
+            previous = Some((pd.to_bits(), marginal));
+            marginals.push(marginal);
+        }
+        let law = self.period(z, rng)?;
+        let mut batch = Vec::with_capacity(pds.len());
+        for (i, marginal) in marginals.into_iter().enumerate() {
+            batch.push(evaluate(&law, i, marginal)?);
+        }
+        *out = batch;
+        Ok(())
     }
 
-    /// Realize per-name default indicators for one payment period.
-    ///
-    /// The shared Student-t mixing variable `W` is drawn once here (one
-    /// uniform), then reused for every name so tail dependence is preserved.
-    ///
-    /// When `antithetic` is `true`, every idiosyncratic `εᵢ` draw is negated.
-    /// Paired with a negated systematic factor `Z`, the copula latent variable
-    /// `Aᵢ = √ρ·Z + √(1−ρ)·εᵢ` becomes `−Aᵢ`, giving the genuine antithetic
-    /// variate. The two paired paths MUST share the same RNG substream so the
-    /// underlying uniforms (and hence the εᵢ before negation, and the shared
-    /// mixing `W`) match. The Student-t mixing `W` is *not* negated — only the
-    /// Gaussian components are, per standard antithetic treatment.
+    /// Realize one finite-pool period without reassigning shocks to surviving names.
     ///
     /// # Arguments
-    ///
-    /// * `systematic` — the period systematic factor `Z` (shared by all names).
-    /// * `marginal_pd` — the per-name *unconditional* period marginal default
-    ///   probability `PDₜ`. For a homogeneous pool every name shares it; the
-    ///   slice carries one entry per still-alive name to support heterogeneous
-    ///   pools.
-    /// * `rng` — the path's RNG substream. Per-name idiosyncratic draws are
-    ///   pulled in slice order, so the realization is deterministic and
-    ///   order-stable for a fixed seed.
-    /// * `out` — filled with one `bool` per name: `true` ⇒ name defaults this
-    ///   period.
-    /// * `antithetic` — `false` for a base path; `true` to negate every
-    ///   idiosyncratic draw for the antithetic partner of a base path that
-    ///   used the same substream.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if the shared mixing transform fails or a
-    /// latent default variable is non-finite. Output may be partially filled
-    /// on error and must be discarded.
+    /// * `systematic` - Finite common standard normal shock, signed for this path.
+    /// * `marginal_pd` - One unconditional period probability per live name, in [0, 1].
+    /// * `mixing_rng` - Dedicated period stream for a single shared Student-t or random loading draw.
+    /// * `residual` - Maps a request index to its original name's signed independent standard normal draw.
+    /// * `out` - Receives all indicators in request order only on success.
     pub fn simulate_period(
         &self,
         systematic: f64,
         marginal_pd: &[f64],
-        rng: &mut PhiloxRng,
+        mixing_rng: &mut PhiloxRng,
+        mut residual: impl FnMut(usize) -> Result<f64>,
         out: &mut Vec<bool>,
-        antithetic: bool,
     ) -> Result<()> {
-        out.clear();
-        out.reserve(marginal_pd.len());
-
-        // One shared mixing draw per period (1.0 for Gaussian — no mixing).
-        // Drawn before any per-name εᵢ so the draw order is fixed regardless
-        // of pool size. Not negated under antithetic mode (asymmetric mixing).
-        let mixing = self.copula.sample_mixing(rng.next_u01())?;
-
-        for threshold in self.thresholds(marginal_pd) {
-            let threshold = threshold?;
-            let raw = rng.next_std_normal()?;
-            // Antithetic partner negates the idiosyncratic Gaussian draw so
-            // its latent variable is the antithetic variate of its pair.
-            let idiosyncratic = if antithetic { -raw } else { raw };
-            let latent =
-                self.copula
-                    .latent_variable(systematic, idiosyncratic, mixing, self.correlation);
-            if !latent.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "per-name copula produced a non-finite latent default variable".into(),
-                ));
-            }
-            out.push(latent <= threshold);
-        }
-        Ok(())
+        self.resolve(
+            systematic,
+            marginal_pd,
+            mixing_rng,
+            out,
+            |law, i, marginal| {
+                let pd = marginal.get_probability();
+                if pd == 0.0 || pd >= 1.0 {
+                    return Ok(pd >= 1.0);
+                }
+                law.event(
+                    marginal.get_threshold(),
+                    if law.needs_residual() {
+                        residual(i)?
+                    } else {
+                        0.0
+                    },
+                )
+            },
+        )
     }
 
-    /// Per-name LHP conditional default probabilities for one period.
-    ///
-    /// The heterogeneous-pool form of [`Self::conditional_default_prob`]:
-    /// one shared mixing draw `W` is taken for the period (one uniform, as in
-    /// [`Self::simulate_period`]), then each name's
-    /// `E[1{Aᵢ ≤ cᵢ} | Z, W]` is evaluated at its own barrier
-    /// `cᵢ = Φ⁻¹(PDᵢ)` (or `t_ν⁻¹(PDᵢ)`). Names keep their own marginal
-    /// while sharing the systematic state, so an instrument pool whose names
-    /// carry different hazard curves can take the LHP limit name by name.
+    /// Resolve conditional default fractions under one common period draw.
     ///
     /// # Arguments
-    ///
-    /// * `systematic` - Period systematic factor `Z` shared by every name.
-    /// * `marginal_pd` - Unconditional period default probability per name,
-    ///   as decimals; one entry per still-performing name in pool order.
-    /// * `rng` - Path-local Philox stream; consumes exactly one uniform.
-    /// * `out` - Cleared and filled with one conditional probability per
-    ///   name, aligned with `marginal_pd`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if mixing inversion fails or a conditional
-    /// probability is non-finite or outside `[0, 1]`. Discard output on error.
+    /// * `systematic` - Finite period systematic normal shock.
+    /// * `marginal_pd` - Unconditional decimal period probabilities in [0, 1], in request order.
+    /// * `rng` - Dedicated shared mixing stream for this period, unused for constant loadings.
+    /// * `out` - Receives all conditional probabilities in request order on success.
     pub fn conditional_default_probs(
         &self,
         systematic: f64,
@@ -249,237 +144,103 @@ impl PerNameCopulaDefault {
         rng: &mut PhiloxRng,
         out: &mut Vec<f64>,
     ) -> Result<()> {
-        out.clear();
-        out.reserve(marginal_pd.len());
-        let mixing = self.copula.sample_mixing(rng.next_u01())?;
-        for threshold in self.thresholds(marginal_pd) {
-            let threshold = threshold?;
-            let conditional = self
-                .copula
-                .conditional_default_prob_given_systematic_and_mixing(
-                    threshold,
-                    systematic,
-                    mixing,
-                    self.correlation,
-                );
-            validate_conditional_probability(conditional)?;
-            out.push(conditional);
-        }
-        Ok(())
+        self.resolve(systematic, marginal_pd, rng, out, |law, _, marginal| {
+            law.probability(marginal)
+        })
     }
 
-    /// LHP conditional default probability for one period.
-    ///
-    /// This is `E[1{Aᵢ ≤ c} | Z, W]` — the `N → ∞` limit of
-    /// [`Self::simulate_period`] — used by the
-    /// [`PoolGranularity::LargeHomogeneous`] fast-path.
-    ///
-    /// It draws the **same** shared mixing variable `W` that
-    /// [`Self::simulate_period`] draws (one uniform via
-    /// [`Copula::sample_mixing`], `1.0` for Gaussian) and conditions on the
-    /// same `(Z, W)` sigma-algebra, so a per-name pool and this fast-path
-    /// converge as `N → ∞`. The conditional fraction is delegated to
-    /// [`Copula::conditional_default_prob_given_systematic_and_mixing`]:
-    ///
-    /// - Gaussian / RFL / multi-factor: `Φ((Φ⁻¹(PD) − √ρ·Z)/√(1−ρ))`.
-    /// - Student-t: `Φ((c·√W − √ρ·Z)/√(1−ρ))` with `c = t_ν⁻¹(PD)`.
-    ///
-    /// The `W` draw mirrors [`Self::simulate_period`] exactly (one
-    /// [`RandomStream::next_u01`] per period, before any other consumption),
-    /// so the LHP and per-name RNG streams stay consistent for a fixed seed.
+    /// Resolve a homogeneous pool's common conditional default fraction.
     ///
     /// # Arguments
-    ///
-    /// * `systematic` - Period systematic factor shared by the homogeneous pool.
-    /// * `marginal_pd` - Unconditional period default probability as a decimal.
-    /// * `rng` - Path-local Philox stream used for the shared copula mixing draw.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if mixing inversion fails or the conditional
-    /// probability is non-finite or outside `[0, 1]`.
+    /// * `systematic` - Finite period systematic normal shock.
+    /// * `marginal_pd` - Common unconditional decimal probability for the period in [0, 1].
+    /// * `rng` - Dedicated period mixing stream, unused for constant loadings.
     pub fn conditional_default_prob(
         &self,
         systematic: f64,
         marginal_pd: f64,
         rng: &mut PhiloxRng,
     ) -> Result<f64> {
-        let threshold = self.threshold(marginal_pd)?;
-        // One shared mixing draw per period — identical to `simulate_period`
-        // (1.0 for Gaussian). Conditioning the LHP limit on this same `W`
-        // makes it the genuine `N → ∞` limit of the per-name model.
-        let mixing = self.copula.sample_mixing(rng.next_u01())?;
-        let conditional = self
-            .copula
-            .conditional_default_prob_given_systematic_and_mixing(
-                threshold,
-                systematic,
-                mixing,
-                self.correlation,
-            );
-        validate_conditional_probability(conditional)?;
-        Ok(conditional)
+        if !systematic.is_finite() {
+            return Err(Error::Validation(
+                "pool systematic shock must be finite".into(),
+            ));
+        }
+        let marginal = self.copula.spec().prepare_marginal(marginal_pd)?;
+        self.period(systematic, rng)?.probability(marginal)
     }
-}
-
-fn validate_conditional_probability(probability: f64) -> Result<()> {
-    if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "per-name copula produced an invalid conditional default probability {probability}"
-        )));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn repeated_marginals_preserve_indicators_probabilities_and_rng_position() {
-        let marginals = [0.0, 0.0, 0.04, 0.04, 0.15, 0.15, 0.04, 1.0, 1.0];
-        for spec in [
-            CopulaSpec::Gaussian,
-            CopulaSpec::StudentT {
-                degrees_of_freedom: 6.0,
-            },
-        ] {
-            let sim = PerNameCopulaDefault::new(&spec, 0.3).expect("copula");
-            for antithetic in [false, true] {
-                let mut rng = PhiloxRng::new(781);
-                let mut reference_rng = rng.clone();
-                let mut actual = Vec::new();
-                sim.simulate_period(-0.8, &marginals, &mut rng, &mut actual, antithetic)
-                    .expect("period");
-                let mixing = sim
-                    .copula
-                    .sample_mixing(reference_rng.next_u01())
-                    .expect("mixing");
-                let expected: Vec<_> = marginals
-                    .iter()
-                    .map(|&pd| {
-                        let threshold = sim.threshold(pd).expect("threshold");
-                        let raw = reference_rng.next_std_normal().expect("draw");
-                        let eps = if antithetic { -raw } else { raw };
-                        sim.copula
-                            .latent_variable(-0.8, eps, mixing, sim.correlation)
-                            <= threshold
-                    })
-                    .collect();
-                assert_eq!(actual, expected);
-                assert_eq!(rng.next_u01().to_bits(), reference_rng.next_u01().to_bits());
-            }
-            let mut rng = PhiloxRng::new(782);
-            let mut reference_rng = rng.clone();
-            let mut actual = Vec::new();
-            sim.conditional_default_probs(-0.8, &marginals, &mut rng, &mut actual)
-                .expect("conditional probabilities");
-            let mixing = sim
-                .copula
-                .sample_mixing(reference_rng.next_u01())
-                .expect("mixing");
-            for (&pd, actual) in marginals.iter().zip(actual) {
-                let expected = sim
-                    .copula
-                    .conditional_default_prob_given_systematic_and_mixing(
-                        sim.threshold(pd).expect("threshold"),
-                        -0.8,
-                        mixing,
-                        sim.correlation,
-                    );
-                assert_eq!(actual.to_bits(), expected.to_bits());
-            }
-            assert_eq!(rng.next_u01().to_bits(), reference_rng.next_u01().to_bits());
-        }
-    }
-
-    /// Out-of-range asset correlation is rejected (not silently clamped).
-    #[test]
-    fn out_of_range_correlation_is_rejected_not_clamped() {
-        for bad in [1.5_f64, -0.3, f64::NAN, f64::INFINITY] {
-            let Err(err) = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, bad) else {
-                panic!("an out-of-range asset correlation {bad} must be rejected");
-            };
-            let msg = err.to_string();
-            assert!(
-                msg.contains("correlation") && msg.contains("0.99"),
-                "the error must name the offending value and the supported \
-                 range; got: {msg}"
-            );
-        }
-    }
-
-    /// In-range correlations (including endpoints) pass through unchanged.
-    #[test]
-    fn in_range_correlation_is_accepted_unchanged() {
-        for good in [0.0_f64, 0.20, 0.99] {
-            let Ok(model) = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, good) else {
-                panic!("an in-range asset correlation {good} must be accepted");
-            };
-            assert!(
-                (model.correlation - good).abs() < 1e-12,
-                "an in-range correlation must pass through unchanged: expected \
-                 {good}, got {}",
-                model.correlation
-            );
-        }
-    }
-
     use super::*;
 
-    struct FailingMixingCopula;
-
-    impl Copula for FailingMixingCopula {
-        fn conditional_default_prob(&self, _threshold: f64, _factors: &[f64], _rho: f64) -> f64 {
-            0.0
-        }
-
-        fn conditional_default_prob_given_systematic_and_mixing(
+    impl PerNameCopulaDefault {
+        // Homogeneous, fixed roster fixtures with independent mixing and name draws.
+        pub(super) fn fixture_period(
             &self,
-            _threshold: f64,
-            _systematic: f64,
-            _mixing: f64,
-            _rho: f64,
-        ) -> f64 {
-            0.0
-        }
-
-        fn sample_mixing(&self, _u01: f64) -> Result<f64> {
-            Err(finstack_quant_core::Error::Validation(
-                "mixing inversion failed".into(),
-            ))
-        }
-
-        fn num_factors(&self) -> usize {
-            1
-        }
-
-        fn model_name(&self) -> &'static str {
-            "Failing mixing test copula"
-        }
-
-        fn tail_dependence(&self, _rho: f64) -> f64 {
-            0.0
+            z: f64,
+            pds: &[f64],
+            rng: &mut PhiloxRng,
+            out: &mut Vec<bool>,
+            antithetic: bool,
+        ) -> Result<()> {
+            let mut mixing = rng.clone();
+            if self.prepared.requires_mixing() {
+                let _ = rng.next_u01();
+            }
+            self.simulate_period(
+                z,
+                pds,
+                &mut mixing,
+                |_| {
+                    let draw = rng.next_std_normal()?;
+                    Ok(if antithetic { -draw } else { draw })
+                },
+                out,
+            )
         }
     }
 
     #[test]
-    fn mixing_failures_abort_every_per_name_and_lhp_entry_point() {
-        let sim = PerNameCopulaDefault {
-            copula: Box::new(FailingMixingCopula),
-            correlation: 0.3,
-            copula_spec: CopulaSpec::Gaussian,
-        };
-        let mut rng = PhiloxRng::new(42);
-        let mut indicators = Vec::new();
-        let mut probabilities = Vec::new();
-        for result in [
-            sim.simulate_period(0.0, &[0.05], &mut rng, &mut indicators, false),
-            sim.simulate_period(0.0, &[0.05], &mut rng, &mut indicators, true),
-            sim.conditional_default_probs(0.0, &[0.05], &mut rng, &mut probabilities),
-            sim.conditional_default_prob(0.0, 0.05, &mut rng)
-                .map(|_| ()),
-        ] {
-            let error = result.expect_err("mixing failure must propagate");
-            assert!(error.to_string().contains("mixing inversion failed"));
+    fn endpoints_preserve_original_indices_and_bad_batches_do_not_publish() {
+        let model = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.0).unwrap();
+        let mut rng = PhiloxRng::new(1);
+        let mut out = vec![true];
+        assert!(
+            model
+                .simulate_period(
+                    0.0,
+                    &[0.25, -0.01],
+                    &mut rng,
+                    |_| panic!("invalid batch drew a residual"),
+                    &mut out
+                )
+                .is_err()
+        );
+        assert_eq!(out, [true]);
+        model
+            .simulate_period(
+                0.0,
+                &[0.0, 0.25, 1.0],
+                &mut rng,
+                |i| {
+                    assert_eq!(i, 1);
+                    Ok(-3.0)
+                },
+                &mut out,
+            )
+            .unwrap();
+        assert_eq!(out, [false, true, true]);
+        assert_eq!(
+            model
+                .conditional_default_prob(8.0, 1e-20, &mut rng)
+                .unwrap(),
+            1e-20
+        );
+        assert!(PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 1.0).is_ok());
+        for bad in [-0.01, 1.1, f64::NAN] {
+            assert!(PerNameCopulaDefault::new(&CopulaSpec::Gaussian, bad).is_err());
         }
     }
 
@@ -488,7 +249,7 @@ mod tests {
         let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.3).expect("valid copula");
         let mut rng = PhiloxRng::new(42);
         assert!(
-            sim.simulate_period(f64::NAN, &[0.05], &mut rng, &mut Vec::new(), false)
+            sim.fixture_period(f64::NAN, &[0.05], &mut rng, &mut Vec::new(), false)
                 .is_err()
         );
         assert!(
@@ -529,9 +290,8 @@ mod tests {
                 "pd {pd}: conditional {cond} vs closed form {expected}"
             );
         }
-        // Exactly one uniform is consumed per period, as in `simulate_period`.
+        // No shared draw for Gaussian.
         let mut fresh = PhiloxRng::new(9);
-        let _ = fresh.next_u01();
         assert_eq!(rng.next_u01().to_bits(), fresh.next_u01().to_bits());
     }
 
@@ -550,7 +310,7 @@ mod tests {
         let mut total_defaults = 0usize;
         for _ in 0..periods {
             let z = rng.next_std_normal().expect("normal draw");
-            sim.simulate_period(z, &names, &mut rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut rng, &mut out, false)
                 .expect("valid copula simulation");
             total_defaults += out.iter().filter(|d| **d).count();
         }
@@ -574,7 +334,7 @@ mod tests {
         let mut out = Vec::new();
 
         for &z in &[-1.5_f64, 0.0, 1.5] {
-            sim.simulate_period(z, &names, &mut rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut rng, &mut out, false)
                 .expect("valid copula simulation");
             let realized = out.iter().filter(|d| **d).count() as f64 / n as f64;
             let lhp = sim
@@ -597,10 +357,10 @@ mod tests {
         let mut rng = PhiloxRng::new(7);
         let mut out = Vec::new();
 
-        sim.simulate_period(-2.0, &names, &mut rng, &mut out, false)
+        sim.fixture_period(-2.0, &names, &mut rng, &mut out, false)
             .expect("valid copula simulation");
         let stressed = out.iter().filter(|d| **d).count();
-        sim.simulate_period(2.0, &names, &mut rng, &mut out, false)
+        sim.fixture_period(2.0, &names, &mut rng, &mut out, false)
             .expect("valid copula simulation");
         let benign = out.iter().filter(|d| **d).count();
 
@@ -626,7 +386,7 @@ mod tests {
         let trials = 600usize;
         let mut counts = Vec::with_capacity(trials);
         for _ in 0..trials {
-            sim.simulate_period(z, &names, &mut rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut rng, &mut out, false)
                 .expect("valid copula simulation");
             counts.push(out.iter().filter(|d| **d).count());
         }
@@ -660,7 +420,7 @@ mod tests {
         let mut total = 0usize;
         for _ in 0..periods {
             let z = rng.next_std_normal().expect("normal draw");
-            sim.simulate_period(z, &names, &mut rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut rng, &mut out, false)
                 .expect("valid copula simulation");
             total += out.iter().filter(|d| **d).count();
         }
@@ -702,7 +462,7 @@ mod tests {
 
     /// Large-pool Student-t per-name rate converges to the LHP fast-path.
     ///
-    /// Both use `Aᵢ = (√ρ·Z + √(1−ρ)·εᵢ)/√W` (LHP must condition on `M = Z/√W`).
+    /// Both use `Aᵢ = (√ρ·Z + √(1−ρ)·εᵢ)/√W` (conditioned on both `Z` and `W`).
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn student_t_lhp_limit_parity() {
@@ -728,7 +488,7 @@ mod tests {
         let mut lhp_sum = 0.0;
         for _ in 0..periods {
             let z = pn_rng.next_std_normal().expect("normal draw");
-            sim.simulate_period(z, &names, &mut pn_rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut pn_rng, &mut out, false)
                 .expect("valid copula simulation");
             pn_defaults += out.iter().filter(|d| **d).count();
             lhp_sum += sim
@@ -770,10 +530,10 @@ mod tests {
         let z = 0.7_f64;
         let mut normal_out = Vec::new();
         let mut anti_out = Vec::new();
-        sim.simulate_period(z, &names, &mut normal_rng, &mut normal_out, false)
+        sim.fixture_period(z, &names, &mut normal_rng, &mut normal_out, false)
             .expect("valid copula simulation");
         // Antithetic partner: negated Z AND negated εᵢ ⇒ latent = −Aᵢ.
-        sim.simulate_period(-z, &names, &mut anti_rng, &mut anti_out, true)
+        sim.fixture_period(-z, &names, &mut anti_rng, &mut anti_out, true)
             .expect("valid copula simulation");
 
         assert_eq!(normal_out.len(), anti_out.len());
@@ -791,7 +551,9 @@ mod tests {
     /// would silently collapse the model to a one-factor Gaussian.
     #[test]
     fn multi_factor_copula_is_rejected() {
-        let Err(err) = PerNameCopulaDefault::new(&CopulaSpec::MultiFactor, 0.30) else {
+        let Err(err) =
+            PerNameCopulaDefault::new(&CopulaSpec::TwoFactorGaussian { sector_share: 0.4 }, 0.30)
+        else {
             panic!("multi-factor copulas must be rejected by the per-name engine");
         };
         assert!(
@@ -821,7 +583,7 @@ mod tests {
         let mut total = 0usize;
         for _ in 0..periods {
             let z = rng.next_std_normal().expect("normal draw");
-            sim.simulate_period(z, &names, &mut rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut rng, &mut out, false)
                 .expect("valid copula simulation");
             total += out.iter().filter(|d| **d).count();
         }
@@ -850,7 +612,7 @@ mod tests {
             let mut lhp_rng = PhiloxRng::new(seed);
             let mut out = Vec::new();
 
-            sim.simulate_period(z, &names, &mut pn_rng, &mut out, false)
+            sim.fixture_period(z, &names, &mut pn_rng, &mut out, false)
                 .expect("valid copula simulation");
             let realized = out.iter().filter(|d| **d).count() as f64 / n as f64;
             let lhp = sim
@@ -878,7 +640,7 @@ mod tests {
             let mut all = Vec::new();
             for _ in 0..10 {
                 let z = rng.next_std_normal().expect("normal draw");
-                sim.simulate_period(z, &names, &mut rng, &mut out, false)
+                sim.fixture_period(z, &names, &mut rng, &mut out, false)
                     .expect("valid copula simulation");
                 all.extend_from_slice(&out);
             }
@@ -886,5 +648,36 @@ mod tests {
         };
 
         assert_eq!(run(42), run(42), "fixed seed must reproduce default mask");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mixed_marginal_endpoints_remain_exact_and_bad_inputs_fail() {
+    let model = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.99).unwrap();
+    let mut rng = PhiloxRng::new(123);
+    for z in [-8.0, 8.0] {
+        let mut out = Vec::new();
+        model
+            .conditional_default_probs(z, &[0.0, 0.25, 1.0], &mut rng, &mut out)
+            .unwrap();
+        assert_eq!((out[0], out[2]), (0.0, 1.0));
+        let mut defaults = Vec::new();
+        model
+            .fixture_period(z, &[0.0, 0.25, 1.0], &mut rng, &mut defaults, false)
+            .unwrap();
+        assert!(!defaults[0] && defaults[2]);
+        for bad in [-0.1, 1.1, f64::NAN] {
+            assert!(
+                model
+                    .conditional_default_probs(z, &[bad], &mut rng, &mut out)
+                    .is_err()
+            );
+            assert!(
+                model
+                    .fixture_period(z, &[bad], &mut rng, &mut defaults, false)
+                    .is_err()
+            );
+        }
     }
 }

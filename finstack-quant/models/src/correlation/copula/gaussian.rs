@@ -26,7 +26,7 @@
 //!
 //! # Limitations
 //!
-//! - Zero tail dependence: joint extreme events are underestimated
+//! - Zero tail dependence below perfect correlation
 //! - Correlation "smile" required via base correlation framework
 //! - Static correlation doesn't capture stress dynamics
 //!
@@ -43,16 +43,6 @@
 //!
 
 use super::Copula;
-#[cfg(test)]
-use finstack_quant_core::math::special_functions::norm_cdf;
-
-/// Lower valid asset-correlation boundary.
-const MIN_CORRELATION: f64 = 0.0;
-/// Upper valid asset-correlation boundary.
-const MAX_CORRELATION: f64 = 1.0;
-/// CDF argument clipping to prevent overflow.
-const CDF_CLIP: f64 = 10.0;
-
 /// One-factor Gaussian copula model.
 ///
 /// The industry-standard model for credit index tranche pricing,
@@ -62,7 +52,6 @@ const CDF_CLIP: f64 = 10.0;
 ///
 /// - Every valid correlation in `[0, 1]` is preserved exactly.
 /// - The exact independence and comonotonic boundary limits are implemented.
-/// - CDF arguments are clipped to `[-10, 10]` for interior correlations.
 ///
 /// # References
 ///
@@ -87,11 +76,9 @@ impl GaussianCopula {
     ///
     /// ```rust
     /// use finstack_quant_models::correlation::{Copula, GaussianCopula};
-    /// use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
     ///
     /// let copula = GaussianCopula::new();
-    /// let threshold = standard_normal_inv_cdf(0.05).expect("valid probability");
-    /// let cond_pd = copula.conditional_default_prob(threshold, &[-1.0], 0.30);
+    /// let cond_pd = copula.conditional_default_prob(0.05, &[-1.0], 0.30).unwrap();
     ///
     /// assert!(cond_pd > 0.0 && cond_pd < 1.0);
     /// ```
@@ -102,80 +89,13 @@ impl GaussianCopula {
 }
 
 impl Copula for GaussianCopula {
-    fn conditional_default_prob(
-        &self,
-        default_threshold: f64,
-        factor_realization: &[f64],
-        correlation: f64,
-    ) -> f64 {
-        // Length mismatch is a programmer error: caller passed the wrong
-        // number of factors for this copula. In debug, fail loudly so bugs
-        // are caught at test time. In release, fall back to the *unconditional*
-        // probability Φ(c) rather than a biased Z=0 assumption — this is the
-        // no-information answer, which keeps downstream aggregations unbiased
-        // even if individual draws lose per-name conditional structure.
-        debug_assert_eq!(
-            factor_realization.len(),
-            1,
-            "GaussianCopula expects exactly 1 factor, got {}",
-            factor_realization.len()
-        );
-        if factor_realization.len() != 1 {
-            tracing::error!(
-                expected = 1,
-                actual = factor_realization.len(),
-                "GaussianCopula: factor length mismatch; returning unconditional PD"
-            );
-            return crate::gaussian::norm_cdf_or_nan(default_threshold);
-        }
-        let [z] = factor_realization else {
-            return crate::gaussian::norm_cdf_or_nan(default_threshold);
-        };
-        let z = *z;
-
-        if !correlation.is_finite() || !(MIN_CORRELATION..=MAX_CORRELATION).contains(&correlation) {
-            return f64::NAN;
-        }
-        if correlation == MIN_CORRELATION {
-            return crate::gaussian::norm_cdf_or_nan(default_threshold);
-        }
-        if correlation == MAX_CORRELATION {
-            return f64::from(z <= default_threshold);
-        }
-
-        let sqrt_rho = correlation.sqrt();
-        let sqrt_1mr = (1.0 - correlation).sqrt();
-        let conditional_threshold = (default_threshold - sqrt_rho * z) / sqrt_1mr;
-        crate::gaussian::norm_cdf_or_nan(conditional_threshold.clamp(-CDF_CLIP, CDF_CLIP))
+    fn spec(&self) -> crate::correlation::CopulaSpec {
+        crate::correlation::CopulaSpec::Gaussian
     }
-
-    fn conditional_default_prob_given_systematic_and_mixing(
-        &self,
-        default_threshold: f64,
-        systematic: f64,
-        mixing: f64,
-        correlation: f64,
-    ) -> f64 {
-        // The Gaussian copula has no mixing variable (`sample_mixing` returns
-        // 1.0); the (Z, W) conditional reduces to the plain Z conditional.
-        let _ = mixing;
-        self.conditional_default_prob(default_threshold, &[systematic], correlation)
-    }
-
-    fn num_factors(&self) -> usize {
-        1
-    }
-
     fn model_name(&self) -> &'static str {
         "One-Factor Gaussian Copula"
     }
-
-    fn tail_dependence(&self, _correlation: f64) -> f64 {
-        // Gaussian copula has zero tail dependence
-        0.0
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,11 +112,12 @@ mod tests {
     fn test_conditional_default_prob_at_zero_factor() {
         let copula = GaussianCopula::new();
         let pd = 0.05; // 5% default probability
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
         let correlation = 0.30;
 
         // At Z=0, the conditional probability is Φ(Φ⁻¹(PD) / √(1-ρ))
-        let cond_prob = copula.conditional_default_prob(threshold, &[0.0], correlation);
+        let cond_prob = copula
+            .conditional_default_prob(0.05, &[0.0], correlation)
+            .unwrap();
 
         assert!(cond_prob > 0.0 && cond_prob < 1.0);
         // At Z=0 with positive correlation, conditional should differ from unconditional
@@ -209,12 +130,17 @@ mod tests {
     #[test]
     fn test_conditional_default_prob_increases_with_negative_z() {
         let copula = GaussianCopula::new();
-        let threshold = standard_normal_inv_cdf(0.05).expect("valid probability");
         let correlation = 0.30;
 
-        let prob_z_neg = copula.conditional_default_prob(threshold, &[-2.0], correlation);
-        let prob_z_zero = copula.conditional_default_prob(threshold, &[0.0], correlation);
-        let prob_z_pos = copula.conditional_default_prob(threshold, &[2.0], correlation);
+        let prob_z_neg = copula
+            .conditional_default_prob(0.05, &[-2.0], correlation)
+            .unwrap();
+        let prob_z_zero = copula
+            .conditional_default_prob(0.05, &[0.0], correlation)
+            .unwrap();
+        let prob_z_pos = copula
+            .conditional_default_prob(0.05, &[2.0], correlation)
+            .unwrap();
 
         // Negative Z (bad market) should increase default probability
         assert!(prob_z_neg > prob_z_zero);
@@ -226,12 +152,13 @@ mod tests {
     fn test_integration_recovers_unconditional() {
         let copula = GaussianCopula::new();
         let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
         let correlation = 0.30;
 
         // E[P(default|Z)] should equal P(default)
         let integrated_prob = super::super::oracle::normals(1, 20, &|z| {
-            Ok(copula.conditional_default_prob(threshold, z, correlation))
+            Ok(copula
+                .conditional_default_prob(0.05, z, correlation)
+                .unwrap())
         })
         .unwrap();
 
@@ -246,22 +173,25 @@ mod tests {
     #[test]
     fn test_zero_tail_dependence() {
         let copula = GaussianCopula::new();
-        assert_eq!(copula.tail_dependence(0.5), 0.0);
+        assert_eq!(copula.tail_dependence(0.5).unwrap(), 0.0);
     }
 
     #[test]
     fn test_extreme_correlation_handling() {
         let copula = GaussianCopula::new();
-        let threshold = standard_normal_inv_cdf(0.05).expect("valid probability");
 
         // Very low correlation should give near-unconditional probability
-        let prob_low = copula.conditional_default_prob(threshold, &[0.0], 0.001);
+        let prob_low = copula
+            .conditional_default_prob(0.05, &[0.0], 0.001)
+            .unwrap();
         assert!((prob_low - 0.05).abs() < 0.001);
 
         // Near-perfect correlation should saturate toward the indicator
         // 1{z ≥ -c} (i.e. Aᵢ ≈ Z so default iff Z ≤ c = -1.645).
-        let prob_high_neg_z = copula.conditional_default_prob(threshold, &[-2.0], 0.99);
-        let prob_high_pos_z = copula.conditional_default_prob(threshold, &[2.0], 0.99);
+        let prob_high_neg_z = copula
+            .conditional_default_prob(0.05, &[-2.0], 0.99)
+            .unwrap();
+        let prob_high_pos_z = copula.conditional_default_prob(0.05, &[2.0], 0.99).unwrap();
         assert!(
             prob_high_neg_z > 0.99,
             "ρ=0.99, z=-2 should be near 1 (default virtually certain), got {prob_high_neg_z}"
@@ -274,46 +204,22 @@ mod tests {
 
     #[test]
     fn perfect_correlation_uses_exact_indicator_limit() {
+        let threshold = standard_normal_inv_cdf(0.05).expect("valid marginal");
         let copula = GaussianCopula::new();
-        let threshold = standard_normal_inv_cdf(0.05).expect("valid probability");
         assert_eq!(
-            copula.conditional_default_prob(threshold, &[-2.0], 1.0),
+            copula.conditional_default_prob(0.05, &[-2.0], 1.0).unwrap(),
             1.0
         );
-        assert_eq!(copula.conditional_default_prob(threshold, &[2.0], 1.0), 0.0);
         assert_eq!(
-            copula.conditional_default_prob(threshold, &[threshold], 1.0),
+            copula.conditional_default_prob(0.05, &[2.0], 1.0).unwrap(),
+            0.0
+        );
+        assert_eq!(
+            copula
+                .conditional_default_prob(0.05, &[threshold], 1.0)
+                .unwrap(),
             1.0
         );
-    }
-
-    #[test]
-    fn test_factor_length_mismatch_contract() {
-        let copula = GaussianCopula::new();
-        let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
-        let correlation = 0.30;
-
-        let assert_contract = |factors: &[f64]| {
-            if cfg!(debug_assertions) {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    copula.conditional_default_prob(threshold, factors, correlation)
-                }));
-                assert!(
-                    outcome.is_err(),
-                    "debug builds should panic on factor length mismatch"
-                );
-            } else {
-                let result = copula.conditional_default_prob(threshold, factors, correlation);
-                assert!(
-                    (result - pd).abs() < 1e-9,
-                    "factor length mismatch should return unconditional PD ({pd}), got {result}"
-                );
-            }
-        };
-
-        assert_contract(&[]);
-        assert_contract(&[0.5, 1.0, -0.3]);
     }
 
     #[test]
@@ -327,7 +233,7 @@ mod tests {
 
         let copula = GaussianCopula::new();
         let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
+        let threshold = standard_normal_inv_cdf(pd).expect("valid marginal");
         let rho = 0.30;
 
         let mut rng = PhiloxRng::new(7);
@@ -336,8 +242,15 @@ mod tests {
         for _ in 0..trials {
             let z = rng.next_std_normal().expect("normal draw");
             let eps = rng.next_std_normal().expect("normal draw");
-            let a = copula.latent_variable(z, eps, 1.0, rho);
-            if a <= threshold {
+            if copula
+                .spec()
+                .prepare(rho)
+                .unwrap()
+                .condition(&[z])
+                .unwrap()
+                .event(threshold, eps)
+                .unwrap()
+            {
                 defaults += 1;
             }
         }
@@ -353,28 +266,10 @@ mod tests {
     fn zero_correlation_preserves_independence_exactly() {
         let copula = GaussianCopula::new();
         let pd = 0.05;
-        let threshold = standard_normal_inv_cdf(pd).expect("valid probability");
-        let unconditional = norm_cdf(threshold).expect("valid Gaussian variate");
 
         for z in [-2.0, 0.0, 2.0] {
-            let conditional = copula.conditional_default_prob(threshold, &[z], 0.0);
-            assert_eq!(conditional, unconditional);
+            let conditional = copula.conditional_default_prob(0.05, &[z], 0.0).unwrap();
+            assert_eq!(conditional, pd);
         }
-    }
-
-    #[test]
-    fn checked_probability_rejects_invalid_correlation() {
-        let copula = GaussianCopula::new();
-        let threshold = standard_normal_inv_cdf(0.05).expect("valid probability");
-        assert!(
-            copula
-                .conditional_default_prob_checked(threshold, &[0.0], -0.01)
-                .is_err()
-        );
-        assert!(
-            copula
-                .conditional_default_prob_checked(threshold, &[0.0], 1.01)
-                .is_err()
-        );
     }
 }

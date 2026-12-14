@@ -112,8 +112,8 @@ The valuation owner supplies evidence for the full reprices and delta deductions
 Inspected tests cover squared equity, commodity and credit correlations, the sign indicator and raw bucket sums. Independent examples checked signed delta removal, the CSR floor and FX relief, zero floors, exact ties, residual addition and the opposite-direction FX case. Runtime verification remains pending.
 [Runtime and unit tests](../../../../finstack-quant/margin/src/regulatory/frtb/curvature.rs) ·
 [Quadratic aggregation](../../../../finstack-quant/margin/src/regulatory/frtb/aggregation.rs) ·
-[Audit regressions](../../../../finstack-quant/margin/tests/audit_regressions.rs) ·
-[Charge examples](../../../../finstack-quant/margin/tests/frtb_sba_charges.rs) ·
+[Audit regressions](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs) ·
+[Charge examples](../../../../finstack-quant/margin/tests/margin/frtb_sba_charges.rs) ·
 [FRTB reference index](../../../REFERENCES.md#bcbs-frtb-minimum-capital-requirements).
 
 Reconciliation and qualification work is tracked in the [regulatory-margin/XVA follow-ups](../FOLLOW_UPS.md#margin-regulatory-capital-and-xva).

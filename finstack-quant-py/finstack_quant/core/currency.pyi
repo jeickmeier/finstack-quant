@@ -262,6 +262,8 @@ class Currency:
 
         Raises
         ------
+        TypeError
+            If *code* is boolean or lacks a valid integer index.
         ValueError
             If no supported currency has *code* (the message names it), or
             several do (the message names each alphabetic code).

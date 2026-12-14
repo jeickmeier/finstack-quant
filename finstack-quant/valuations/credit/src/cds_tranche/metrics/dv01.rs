@@ -31,7 +31,7 @@ impl MetricCalculator for CdsTrancheDv01Calculator {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
         let pricer = CdsTranchePricer::for_tranche(&tranche, &context.curves)?;
         let (mut hazards, same_dates) =
-            if tranche.fully_eroded() && context.ext::<BaseProjection>().is_some() {
+            if tranche.erosion()?.exhausted() && context.ext::<BaseProjection>().is_some() {
                 // A wiped tranche can still owe accrued premium or upfront cash.
                 // Its standard projection does not require a live credit index.
                 (Vec::new(), true)

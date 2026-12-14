@@ -138,13 +138,13 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::DirtyPrice],
+            &[MetricId::CleanPricePct],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("model dirty price should compute")
+        .expect("model clean quote should compute")
         .measures
-        .get("dirty_price")
-        .expect("dirty price should be returned");
+        .get("clean_price_pct")
+        .expect("clean quote should be returned");
     sc.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(model_price);

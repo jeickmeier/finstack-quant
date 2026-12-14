@@ -60,6 +60,22 @@ use super::parameters::SabrParameters;
 use crate::volatility::VolatilityConvention;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
+pub(super) fn resolve_quote_convention(
+    quote_type: VolQuoteType,
+    shift: Option<f64>,
+) -> Result<VolatilityConvention> {
+    match (quote_type, shift) {
+        (VolQuoteType::Normal, _) => Ok(VolatilityConvention::Normal),
+        (VolQuoteType::BlackLognormal, None) => Ok(VolatilityConvention::Lognormal),
+        (VolQuoteType::ShiftedBlackLognormal, Some(shift)) if shift.is_finite() => {
+            Ok(VolatilityConvention::ShiftedLognormal { shift })
+        }
+        _ => Err(Error::Validation(
+            "SABR Black quote type disagrees with the model displacement".into(),
+        )),
+    }
+}
+
 impl SabrParameters {
     /// Resolve the selected quote type against the stored SABR displacement.
     ///
@@ -71,16 +87,7 @@ impl SabrParameters {
     ///
     /// Returns a validation error when the requested Black type disagrees with shift presence.
     pub fn quote_convention(&self, quote_type: VolQuoteType) -> Result<VolatilityConvention> {
-        match (quote_type, self.shift) {
-            (VolQuoteType::Normal, _) => Ok(VolatilityConvention::Normal),
-            (VolQuoteType::BlackLognormal, None) => Ok(VolatilityConvention::Lognormal),
-            (VolQuoteType::ShiftedBlackLognormal, Some(shift)) if shift.is_finite() => {
-                Ok(VolatilityConvention::ShiftedLognormal { shift })
-            }
-            _ => Err(Error::Validation(
-                "SABR Black quote type disagrees with the model displacement".into(),
-            )),
-        }
+        resolve_quote_convention(quote_type, self.shift)
     }
 
     /// Evaluate the Hagan SABR expansion in an explicitly selected quote type.
@@ -218,27 +225,16 @@ impl SabrParameters {
             )));
         }
 
-        if self.shift.is_none() {
-            // Normal SABR (β=0) permits non-positive forwards and strikes.
-            let beta_is_zero = self.beta == 0.0;
-            if !beta_is_zero && (forward <= 0.0 || strike <= 0.0) {
-                return Err(Error::Validation(format!(
-                    "Standard SABR with beta={:.4} requires positive rates. \
-                     Got forward={:.6}, strike={:.6}. \
-                     Use shifted SABR (or beta=0 normal SABR) for negative rates.",
-                    self.beta, forward, strike
-                )));
-            }
-        } else if let Some(shift) = self.shift
-            && self.beta > 0.0
-            && (forward + shift <= 0.0 || strike + shift <= 0.0)
-        {
+        let (effective_forward, effective_strike) = self.effective_rates(forward, strike);
+        if !effective_forward.is_finite() || !effective_strike.is_finite() {
+            return Err(Error::Validation(
+                "SABR backbone requires finite effective rates".into(),
+            ));
+        }
+        if self.beta > 0.0 && (effective_forward <= 0.0 || effective_strike <= 0.0) {
             return Err(Error::Validation(format!(
-                "Shifted SABR: effective rates must be positive. \
-                     Got forward+shift={:.6}, strike+shift={:.6} (shift={:.6})",
-                forward + shift,
-                strike + shift,
-                shift
+                "SABR backbone with beta={}: effective rates must be positive, got forward={effective_forward}, strike={effective_strike}",
+                self.beta
             )));
         }
 

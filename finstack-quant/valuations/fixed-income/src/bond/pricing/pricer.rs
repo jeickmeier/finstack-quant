@@ -41,6 +41,10 @@ impl Pricer for BondPricer {
         PricerKey::new(InstrumentType::Bond, self.model)
     }
 
+    fn is_canonical_kernel(&self) -> bool {
+        true
+    }
+
     fn price_for_metrics_dyn(
         &self,
         instrument: &dyn Instrument,
@@ -64,13 +68,15 @@ impl Pricer for BondPricer {
         {
             return self.price_dyn(instrument, market, as_of);
         }
-        let view = bond
+        let (base_pv, view) = bond
             .validate_model_contract(self.model, market)
             .and_then(|()| bond.instrument_pricing_overrides.market_quotes.validate())
-            .and_then(|()| BondRateView::prepare(bond, market, as_of))
+            .and_then(|()| BondRateView::prepare_with_pv(bond, market, as_of))
             .map_err(|error| PricingError::from_core(error, self.error_context(bond)))?;
-        let result = self.price_dyn(view.base.as_ref(), market, as_of)?;
-        Ok(result.with_metric_seed(std::sync::Arc::new(view)))
+        let pv = Money::from_model_value(base_pv, bond.notional.currency())
+            .map_err(|error| PricingError::from_core(error, self.error_context(bond)))?;
+        Ok(ValuationResult::stamped(bond.id(), as_of, pv)
+            .with_metric_seed(std::sync::Arc::new(view)))
     }
 
     fn price_dyn(
@@ -110,9 +116,7 @@ impl Pricer for BondPricer {
                     simulated_paths: lsmc.pricing_simulated_paths,
                     seed: lsmc.seed,
                     time_grid: lsmc.time_grid,
-                    antithetic: lsmc.antithetic,
-                    sobol: false,
-                    brownian_bridge: false,
+                    sampling: lsmc.estimate.sampling,
                 }));
         }
         Ok(result)

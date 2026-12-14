@@ -35,8 +35,8 @@ The API documents proportional redistribution; code comments specifically motiva
 ## Evidence
 
 - Owning [cap implementation](../../../../finstack-quant/features/src/cross_sectional.rs): `ResolvedCrossSectionalOp::resolve` and `cap_weights`; [grouped dispatch](../../../../finstack-quant/features/src/multi.rs).
-- Inspected `final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations` in [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): [-10,-1,1,10], cap=.3, expected [-.3,-.2,.2,.3], direct net/gross/cap assertions, two-row infeasibility and constant-signal zero output. Its numerical tolerance is 1e-11*max(1,abs(expected)).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs) verify an already feasible .5 cap leaves the sample long-short allocation unchanged. These small cases are internal hand oracles, not broad optimization equivalence evidence.
+- Inspected `final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): [-10,-1,1,10], cap=.3, expected [-.3,-.2,.2,.3], direct net/gross/cap assertions, two-row infeasibility and constant-signal zero output. Its numerical tolerance is 1e-11*max(1,abs(expected)).
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) verify an already feasible .5 cap leaves the sample long-short allocation unchanged. These small cases are internal hand oracles, not broad optimization equivalence evidence.
 
 No failure of these identities was numerically reproduced here.
 

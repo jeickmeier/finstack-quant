@@ -1950,10 +1950,10 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nan explicit currency pair and optional [`VolatilityClock`]. Models-layer\nfunctions perform delta conversion and volatility evaluation.\n\nThe quote profile is fixed: wing deltas are premium-unadjusted forward\ndeltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral\nstraddle, and butterflies are arithmetic smile butterflies\n(`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another\nconvention must be converted before construction.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::from_params(finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {\n    id: \"EURUSD-DELTA-VOL\".into(),\n    pair,\n    expiries: vec![0.25, 0.5, 1.0],\n    atm_vols: vec![0.08, 0.085, 0.09],\n    rr_25d: vec![0.01, 0.012, 0.015],\n    bf_25d: vec![0.005, 0.006, 0.007],\n    rr_10d: None,\n    bf_10d: None,\n    expiry_clock: None,\n})?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
         "atm_vols": {
-          "description": "ATM delta-neutral straddle vols per expiry.",
+          "description": "Positive ATM delta-neutral-straddle volatilities per expiry (decimal).",
           "items": {
             "format": "double",
             "type": "number"
@@ -1961,7 +1961,7 @@
           "type": "array"
         },
         "bf_10d": {
-          "description": "Optional 10-delta arithmetic smile butterfly per expiry.",
+          "description": "Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1972,7 +1972,7 @@
           ]
         },
         "bf_25d": {
-          "description": "25-delta arithmetic smile butterfly per expiry.",
+          "description": "25-delta arithmetic smile butterflies per expiry (decimal).",
           "items": {
             "format": "double",
             "type": "number"
@@ -1980,7 +1980,7 @@
           "type": "array"
         },
         "expiries": {
-          "description": "Expiry times in years.",
+          "description": "Strictly increasing positive expiry times in years.",
           "items": {
             "format": "double",
             "type": "number"
@@ -1997,18 +1997,18 @@
             }
           ],
           "default": null,
-          "description": "Optional volatility clock translating calendar expiry dates to `expiries`."
+          "description": "Optional volatility clock translating calendar expiry dates into numeric expiry times."
         },
         "id": {
           "$ref": "#/$defs/Id",
-          "description": "Surface identifier."
+          "description": "Unique non-empty surface identifier."
         },
         "pair": {
           "$ref": "#/$defs/CurrencyPair",
-          "description": "Currency pair (`base/quote`) matching quoted FX forward orientation."
+          "description": "Currency pair (`base/quote`) whose forward is expressed in quote units per base unit."
         },
         "rr_10d": {
-          "description": "Optional 10-delta risk reversal per expiry.",
+          "description": "Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2019,7 +2019,7 @@
           ]
         },
         "rr_25d": {
-          "description": "25-delta risk reversal per expiry.",
+          "description": "25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).",
           "items": {
             "format": "double",
             "type": "number"

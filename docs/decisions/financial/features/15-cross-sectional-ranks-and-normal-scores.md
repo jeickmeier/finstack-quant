@@ -34,8 +34,8 @@ Ranks/buckets/scores are dimensionless. Buckets are semantically integer labels 
 The chosen tie rules and open-rank-to-normal mapping are explicitly named in source, but no historical rationale selecting these plotting positions was found. Proposed rationale is deterministic tied signals and finite ordinary normal scores. Dense ranks, midpoint closed ranks, alternative plotting positions and equal-size bucket splitting would materially change signals and portfolio weights.
 
 - Owning [rank implementation](../../../../finstack-quant/features/src/cross_sectional.rs): `partition_ranks`, `quantile_bucket`, `normal_score_transform`; delegated [normal quantile](../../../../finstack-quant/core/src/math/special_functions.rs) `standard_normal_inv_cdf`. Core accuracy commentary is not freshly validated here.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): tied open ranks [.2,.5,.5,.8], four-bucket labels [0,1,1,3], and three-point normal scores ±0.6744897501960818 and 0, generally at 1e-12 tolerance.
-- Inspected `signed_zero_never_creates_a_rank_signal` in [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs) checks equality across all four transforms; it is a representational invariant.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): tied open ranks [.2,.5,.5,.8], four-bucket labels [0,1,1,3], and three-point normal scores ±0.6744897501960818 and 0, generally at 1e-12 tolerance.
+- Inspected `signed_zero_never_creates_a_rank_signal` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs) checks equality across all four transforms; it is a representational invariant.
 
 No external quantile package was executed.
 

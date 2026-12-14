@@ -45,6 +45,18 @@ Run `mise tasks` to see the full task list.
 [`scripts/README.md`](scripts/README.md) maps every checker to the convention
 it enforces and the stage that runs it.
 
+## Rust test layout
+
+Cargo discovers integration targets at `tests/<name>.rs` or
+`tests/<name>/main.rs`. Add a scenario as a module under the existing
+target so it shares the same test binary. Keep shared fixtures in a
+subdirectory such as `tests/support/`. Tests that need private items can
+use a `#[cfg(test)]` module under `src/`.
+
+Keep saved Proptest seeds beside the test source. Use
+`FileFailurePersistence::WithSource("proptest-regressions")` in those
+suites so moving a target's `main.rs` leaves seed replay intact.
+
 ## Project Principles
 
 - Financial logic lives in Rust.

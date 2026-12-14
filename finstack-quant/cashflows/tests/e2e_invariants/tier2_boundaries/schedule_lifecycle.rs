@@ -155,9 +155,7 @@ fn arb_cashflow_strategy() -> impl Strategy<Value = CashFlow> {
                     } else {
                         dt
                     };
-                    params = params
-                        .with_principal_delta(money_dec(delta_dec, ccy))
-                        .with_principal_date(bal_date);
+                    params = params.with_principal(money_dec(delta_dec, ccy), bal_date);
                 }
                 params.build().expect("valid generated CashFlow")
             },
@@ -363,26 +361,22 @@ fn tier2_compare_flows_all_ten_tie_break_levels() {
                 .build()
                 .expect("k1"),
             CashFlowParams::new(dt1, None, usd_i(0), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(0))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(0), dt1)
                 .build()
                 .expect("k2"),
             CashFlowParams::new(dt1, None, usd_i(0), CFKind::PrePayment, 0.0, None)
-                .with_principal_delta(usd_i(0))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(0), dt1)
                 .build()
                 .expect("k3"),
             CashFlowParams::new(dt1, None, usd_i(0), CFKind::Recovery, 0.0, None)
                 .build()
                 .expect("k5"),
             CashFlowParams::new(dt1, None, usd_i(0), CFKind::Pik, 0.0, None)
-                .with_principal_delta(usd_i(0))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(0), dt1)
                 .build()
                 .expect("k6"),
             CashFlowParams::new(dt1, None, usd_i(0), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(0))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(0), dt1)
                 .build()
                 .expect("k7"),
         ],
@@ -487,18 +481,15 @@ fn tier2_compare_flows_all_ten_tie_break_levels() {
         "L5b balance_date",
         &[
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-10))
-                .with_principal_date(d(2025, Month::May, 30))
+                .with_principal(usd_i(-10), d(2025, Month::May, 30))
                 .build()
                 .expect("b30"),
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-10))
-                .with_principal_date(d(2025, Month::May, 31))
+                .with_principal(usd_i(-10), d(2025, Month::May, 31))
                 .build()
                 .expect("b31"),
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-10))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(-10), dt1)
                 .build()
                 .expect("b_jun1"),
         ],
@@ -737,23 +728,19 @@ fn tier2_compare_flows_all_ten_tie_break_levels() {
         "L9 principal_delta",
         &[
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-20))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(-20), dt1)
                 .build()
                 .expect("d_usd_m20"),
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_dec(dec!(-10.000000000000000002)))
-                .with_principal_date(dt1)
+                .with_principal(usd_dec(dec!(-10.000000000000000002)), dt1)
                 .build()
                 .expect("d_usd_sub2"),
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_dec(dec!(-10.000000000000000001)))
-                .with_principal_date(dt1)
+                .with_principal(usd_dec(dec!(-10.000000000000000001)), dt1)
                 .build()
                 .expect("d_usd_sub1"),
             CashFlowParams::new(dt1, None, usd_i(10), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-10))
-                .with_principal_date(dt1)
+                .with_principal(usd_i(-10), dt1)
                 .build()
                 .expect("d_usd_m10"),
         ],
@@ -792,8 +779,7 @@ fn tier2_compare_flows_all_ten_tie_break_levels() {
         .iter()
         .map(|&v| {
             CashFlowParams::new(dt1, None, usd_i(-10), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_dec(v))
-                .with_principal_date(dt1)
+                .with_principal(usd_dec(v), dt1)
                 .build()
                 .expect("delta scale")
         })
@@ -933,8 +919,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
         0.0,
         None,
     )
-    .with_principal_delta(usd_i(-5000))
-    .with_principal_date(d(2025, Month::June, 1))
+    .with_principal(usd_i(-5000), d(2025, Month::June, 1))
     .build()
     .expect("over amort row");
     assert_validation_err_contains(
@@ -978,13 +963,11 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     let mut funded_sched = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(1000))
-                .with_principal_date(issue)
+                .with_principal(usd_i(1000), issue)
                 .build()
                 .expect("draw"),
             CashFlowParams::new(mat, None, usd_i(1000), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(-1000))
-                .with_principal_date(mat)
+                .with_principal(usd_i(-1000), mat)
                 .build()
                 .expect("repay"),
         ],
@@ -1014,8 +997,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     let max_sched = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(day1, None, usd_i(0), CFKind::Pik, 0.0, None)
-                .with_principal_delta(usd_dec(Decimal::MAX))
-                .with_principal_date(day1)
+                .with_principal(usd_dec(Decimal::MAX), day1)
                 .build()
                 .expect("Pik +MAX (rank 6)"),
             CashFlowParams::new(
@@ -1026,8 +1008,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_dec(Decimal::MIN))
-            .with_principal_date(day1)
+            .with_principal(usd_dec(Decimal::MIN), day1)
             .build()
             .expect("Notional -MAX (rank 7)"),
             CashFlowParams::new(day2, None, usd_i(1), CFKind::Fee, 0.0, None)
@@ -1071,13 +1052,11 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_dec(dec!(-0.0000000001)))
-            .with_principal_date(day1)
+            .with_principal(usd_dec(dec!(-0.0000000001)), day1)
             .build()
             .expect("-1e-10"),
             CashFlowParams::new(day1, None, e20_minus_1, CFKind::Notional, 0.0, None)
-                .with_principal_delta(neg_e20_minus_1)
-                .with_principal_date(day1)
+                .with_principal(neg_e20_minus_1, day1)
                 .build()
                 .expect("-(1e20-1)"),
         ],
@@ -1118,13 +1097,11 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_dec(dec!(-0.0000000001)))
-            .with_principal_date(day1)
+            .with_principal(usd_dec(dec!(-0.0000000001)), day1)
             .build()
             .expect("-1e-10"),
             CashFlowParams::new(day1, None, e20, CFKind::Notional, 0.0, None)
-                .with_principal_delta(neg_e20)
-                .with_principal_date(day1)
+                .with_principal(neg_e20, day1)
                 .build()
                 .expect("-1e20"),
         ],
@@ -1141,13 +1118,11 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     let neg_inter = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(day1, None, usd_i(150), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-150))
-                .with_principal_date(day1)
+                .with_principal(usd_i(-150), day1)
                 .build()
                 .expect("-150"),
             CashFlowParams::new(day1, None, usd_i(-50), CFKind::Notional, 0.0, None)
-                .with_principal_delta(usd_i(50))
-                .with_principal_date(day1)
+                .with_principal(usd_i(50), day1)
                 .build()
                 .expect("+50"),
             CashFlowParams::new(day2, None, usd_i(1), CFKind::Fee, 0.0, None)
@@ -1180,8 +1155,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_i(-150))
-            .with_principal_date(d(2025, Month::June, 1))
+            .with_principal(usd_i(-150), d(2025, Month::June, 1))
             .build()
             .expect("pay apr 1, bal jun 1"),
             CashFlowParams::new(
@@ -1192,8 +1166,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(usd_i(100))
-            .with_principal_date(d(2025, Month::March, 1))
+            .with_principal(usd_i(100), d(2025, Month::March, 1))
             .build()
             .expect("pay may 1, bal mar 1"),
         ],
@@ -1225,8 +1198,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 .build()
                 .expect("fee on principal date"),
             CashFlowParams::new(day1, None, usd_i(200), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-200))
-                .with_principal_date(day1)
+                .with_principal(usd_i(-200), day1)
                 .build()
                 .expect("amort on day1"),
         ],
@@ -1260,8 +1232,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money_dec(dec!(-100), Currency::EUR))
-            .with_principal_date(day1)
+            .with_principal(money_dec(dec!(-100), Currency::EUR), day1)
             .build()
             .expect("eur delta"),
         ],
@@ -1277,8 +1248,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     let s_amort_1 = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(day1, None, usd_i(600), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-600))
-                .with_principal_date(day1)
+                .with_principal(usd_i(-600), day1)
                 .build()
                 .expect("s1 amort -600"),
         ],
@@ -1290,8 +1260,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     let s_amort_2 = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(day2, None, usd_i(600), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-600))
-                .with_principal_date(day2)
+                .with_principal(usd_i(-600), day2)
                 .build()
                 .expect("s2 amort -600"),
         ],
@@ -1321,8 +1290,7 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money_dec(dec!(-200), Currency::EUR))
-            .with_principal_date(day2)
+            .with_principal(money_dec(dec!(-200), Currency::EUR), day2)
             .build()
             .expect("eur amort -200"),
         ],
@@ -1348,8 +1316,7 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
     let untracked = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(dt, None, usd_i(100), CFKind::Amortization, 0.0, None)
-                .with_principal_delta(usd_i(-100))
-                .with_principal_date(dt)
+                .with_principal(usd_i(-100), dt)
                 .build()
                 .expect("usd amort"),
             CashFlowParams::new(
@@ -1360,8 +1327,7 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
                 0.0,
                 None,
             )
-            .with_principal_delta(money_dec(dec!(-200), Currency::EUR))
-            .with_principal_date(dt)
+            .with_principal(money_dec(dec!(-200), Currency::EUR), dt)
             .build()
             .expect("eur amort"),
         ],

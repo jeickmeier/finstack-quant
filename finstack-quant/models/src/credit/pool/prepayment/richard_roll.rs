@@ -117,7 +117,7 @@ impl StochasticPrepayment for RichardRollPrepay {
         factors: &[f64],
         market_rate: f64,
         burnout: f64,
-    ) -> f64 {
+    ) -> finstack_quant_core::Result<f64> {
         // Base CPR with multipliers
         let refi_mult = self.refi_multiplier(market_rate);
         let season_mult = self.seasoning_multiplier(seasoning);
@@ -126,9 +126,7 @@ impl StochasticPrepayment for RichardRollPrepay {
 
         let z = factors.first().copied().unwrap_or(0.0);
         let shock = (self.factor_loading * z * self.cpr_volatility).exp();
-        let shocked_cpr = (base_conditional_cpr * shock).clamp(0.0, 1.0);
-
-        capped_annual_to_monthly(shocked_cpr)
+        capped_annual_to_monthly(base_conditional_cpr * shock)
     }
 
     fn expected_smm(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
@@ -189,7 +187,7 @@ mod tests {
             .map(|i| {
                 let z = -10.0 + (f64::from(i) + 0.5) * step;
                 let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
-                model.conditional_smm(30, &[z], 0.05, 1.0) * density * step
+                model.conditional_smm(30, &[z], 0.05, 1.0).unwrap() * density * step
             })
             .sum();
         assert!((model.expected_smm(30).unwrap() - integrated).abs() < 2e-6);
@@ -247,9 +245,9 @@ mod tests {
         let model = RichardRollPrepay::new(0.06, 2.0, 0.045, 0.10, 0.4, 0.20);
 
         // When market rate is below pool coupon (refi incentive)
-        let smm_low_rate = model.conditional_smm(36, &[0.0], 0.03, 1.0);
-        let smm_at_coupon = model.conditional_smm(36, &[0.0], 0.045, 1.0);
-        let smm_high_rate = model.conditional_smm(36, &[0.0], 0.06, 1.0);
+        let smm_low_rate = model.conditional_smm(36, &[0.0], 0.03, 1.0).unwrap();
+        let smm_at_coupon = model.conditional_smm(36, &[0.0], 0.045, 1.0).unwrap();
+        let smm_high_rate = model.conditional_smm(36, &[0.0], 0.06, 1.0).unwrap();
 
         assert!(
             smm_low_rate > smm_at_coupon,
@@ -265,8 +263,8 @@ mod tests {
     fn test_seasoning_ramp() {
         let model = RichardRollPrepay::new(0.06, 0.0, 0.045, 0.0, 0.4, 0.20);
 
-        let smm_early = model.conditional_smm(6, &[0.0], 0.045, 1.0);
-        let smm_late = model.conditional_smm(36, &[0.0], 0.045, 1.0);
+        let smm_early = model.conditional_smm(6, &[0.0], 0.045, 1.0).unwrap();
+        let smm_late = model.conditional_smm(36, &[0.0], 0.045, 1.0).unwrap();
 
         // Early seasoning should be ~20% of late (6/30)
         let ratio = smm_early / smm_late;
@@ -305,9 +303,9 @@ mod tests {
     fn test_factor_shock() {
         let model = RichardRollPrepay::new(0.06, 0.0, 0.045, 0.0, 0.4, 0.20);
 
-        let smm_neg = model.conditional_smm(36, &[-2.0], 0.045, 1.0);
-        let smm_zero = model.conditional_smm(36, &[0.0], 0.045, 1.0);
-        let smm_pos = model.conditional_smm(36, &[2.0], 0.045, 1.0);
+        let smm_neg = model.conditional_smm(36, &[-2.0], 0.045, 1.0).unwrap();
+        let smm_zero = model.conditional_smm(36, &[0.0], 0.045, 1.0).unwrap();
+        let smm_pos = model.conditional_smm(36, &[2.0], 0.045, 1.0).unwrap();
 
         assert!(smm_pos > smm_zero);
         assert!(smm_neg < smm_zero);

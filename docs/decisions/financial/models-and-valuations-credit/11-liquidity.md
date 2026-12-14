@@ -229,7 +229,7 @@ Existing host paths include [Python](../../../../finstack-quant-py/src/bindings/
 [WASM](../../../../finstack-quant-wasm/src/api/models/liquidity.rs),
 [models schemas](../../../../finstack-quant/models/src/schema.rs),
 [Python tests](../../../../finstack-quant-py/tests/test_models_liquidity.py),
-[WASM tests](../../../../finstack-quant-wasm/tests/wasm_models_liquidity.rs),
+[WASM tests](../../../../finstack-quant-wasm/tests/wasm/wasm_models_liquidity.rs),
 the [liquidity lesson](../../../../docs-site/content/learn/4/4.4-portfolio-construction-and-liquidity.mdx)
 and the [liquidity notebook](../../../../finstack-quant-py/examples/notebooks/05_portfolio/liquidity_risk.ipynb).
 The lesson's lot example changes only volume units; the full cost model

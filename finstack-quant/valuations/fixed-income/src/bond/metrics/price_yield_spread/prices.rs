@@ -37,10 +37,6 @@ fn settlement_dirty(context: &MetricContext) -> finstack_quant_core::Result<f64>
 pub(crate) struct DirtyPriceCalculator;
 
 impl MetricCalculator for DirtyPriceCalculator {
-    fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::Accrued]
-    }
-
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         settlement_dirty(context)
     }
@@ -54,11 +50,11 @@ pub(crate) struct CleanPriceCalculator;
 
 impl MetricCalculator for CleanPriceCalculator {
     fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::Accrued]
+        &[MetricId::DirtyPrice, MetricId::Accrued]
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let dirty = settlement_dirty(context)?;
+        let dirty = context.computed_metric(&MetricId::DirtyPrice)?;
         Ok(dirty - context.computed_metric(&MetricId::Accrued)?)
     }
 }

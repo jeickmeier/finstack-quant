@@ -15,13 +15,14 @@ use finstack_quant_statements::types::NodeId;
 /// For each node, computes `(value_t − value_{t−1}) / |value_{t−1}|`.
 /// Periods where the prior value is zero are skipped.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GrowthRateConsistency {
     /// Nodes to monitor for growth-rate plausibility.
     pub nodes: Vec<NodeId>,
     /// Maximum positive growth rate as a decimal (e.g. 0.50 = 50 %).
-    pub max_period_growth_pct: f64,
+    pub max_period_growth_fraction: f64,
     /// Maximum negative growth rate as a decimal (e.g. −0.30 = −30 %).
-    pub max_decline_pct: f64,
+    pub max_decline_fraction: f64,
     /// Which periods to check.
     pub scope: PeriodScope,
 }
@@ -72,7 +73,8 @@ impl Check for GrowthRateConsistency {
 
                 let growth = (curr_val - prev_val) / prev_val.abs();
 
-                let flagged = growth > self.max_period_growth_pct || growth < self.max_decline_pct;
+                let flagged =
+                    growth > self.max_period_growth_fraction || growth < self.max_decline_fraction;
 
                 if flagged {
                     let abs_change = (curr_val - prev_val).abs();
@@ -84,8 +86,8 @@ impl Check for GrowthRateConsistency {
                             "Node '{}' growth {:.1}% in {curr_pid} outside [{:.0}%, {:.0}%]",
                             node.as_str(),
                             growth * 100.0,
-                            self.max_decline_pct * 100.0,
-                            self.max_period_growth_pct * 100.0,
+                            self.max_decline_fraction * 100.0,
+                            self.max_period_growth_fraction * 100.0,
                         ),
                         period: Some(*curr_pid),
                         materiality: Some(Materiality {

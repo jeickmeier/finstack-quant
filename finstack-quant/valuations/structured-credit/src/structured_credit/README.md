@@ -805,7 +805,7 @@ Registered for `InstrumentType::StructuredCredit`:
 
 | Group | `MetricId` |
 |-------|-----------|
-| Pricing | `Accrued`, `CleanPrice`, `DirtyPrice`, `WAL` |
+| Pricing | `Accrued`, `CleanPrice`, `DirtyPrice` in native cash, `CleanPricePct`, `DirtyPricePct` per 100 of positive current face and `WAL` in years |
 | Risk | `DurationMac`, `DurationMod`, `Convexity`, `Ytm`, `ZSpread`, `SpreadDuration` |
 | Rates | `Dv01`, `BucketedDv01` |
 | Credit | `Cs01`, `BucketedCs01` |
@@ -815,12 +815,12 @@ Registered for `InstrumentType::StructuredCredit`:
 
 `Theta` is registered universally by `pricer::STANDARD.metrics()`.
 
-**Price basis**: note prices, quotes and spread solves are per CURRENT face
-(`Tranche::current_balance`); `TrancheMetrics::factor` reports
-`current / original`, and the deal-level notional is the sum of current
-balances. A note paid down to factor 0.5 that is worth par prints
-`clean_price_pct ≈ 100`, not 50, and a desk quote of 99.0 solves a
-sensible spread on a seasoned trade.
+The registry reports `dirty_price` and `clean_price` in settlement currency.
+Subtract signed accrued cash from dirty cash to obtain clean cash. Divide
+each amount by positive current face and multiply by 100 for
+`dirty_price_pct` and `clean_price_pct`. A note at factor 0.5 that is worth
+par still quotes at 100. A deal uses the sum of current balances. The
+yield and spread solvers take the dirty cash amount directly.
 
 **Metric time basis**: every structured-credit risk metric measures time on
 Act/365F (the crate-internal `structured_credit::metrics::METRIC_TIME_BASIS`),
@@ -832,9 +832,9 @@ introduce a metric on the discount curve's own day count.
 metric) compounds at the note's coupon frequency and measures time in the
 note's own day count, so a par 5% quarterly 30/360 note yields 5.00%; the
 `valuations.structured_credit.ytm.v1` extension's `compounding` overrides the
-frequency. An impaired note (no current face, or fully written down in the
-projection) prices at zero with `ytm: None` and zero spreads instead of
-failing the solves. `TrancheMetrics::effective_duration` /
+frequency. A note with no current face retains its monetary claims and
+reports null per-100 quotes. A note with positive face and zero surviving
+cash has a zero dirty quote. Both cases have no yield. `TrancheMetrics::effective_duration` /
 `effective_convexity` are EFFECTIVE: the note is re-projected with every discount and forward curve
 bumped ±1 bp, so a floater's resets shorten its duration while
 `spread_duration` / `spread_convexity` keep the spread-DV01 life; `dm_bp` is
@@ -865,7 +865,7 @@ the typed `Bond`, `TermLoan` and `RevolvingCredit` classes,
 `AssetPool.with_reserve(...)` configures the reserve account and its interest
 destination, `StructuredCredit.run_simulation(market, as_of).diagnostics`
 returns the reserve path and draw funding (`SimulationDiagnostics`) and
-`StructuredCredit.price_stochastic(market, as_of, num_paths=, antithetic=)`
+`StructuredCredit.price_stochastic(market, as_of, num_paths=, antithetic=, capture=)`
 returns a `StochasticPricingResult` with the tranche shares of the draw
 option cost and its per-path distribution (`draw_option_cost_dataframe()`).
 WASM carries the same fields in the deal JSON.

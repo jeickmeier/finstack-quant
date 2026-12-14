@@ -533,6 +533,7 @@ impl ReplayTemplate {
                         )));
                     }
                     static_cash[step].push(CashEvent {
+                        kind: flow.get_kind(),
                         amount_at_step: flow.get_amount().amount(),
                         event_minus_step,
                     });

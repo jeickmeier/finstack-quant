@@ -148,7 +148,7 @@ fn validate_stochastic(result: &StochasticPricingResult, mode: &StructuredCredit
     for value in [tranche.price_pct, tranche.wal, tranche.credit_duration] {
         assert!(value.is_finite());
     }
-    assert!(result.draw_option_cost_paths.is_empty());
+    assert!(result.capture.is_none());
 }
 
 /// Deterministic waterfall baseline: everything except the stochastic engine
@@ -200,6 +200,7 @@ fn bench_stochastic_mc(c: &mut Criterion) {
                                 black_box(&market),
                                 black_box(closing_date()),
                                 mode.clone(),
+                                None,
                             )
                             .expect("structured-credit stochastic NPV")
                         },

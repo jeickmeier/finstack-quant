@@ -177,7 +177,7 @@ fn mixed_loan_bond_hedge_stack_allows_all_eligible_and_named_loan_sweep() {
                 cash_measure: "ebitda".into(),
                 deductions: Vec::new(),
                 credits: Vec::new(),
-                sweep_percentage: 0.50,
+                sweep_fraction: 0.50,
                 facilities,
                 payment_lag_days: None,
                 step_down: None,
@@ -304,7 +304,7 @@ fn step_down_ecf_sweep_and_paid_voluntary_prepayment_credit() {
             cash_measure: "ecf_base".into(),
             deductions: vec![EcfTerm::PaidVoluntaryPrepayment],
             credits: Vec::new(),
-            sweep_percentage: 0.50,
+            sweep_fraction: 0.50,
             facilities: FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: Some(EcfStepDownSpec {
@@ -313,11 +313,11 @@ fn step_down_ecf_sweep_and_paid_voluntary_prepayment_credit() {
                 tiers: vec![
                     EcfSweepTier {
                         max_threshold: 3.0,
-                        sweep_percentage: 0.0,
+                        sweep_fraction: 0.0,
                     },
                     EcfSweepTier {
                         max_threshold: 4.0,
-                        sweep_percentage: 0.25,
+                        sweep_fraction: 0.25,
                     },
                 ],
             }),
@@ -690,7 +690,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                     cash_measure: "ebitda".into(),
                     threshold: 1.10,
                 },
-                trap_percentage: 1.0,
+                trap_fraction: 1.0,
             }),
             sweep_trapped_to: None,
         }],
@@ -698,7 +698,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
             cash_measure: "ebitda".into(),
             deductions: vec![EcfTerm::PaidCashInterest],
             credits: Vec::new(),
-            sweep_percentage: 0.50,
+            sweep_fraction: 0.50,
             facilities: FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: Some(EcfStepDownSpec {
@@ -710,11 +710,11 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                 tiers: vec![
                     EcfSweepTier {
                         max_threshold: 3.0,
-                        sweep_percentage: 0.0,
+                        sweep_fraction: 0.0,
                     },
                     EcfSweepTier {
                         max_threshold: 4.0,
-                        sweep_percentage: 0.25,
+                        sweep_fraction: 0.25,
                     },
                 ],
             }),
@@ -820,7 +820,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
             cash_measure: "cash".into(),
             deductions: Vec::new(),
             credits: Vec::new(),
-            sweep_percentage: 0.50,
+            sweep_fraction: 0.50,
             facilities: FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: Some(EcfStepDownSpec {
@@ -831,7 +831,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                 }),
                 tiers: vec![EcfSweepTier {
                     max_threshold: 4.0,
-                    sweep_percentage: 0.25,
+                    sweep_fraction: 0.25,
                 }],
             }),
         }),
@@ -899,7 +899,7 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
             cash_measure: "cash".into(),
             deductions: vec![EcfTerm::PaidCashInterest],
             credits: Vec::new(),
-            sweep_percentage: 0.25,
+            sweep_fraction: 0.25,
             facilities: FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
@@ -914,7 +914,7 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
                 .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 })
                 .with_consequence(CovenantConsequence::BlockDistributions)
                 .with_consequence(CovenantConsequence::CashSweep {
-                    sweep_percentage: 0.80,
+                    sweep_fraction: 0.80,
                 }),
             "debt_to_ebitda",
         )],
@@ -1251,7 +1251,7 @@ fn statement_proceeds_sweeps_handle_immediate_and_deferred_reinvestment_window_a
             StatementProceedsSweepSpec {
                 rule: ProceedsSweepRule {
                     source: ProceedsSource::DebtIssuance,
-                    sweep_percentage: 1.0,
+                    sweep_fraction: 1.0,
                     de_minimis_threshold: None,
                     reinvestment_window_days: None,
                     application_order: None,
@@ -1263,7 +1263,7 @@ fn statement_proceeds_sweeps_handle_immediate_and_deferred_reinvestment_window_a
             StatementProceedsSweepSpec {
                 rule: ProceedsSweepRule {
                     source: ProceedsSource::AssetDisposal,
-                    sweep_percentage: 1.0,
+                    sweep_fraction: 1.0,
                     de_minimis_threshold: Some(usd(50_000.0)),
                     reinvestment_window_days: Some(100),
                     application_order: None,

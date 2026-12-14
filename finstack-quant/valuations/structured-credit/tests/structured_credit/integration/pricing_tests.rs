@@ -169,7 +169,7 @@ fn test_structured_credit_dirty_price() {
     let result = sc.price_with_metrics(
         &market,
         test_date(),
-        &[MetricId::DirtyPrice],
+        &[MetricId::DirtyPrice, MetricId::DirtyPricePct],
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
     );
 
@@ -177,7 +177,8 @@ fn test_structured_credit_dirty_price() {
     let result = result.expect("Structured credit clean/dirty pricing should succeed");
     assert!(result.measures.contains_key("dirty_price"));
 
-    let price = result.measures["dirty_price"];
+    assert!((result.measures["dirty_price"] - result.value.amount()).abs() < 1e-6);
+    let price = result.measures["dirty_price_pct"];
     assert!(
         price > 0.0 && price < 200.0,
         "Price should be reasonable: {}",
@@ -226,8 +227,7 @@ fn test_structured_credit_clean_price() {
     let clean = result.measures["clean_price"];
     let accrued = result.measures["accrued"];
 
-    // Clean should be <= Dirty
-    assert!(clean <= dirty + 0.01); // Small tolerance for rounding
+    assert!((clean + accrued - dirty).abs() < 1e-6);
     assert!(accrued >= 0.0);
 }
 
@@ -319,13 +319,13 @@ fn test_structured_credit_full_metric_suite() {
         .price_with_metrics(
             &market,
             test_date(),
-            &[MetricId::DirtyPrice],
+            &[MetricId::CleanPricePct],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("model dirty price should compute")
+        .expect("model clean quote should compute")
         .measures
-        .get("dirty_price")
-        .expect("dirty price should be returned");
+        .get("clean_price_pct")
+        .expect("clean quote should be returned");
     sc.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(model_price);

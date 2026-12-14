@@ -359,7 +359,7 @@ A dense all-dates YTW search would align more closely with standing calls but in
 
 ### Evidence
 
-[Registered metrics](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/registered_metrics.rs), [YTC](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/ytc.rs), [YTW](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/ytw.rs), [DM](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/discount_margin.rs), and [default risk](../../../../finstack-quant/valuations/fixed-income/tests/default_risk.rs) are located regression/invariant evidence, not rerun. [Fixed-income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is contextual.
+[Registered metrics](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/registered_metrics.rs), [YTC](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/ytc.rs), [YTW](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/ytw.rs), [DM](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/metrics/discount_margin.rs), and [default risk](../../../../finstack-quant/valuations/fixed-income/tests/fixed-income/default_risk.rs) are located regression/invariant evidence, not rerun. [Fixed-income reference](../../../REFERENCES.md#fabozzi-fixed-income-handbook) is contextual.
 
 ## Independent arithmetic and qualification
 

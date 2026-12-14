@@ -13,6 +13,7 @@ use crate::results::ValuationResult;
 use finstack_quant_core::Error;
 use finstack_quant_core::contract::{LoadLimits, check_json_value_limits, parse_json_value};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_models::capture::CaptureRequest;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -472,17 +473,14 @@ pub(super) fn resolve_model_key(
 ///
 /// Python `price_instrument(..., extras=...)`, WASM `priceInstrument(...,
 /// extras)` and every typed instrument's `price` take this beside `model` and
-/// `metrics`. The bindings read it once and route its fields to two places:
-/// Both pricing override patches merge into the instrument when it is prepared
+/// `metrics`. Both pricing override patches merge into the instrument when it is prepared
 /// ([`ParsedInstrument::from_instrument`] / [`parse_boxed_instrument_from_json`]),
-/// while `market_history` and `explain` apply at the [`price_instrument`] call.
-/// The bindings map `explain` onto
-/// [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain)
-/// together with the calibration crate's recalibration provider.
+/// while `config`, `market_history`, `explain` and `capture` apply only to this
+/// [`price_instrument`] call through [`Self::into_pricing_options`].
 ///
 /// Every field is optional; `PriceExtras::default()` (or an empty object)
-/// prices with the instrument's stored overrides, no market history and no
-/// step trace.
+/// prices with the instrument's stored overrides and no market history,
+/// step trace or capture.
 ///
 /// # Examples
 ///
@@ -527,6 +525,10 @@ pub struct PriceExtras {
     /// Defaults to `false` (no trace).
     #[serde(default)]
     pub explain: bool,
+    /// Diagnostic paths or lattice levels to retain in [`ValuationResult::capture`].
+    /// Applies to the base valuation only, independently of `explain`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<CaptureRequest>,
 }
 
 // The patch uses the same wire fields as the stored configuration, but must
@@ -545,8 +547,8 @@ impl PriceExtras {
     /// # Arguments
     ///
     /// * `options` - Host pricing services, including any recalibration provider.
-    ///   Supplied configuration, history and the explanation flag are applied
-    ///   for this request.
+    ///   Supplied configuration, history, explanation and capture settings
+    ///   apply only to this request.
     pub fn into_pricing_options(
         self,
         mut options: crate::instruments::PricingOptions,
@@ -559,6 +561,9 @@ impl PriceExtras {
         }
         if self.explain {
             options = options.with_explain(finstack_quant_core::explain::ExplainOpts::enabled());
+        }
+        if let Some(capture) = self.capture {
+            options = options.with_capture(capture);
         }
         options
     }
@@ -581,7 +586,8 @@ impl PriceExtras {
 ///   native default model.
 /// * `metrics` - Strict metric identifiers requested with the valuation.
 /// * `pricing_options` - Pricing services and configuration supplied by the
-///   caller, including market history for `hvar` and `expected_shortfall`.
+///   caller, including market history for `hvar` and `expected_shortfall` and
+///   optional path or lattice capture on the base model run.
 ///   When it contains a pricer registry, that registry drives both the base
 ///   value and every nested metric reprice; otherwise the shared standard
 ///   registry is used.
@@ -646,8 +652,9 @@ pub fn price_instrument(
 ///
 /// # Errors
 ///
-/// Returns an outer error for an invalid date or model. Errors for individual
-/// metric identifiers, pricing or metric calculation appear in their rows.
+/// Returns an outer error for an invalid date, model or capture request.
+/// Errors for individual metric identifiers, pricing or metric calculation
+/// appear in their rows.
 pub fn price_metric_values(
     instrument: &ParsedInstrument,
     market: &MarketContext,
@@ -656,6 +663,11 @@ pub fn price_metric_values(
     metrics: &[String],
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<Vec<finstack_quant_core::Result<Option<f64>>>> {
+    if pricing_options.capture.is_some() {
+        return Err(Error::Validation(
+            "price_metric_values cannot return capture data, use price_instrument".into(),
+        ));
+    }
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
     let model = resolve_model_key(instrument.as_instrument(), model)?;
     let (registry, metric_registry) = pricing_registries(&pricing_options);
@@ -708,8 +720,8 @@ fn pricing_registries(
 /// # Errors
 ///
 /// Returns an error for the same input, market-data, or pricing failures as
-/// [`price_instrument`], and a validation error if any computed greek is
-/// non-finite (hosts would otherwise emit `null`).
+/// [`price_instrument`], and a validation error for a capture request or
+/// a non-finite computed greek.
 pub fn standard_option_greeks(
     instrument: &ParsedInstrument,
     market: &MarketContext,
@@ -717,6 +729,11 @@ pub fn standard_option_greeks(
     model: &str,
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<Vec<(&'static str, f64)>> {
+    if pricing_options.capture.is_some() {
+        return Err(Error::Validation(
+            "standard_option_greeks cannot return capture data, use price_instrument".into(),
+        ));
+    }
     // This entry point asks for a fixed superset, not a caller-chosen list, and
     // its contract is "an ordered subset". Pricing rejects any requested metric
     // the instrument type has no calculator for, so narrow the superset here
@@ -734,14 +751,16 @@ pub fn standard_option_greeks(
         .iter()
         .map(|id| id.as_str().to_string())
         .collect();
-    let result = price_instrument(
-        instrument,
-        market,
-        as_of,
-        model,
-        &metric_ids,
-        pricing_options,
-    )?;
+    let result = finstack_quant_models::capture::without_capture(|| {
+        price_instrument(
+            instrument,
+            market,
+            as_of,
+            model,
+            &metric_ids,
+            pricing_options,
+        )
+    })?;
     let pairs: Vec<(&'static str, f64)> = STANDARD_OPTION_GREEKS
         .iter()
         .filter_map(|m| result.get_metric(m).map(|v| (*m, v)))

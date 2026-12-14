@@ -1,5 +1,6 @@
 //! Least-squares Monte Carlo engine for option-bearing credit-risky bonds.
 
+use super::observations::{PricingPath, recorder};
 use super::policy::*;
 use super::state::*;
 use crate::bond::Bond;
@@ -7,6 +8,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::{Error, Result};
+use finstack_quant_models::capture::{CapturedPath, PathRecorder, publish, update_tree};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::seed::derive_seed;
 use finstack_quant_models::trees::two_factor_rates_credit::{
@@ -126,8 +128,6 @@ pub(crate) struct BondLsmcResult {
     pub(crate) seed: u64,
     /// Calibrated simulation times in ACT/365F year fractions.
     pub(crate) time_grid: Vec<f64>,
-    /// Whether each independent estimator averaged an antithetic path pair.
-    pub(crate) antithetic: bool,
 }
 
 /// Fit an exercise policy and value it on an independent factor-path stream.
@@ -173,6 +173,28 @@ pub(crate) fn price_bond_lsmc(
 
     let pricing_estimators = config.paths;
     let pricing_simulated_paths = simulated_path_count(pricing_estimators, config.antithetic)?;
+    let currency = bond.notional.currency();
+    // Keep the replay output transient even for a streamed all-path export.
+    // Long daily grids use fewer concurrent paths than short maturities.
+    let batch = if finstack_quant_models::capture::path_request().is_some() {
+        (65_536 / template.times.len())
+            .clamp(1, 256)
+            .min(pricing_estimators)
+    } else {
+        pricing_estimators
+    };
+    let mut capture = recorder(
+        config,
+        tree,
+        currency,
+        pricing_simulated_paths,
+        pricing_seed,
+        batch,
+    )?;
+    tree.capture_topology()?;
+    update_tree(|tree| {
+        tree.basis = Some("calibrated factors before OAS and recovery".into());
+    });
     let needs_training = template.exercise.iter().any(|entries| !entries.is_empty());
     let training_estimators = usize::from(needs_training) * config.paths;
     let training_simulated_paths = if needs_training {
@@ -223,43 +245,77 @@ pub(crate) fn price_bond_lsmc(
     let policies = policies.as_slice();
     let template = &template;
     let terms = &terms;
-    let estimators = map_paths(
-        pricing_estimators,
-        || (Vec::new(), ReplayBuffers::default()),
-        |(sampled, buffers), path_index| {
-            tree.sample_path_into(pricing_seed, path_index as u64, false, sampled)?;
-            let primary = value_with_policy(
-                &template.replay(
-                    bond,
-                    sampled,
-                    config,
-                    Some(make_whole_policies),
-                    terms,
-                    buffers,
-                )?,
-                policies,
-            )?;
-            if !config.antithetic {
-                return Ok(primary);
-            }
-            tree.sample_path_into(pricing_seed, path_index as u64, true, sampled)?;
-            let antithetic = value_with_policy(
-                &template.replay(
-                    bond,
-                    sampled,
-                    config,
-                    Some(make_whole_policies),
-                    terms,
-                    buffers,
-                )?,
-                policies,
-            )?;
-            Ok(0.5 * (primary + antithetic))
-        },
-    )?;
     let mut stats = OnlineStats::new();
-    for estimator in estimators {
-        stats.update(estimator)?;
+    let legs = if config.antithetic { 2 } else { 1 };
+    for start in (0..pricing_estimators).step_by(batch) {
+        let estimators = map_paths(
+            batch.min(pricing_estimators - start),
+            || (Vec::new(), ReplayBuffers::default()),
+            |(sampled, buffers), offset| {
+                let group = start + offset;
+                let mut selected = Vec::new();
+                let mut price_leg = |reflected| -> Result<f64> {
+                    let id = legs * group + usize::from(reflected);
+                    let request = capture
+                        .as_ref()
+                        .filter(|rec| rec.includes(id))
+                        .map(PathRecorder::request);
+                    tree.sample_path_into(pricing_seed, group as u64, reflected, sampled)?;
+                    buffers.floating_cash = request
+                        .is_some_and(|request| request.cashflows && !template.floating.is_empty())
+                        .then(Vec::new);
+                    let record = template.replay(
+                        bond,
+                        sampled,
+                        config,
+                        Some(make_whole_policies),
+                        terms,
+                        buffers,
+                    )?;
+                    let mut decisions = Vec::new();
+                    let amount =
+                        value_with_policy(&record, policies, request.map(|_| &mut decisions))?;
+                    if let Some(request) = request {
+                        let mut path = CapturedPath::new(id);
+                        if config.antithetic {
+                            path.pair(group, reflected);
+                        }
+                        path.pv = amount;
+                        selected.push(
+                            PricingPath {
+                                request,
+                                template,
+                                terms,
+                                oas: config.oas_bp / 10_000.0,
+                                states: sampled,
+                                buffers,
+                                currency,
+                            }
+                            .record(path, decisions),
+                        );
+                    }
+                    Ok(amount)
+                };
+                let primary = price_leg(false)?;
+                let value = if config.antithetic {
+                    0.5 * (primary + price_leg(true)?)
+                } else {
+                    primary
+                };
+                Ok((value, selected))
+            },
+        )?;
+        for (value, selected) in estimators {
+            stats.update(value)?;
+            for result in selected {
+                if let Some(rec) = capture.as_mut() {
+                    match result {
+                        Ok(path) => rec.push(path),
+                        Err(error) => rec.fail(error.to_string()),
+                    }
+                }
+            }
+        }
     }
 
     if let Some(target) = config.target_ci_half_width {
@@ -274,6 +330,9 @@ pub(crate) fn price_bond_lsmc(
     }
     let estimate = finstack_quant_models::monte_carlo::estimate::Estimate::from_stats(&stats)?
         .with_num_simulated_paths(pricing_simulated_paths);
+    if let Some(rec) = capture {
+        publish(rec.finish());
+    }
     Ok(BondLsmcResult {
         estimate: MoneyEstimate::from_estimate(estimate, bond.notional.currency())?,
         training_paths: training_estimators,
@@ -283,7 +342,6 @@ pub(crate) fn price_bond_lsmc(
         pricing_simulated_paths,
         seed: config.seed,
         time_grid: tree.time_grid()?.to_vec(),
-        antithetic: config.antithetic,
     })
 }
 

@@ -102,7 +102,7 @@ The accepted boundary preserves the legal seniority constraint and lets the prep
 Inspected examples cover seniority restrictions, the quarter-year floor and bucket hedge benefit. Independent arithmetic checked the Table 2 weights, signed and zero-notional JTD, both maturity boundaries and a mixed-rating hedge. An exhaustive comparison on 6,561 small four-rank cases checked that the eligible matching order attains the maximum offset under one effective weight per obligor. Runtime verification remains pending.
 [Runtime and tables](../../../../finstack-quant/margin/src/regulatory/frtb/drc.rs) ·
 [Input validation](../../../../finstack-quant/margin/src/regulatory/frtb/types.rs) ·
-[Audit regressions](../../../../finstack-quant/margin/tests/audit_regressions.rs) ·
+[Audit regressions](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs) ·
 [Engine examples](../../../../finstack-quant/margin/src/regulatory/frtb/engine.rs) ·
 [FRTB reference index](../../../REFERENCES.md#bcbs-frtb-minimum-capital-requirements).
 

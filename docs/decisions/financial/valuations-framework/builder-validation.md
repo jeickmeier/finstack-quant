@@ -80,7 +80,7 @@
    schema, Python stubs, WASM declarations and examples. Update the existing
    macro documentation and verify real consumers across the split product
    crates. See [current macro documentation](../../../../finstack-quant/valuations/macros/README.md)
-   and [current consistency check](../../../../finstack-quant/valuations/tests/default_attribute_consistency.rs).
+   and [current consistency check](../../../../finstack-quant/valuations/tests/valuations/default_attribute_consistency.rs).
 
 ## Observed behavior
 

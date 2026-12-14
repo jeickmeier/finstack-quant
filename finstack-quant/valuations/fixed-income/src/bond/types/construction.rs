@@ -764,7 +764,7 @@ impl Bond {
             .and_then(|c| c.ex_coupon_calendar_id.as_deref())
     }
 
-    /// Resolve the bond's first ex-dividend settlement cutoff and quotation frequency.
+    /// Resolve the bond's first ex-dividend settlement cutoff.
     ///
     /// The gilts convention counts back to the last cum-dividend record date.
     /// Quotation and coupon entitlement both begin the ex period on its next business day.
@@ -792,7 +792,6 @@ impl Bond {
                         calendar_id: convention.ex_coupon_calendar_id.clone(),
                     },
                 ),
-            frequency: Some(self.cashflow_spec.frequency()),
         }
     }
 

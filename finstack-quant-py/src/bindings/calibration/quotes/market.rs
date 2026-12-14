@@ -206,7 +206,7 @@ py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibr
     fit_tolerance -> f64 = s.inner.fit_tolerance;
     attachment -> f64 = s.inner.attachment;
     detachment -> f64 = s.inner.detachment;
-    upfront_pct -> f64 = s.inner.upfront_pct;
+    upfront_fraction -> f64 = s.inner.upfront_fraction;
     coupon_bp -> f64 = s.inner.coupon_bp;
 });
 

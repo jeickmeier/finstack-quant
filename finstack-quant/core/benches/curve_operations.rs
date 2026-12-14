@@ -561,7 +561,12 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
     group.bench_function("key_rate_single", |b| {
         let base = create_discount_curve(20, InterpStyle::LogLinear);
         let bumped = base
-            .apply_bump(BumpSpec::triangular_key_rate_bp(2.0, 5.0, 7.0, 10.0))
+            .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(2.0),
+                5.0,
+                Some(7.0),
+                10.0,
+            ))
             .expect("key-rate bump");
         let t = 4.5_f64;
         let w = triangular_weight(t, 2.0, 5.0, 7.0);
@@ -576,7 +581,12 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
         |b, &size| {
             let base = create_discount_curve(20, InterpStyle::LogLinear);
             let bumped = base
-                .apply_bump(BumpSpec::triangular_key_rate_bp(2.0, 5.0, 7.0, 10.0))
+                .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+                    Some(2.0),
+                    5.0,
+                    Some(7.0),
+                    10.0,
+                ))
                 .expect("key-rate bump");
             let times: Vec<f64> = (0..size).map(|i| i as f64 * 0.1).collect();
             for &t in &times {
@@ -638,6 +648,25 @@ fn ns_load2(x: f64) -> f64 {
 
 fn bench_curve_parametric(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_parametric");
+
+    group.bench_function("nss_condition", |b| {
+        let curve = ParametricCurve::builder("USD-NSS")
+            .base_date(base_date())
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::nss(0.045, -0.015, 0.01, -0.008, 1.5, 5.0).expect("NSS"))
+            .build()
+            .expect("NSS curve");
+        let horizon = base_date() + Duration::days(365);
+        assert_eq!(
+            curve.condition(horizon).expect("condition").base_date(),
+            horizon
+        );
+        b.iter(|| {
+            black_box(&curve)
+                .condition(black_box(horizon))
+                .expect("condition")
+        });
+    });
 
     let ns_ref_zero = |t: f64| 0.045 - 0.015 * ns_load1(t / 2.0) + 0.01 * ns_load2(t / 2.0);
     let nss_ref_zero = |t: f64| {

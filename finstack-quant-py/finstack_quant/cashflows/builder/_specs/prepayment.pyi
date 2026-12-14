@@ -29,16 +29,17 @@ class PrepaymentModelSpec(_FactoryOnly):
         Parameters
         ----------
         cpr : float
-            Annual constant prepayment rate (e.g. ``0.06`` for 6%).
+            Annual prepayment rate as a decimal in ``[0, 1]`` (e.g. ``0.06`` for 6%).
 
         Returns
         -------
         PrepaymentModelSpec
             A prepayment model using a flat annual CPR.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If the rate is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -57,16 +58,17 @@ class PrepaymentModelSpec(_FactoryOnly):
         Parameters
         ----------
         speed_multiplier : float
-            Curve speed relative to 100% PSA (``1.0`` = 100% PSA).
+            Nonnegative multiple of the 100% PSA curve (``1.0`` = 100% PSA).
 
         Returns
         -------
         PrepaymentModelSpec
             A prepayment model driven by the PSA seasoning ramp.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If the multiplier is nonfinite or negative.
 
         Examples
         --------
@@ -79,14 +81,14 @@ class PrepaymentModelSpec(_FactoryOnly):
     @staticmethod
     def cmbs_with_lockout(lockout_months: int, post_lockout_cpr: float) -> PrepaymentModelSpec:
         """
-        CMBS-style lockout: zero prepayment, then a constant CPR.
+        Apply zero prepayments during the CMBS lockout and a constant CPR afterwards.
 
         Parameters
         ----------
         lockout_months : int
             Number of months with zero prepayment from origination.
         post_lockout_cpr : float
-            Annual constant CPR applied after the lockout period ends.
+            Annual prepayment rate after lockout as a decimal in ``[0, 1]``.
 
         Returns
         -------
@@ -97,6 +99,9 @@ class PrepaymentModelSpec(_FactoryOnly):
         ------
         OverflowError
             If *lockout_months* is outside the unsigned 32-bit integer range.
+        ValueError
+            If the post-lockout rate is nonfinite or outside ``[0, 1]``,
+            regardless of lockout length.
 
         Examples
         --------
@@ -116,7 +121,7 @@ class PrepaymentModelSpec(_FactoryOnly):
         ----------
         speed : float
             Monthly prepayment as a decimal fraction of the original balance
-            (``0.015`` = 1.5% ABS), in ``[0, 1)``.
+            (``0.015`` = 1.5% ABS), in ``[0, 1]``.
 
         Returns
         -------
@@ -125,8 +130,8 @@ class PrepaymentModelSpec(_FactoryOnly):
 
         Raises
         ------
-        OverflowError
-            Never; range validation happens in :meth:`validate`.
+        ValueError
+            If the speed is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -140,13 +145,12 @@ class PrepaymentModelSpec(_FactoryOnly):
     @staticmethod
     def vector(monthly_cpr: list[float]) -> PrepaymentModelSpec:
         """
-        Explicit CPR vector by seasoning month; the last entry extends to
-        maturity.
+        Set annual prepayment rates by seasoning month and hold the last rate to maturity.
 
         Parameters
         ----------
         monthly_cpr : list[float]
-            Annual CPR as a decimal per seasoning month (non-empty).
+            Nonempty sequence of annual rates in ``[0, 1]``, starting at month one.
 
         Returns
         -------
@@ -156,7 +160,9 @@ class PrepaymentModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``monthly_cpr`` is not a list of floats.
+            If ``monthly_cpr`` is not a sequence of numbers.
+        ValueError
+            If the sequence is empty or any rate is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -242,7 +248,8 @@ class PrepaymentModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, contains unknown fields or describes an
+            invalid prepayment curve, including an invalid post-lockout rate.
 
         Examples
         --------

@@ -5293,7 +5293,7 @@ finstack_quant.credit_factor_model/1
 currently uses `CreditFactorModelSchema::CURRENT` in the typed `schema` field;
 plain deserialization rejects unsupported marker values. The same source's
 `from_slice_strict` and `from_json` loaders also call semantic validation.
-Its unit tests and the [schema-contract tests](finstack-quant/factor/tests/schema_contract.rs)
+Its unit tests and the [schema-contract tests](finstack-quant/factor/tests/factor/schema_contract.rs)
 exercise closed roots and intentionally open diagnostics.
 
 ADR 0047 supersedes the former `SCHEMA_VERSION`, `schema_version`, and

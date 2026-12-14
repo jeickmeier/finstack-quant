@@ -67,15 +67,18 @@ fn fitted_bank_reprices_sloped_curve_for_each_interpolator() {
                         seed: 42,
                         ..Default::default()
                     },
+                    terminal_time: time,
+                    sampling_times: Vec::new(),
                     event_times: vec![time],
                     currency: Currency::USD,
                 };
-                let estimate = pricer.price(UnitBond::default).unwrap();
+                let estimate = pricer.price(UnitBond::default, None).unwrap().estimate;
                 assert!(
-                    (estimate.mean.amount() - df).abs() < 5.0 * estimate.stderr + 1e-11,
+                    (estimate.mean.amount() - df).abs()
+                        < 5.0 * estimate.stderr.expect("standard error") + 1e-11,
                     "{style:?} t={time} sigma={sigma} mean={} market={df} se={}",
                     estimate.mean.amount(),
-                    estimate.stderr
+                    estimate.stderr.expect("standard error")
                 );
             }
         }
@@ -126,19 +129,25 @@ fn rebased_act360_curve_matches_cash_date_for_coarse_and_fine_paths() {
                     num_paths: 2048,
                     seed: 4242,
                     antithetic: true,
-                    min_steps_between_events,
                     ..Default::default()
                 },
+                terminal_time: model_time(as_of, date),
+                sampling_times: (1..min_steps_between_events)
+                    .map(|i| {
+                        model_time(as_of, date) * f64::from(i) / f64::from(min_steps_between_events)
+                    })
+                    .collect(),
                 event_times: event_times.clone(),
                 currency: Currency::USD,
             };
             let expected = curve.df_between_dates(as_of, date).unwrap();
-            let est = pricer.price(UnitBond::default).unwrap();
+            let est = pricer.price(UnitBond::default, None).unwrap().estimate;
             assert!(
-                (est.mean.amount() - expected).abs() < 5.0 * est.stderr + 1e-11,
+                (est.mean.amount() - expected).abs()
+                    < 5.0 * est.stderr.expect("standard error") + 1e-11,
                 "as_of={as_of} cash={date} grid={min_steps_between_events} mean={} target={expected} se={}",
                 est.mean.amount(),
-                est.stderr
+                est.stderr.expect("standard error")
             );
         }
     }

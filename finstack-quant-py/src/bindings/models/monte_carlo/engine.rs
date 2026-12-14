@@ -1,7 +1,7 @@
 //! Path simulation, process helpers and canonical Monte Carlo convenience functions.
 
-use super::results::{PyMoneyEstimate, PyPathSummary};
-use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
+use super::results::{PyMonteCarloResult, PyPathSummary};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::monte_carlo::simulate::PathSimulationSpec;
@@ -20,21 +20,21 @@ fn simulate_paths(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyPathSum
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._engine", "price_heston")]
 #[pyfunction]
-#[pyo3(signature = (contract, heston, settings=None))]
+#[pyo3(signature = (contract, heston, settings))]
 fn price_heston(
     py: Python<'_>,
     contract: &Bound<'_, PyAny>,
     heston: &Bound<'_, PyAny>,
-    settings: Option<&Bound<'_, PyAny>>,
-) -> PyResult<PyMoneyEstimate> {
+    settings: &Bound<'_, PyAny>,
+) -> PyResult<PyMonteCarloResult> {
     use crate::bindings::models::closed_form::{heston_params, option_contract};
     use finstack_quant_models::monte_carlo::pricer::heston as canonical;
 
     let contract = option_contract(contract)?;
     let heston = heston_params(heston)?;
-    let settings = opt_py_to_serde(py, settings, "HestonMcSettings")?;
-    py.detach(|| canonical::price_heston(&contract, &heston, settings))
-        .map(PyMoneyEstimate::from_inner)
+    let settings = py_to_serde(py, settings, "HestonMcSettings")?;
+    py.detach(|| canonical::price_heston(&contract, &heston, &settings))
+        .map(PyMonteCarloResult::from_inner)
         .map_err(core_to_py)
 }
 

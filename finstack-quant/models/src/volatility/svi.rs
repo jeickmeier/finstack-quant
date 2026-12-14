@@ -24,11 +24,14 @@
 //!
 //! # No-Arbitrage Conditions
 //!
-//! The SVI slice is free of butterfly arbitrage when:
+//! These shape constraints are necessary, but a slice can still have negative density:
 //! - `b ≥ 0`
 //! - `|ρ| < 1`
 //! - `σ > 0`
 //! - `a + b × σ × √(1 - ρ²) ≥ 0` (non-negative variance at minimum)
+//!
+//! The left wing slope must be at most two, the right strictly below two.
+//! Check the Durrleman factor separately for negative density.
 //!
 //! # References
 //!
@@ -50,10 +53,7 @@
 /// ```rust
 /// use finstack_quant_models::volatility::svi::SviParams;
 ///
-/// let params = SviParams {
-///     a: 0.04, b: 0.4, rho: -0.4, m: 0.0, sigma: 0.1,
-/// };
-/// params.validate().expect("valid SVI params");
+/// let params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect("valid SVI params");
 ///
 /// let w = params.total_variance(0.0); // ATM total variance
 /// assert!(w > 0.0);
@@ -65,15 +65,15 @@
 #[serde(try_from = "RawSviParams")]
 pub struct SviParams {
     /// Overall variance level.
-    pub a: f64,
+    a: f64,
     /// Slope of the wings (must be ≥ 0).
-    pub b: f64,
+    b: f64,
     /// Rotation / asymmetry parameter, in (-1, 1).
-    pub rho: f64,
+    rho: f64,
     /// Translation (shift of minimum variance point).
-    pub m: f64,
+    m: f64,
     /// Smoothing parameter (minimum curvature at vertex), must be > 0.
-    pub sigma: f64,
+    sigma: f64,
 }
 
 /// Raw deserialization state of [`SviParams`].
@@ -105,6 +105,31 @@ impl TryFrom<RawSviParams> for SviParams {
 }
 
 impl SviParams {
+    /// Overall total variance intercept.
+    pub fn a(&self) -> f64 {
+        self.a
+    }
+
+    /// Base slope of the total variance wings.
+    pub fn b(&self) -> f64 {
+        self.b
+    }
+
+    /// Dimensionless skew parameter.
+    pub fn rho(&self) -> f64 {
+        self.rho
+    }
+
+    /// Horizontal translation in log-forward moneyness.
+    pub fn m(&self) -> f64 {
+        self.m
+    }
+
+    /// Smoothing width in log-forward moneyness.
+    pub fn sigma(&self) -> f64 {
+        self.sigma
+    }
+
     /// Build validated raw-SVI parameters.
     ///
     /// # Arguments
@@ -156,8 +181,47 @@ impl SviParams {
     /// ```
     #[inline]
     pub fn total_variance(&self, k: f64) -> f64 {
+        if self.b == 0.0 {
+            return self.a;
+        }
+        // The wing is homogeneous of degree one. Leave headroom for both
+        // k - m and R + |k - m|, which can overflow before a tiny b is applied.
+        // A power of two preserves the represented geometry and b is at most 2.
         let km = k - self.m;
-        self.a + self.b * (self.rho * km + (km * km + self.sigma * self.sigma).sqrt())
+        let (km, sigma, slope) = if km.abs().max(self.sigma) > f64::MAX / 4.0 {
+            (k / 8.0 - self.m / 8.0, self.sigma / 8.0, self.b * 8.0)
+        } else {
+            (km, self.sigma, self.b)
+        };
+        let radius = km.hypot(sigma);
+        let level = if self.rho * km < 0.0 {
+            // R - |rho*x| = (1-|rho|)|x| + s²/(R+|x|).
+            (1.0 - self.rho.abs()).mul_add(km.abs(), sigma * (sigma / (radius + km.abs())))
+        } else {
+            self.rho.mul_add(km, radius)
+        };
+        let variance = slope.mul_add(level, self.a);
+        if self.a < 0.0
+            && variance.abs() <= f64::EPSILON.sqrt() * self.a.abs()
+            && let Some(precise) = self.variance_near_minimum(k, slope, radius)
+        {
+            // Near cancellation rationalize bR+c, where c=a+b*rho*x. Only
+            // the positive denominator needs the rounded square root.
+            return precise;
+        }
+        variance
+    }
+
+    fn variance_near_minimum(&self, k: f64, slope: f64, radius: f64) -> Option<f64> {
+        use num_rational::BigRational;
+        use num_traits::ToPrimitive;
+        let exact = BigRational::from_float;
+        let x = exact(k)? - exact(self.m)?;
+        let b = exact(self.b)?;
+        let c = exact(self.a)? + &b * exact(self.rho)? * &x;
+        let numerator = b.pow(2) * (x.pow(2) + exact(self.sigma)?.pow(2)) - c.pow(2);
+        let denominator = exact(slope)? * exact(radius)? - c;
+        num_traits::CheckedDiv::checked_div(&numerator, &denominator)?.to_f64()
     }
 
     /// Compute the Black-Scholes implied volatility from SVI total variance.
@@ -193,7 +257,13 @@ impl SviParams {
                 "SVI negative total variance w={w:.6} at k={k:.4}"
             )));
         }
-        Ok((w / t).sqrt())
+        let sigma = w.sqrt() / t.sqrt();
+        if !sigma.is_finite() || (w > 0.0 && sigma == 0.0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "SVI implied volatility is outside the representable range".into(),
+            ));
+        }
+        Ok(sigma)
     }
 
     /// Validate SVI parameters against necessary no-arbitrage constraints.
@@ -221,8 +291,7 @@ impl SviParams {
     /// 3. `|ρ| < 1` — correlation in valid range
     /// 4. `a + b × σ × √(1 - ρ²) ≥ 0` — non-negative minimum variance,
     ///    ensuring `w(k) ≥ 0` at the vertex where total variance is minimized
-    /// 5. `b(1 + |ρ|) ≤ 2` — Roger Lee moment bound preventing butterfly
-    ///    arbitrage at extreme strikes by capping the asymptotic variance slope
+    /// 5. Left slope ≤ 2 and right slope < 2, to keep the limiting forward call premium at zero.
     /// 6. All parameters are finite
     ///
     /// # References
@@ -264,32 +333,35 @@ impl SviParams {
                 self.rho
             )));
         }
-        // No-arbitrage: minimum variance must be non-negative
-        let min_var = self.a + self.b * self.sigma * (1.0 - self.rho * self.rho).sqrt();
-        if min_var < -1e-14 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI no-arbitrage violated: a + b*sigma*sqrt(1-rho^2) = {min_var:.6e} < 0"
-            )));
+        // Compare the represented parameters exactly. A near-boundary slope
+        // may round to two and a negative minimum may round to zero.
+        use num_rational::BigRational;
+        let exact = |x: f64| {
+            BigRational::from_float(x).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("nonfinite SVI parameter".into())
+            })
+        };
+        let b = exact(self.b)?;
+        let rho = exact(self.rho)?;
+        let left = &b * (exact(1.0)? - &rho);
+        let right = &b * (exact(1.0)? + rho);
+        if left > exact(2.0)? || right >= exact(2.0)? {
+            return Err(finstack_quant_core::Error::Validation(
+                "SVI Roger Lee bound requires left slope <= 2 and right slope < 2".into(),
+            ));
         }
-        // Roger Lee moment bounds: the total variance slope in either wing is
-        // b(1 ± ρ), and Lee (2004) shows the maximum slope must not exceed 2
-        // to prevent butterfly arbitrage at extreme strikes.
-        // Reference: Lee, R. (2004). "The Moment Formula for Implied Volatility
-        // at Extreme Strikes." Mathematical Finance, 14(3), 469-480.
-        let lee_bound = self.b * (1.0 + self.rho.abs());
-        if lee_bound > 2.0 + 1e-12 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI Roger Lee moment bound violated: b*(1+|rho|) = {lee_bound:.6} > 2"
-            )));
+        if self.a < 0.0 && exact(self.a)?.pow(2) > left * right * exact(self.sigma)?.pow(2) {
+            return Err(finstack_quant_core::Error::Validation(
+                "SVI minimum total variance is negative".into(),
+            ));
         }
         Ok(())
     }
 
     /// Durrleman's butterfly-arbitrage function `g(k)`.
     ///
-    /// The risk-neutral density implied by an SVI slice is non-negative — i.e.
-    /// the slice is free of butterfly arbitrage — if and only if `g(k) ≥ 0`
-    /// for all log-moneyness `k`:
+    /// At a positive-variance point, a negative value indicates a negative
+    /// implied density. A finite set of point checks cannot certify the whole smile.
     ///
     /// ```text
     /// g(k) = (1 − k·w′/(2w))² − (w′²/4)·(1/w + 1/4) + w″/2
@@ -314,15 +386,20 @@ impl SviParams {
     #[must_use]
     pub fn durrleman_g(&self, k: f64) -> f64 {
         let km = k - self.m;
-        let r = (km * km + self.sigma * self.sigma).sqrt();
-        let w = self.a + self.b * (self.rho * km + r);
+        let r = km.hypot(self.sigma);
+        let w = self.total_variance(k);
         if w <= 0.0 {
             return f64::NEG_INFINITY;
         }
         let wp = self.b * (self.rho + km / r);
-        let wpp = self.b * self.sigma * self.sigma / (r * r * r);
+        // sigma/r is bounded by one. Form the half-curvature without
+        // squaring the width or cubing the radius at their original scale.
+        let half_wpp = self.b * (self.sigma / r).powi(2) / (2.0 * r);
+        if wp == 0.0 {
+            return 1.0 + half_wpp;
+        }
         let t1 = 1.0 - k * wp / (2.0 * w);
-        t1 * t1 - 0.25 * wp * wp * (1.0 / w + 0.25) + 0.5 * wpp
+        t1 * t1 - 0.25 * wp * wp * (1.0 / w + 0.25) + half_wpp
     }
 }
 
@@ -584,6 +661,46 @@ fn check_fitted_quotes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_domain_distinguishes_asymmetric_wings_and_exact_minimum() {
+        let zero_minimum = SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).expect("zero minimum");
+        assert_eq!(
+            zero_minimum.total_variance(2.0_f64.powi(-40)),
+            2.0_f64.powi(-81)
+        );
+        assert!(SviParams::new(-1e-15, 0.0, 0.0, 0.0, 0.1).is_err());
+        // A tiny negative skew keeps the right slope below two. Its left slope
+        // exceeds two even when the rounded f64 product would equal two.
+        assert!(SviParams::new(0.04, 2.0, -1e-20, 0.0, 0.1).is_err());
+        assert!(SviParams::new(0.04, 2.0, 0.0, 0.0, 0.1).is_err());
+        assert!(SviParams::new(0.04, 2.0_f64.next_down(), 0.0, 0.0, 0.1).is_ok());
+        assert!(SviParams::new(0.04, 2.0_f64.next_up(), 0.0, 0.0, 0.1).is_err());
+        assert!(SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).is_ok());
+        assert!(SviParams::new((-1.0_f64).next_down(), 1.0, 0.0, 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn svi_wide_geometry_scales_before_adding_the_wings() {
+        // At k=0, m=sigma and b*sigma ≈ 1, w(0) = sqrt(2) - rho.
+        for rho in [0.5, -0.5] {
+            let params = SviParams::new(0.0, 1e-308, rho, 1e308, 1e308).expect("wide smile");
+            let expected = 2.0_f64.sqrt() - rho;
+            assert!((params.total_variance(0.0) - expected).abs() < 1e-15);
+            assert!((params.implied_vol(0.0, 1.0).expect("IV") - expected.sqrt()).abs() < 1e-15);
+        }
+    }
+
+    #[test]
+    fn svi_thin_positive_minimum_survives_cancellation() {
+        // The rounded b*s*sqrt(1-rho^2) loses the positive margin over -a.
+        let params =
+            SviParams::new(-0.009165151389911681, 0.1, 0.4, 0.0, 0.1).expect("valid slice");
+        let k = -0.043643578047198484;
+        let variance = params.total_variance(k);
+        assert!((variance / 1.2940725391415044e-20 - 1.0).abs() < 1e-12);
+        assert!(params.implied_vol(k, 1.0).expect("positive variance") > 0.0);
+    }
 
     #[test]
     fn svi_total_variance_at_minimum() {
@@ -907,6 +1024,18 @@ mod tests {
         // Unknown field rejected.
         let unknown = r#"{"a":0.04,"b":0.4,"rho":-0.4,"m":0.0,"sigma":0.1,"extra":1.0}"#;
         assert!(serde_json::from_str::<SviParams>(unknown).is_err());
+    }
+
+    #[test]
+    fn durrleman_at_the_vertex_does_not_cube_the_smoothing_width() {
+        for width in [1e-200, 1e200] {
+            let slice = SviParams::new(0.04, 0.1, 0.0, 0.0, width).expect("valid slice");
+            // With zero skew, the first derivative vanishes at the vertex.
+            let expected = 1.0 + 0.05 / width;
+            assert!((slice.durrleman_g(0.0) / expected - 1.0).abs() < 1e-14);
+        }
+        let flat = SviParams::new(1e-310, 0.0, 0.0, 0.0, 0.1).expect("flat slice");
+        assert!((flat.durrleman_g(0.0) - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]

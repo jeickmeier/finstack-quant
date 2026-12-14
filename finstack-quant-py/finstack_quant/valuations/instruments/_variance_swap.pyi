@@ -363,7 +363,7 @@ class VarianceSwap(_FactoryOnly):
         Returns
         -------
         Money
-            Variance notional (in variance units)
+            Amount in settlement currency per 1.0 of annualized decimal variance.
 
         Notes
         -----
@@ -378,7 +378,7 @@ class VarianceSwap(_FactoryOnly):
         Returns
         -------
         float
-            Strike variance (annualized)
+            Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
 
         Notes
         -----
@@ -776,7 +776,7 @@ class VarianceSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Money
-            Variance notional (in variance units)
+            Amount in settlement currency per 1.0 of annualized decimal variance.
 
         Returns
         -------
@@ -796,7 +796,7 @@ class VarianceSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Strike variance (annualized)
+            Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
 
         Returns
         -------

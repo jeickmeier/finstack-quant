@@ -190,19 +190,6 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
   assert.throws(() => bsCos(-1), badCount);
   assert.throws(() => bsCos(2.5), badCount);
   assert.throws(() => bsCos(1_000_000), /initial_terms/);
-  const asian = {
-    spot: 100,
-    strike: 100,
-    rate: 0.05,
-    dividend_yield: 0,
-    volatility: 0.2,
-    time_to_expiry: 1,
-    option_type: 'call',
-  };
-  assert.throws(() => models.asianOptionPrice(asian, -1), invalidType('numFixings'));
-  assert.throws(() => models.asianOptionPrice(asian, 0), /num_fixings must be positive/);
-  assert.throws(() => models.asianOptionPrice(asian, 2.5), invalidType('numFixings'));
-  assert.throws(() => models.asianOptionPrice(asian, 2 ** 53), invalidType('numFixings'));
   // The other COS kernels share the count check (audit finding F128).
   for (const price of [
     (nTerms) =>

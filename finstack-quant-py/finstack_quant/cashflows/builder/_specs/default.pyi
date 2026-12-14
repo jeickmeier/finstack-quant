@@ -28,16 +28,17 @@ class DefaultModelSpec(_FactoryOnly):
         Parameters
         ----------
         cdr : float
-            Annual constant default rate (e.g. ``0.02`` for 2%).
+            Annual default rate as a decimal in ``[0, 1]`` (e.g. ``0.02`` for 2%).
 
         Returns
         -------
         DefaultModelSpec
             A default model using a flat annual CDR.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If the rate is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -56,16 +57,18 @@ class DefaultModelSpec(_FactoryOnly):
         Parameters
         ----------
         speed_multiplier : float
-            Curve speed relative to 100% SDA (``1.0`` = 100% SDA).
+            Nonnegative multiple of the 100% SDA curve (``1.0`` = 100% SDA).
 
         Returns
         -------
         DefaultModelSpec
             A default model driven by the SDA seasoning ramp.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If the multiplier is nonfinite or negative, or the scaled peak
+            annual default rate exceeds 100%.
 
         Examples
         --------
@@ -78,13 +81,12 @@ class DefaultModelSpec(_FactoryOnly):
     @staticmethod
     def vector(monthly_cdr: list[float]) -> DefaultModelSpec:
         """
-        Explicit CDR vector by seasoning month; the last entry extends to
-        maturity.
+        Set annual default rates by seasoning month and hold the last rate to maturity.
 
         Parameters
         ----------
         monthly_cdr : list[float]
-            Annual CDR as a decimal per seasoning month (non-empty).
+            Nonempty sequence of annual rates in ``[0, 1]``, starting at month one.
 
         Returns
         -------
@@ -94,7 +96,9 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``monthly_cdr`` is not a list of floats.
+            If ``monthly_cdr`` is not a sequence of numbers.
+        ValueError
+            If the sequence is empty or any rate is nonfinite or outside ``[0, 1]``.
 
         Examples
         --------
@@ -127,7 +131,10 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``cumulative_net_loss_pct`` is not a list of floats.
+            If ``cumulative_net_loss_pct`` is not a sequence of numbers.
+        ValueError
+            If losses are empty, decreasing, negative or nonfinite, severity
+            lies outside ``(0, 1]``, or implied defaults are nonfinite.
 
         Examples
         --------
@@ -180,8 +187,8 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a rate is non-finite or out of range, a cumulative-loss curve
-            decreases, or timing weights are invalid or have zero total.
+            If a rate is nonfinite or out of range, a curve is empty, cumulative
+            losses decrease, or timing weights are invalid or have zero total.
         """
         ...
 
@@ -328,7 +335,8 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, contains unknown fields or describes an
+            invalid default model, including an empty rate vector.
 
         Examples
         --------

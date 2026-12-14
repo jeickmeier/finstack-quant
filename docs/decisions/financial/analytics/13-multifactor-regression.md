@@ -220,4 +220,4 @@ accuracy, or prescribe a factor dataset.
 
 ## Implementation evidence
 
-[multi_factor.rs](../../../../finstack-quant/analytics/src/multi_factor.rs), [performance/benchmark.rs](../../../../finstack-quant/analytics/src/performance/benchmark.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.
+[multi_factor.rs](../../../../finstack-quant/analytics/src/multi_factor.rs), [performance/benchmark.rs](../../../../finstack-quant/analytics/src/performance/benchmark.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.

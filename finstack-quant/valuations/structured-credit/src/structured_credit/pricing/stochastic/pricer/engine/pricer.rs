@@ -17,7 +17,9 @@ use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
 };
 
-use super::collector::{PathScenarioOutput, ScenarioCollector};
+use super::capture::{SelectedScenario, batch_size};
+use super::collector::ScenarioCollector;
+use finstack_quant_models::capture::publish;
 
 /// Stochastic pricing engine for structured credit.
 ///
@@ -36,15 +38,15 @@ pub(super) enum PreparedDefault {
 
 impl PreparedDefault {
     pub(super) fn new(spec: &StochasticDefaultSpec) -> Result<Self> {
-        if let StochasticDefaultSpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build()?.map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticDefaultSpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic default specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 
@@ -56,15 +58,15 @@ pub(super) enum PreparedPrepayment {
 
 impl PreparedPrepayment {
     pub(super) fn new(spec: &StochasticPrepaySpec) -> Result<Self> {
-        if let StochasticPrepaySpec::Deterministic(spec) = spec {
-            spec.validate()?;
-            return Ok(Self::Deterministic(spec.clone()));
-        }
-        spec.build().map(Self::Model).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
+        match (spec.build()?, spec) {
+            (Some(model), _) => Ok(Self::Model(model)),
+            (None, StochasticPrepaySpec::Deterministic(base)) => {
+                Ok(Self::Deterministic(base.clone()))
+            }
+            (None, _) => Err(finstack_quant_core::Error::Internal(
                 "stochastic prepayment specification built no model".into(),
-            )
-        })
+            )),
+        }
     }
 }
 
@@ -144,6 +146,17 @@ impl StochasticPricer {
             })?;
         let prepay_model = PreparedPrepayment::new(&self.config.tree_config.prepay_spec)?;
         let copula_rho = self.copula_rho();
+        if copula_rho.is_some() && instrument.pool.instruments.is_none() {
+            let mut ids = std::collections::HashSet::with_capacity(instrument.pool.assets.len());
+            for asset in &instrument.pool.assets {
+                let id = asset.id.as_str();
+                if id.trim().is_empty() || !ids.insert(id) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "copula pool requires unique nonempty asset IDs, got '{id}'"
+                    )));
+                }
+            }
+        }
         let factor_kappa = self.factor_mean_reversion();
         let instrument_schedules = if instrument.pool.instruments.is_some() {
             Some(PreparedInstrumentSchedules::prepare(
@@ -238,50 +251,70 @@ impl StochasticPricer {
                 )
             })?;
         let per_name_simulator = self.per_name_simulator()?;
-        // `try_map_ordered` over `0..n` returns outputs in path order
-        // regardless of rayon scheduling, and each path keeps a stable
-        // index for its factor and idiosyncratic-draw substreams. Both
-        // properties are required for bit-identical serial/parallel results
-        // (the downstream Welford accumulation is order-sensitive).
-        let price_factors = |path_index: usize| {
-            let factors = self.monte_carlo_path_factors(instrument, path_index, antithetic)?;
-            let shocks = self.path_shocks_from_factors(
-                instrument,
-                &factors,
-                (path_index, antithetic),
-                prepared,
-            )?;
-            let per_name_engine = per_name_simulator
-                .as_ref()
-                .map(|sim| self.per_name_engine(sim, path_index, antithetic, prepared));
-            self.price_path(
-                instrument,
-                context,
-                prepared,
-                shocks,
-                per_name_engine,
-                (path_index, antithetic),
-            )
-        };
-
-        // A failure reports the first failing path in path order.
-        let outputs: Vec<PathScenarioOutput> =
-            finstack_quant_core::parallel::try_map_ordered(0..total_paths, price_factors)?;
-
+        let mut recorder = self.recorder(instrument, prepared, total_paths, antithetic)?;
         let mut collector = ScenarioCollector::new(
             instrument,
             total_paths,
             antithetic,
             self.tracks_option_cost(prepared),
         )?;
-        for output in outputs {
-            collector.record_output(output)?;
-        }
 
-        collector.finalize(StructuredCreditPricingMode::MonteCarlo {
+        // Prepare the selection before entering Rayon. Workers only receive
+        // immutable requests. Only the calling thread publishes diagnostics.
+        // Preserve the original path order of Welford and paired reductions.
+        let batch_size = batch_size();
+        for start in (0..total_paths).step_by(batch_size) {
+            let end = start.saturating_add(batch_size).min(total_paths);
+            let outputs =
+                finstack_quant_core::parallel::try_map_ordered(start..end, |path_index| {
+                    let factors =
+                        self.monte_carlo_path_factors(instrument, path_index, antithetic)?;
+                    let mut selected =
+                        recorder
+                            .as_ref()
+                            .filter(|r| r.includes(path_index))
+                            .map(|r| {
+                                SelectedScenario::new(
+                                    r.request(),
+                                    self.config.valuation_date,
+                                    path_index,
+                                    antithetic,
+                                )
+                            });
+                    let shocks = self.path_shocks_from_factors(
+                        instrument,
+                        &factors,
+                        (path_index, antithetic),
+                        prepared,
+                        selected.as_mut(),
+                    )?;
+                    let per_name_engine = per_name_simulator
+                        .as_ref()
+                        .map(|sim| self.per_name_engine(sim, path_index, antithetic, prepared));
+                    self.price_path(
+                        instrument,
+                        context,
+                        prepared,
+                        shocks,
+                        per_name_engine,
+                        (path_index, antithetic, selected),
+                    )
+                })?;
+            for mut output in outputs {
+                if let (Some(recorder), Some(path)) = (&mut recorder, output.captured.take()) {
+                    recorder.push(*path);
+                }
+                collector.record_output(output)?;
+            }
+        }
+        let result = collector.finalize(StructuredCreditPricingMode::MonteCarlo {
             num_paths,
             antithetic,
-        })
+        })?;
+        if let Some(recorder) = recorder {
+            publish(recorder.finish());
+        }
+        Ok(result)
     }
 
     /// Whether the run values revolver draws against their fair spread.

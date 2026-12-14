@@ -174,39 +174,3 @@ impl BondFutureSpecs {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ust_10y_specs_match_cme_conventions() {
-        let ust_10y = BondFutureSpecs::ust_10y();
-        assert_eq!(ust_10y.standard_coupon, 0.06);
-        assert_eq!(ust_10y.standard_maturity_years, 10.0);
-        assert_eq!(ust_10y.repo_day_count, DayCount::Act360);
-    }
-
-    #[test]
-    fn repo_day_count_wire_accepts_only_supported_canonical_values() {
-        for value in ["act_360", "act_365f"] {
-            let mut json = serde_json::to_value(BondFutureSpecs::default())
-                .expect("serialize bond future specs");
-            json["repo_day_count"] = serde_json::json!(value);
-            assert!(
-                serde_json::from_value::<BondFutureSpecs>(json).is_ok(),
-                "{value} must be accepted"
-            );
-        }
-
-        for value in ["act360", "act365", "30_360", "act_act"] {
-            let mut json = serde_json::to_value(BondFutureSpecs::default())
-                .expect("serialize bond future specs");
-            json["repo_day_count"] = serde_json::json!(value);
-            assert!(
-                serde_json::from_value::<BondFutureSpecs>(json).is_err(),
-                "{value} must be rejected"
-            );
-        }
-    }
-}

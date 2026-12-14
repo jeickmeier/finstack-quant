@@ -105,7 +105,7 @@ Alternatives include requiring support and rejecting unsupported matches, applyi
 
 ## Evidence
 
-Owning source: [adapters/instruments.rs](../../../../finstack-quant/scenarios/src/adapters/instruments.rs), [instrument dispatch](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inspected unit tests assert two -60% price losses retain 16%, two +25bp spread shocks produce +50bp, descendant shocks preserve quantities, and a matching composite root leaves children unshocked. [Warmed-composite regressions](../../../../finstack-quant/scenarios/tests/senior_review_market_regressions.rs) locate nested-cache refresh and retained-state checks. These are routing/composition invariants; actual support and spread repricing remain instrument-family responsibilities.
+Owning source: [adapters/instruments.rs](../../../../finstack-quant/scenarios/src/adapters/instruments.rs), [instrument dispatch](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inspected unit tests assert two -60% price losses retain 16%, two +25bp spread shocks produce +50bp, descendant shocks preserve quantities, and a matching composite root leaves children unshocked. [Warmed-composite regressions](../../../../finstack-quant/scenarios/tests/scenarios/senior_review_market_regressions.rs) locate nested-cache refresh and retained-state checks. These are routing/composition invariants; actual support and spread repricing remain instrument-family responsibilities.
 
 ## Follow-up tracking
 

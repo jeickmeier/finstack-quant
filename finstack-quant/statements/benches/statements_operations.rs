@@ -545,11 +545,11 @@ fn bench_registry_operations(c: &mut Criterion) {
     registry.load_builtins().unwrap();
 
     group.bench_function("lookup_metric", |b| {
-        b.iter(|| black_box(registry.get("fin.gross_profit").unwrap()))
+        b.iter(|| black_box(registry.get("fin.gross_margin").unwrap()))
     });
 
     group.bench_function("check_metric_exists", |b| {
-        b.iter(|| black_box(registry.has("fin.gross_profit")))
+        b.iter(|| black_box(registry.has("fin.gross_margin")))
     });
 
     group.finish();

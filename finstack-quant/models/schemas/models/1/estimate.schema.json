@@ -20,34 +20,10 @@
       ],
       "type": "array"
     },
-    "max": {
-      "description": "Optional maximum of captured discounted path values.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
     "mean": {
       "description": "Mean of the discounted path values.",
       "format": "double",
       "type": "number"
-    },
-    "median": {
-      "description": "Optional median of captured discounted path values.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "min": {
-      "description": "Optional minimum of captured discounted path values.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
     },
     "num_paths": {
       "description": "Number of independent path estimators contributing to the estimate.\n\nWith variance reduction disabled (`antithetic = false`), this equals the\nnumber of simulated sample paths. With antithetic variates enabled each\nestimator is the mean of an antithetic pair, so\n`num_simulated_paths == 2 * num_paths`. The engine records both so\ndownstream consumers can distinguish statistical sample size from\nsimulation work.",
@@ -61,24 +37,8 @@
       "minimum": 0,
       "type": "integer"
     },
-    "percentile_25": {
-      "description": "Optional 25th percentile of captured discounted path values.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "percentile_75": {
-      "description": "Optional 75th percentile of captured discounted path values.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
     "std_dev": {
-      "description": "Optional sample standard deviation of discounted path values.",
+      "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
       "format": "double",
       "type": [
         "number",

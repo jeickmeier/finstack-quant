@@ -163,19 +163,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of **original** notional paid each period (capped by remaining outstanding).\n\nThis is a sinking-fund style amortization where the payment amount is constant\nacross periods: `initial_notional * pct`. It does **not** compound (i.e., it is\nNOT percentage-of-remaining / declining-balance / mortgage-style).",
+          "description": "Pay a fixed share of original principal at each coupon accrual boundary,\ncapped by remaining outstanding principal.",
           "properties": {
             "percent_of_original_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of original notional paid per period (e.g., 0.05 = 5%).",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of original principal per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -187,19 +186,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Fixed percentage of the **remaining** outstanding paid each period\n(declining balance): the payment is `outstanding * pct`, so it falls\ngeometrically from period to period.",
+          "description": "Pay a fixed share of outstanding principal at each coupon accrual boundary.\nPayments decline geometrically when there are no other principal movements.",
           "properties": {
             "percent_of_remaining_per_period": {
               "additionalProperties": false,
               "properties": {
-                "pct": {
-                  "description": "Fraction of the outstanding principal paid per period (e.g.,\n0.025 = 2.5%), in `[0, 1]`.",
-                  "format": "double",
-                  "type": "number"
+                "fraction": {
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction in `[0, 1]`, encoded as a decimal string. `\"0.05\"` repays\n5% of the remaining balance per boundary, with no annualization."
                 }
               },
               "required": [
-                "pct"
+                "fraction"
               ],
               "type": "object"
             }
@@ -270,6 +268,42 @@
           },
           "required": [
             "custom_principal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "properties": {
+            "sculpted": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "Strictly increasing economic dates and signed amounts in the loan currency.",
+                  "items": {
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "#/$defs/DateWire"
+                      },
+                      {
+                        "$ref": "#/$defs/Money"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sculpted"
           ],
           "type": "object"
         },
@@ -535,7 +569,7 @@
       "oneOf": [
         {
           "const": "discrete",
-          "description": "Discrete monitoring: default if `V(t_i) < B(t_i)` at time steps.",
+          "description": "Discrete monitoring: default if `V(t_i) <= B(t_i)` at origin or any monitored node.",
           "type": "string"
         },
         {
@@ -1733,6 +1767,7 @@
           "items": {
             "$ref": "#/$defs/DateWire"
           },
+          "minItems": 3,
           "type": "array"
         },
         "projected_index_rate": {
@@ -1909,7 +1944,7 @@
       "additionalProperties": false,
       "description": "Cash-trap trigger attached to a waterfall reserve account.",
       "properties": {
-        "trap_percentage": {
+        "trap_fraction": {
           "default": 1.0,
           "description": "Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.\nDefaults to `1.0`.",
           "format": "double",
@@ -2849,14 +2884,14 @@
             "cash_sweep": {
               "additionalProperties": false,
               "properties": {
-                "sweep_percentage": {
-                  "description": "Percentage of cash flow to sweep",
+                "sweep_fraction": {
+                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
                   "format": "double",
                   "type": "number"
                 }
               },
               "required": [
-                "sweep_percentage"
+                "sweep_fraction"
               ],
               "type": "object"
             }
@@ -2936,7 +2971,7 @@
                     "null"
                   ]
                 },
-                "trap_percentage": {
+                "trap_fraction": {
                   "default": 1.0,
                   "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
                   "format": "double",
@@ -3615,21 +3650,21 @@
       ]
     },
     "CreditStateVariable": {
-      "description": "Which credit metric drives the toggle decision.",
+      "description": "Observable feature selected by a threshold or logistic rule.",
       "oneOf": [
         {
           "const": "hazard_rate",
-          "description": "Use the hazard rate.",
+          "description": "Annual decimal default intensity, measured on the identified basis.",
           "type": "string"
         },
         {
           "const": "distance_to_default",
-          "description": "Use the distance-to-default.",
+          "description": "Signed distance on the caller's measure and horizon.",
           "type": "string"
         },
         {
           "const": "leverage",
-          "description": "Use the leverage ratio.",
+          "description": "Debt divided by assets, with debt scope identified by the caller.",
           "type": "string"
         }
       ]
@@ -5104,7 +5139,7 @@
     },
     "EcfStepDownSpec": {
       "additionalProperties": false,
-      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe step-down metric (either an explicit pre-waterfall `metric` expression\nor the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each\nperiod and compared against `tiers` in ascending `max_threshold` order. The\nfirst tier satisfying `metric <= tier.max_threshold` supplies the effective\nsweep percentage; values strictly above the highest tier use\n[`EcfSweepSpec::sweep_percentage`].",
+      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe step-down metric (either an explicit pre-waterfall `metric` expression\nor the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each\nperiod and compared against `tiers` in ascending `max_threshold` order. The\nfirst tier satisfying `metric <= tier.max_threshold` supplies the effective\nsweep fraction; values strictly above the highest tier use\n[`EcfSweepSpec::sweep_fraction`].",
       "properties": {
         "metric": {
           "description": "Node reference or formula (for example `\"lag(first_lien_net_leverage, 1)\"`).\nMust evaluate to a finite number and may not depend on a same-period `cs`\ncomponent. Required unless `pre_sweep_leverage` is set; must be empty\nwhen `pre_sweep_leverage` is set.",
@@ -5137,7 +5172,7 @@
     },
     "EcfSweepSpec": {
       "additionalProperties": false,
-      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_percentage × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is paid at par from the cash the earlier priorities left, up\nto the eligible principal net of reserves. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
+      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_fraction × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is paid at par from the cash the earlier priorities left, up\nto the eligible principal net of reserves. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
       "properties": {
         "cash_measure": {
           "description": "Formula or node for the agreement's cash measure before deductions\n(for example `ebitda`), in the waterfall currency. Signed and finite.\nIt may not depend on a same-period `cs` component.",
@@ -5179,9 +5214,9 @@
               "type": "null"
             }
           ],
-          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's percentage overrides `sweep_percentage`; values above\nevery tier keep `sweep_percentage`."
+          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's fraction overrides `sweep_fraction`; values above\nevery tier keep `sweep_fraction`."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).",
           "format": "double",
           "type": "number"
@@ -5189,7 +5224,7 @@
       },
       "required": [
         "cash_measure",
-        "sweep_percentage",
+        "sweep_fraction",
         "facilities"
       ],
       "type": "object"
@@ -5203,7 +5238,7 @@
           "format": "double",
           "type": "number"
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of positive ECF to sweep when this tier matches: a decimal\nin `[0, 1]` (`0.25` for 25%).",
           "format": "double",
           "type": "number"
@@ -5211,7 +5246,7 @@
       },
       "required": [
         "max_threshold",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -5345,6 +5380,66 @@
         "base_hazard_rate",
         "base_leverage",
         "leverage_hazard_map"
+      ],
+      "type": "object"
+    },
+    "EquityComparison": {
+      "additionalProperties": false,
+      "description": "Validated comparison of two actions under a common discretely monitored GBM.",
+      "properties": {
+        "asset_vol": {
+          "description": "Nonnegative annual decimal volatility of assets.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive horizon in model years.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Positive number of paired paths.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "risk_free_rate": {
+          "description": "Finite continuously compounded annual decimal risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG seed, serialized as a decimal string."
+        },
+        "steps": {
+          "description": "Positive number of discrete observation intervals including maturity.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact PCG stream, serialized as a decimal string."
+        },
+        "work_budget": {
+          "description": "Maximum admitted path-step pairs per decision, a positive safe integer.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "steps",
+        "horizon",
+        "risk_free_rate",
+        "asset_vol",
+        "seed",
+        "stream",
+        "work_budget"
       ],
       "type": "object"
     },
@@ -7378,6 +7473,17 @@
           "$ref": "#/$defs/BarrierCrossing",
           "description": "Barrier-crossing policy used for `MertonBarrierType::FirstPassage`.\n\nDefault: `BrownianBridge` when the Merton model uses `FirstPassage`,\notherwise `Discrete`."
         },
+        "benchmark_pik_schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PikSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deterministic cash or PIK elections for toggle dates in the no-default\nbenchmark only. Fixed cash, PIK and split dates keep their contract.\nWithout these elections a live toggle leaves loss and spread unavailable."
+        },
         "calibration": {
           "anyOf": [
             {
@@ -7390,7 +7496,7 @@
           "description": "Optional market-calibration specification.\n\nWhen set, the pricer first calibrates a structural parameter\n(barrier or asset vol) to match a market quote using low-path MC\nwith common random numbers, then re-prices with full paths."
         },
         "cashflow_dfs": {
-          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The flat rate is\nstill used for the Merton risk-neutral drift.",
+          "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The model's own\nrisk-free rate drives asset drift on either discount basis.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -7431,7 +7537,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional endogenous (leverage-dependent) hazard rate model."
+          "description": "Explicit annual leverage-intensity map required by a hazard toggle.\nThis map does not drive structural default."
         },
         "merton": {
           "$ref": "#/$defs/MertonModel",
@@ -7461,7 +7567,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional toggle exercise model for PIK/cash coupon decisions.\nActive only for coupon dates where [`PikSchedule`] resolves to\n[`PikMode::Toggle`]."
+          "description": "Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].\nEach equity comparison advances the configured PCG stream by\n`(path * leg_count + leg) * coupon_count + coupon`, all zero-based.\nNonzero volatility requires streams disjoint from the outer simulation\nwhen seeds match. A distance trigger requires positive remaining maturity."
         }
       },
       "required": [
@@ -7741,7 +7847,7 @@
           ]
         },
         "mc_target_ci_half_width": {
-          "description": "Optional absolute target for the Monte Carlo confidence-interval\nhalf-width in instrument currency.\n\nEngines that support adaptive sampling may stop before `mc_paths` after\ntheir minimum sample count when this positive finite target is reached.\nThe rates-credit bond engine always consumes its fixed estimator budget\nand validates this target against the final 95% confidence interval.",
+          "description": "Optional absolute target for the Monte Carlo confidence-interval\nhalf-width in instrument currency.\n\nThe Heston, piecewise GBM and rates-credit bond engines consume\ntheir full budgets. They reject the completed estimate if its\n95% confidence interval exceeds this positive finite half-width.",
           "format": "double",
           "type": [
             "number",
@@ -7781,7 +7887,7 @@
               "type": "null"
             }
           ],
-          "description": "Pool-granularity policy for structured-credit copula default models.\n\nWhen set, overrides the default\n[`PoolGranularity::PerName`]\nfinite-pool simulation. Pass\n`PoolGranularity::LargeHomogeneous` to opt into the closed-form LHP\nfast-path for genuinely granular pools. Ignored by non-copula default\nmodels and by non-structured-credit instruments."
+          "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -8102,40 +8208,6 @@
       "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
-    },
-    "OptimalToggle": {
-      "additionalProperties": false,
-      "description": "Optimal toggle configuration using nested Monte Carlo simulation.\n\nAt each coupon date the toggle runs a small nested MC to estimate the\nequity value (call-option payoff on the firm's assets) under two\nscenarios:\n\n1. **Cash** – the firm pays out the coupon, reducing asset value by\n   the coupon amount while notional stays unchanged.\n2. **PIK** – the coupon accretes to notional (no cash outflow), so\n   asset value is preserved but the default barrier rises.\n\nPIK is elected when the estimated equity value under PIK exceeds\nthat under cash.  The nested simulation uses a simple GBM forward\nevolution of asset value with a first-passage barrier check.",
-      "properties": {
-        "asset_vol": {
-          "description": "Annualised asset volatility for the nested GBM simulation.",
-          "format": "double",
-          "type": "number"
-        },
-        "horizon": {
-          "description": "Forward-looking horizon in years for the nested simulation (e.g. 1.0).",
-          "format": "double",
-          "type": "number"
-        },
-        "nested_paths": {
-          "description": "Number of nested Monte Carlo paths for continuation value estimation.\nRecommended range: 100–500.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "risk_free_rate": {
-          "description": "Risk-free rate (continuous) used as drift in the nested simulation.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "nested_paths",
-        "asset_vol",
-        "risk_free_rate",
-        "horizon"
-      ],
-      "type": "object"
     },
     "OptionType": {
       "description": "Option payoff direction used by analytical and numerical model engines.",
@@ -8597,11 +8669,15 @@
                 "cash_fraction": {
                   "description": "Fraction paid in cash (e.g. 0.5 for 50%).",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 },
                 "pik_fraction": {
                   "description": "Fraction accreted to notional.",
                   "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
                   "type": "number"
                 }
               },
@@ -8618,14 +8694,41 @@
           "type": "object"
         },
         {
-          "const": "toggle",
-          "description": "Deferred to the [`ToggleExerciseModel`] on the config.\nFalls back to `Cash` if no toggle model is set.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Two eligible alternatives. The selected annual decimal rate replaces\nthe scheduled coupon rate for this payment only.",
+          "properties": {
+            "toggle": {
+              "additionalProperties": false,
+              "properties": {
+                "cash_rate": {
+                  "description": "Nonnegative annual decimal rate if paid in cash.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "pik_rate": {
+                  "description": "Nonnegative annual decimal rate if capitalized.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "cash_rate",
+                "pik_rate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "toggle"
+          ],
+          "type": "object"
         }
       ]
     },
     "PikSchedule": {
-      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::Stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)]);\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::Stepped(vec![(0.0, PikMode::Toggle), (3.0, PikMode::Cash)]);\n```",
+      "description": "Time-varying PIK schedule for the MC engine.\n\nControls per-coupon PIK behavior, either uniformly or as a step\nfunction over time.\n\n# Examples\n\n```\nuse finstack_quant_valuations_fixed_income::{PikMode, PikSchedule};\n\n// All coupons PIK\nlet uniform = PikSchedule::Uniform(PikMode::Pik);\n\n// PIK for first 2 years, then cash\nlet stepped = PikSchedule::stepped(vec![(0.0, PikMode::Pik), (2.0, PikMode::Cash)])?;\n\n// Toggle for 3 years, then mandatory cash\nlet toggle_window = PikSchedule::stepped(vec![(0.0, PikMode::toggle(0.08, 0.10)?), (3.0, PikMode::Cash)])?;\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -8718,16 +8821,16 @@
       "type": "object"
     },
     "PoolGranularity": {
-      "description": "AssetPool-granularity policy for the structured-credit default engine.\n\nSelects whether each scenario realizes defaults name-by-name (finite-pool\ncopula simulation) or applies the closed-form LHP conditional default\nprobability uniformly to the pool.",
+      "description": "Explicit resolution of each name's period default.",
       "oneOf": [
         {
           "const": "per_name",
-          "description": "Simulate each name's default independently conditional on the\nsystematic factor (finite-pool copula). Captures name-level lumpiness;\nthe correct default for concentrated pools. This is the default.",
+          "description": "Realize a binary indicator per eligible name.",
           "type": "string"
         },
         {
-          "const": "large_homogeneous",
-          "description": "Apply the closed-form LHP conditional default probability uniformly to\nevery name. This is the `N → ∞` limit of [`Self::PerName`] — an\nacceptable, faster approximation only for genuinely granular pools.",
+          "const": "conditional_fraction",
+          "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
           "type": "string"
         }
       ]
@@ -8891,7 +8994,7 @@
     },
     "ProceedsSweepRule": {
       "additionalProperties": false,
-      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_percentage`.",
+      "description": "Contractual rule sizing and timing an event-driven mandatory prepayment\nsweep from extraordinary cash proceeds (asset sales, debt/equity issuance,\ninsurance/condemnation recoveries, extraordinary receipts).\n\nEligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.\nWhen `de_minimis_threshold` is configured, only the net excess strictly\nabove the basket is swept:\n`sweep = (eligible - threshold).max(0) * sweep_fraction`.",
       "properties": {
         "application_order": {
           "anyOf": [
@@ -8928,7 +9031,7 @@
           "$ref": "#/$defs/ProceedsSource",
           "description": "Triggering proceeds source category (unique per rule list)."
         },
-        "sweep_percentage": {
+        "sweep_fraction": {
           "description": "Fraction of eligible excess net proceeds swept to mandatory prepayment,\nas a decimal in `[0, 1]` (for example `1.0` for 100%).",
           "format": "double",
           "type": "number"
@@ -8936,7 +9039,7 @@
       },
       "required": [
         "source",
-        "sweep_percentage"
+        "sweep_fraction"
       ],
       "type": "object"
     },
@@ -9987,7 +10090,7 @@
     },
     "StatementProceedsSweepSpec": {
       "additionalProperties": false,
-      "description": "Statement-level event-driven mandatory proceeds sweep specification.\n\nEvaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead\nof) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`\n(and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)\n(`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).\nWhen `rule.reinvestment_window_days` is set, un-reinvested proceeds become\ndated obligations due `close + window_days`, paid in the period containing\ntheir due date with unpaid arrears carried forward.",
+      "description": "Statement-level event-driven mandatory proceeds sweep specification.\n\nEvaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead\nof) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`\n(and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)\n(`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).\nWhen `rule.reinvestment_window_days` is set, un-reinvested proceeds become\ndated obligations due `close + window_days`, paid in the period containing\ntheir due date with unpaid arrears carried forward.",
       "properties": {
         "facilities": {
           "$ref": "#/$defs/FacilitySelection",
@@ -10006,7 +10109,7 @@
         },
         "rule": {
           "$ref": "#/$defs/ProceedsSweepRule",
-          "description": "Contractual proceeds sweep rule (source, sweep percentage, optional\nde-minimis threshold, optional reinvestment window, optional order)."
+          "description": "Contractual proceeds sweep rule (source, sweep fraction, optional\nde-minimis threshold, optional reinvestment window, optional order)."
         }
       },
       "required": [
@@ -10098,21 +10201,19 @@
       "type": "object"
     },
     "StochasticToggle": {
-      "description": "Stochastic (sigmoid) toggle configuration.",
+      "additionalProperties": false,
+      "description": "Logistic toggle configuration.",
       "properties": {
         "intercept": {
-          "description": "Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.",
           "format": "double",
           "type": "number"
         },
         "sensitivity": {
-          "description": "Sensitivity (slope) of the logistic function with respect to the state variable.",
           "format": "double",
           "type": "number"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         }
       },
       "required": [
@@ -10570,16 +10671,16 @@
       ]
     },
     "ThresholdDirection": {
-      "description": "Direction for threshold comparison.",
+      "description": "Strict threshold direction. Equality elects cash.",
       "oneOf": [
         {
           "const": "above",
-          "description": "PIK when state > threshold (e.g., hazard rate above limit).",
+          "description": "Pay in kind above the threshold.",
           "type": "string"
         },
         {
           "const": "below",
-          "description": "PIK when state < threshold (e.g., distance-to-default below limit).",
+          "description": "Pay in kind below the threshold.",
           "type": "string"
         }
       ]
@@ -10636,18 +10737,16 @@
       ]
     },
     "ThresholdToggle": {
+      "additionalProperties": false,
       "description": "Hard threshold toggle configuration.",
       "properties": {
         "direction": {
-          "$ref": "#/$defs/ThresholdDirection",
-          "description": "Direction for comparison."
+          "$ref": "#/$defs/ThresholdDirection"
         },
         "state_variable": {
-          "$ref": "#/$defs/CreditStateVariable",
-          "description": "Credit metric to observe."
+          "$ref": "#/$defs/CreditStateVariable"
         },
         "threshold": {
-          "description": "Threshold value.",
           "format": "double",
           "type": "number"
         }
@@ -10732,11 +10831,11 @@
       "type": "object"
     },
     "ToggleExerciseModel": {
-      "description": "Toggle exercise model for PIK/cash decision.",
+      "description": "Election rule for one eligible coupon.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hard threshold: PIK when credit metric crosses boundary.",
+          "description": "Strict feature trigger.",
           "properties": {
             "threshold": {
               "$ref": "#/$defs/ThresholdToggle"
@@ -10749,7 +10848,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Stochastic: PIK probability is smooth sigmoid of credit state.",
+          "description": "Conditional logistic probability.",
           "properties": {
             "stochastic": {
               "$ref": "#/$defs/StochasticToggle"
@@ -10762,14 +10861,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Optimal exercise via nested Monte Carlo simulation.",
+          "description": "Single-coupon paired simulation of cash and PIK equity.",
           "properties": {
-            "optimal_exercise": {
-              "$ref": "#/$defs/OptimalToggle"
+            "equity_comparison": {
+              "$ref": "#/$defs/EquityComparison"
             }
           },
           "required": [
-            "optimal_exercise"
+            "equity_comparison"
           ],
           "type": "object"
         }

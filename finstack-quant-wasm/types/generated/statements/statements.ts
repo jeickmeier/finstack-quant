@@ -93,6 +93,7 @@ export type {
   DynamicRecoverySpec,
   EligibleCollateralSchedule,
   EndogenousHazardSpec,
+  EquityComparison,
   FadeToTargetParams,
   FeeStep,
   FeeTier,
@@ -152,7 +153,6 @@ export type {
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
-  OptimalToggle,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -284,19 +284,17 @@ export type AdjustmentValue =
         [k: string]: _common.AmountOrScalar;
       };
       type: "fixed";
-      [k: string]: unknown;
     }
   | {
+      /**
+       * Signed decimal fraction to apply (0.05 for 5%)
+       */
+      fraction: number;
       /**
        * Node ID to reference (e.g., "revenue")
        */
       node_id: string;
-      /**
-       * Signed decimal percentage to apply (0.05 for 5%)
-       */
-      percentage: number;
-      type: "percentage_of_node";
-      [k: string]: unknown;
+      type: "fraction_of_node";
     };
 /**
  * Selects which adjustments share an aggregate cap basket.
@@ -531,6 +529,14 @@ export type CapitalStructureWarning =
  */
 export type CellStatus = "value" | "missing" | "masked" | "unavailable";
 /**
+ * What the figures of a period column cover.
+ */
+export type ColumnBasis = "period" | "ytd" | "ltm";
+/**
+ * What a text cell holding only a dash means.
+ */
+export type DashMeaning = "zero" | "missing";
+/**
  * Why a cell has no value although its node and period are valid.
  *
  * An unavailable cell is not an error: the model is well formed and the run
@@ -662,6 +668,10 @@ export type NodeValueType =
       [k: string]: unknown;
     };
 /**
+ * Kind of a [`MappingFinding`].
+ */
+export type FindingCode = "negative_item" | "repeated_row" | "double_counted";
+/**
  * What a positive amount of a statement node means at the pricing boundary.
  *
  * Serialized as `"inflow_positive"` / `"outflow_magnitude"`.
@@ -682,6 +692,27 @@ export type ForecastMethod =
   | "fade_to_target"
   | "mean_reverting"
   | "bootstrap";
+/**
+ * Where a taxonomy item's figures come from.
+ */
+export type ItemStatus = "reported" | "derived" | "defined" | "no_data" | "missing";
+/**
+ * Whether a line item accumulates over a period or is a level at its end.
+ */
+export type ItemKind = "flow" | "stock";
+/**
+ * One row a total row is the total of: its label, or the label with an
+ * occurrence or a sign.
+ */
+export type TotalChild = string | TotalChildRow;
+/**
+ * Unit of one row, where it differs from the mapping's.
+ */
+export type RowUnit = "scalar";
+/**
+ * Whether a metric can be computed.
+ */
+export type MetricStatus = "available" | "no_data" | "blocked";
 /**
  * Unit type for metric values.
  */
@@ -789,12 +820,33 @@ export type ModelEdit =
       node_id: _common.Id;
     };
 /**
+ * Sign a line item normally carries.
+ */
+export type NormalSign = "positive" | "either";
+/**
+ * How a text cell writes a number: the thousands separator and the decimal
+ * mark.
+ */
+export type NumberFormat = "comma_dot" | "dot_comma" | "space_comma";
+/**
  * Which date of a half-open period `[start, end)` anchors its exported cell.
  *
  * Serialized and parsed as `"start"` / `"end"`. There is no default: every
  * dated export states its anchor.
  */
 export type PeriodDateConvention = "start" | "end";
+/**
+ * How sure a [`RowSuggestion`] is.
+ */
+export type SuggestionStatus = "exact" | "repeated" | "ranked" | "none";
+/**
+ * One reported cell.
+ */
+export type SourceCell = number | string;
+/**
+ * Statement a line item is reported on.
+ */
+export type Statement = "income" | "balance" | "cash_flow" | "debt_service";
 
 /**
  * Specification for a single adjustment (add-back or deduction).
@@ -1332,7 +1384,7 @@ export interface PrepaymentOutcome {
   paid: _common.Money;
   /**
    * Amount the priority requested: the mandatory or voluntary amount, or
-   * the sweep percentage of positive excess cash flow.
+   * the sweep fraction of positive excess cash flow.
    */
   requested: _common.Money;
   /**
@@ -1564,7 +1616,7 @@ export interface DistributionGateSpec {
  *
  * ```text
  * ECF     = cash_measure - Σ deductions + Σ credits
- * request = sweep_percentage × ECF   when ECF is positive, otherwise zero
+ * request = sweep_fraction × ECF   when ECF is positive, otherwise zero
  * ```
  *
  * The request is paid at par from the cash the earlier priorities left, up
@@ -1607,14 +1659,14 @@ export interface EcfSweepSpec {
   /**
    * Optional metric-driven step-down schedule (for example 50% sweep
    * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-   * matching tier's percentage overrides `sweep_percentage`; values above
-   * every tier keep `sweep_percentage`.
+   * matching tier's fraction overrides `sweep_fraction`; values above
+   * every tier keep `sweep_fraction`.
    */
   step_down?: EcfStepDownSpec | null;
   /**
    * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * Metric-driven step-down schedule for an excess-cash-flow sweep.
@@ -1623,8 +1675,8 @@ export interface EcfSweepSpec {
  * or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
  * period and compared against `tiers` in ascending `max_threshold` order. The
  * first tier satisfying `metric <= tier.max_threshold` supplies the effective
- * sweep percentage; values strictly above the highest tier use
- * [`EcfSweepSpec::sweep_percentage`].
+ * sweep fraction; values strictly above the highest tier use
+ * [`EcfSweepSpec::sweep_fraction`].
  */
 export interface EcfStepDownSpec {
   /**
@@ -1678,7 +1730,7 @@ export interface EcfSweepTier {
    * Fraction of positive ECF to sweep when this tier matches: a decimal
    * in `[0, 1]` (`0.25` for 25%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * An at-par mandatory or voluntary prepayment.
@@ -1789,7 +1841,7 @@ export interface PikElectionSpec {
  * Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
  * of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
  * (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
- * (`de_minimis_threshold`, `sweep_percentage`, `reinvestment_window_days`).
+ * (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
  * When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
  * dated obligations due `close + window_days`, paid in the period containing
  * their due date with unpaid arrears carried forward.
@@ -1810,7 +1862,7 @@ export interface StatementProceedsSweepSpec {
    */
   reinvestment_expression?: string | null;
   /**
-   * Contractual proceeds sweep rule (source, sweep percentage, optional
+   * Contractual proceeds sweep rule (source, sweep fraction, optional
    * de-minimis threshold, optional reinvestment window, optional order).
    */
   rule: _common.ProceedsSweepRule;
@@ -1860,7 +1912,7 @@ export interface CashTrapSpec {
    * Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
    * Defaults to `1.0`.
    */
-  trap_percentage?: number;
+  trap_fraction?: number;
   /**
    * Trigger condition that activates cash trapping.
    */
@@ -2057,6 +2109,378 @@ export interface NodeSpec {
    * Where clause for conditional evaluation (optional)
    */
   where_text?: string | null;
+}
+/**
+ * Where the figures of one taxonomy item come from.
+ */
+export interface ItemCoverage {
+  /**
+   * For a `missing` item: the metrics that are blocked for want of it.
+   */
+  blocks?: string[];
+  /**
+   * Nodes holding the mapped rows' cumulative figures (`.ytd`, `.ltm`),
+   * which the item does not read.
+   */
+  cumulative?: string[];
+  /**
+   * The derivation formula the item falls back to, when all its inputs
+   * are defined.
+   */
+  derivation?: string | null;
+  /**
+   * Periods in which the item takes its derivation: no reported figure
+   * and no forecast of its own applies. Whether the derivation has a
+   * value there depends on its inputs in that period.
+   */
+  derived_periods?: string[];
+  /**
+   * Item identifier, which is also the node id.
+   */
+  id: string;
+  /**
+   * Item display name.
+   */
+  name: string;
+  /**
+   * For a `missing` item with a derivation: the undefined items the
+   * derivation chain bottoms out in. Defining them, or the item itself,
+   * makes the item resolve.
+   */
+  needs?: string[];
+  /**
+   * Periods in which every mapped row holds a reported figure.
+   */
+  reported_periods?: string[];
+  /**
+   * Source rows mapped to the item, in mapping order.
+   */
+  rows?: SourceRowRef[];
+  /**
+   * Where the item's figures come from.
+   */
+  status: ItemStatus;
+}
+/**
+ * An imported source row and its position in the document.
+ */
+export interface SourceRowRef {
+  /**
+   * The row's label as reported.
+   */
+  label: string;
+  /**
+   * Node holding the row's figures (`src.<section>.<label>`).
+   */
+  node: string;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Section the row is in, under the name the mapping gives it.
+   */
+  section: string;
+}
+/**
+ * What one column of the table is: a period, or ignored with a reason.
+ *
+ * The column is named by `header`, or by `section` and `column` for a
+ * header that is blank or repeats. A position entry may also state the
+ * `header` it expects, so that a later document with another column at that
+ * position is not read under this entry. Exactly one of `period` and
+ * `ignore` is set.
+ */
+export interface MappedColumn {
+  /**
+   * Date this column's figures were published, in place of the mapping's
+   * `available_on`: for a table assembled from several reports. Only with
+   * `period`.
+   */
+  available_on?: _common.DateWire | null;
+  /**
+   * What the column's figures cover. Only with `period`.
+   */
+  basis?: ColumnBasis;
+  /**
+   * Position of the column among the section's value columns, counted
+   * from 1. Needs `section`. Without `header` the position alone names
+   * the column, whatever its header.
+   */
+  column?: number | null;
+  /**
+   * The column's header as reported, compared after [`fold_label`]
+   * (`"Dec-24"` is `"Dec 24"`). Without `section` the entry applies to
+   * that header in every section. With `column`, the header the column at
+   * that position must carry: a column with another header does not
+   * match the entry.
+   */
+  header?: string | null;
+  /**
+   * Why the column is not imported (`"% change"`, a budget column). Its
+   * cells are not read.
+   */
+  ignore?: string | null;
+  /**
+   * Period identifier the column reports (`"2024"`, `"2025Q2"`). For a
+   * cumulative column, the period it ends on.
+   */
+  period?: string | null;
+  /**
+   * Section the entry applies to. An entry with a section takes
+   * precedence over one without, and a position over a header.
+   */
+  section?: string | null;
+}
+/**
+ * What becomes of one source row: mapped to a standard item, kept as an
+ * unmapped line, or ignored with a reason.
+ *
+ * Exactly one of `to`, `kind` and `ignore` is set.
+ */
+export interface MappedRow {
+  /**
+   * Why the row is not imported. An ignored row leaves no node and its
+   * cells are not read.
+   */
+  ignore?: string | null;
+  /**
+   * Whether a row kept without a target is a flow or a balance. Required
+   * for such a row, because it sets how the line rolls up; a mapped row
+   * takes the kind of its item.
+   */
+  kind?: ItemKind | null;
+  /**
+   * Why the item this row is mapped to is not compared with its
+   * derivation, for an adjusted figure or one that includes a line with
+   * no standard item. Only with `to`. The exemption and its reason are
+   * listed with the tie-outs.
+   */
+  no_tie_out?: string | null;
+  /**
+   * Which row of that label within the section, counted from 1 over
+   * every row, for a label the section repeats (`"Other"`).
+   */
+  occurrence?: number;
+  /**
+   * Scale of this row, replacing the mapping's (`1` for a per-share row
+   * in a document in thousands).
+   */
+  scale?: number | null;
+  /**
+   * Section the row is in: the section's id, or the name `sections`
+   * gives it.
+   */
+  section: string;
+  /**
+   * `1` adds the reported figure to the item and `-1` subtracts it, for a
+   * document that reports the row with the opposite sign to the item's.
+   * Only with `to`.
+   */
+  sign?: number;
+  /**
+   * The borrower's label. Compared after [`fold_label`], so case and
+   * footnote marks do not matter and punctuation is read as a space.
+   */
+  source: string;
+  /**
+   * Taxonomy item the row is part of. Several rows with one target sum
+   * into it.
+   */
+  to?: string | null;
+  /**
+   * The rows of the same section this row is the reported total of. A
+   * tie-out compares the row with their signed sum in every period.
+   */
+  total_of?: TotalChild[];
+  /**
+   * `scalar` imports this row as plain numbers although the mapping has a
+   * currency, for a row that is not money (headcount, a share count, a
+   * percentage). Absent, the row follows the mapping. A percentage cell
+   * is accepted only on a `scalar` row. A scalar row is still multiplied
+   * by the mapping's scale unless it states its own.
+   */
+  unit?: RowUnit | null;
+}
+/**
+ * A child of a total row named with an occurrence or a sign.
+ */
+export interface TotalChildRow {
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence?: number;
+  /**
+   * `1` adds the child to the sum and `-1` subtracts it.
+   */
+  sign?: number;
+  /**
+   * The child's label, compared after [`fold_label`].
+   */
+  source: string;
+}
+/**
+ * How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.
+ */
+export interface MappingDiff {
+  /**
+   * Mapping entries whose column the table does not have, in mapping
+   * order.
+   */
+  gone_columns?: MappedColumn[];
+  /**
+   * Mapping entries whose row the table does not have, in mapping order.
+   * Each carries what the row was: its item, its kind or its ignore
+   * reason.
+   */
+  gone_rows?: MappedRow[];
+  /**
+   * Section ids the mapping gives a short name that the table does not
+   * have, as the mapping writes them.
+   */
+  gone_sections?: string[];
+  /**
+   * Columns of the table that hold a cell and have no entry in the
+   * mapping, in table order.
+   */
+  new_columns?: NewColumn[];
+  /**
+   * Rows of the table that hold a cell and have no entry in the mapping,
+   * in table order.
+   */
+  new_rows?: NewRow[];
+}
+/**
+ * A table column the mapping has no entry for.
+ */
+export interface NewColumn {
+  /**
+   * Position of the column among the section's value columns, counted
+   * from 1.
+   */
+  column: number;
+  /**
+   * The column's header as reported. May be blank.
+   */
+  header: string;
+  /**
+   * Section the column is in, under the name the mapping gives it.
+   */
+  section: string;
+}
+/**
+ * A table row the mapping has no entry for.
+ *
+ * `source`, `section` and `occurrence` are the fields a
+ * [`MappedRow`] names the row by.
+ */
+export interface NewRow {
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence: number;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Section the row is in, under the name the mapping gives it.
+   */
+  section: string;
+  /**
+   * The row's label as reported.
+   */
+  source: string;
+}
+/**
+ * A warning about imported rows.
+ */
+export interface MappingFinding {
+  /**
+   * What was found.
+   */
+  code: FindingCode;
+  /**
+   * Taxonomy item concerned, if any.
+   */
+  item?: string | null;
+  /**
+   * The finding in words.
+   */
+  message: string;
+  /**
+   * Source rows concerned.
+   */
+  rows: SourceRowRef[];
+}
+/**
+ * What a model covers: each taxonomy item's source, each metric as available, blocked or without data, unmapped rows and warnings.
+ */
+export interface MappingReport {
+  /**
+   * Warnings about the imported rows. None changes a number.
+   */
+  findings: MappingFinding[];
+  /**
+   * Every item of the taxonomy, in taxonomy order.
+   */
+  items: ItemCoverage[];
+  /**
+   * Every metric of the registry, in registry order.
+   */
+  metrics: MetricCoverage[];
+  /**
+   * Identifier of the builder's taxonomy; absent when it has none, in
+   * which case `items` is empty.
+   */
+  taxonomy?: string | null;
+  /**
+   * Imported source rows kept with no standard item, in import order.
+   */
+  unmapped: SourceRowRef[];
+}
+/**
+ * Whether a registry metric can be computed on the model.
+ */
+export interface MetricCoverage {
+  /**
+   * Qualified metric identifier, such as `fin.gross_margin`.
+   */
+  id: string;
+  /**
+   * For a `blocked` metric: every input its formula reads that the model
+   * does not define.
+   */
+  missing?: MissingInput[];
+  /**
+   * Metric display name.
+   */
+  name: string;
+  /**
+   * For a `no_data` metric: the items or nodes it reads, directly or
+   * through other formulas, that hold no figure in any period.
+   */
+  no_data?: string[];
+  /**
+   * Whether the metric resolves and has figures to read.
+   */
+  status: MetricStatus;
+}
+/**
+ * One undefined input of a blocked metric.
+ */
+export interface MissingInput {
+  /**
+   * The identifier the formula reads.
+   */
+  id: string;
+  /**
+   * When `id` is a taxonomy item with a derivation, or another blocked
+   * metric: the undefined identifiers that chain bottoms out in. Empty
+   * when `id` has no definition to fall back on and must be defined
+   * itself.
+   */
+  needs?: string[];
 }
 /**
  * Individual metric definition.
@@ -2397,7 +2821,7 @@ export interface NormalizationResult {
    * (`total_applied_adjustments / final_value`) as a decimal fraction when
    * `final_value > 0`. `None` when unavailable or when `final_value <= 0`.
    */
-  addbacks_pct_of_adjusted?: number | null;
+  addbacks_share_of_adjusted?: number | null;
   /**
    * The bridge rows in declaration order. Empty when the period is
    * unavailable.
@@ -2437,7 +2861,7 @@ export interface NormalizationResult {
    */
   total_raw_adjustments?: _common.AmountOrScalar | null;
   /**
-   * Why the period has no adjusted value: the target, a percentage
+   * Why the period has no adjusted value: the target, a fraction
    * reference or a cap base is missing, masked or unavailable. Absent
    * when the period has a value.
    */
@@ -2522,6 +2946,176 @@ export interface RollupSpec {
   methods?: {
     [k: string]: RollupMethod;
   };
+}
+/**
+ * The standard item proposed for one reported row, or the ranked candidates when none is certain.
+ */
+export interface RowSuggestion {
+  /**
+   * Items the label could be, best first, at most
+   * [`MAX_CANDIDATES`] with a score of [`CANDIDATE_THRESHOLD`] or more.
+   * An item with the label as an alias as written comes first; equal
+   * scores are in taxonomy order.
+   */
+  candidates?: SuggestedItem[];
+  /**
+   * Which row of that label within the section, counted from 1.
+   */
+  occurrence: number;
+  /**
+   * Position of the row in its section, counted from 1.
+   */
+  row: number;
+  /**
+   * Id of the section the row is in, as the table has it.
+   */
+  section: string;
+  /**
+   * The row's label as reported.
+   */
+  source: string;
+  /**
+   * How sure the proposal is.
+   */
+  status: SuggestionStatus;
+  /**
+   * The proposed item. Present only when `status` is `exact`.
+   */
+  to?: string | null;
+}
+/**
+ * One item a label could be.
+ */
+export interface SuggestedItem {
+  /**
+   * The alias, name or id of the item that scored, as the taxonomy
+   * writes it.
+   */
+  alias: string;
+  /**
+   * Taxonomy item id.
+   */
+  item: string;
+  /**
+   * Share of the distinct words of the label and of the item's closest
+   * alias that both have, from [`CANDIDATE_THRESHOLD`] to `1`. `1` means
+   * the two are the same words.
+   */
+  score: number;
+}
+/**
+ * How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
+ */
+export interface SourceMapping {
+  /**
+   * Date the document was published. Every imported figure takes it as
+   * its availability date, so an evaluation with an observation cutoff
+   * reads the figure only from this date on; a column's own
+   * `available_on` replaces it for that column. A prior-period
+   * comparative is dated here too: it is this document's figure. Absent,
+   * the figures of a column without its own date are not dated, and an
+   * evaluation with an observation cutoff rejects them in actual periods.
+   */
+  available_on?: _common.DateWire | null;
+  /**
+   * One entry per column: its period, or a reason to ignore it. Every
+   * column that holds a cell must be covered.
+   */
+  columns: MappedColumn[];
+  /**
+   * Currency of the reported figures. When given, every imported
+   * observation is money in this currency unless its row states
+   * `"unit": "scalar"`, and the import sets it as the model's currency
+   * (a model already in another currency rejects the import); when
+   * absent, a plain number.
+   */
+  currency?: _common.Currency | null;
+  /**
+   * What a text cell holding only a dash means. There is no default: a
+   * dash in an imported cell rejects the import until this is stated.
+   */
+  dash?: DashMeaning | null;
+  /**
+   * How a text cell writes a number. Numeric cells are not affected.
+   */
+  number_format?: NumberFormat;
+  /**
+   * One entry per source row. Every row that holds a cell must be listed.
+   */
+  rows: MappedRow[];
+  /**
+   * Factor that turns a reported figure into units: `1000` for a document
+   * in thousands. Applies to every row without its own `scale`. A
+   * percentage cell is never scaled.
+   */
+  scale?: number;
+  /**
+   * Short names for sections: section id as the table has it (compared
+   * after [`fold_label`]) to the name the rest of the mapping and the
+   * `src.*` node ids use (`"Consolidated Statements of Operations"` to
+   * `"income"`). A section not listed keeps its id.
+   */
+  sections?: {
+    [k: string]: string;
+  };
+  /**
+   * Identifier of the taxonomy the `to` targets belong to (for example
+   * `"corporate"`).
+   */
+  taxonomy: string;
+  /**
+   * How far a tie-out may be off, in units of the document as reported
+   * (`1` in a document in thousands allows one thousand; a row's own
+   * `scale` applies to its rows). Absent means `1`, which covers lines
+   * rounded to the reported unit.
+   */
+  tie_out_tolerance?: number | null;
+}
+/**
+ * One reported row.
+ */
+export interface SourceRow {
+  /**
+   * One cell per header, in header order, in the document's own units and
+   * signs. `null` is an empty cell: a missing observation.
+   */
+  cells: (SourceCell | null)[];
+  /**
+   * The borrower's label, as reported. A parsed document may leave it
+   * blank.
+   */
+  label: string;
+}
+/**
+ * One reported table: column headers and labelled rows.
+ */
+export interface SourceSection {
+  /**
+   * Header of each value column, as reported (for example `"FY2024"`). A
+   * parsed document may leave a header blank or repeat one; a mapping
+   * addresses such a column by its position.
+   */
+  headers: string[];
+  /**
+   * Identifier of the table within the document (for example `"income"`,
+   * or the heading above a markdown table). Part of a row's identity. A
+   * mapping may give it a shorter name.
+   */
+  id: string;
+  /**
+   * Rows in reported order.
+   */
+  rows: SourceRow[];
+}
+/**
+ * A borrower's statements as reported: sections of column headers and labelled rows of numbers.
+ */
+export interface SourceTable {
+  /**
+   * The tables of the document, in document order. Section ids are unique
+   * after [`fold_label`].
+   */
+  sections: SourceSection[];
 }
 /**
  * Execution statistics for a statement-model evaluation.
@@ -2618,4 +3212,62 @@ export interface StatementResult {
    * Required wire-format schema version. Only numeric `1` is accepted.
    */
   schema_version: _common.SchemaVersion;
+}
+/**
+ * Standard line items of one statement layout: statement, flow or balance, aliases and derivations.
+ */
+export interface Taxonomy {
+  /**
+   * Variant identifier (for example `"corporate"`).
+   */
+  id: string;
+  /**
+   * Standard line items, in statement order.
+   */
+  items: TaxonomyItem[];
+  /**
+   * Required schema version. Only numeric `1` is accepted.
+   */
+  schema_version: _common.SchemaVersion;
+}
+/**
+ * One standard line item.
+ */
+export interface TaxonomyItem {
+  /**
+   * Labels a borrower commonly reports the item under. Compared after
+   * [`fold_label`], so case and punctuation do not matter.
+   */
+  aliases?: string[];
+  /**
+   * Statements DSL formula over other items of the same taxonomy that
+   * equals this item by accounting identity. Absent when the item has no
+   * exact identity; an approximation is never a derivation.
+   */
+  derivation?: string | null;
+  /**
+   * What the item measures, including its sign convention.
+   */
+  description?: string | null;
+  /**
+   * Node identifier the item has in a model. Unqualified: it has no
+   * namespace prefix.
+   */
+  id: string;
+  /**
+   * Whether the item is a flow over the period or a balance at its end.
+   */
+  kind: ItemKind;
+  /**
+   * Human-readable name.
+   */
+  name: string;
+  /**
+   * Sign the item normally carries.
+   */
+  normal_sign: NormalSign;
+  /**
+   * Statement the item is reported on.
+   */
+  statement: Statement;
 }

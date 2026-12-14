@@ -1,7 +1,7 @@
 //! Deterministic schedule-backed pool flow source.
 
 use super::super::exercise::RateView;
-use super::super::pool_flow_source::period_averaged_monthly_rate;
+use super::super::pool_flow_source::{period_averaged_monthly_rate, period_mortality};
 use super::super::pool_flows::PoolFlows;
 use super::super::*;
 use super::period::{NamePeriod, PeriodModel, hazard_period_default, run_period};
@@ -71,8 +71,8 @@ impl PoolFlowSource for InstrumentScheduleFlowSource {
             request.months_per_period,
             |seasoning| deal.credit_model.prepayment_spec.smm(seasoning),
         )?;
-        let period_pd = 1.0 - (1.0 - deal_mdr.clamp(0.0, 1.0)).powf(request.months_per_period);
-        let period_smm = 1.0 - (1.0 - deal_smm.clamp(0.0, 1.0)).powf(request.months_per_period);
+        let period_pd = period_mortality(deal_mdr.clamp(0.0, 1.0), request.months_per_period);
+        let period_smm = period_mortality(deal_smm.clamp(0.0, 1.0), request.months_per_period);
         let deal_recovery = deal.credit_model.recovery_spec.rate;
 
         self.inputs.clear();

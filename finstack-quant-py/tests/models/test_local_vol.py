@@ -17,6 +17,16 @@ SMILE = [0.24, 0.22, 0.20, 0.19, 0.185]
 FORWARDS = [100.5, 101.0, 102.0, 104.0]
 
 
+def test_svi_wide_geometry_keeps_finite_variance() -> None:
+    from finstack_quant.models.volatility import SviParams
+
+    for rho in (0.5, -0.5):
+        params = SviParams(0.0, 1e-308, rho, 1e308, 1e308)
+        expected = math.sqrt(2) - rho
+        assert params.total_variance(0.0) == pytest.approx(expected, abs=1e-15)
+        assert params.implied_vol(0.0, 1.0) == pytest.approx(math.sqrt(expected), abs=1e-15)
+
+
 def _skew() -> VolSurface:
     return VolSurface(
         "SKEW",
@@ -42,7 +52,7 @@ def _flat(vol: float = 0.2) -> VolSurface:
 
 
 def test_flat_implied_vol_is_its_own_local_vol() -> None:
-    local = LocalVolSurface.from_implied_vol(_flat(), FORWARDS)
+    local = LocalVolSurface.from_implied_vol(_flat(), FORWARDS, "flat")
 
     assert local.grid_shape == (4, 5)
     assert local.expiries == EXPIRIES
@@ -85,20 +95,20 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
         return result.values[len(times) - 1 :: len(times)]
 
     assert paths(skew, [0.0, 2.0]) == paths(skew, [0.0, *EXPIRIES])
-    diagnostic = LocalVolSurface.from_implied_vol(market, [100.0, 100.0])
+    diagnostic = LocalVolSurface.from_implied_vol(market, [100.0, 100.0], "flat")
     with pytest.raises(ValueError, match="pointwise"):
         paths(diagnostic, [0.0, 2.0])
 
 
 def test_skewed_surface_has_a_steeper_local_skew() -> None:
-    local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS)
+    local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat")
 
     assert local.value(1.0, 90.0) - local.value(1.0, 110.0) > 0.22 - 0.19
     assert local.value(1.0, 100.0) == local.local_vols[2 * 5 + 2]
-    smoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 10.0)
+    smoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 10.0, "flat")
     skew = lambda surface: surface.value(1.0, 80.0) - surface.value(1.0, 120.0)  # noqa: E731
     assert skew(smoothed) < skew(local)
-    unsmoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 0.0)
+    unsmoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 0.0, "flat")
     assert unsmoothed.local_vols == local.local_vols
 
 
@@ -128,7 +138,7 @@ def test_explicit_grid_round_trips_and_tabulates() -> None:
     implied = _skew().to_pandas().pivot(index="expiry", columns="secondary_value", values="vol")
     extracted = (
         LocalVolSurface
-        .from_implied_vol(_skew(), FORWARDS)
+        .from_implied_vol(_skew(), FORWARDS, "flat")
         .to_pandas()
         .pivot(index="expiry", columns="strike", values="local_vol")
     )
@@ -160,11 +170,11 @@ def test_invalid_json_is_a_value_error() -> None:
 
 def test_extraction_errors_are_value_errors() -> None:
     with pytest.raises(ValueError, match="one forward per expiry"):
-        LocalVolSurface.from_implied_vol(_flat(), [100.0])
+        LocalVolSurface.from_implied_vol(_flat(), [100.0], "flat")
     with pytest.raises(ValueError, match="forwards must be finite and positive"):
-        LocalVolSurface.from_implied_vol(_flat(), [100.0, 100.0, -1.0, 100.0])
+        LocalVolSurface.from_implied_vol(_flat(), [100.0, 100.0, -1.0, 100.0], "flat")
     with pytest.raises(ValueError, match="sigma_strikes"):
-        LocalVolSurface.from_implied_vol_smoothed(_flat(), FORWARDS, -1.0)
+        LocalVolSurface.from_implied_vol_smoothed(_flat(), FORWARDS, -1.0, "flat")
 
     calendar = VolSurface(
         "BAD",
@@ -176,7 +186,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="calendar arbitrage"):
-        LocalVolSurface.from_implied_vol(calendar, [100.0] * 3)
+        LocalVolSurface.from_implied_vol(calendar, [100.0] * 3, "flat")
     butterfly = VolSurface(
         "BAD",
         [0.5, 1.0, 2.0],
@@ -187,7 +197,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="butterfly arbitrage"):
-        LocalVolSurface.from_implied_vol(butterfly, [100.0] * 3)
+        LocalVolSurface.from_implied_vol(butterfly, [100.0] * 3, "flat")
     normal = VolSurface(
         "N",
         EXPIRIES,
@@ -198,7 +208,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="stores 'normal' quotes"):
-        LocalVolSurface.from_implied_vol(normal, FORWARDS)
+        LocalVolSurface.from_implied_vol(normal, FORWARDS, "flat")
 
 
 def test_local_vol_process_with_a_flat_surface_reprices_black_scholes() -> None:
@@ -284,3 +294,46 @@ def test_changing_forward_skew_reprices_each_discounted_market_call() -> None:
             mean = sum(paired) / count
             stderr = math.sqrt(sum((v - mean) ** 2 for v in paired) / ((count - 1) * count))
             assert abs(mean - pv) <= budget + 5 * stderr, (t, strike, mean, pv, stderr)
+
+
+def test_irregular_expiry_slopes_and_calendar_union() -> None:
+    from finstack_quant.models.volatility import check_surface
+
+    def grid(times: list[float], rows: list[list[float]]) -> VolSurface:
+        return VolSurface(
+            "GRID",
+            times,
+            [80.0, 100.0, 120.0],
+            rows,
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+
+    irregular = grid([1.0, 2.0, 5.0], [[math.sqrt(t * 0.01)] * 3 for t in [1.0, 2.0, 5.0]])
+    local = LocalVolSurface.from_implied_vol(irregular, [100.0] * 3, "strict")
+    assert local.value(2.0, 100.0) == pytest.approx(0.20)
+    times = [1.0, 2.0, 2.1, 5.0]
+    dip = grid(times, [[math.sqrt(w / t)] * 3 for w, t in zip([0.02, 0.04, 0.039, 0.09], times, strict=True)])
+    with pytest.raises(ValueError, match="expiry 2, strike 80"):
+        LocalVolSurface.from_implied_vol(dip, [100.0] * 4, "strict")
+    assert check_surface(dip, {"forward_prices": [100.0] * 4, "check_local_vol_density": True}).status == "failed"
+    market = grid([1.0, 2.0], [[0.2] * 3, [0.3, 0.1, 0.3]])
+    for fwd, status in [(110.0, "failed"), (150.0, "incomplete"), (200.0, "incomplete")]:
+        report = check_surface(market, {"forward_prices": [100.0, fwd], "total_variance_abs_tol": 0.0})
+        assert report.status == status
+
+
+def test_svi_validates_minimum_and_strict_right_wing() -> None:
+    from finstack_quant.models.volatility import SviParams
+
+    for a, b in [(-1e-15, 0.0), (0.04, 2.0)]:
+        with pytest.raises(ValueError, match=r"minimum|Roger Lee"):
+            SviParams(a, b, 0.0, 0.0, 0.1)
+
+
+def test_svi_density_at_a_narrow_vertex() -> None:
+    from finstack_quant.models.volatility import SviParams
+
+    params = SviParams(0.04, 0.1, 0.0, 0.0, 1e-200)
+    assert params.durrleman_g(0.0) == pytest.approx(5e198)

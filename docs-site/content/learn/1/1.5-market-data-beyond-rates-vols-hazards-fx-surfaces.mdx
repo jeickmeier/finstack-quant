@@ -17,7 +17,7 @@ api:
 - finstack_quant.core.market_data.HazardCurve
 - finstack_quant.core.market_data.MarketContext
 - finstack_quant.core.market_data.VolSurface
-- finstack_quant.models.volatility.check_surface_grid
+- finstack_quant.models.volatility.check_surface
 - finstack_quant.models.volatility.delta_to_strike
 - finstack_quant.models.volatility.get_fx_delta_vol
 - finstack_quant.models.volatility.get_surface_vol
@@ -85,7 +85,7 @@ The total-variance reconciliation derives the interpolated value explicitly. The
 ```python exec id=surface-proof role=build
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolSurface
 from finstack_quant.models.volatility import (
-    check_surface_grid,
+    check_surface,
     delta_to_strike,
     get_fx_delta_vol,
     get_surface_vol,
@@ -104,8 +104,23 @@ surface = VolSurface(
 interpolated = get_surface_vol(surface, 0.75, 100.0)
 
 # A grid whose total variance falls with expiry fails the calendar check.
-broken = check_surface_grid(
-    [0.5, 1.0], [90.0, 100.0, 110.0], [[0.40] * 3, [0.10] * 3], forward_prices=[100.0, 100.0]
+inverted = VolSurface(
+    "INVERTED",
+    [0.5, 1.0],
+    [90.0, 100.0, 110.0],
+    [[0.40] * 3, [0.10] * 3],
+    secondary_axis="strike",
+    quote_type="black_lognormal",
+    interpolation_mode="vol",
+)
+broken = check_surface(
+    inverted,
+    {
+        "total_variance_abs_tol": 1e-10,
+        "check_butterfly": True,
+        "check_local_vol_density": True,
+        "forward_prices": [100.0, 100.0],
+    },
 )
 
 # EUR/USD quoted the FX way: ATM, 25-delta risk reversal and butterfly at each expiry.
@@ -277,15 +292,28 @@ At six months, 40% volatility gives total variance 0.08; at one year, 10% gives 
 
 {/* notebook-block notebook="01_foundations/market_data/vol_surfaces.ipynb" cell="exercise-calendar-arbitrage" role="exercise" */}
 ```python exec id=exercise-calendar-arbitrage role=exercise
-from finstack_quant.models.volatility import check_surface_grid
+from finstack_quant.core.market_data import VolSurface
+from finstack_quant.models.volatility import check_surface
 
 short_t, long_t = 0.5, 1.0
 short_vol, long_vol = 0.4, 0.1
-report = check_surface_grid(
+inverted = VolSurface(
+    "INVERTED",
     [short_t, long_t],
     [90.0, 100.0, 110.0],
     [[short_vol] * 3, [long_vol] * 3],
-    forward_prices=[100.0, 100.0],
+    secondary_axis="strike",
+    quote_type="black_lognormal",
+    interpolation_mode="vol",
+)
+report = check_surface(
+    inverted,
+    {
+        "total_variance_abs_tol": 1e-10,
+        "check_butterfly": True,
+        "check_local_vol_density": True,
+        "forward_prices": [100.0, 100.0],
+    },
 )
 print({
     "short_total_variance": short_vol**2 * short_t,

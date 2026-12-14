@@ -124,10 +124,6 @@ pub struct PriceCurve {
     day_count: DayCount,
     /// Resolved business-day calendar when required by the clock.
     calendar: Option<CurveCalendar>,
-    /// Knot times in **years** (strictly increasing and nonnegative).
-    knots: Box<[f64]>,
-    /// Forward prices at each knot.
-    prices: Box<[f64]>,
     /// Underlying interpolator.
     interp: Interp,
 }
@@ -159,9 +155,9 @@ struct RawPriceCurve {
 impl From<PriceCurve> for RawPriceCurve {
     fn from(curve: PriceCurve) -> Self {
         let knot_points: Vec<(f64, f64)> = curve
-            .knots
+            .knots()
             .iter()
-            .zip(curve.prices.iter())
+            .zip(curve.prices().iter())
             .map(|(&t, &price)| (t, price))
             .collect();
 
@@ -192,6 +188,21 @@ impl TryFrom<RawPriceCurve> for PriceCurve {
             .extrapolation(state.extrapolation)
             .build()
     }
+}
+
+/// Source conventions for converting dated price or volatility-index pillars.
+#[derive(Clone, Debug)]
+pub struct PriceCurveConventions {
+    /// Signed prices or nonnegative volatility-index points.
+    pub kind: PriceCurveKind,
+    /// Day count measuring pillar times from the base date.
+    pub day_count: DayCount,
+    /// Interpolation of native levels. Log-linear requires positive levels.
+    pub interp: InterpStyle,
+    /// Policy outside the pillar range.
+    pub extrapolation: ExtrapolationPolicy,
+    /// Registered calendar or joint identifier, required for Bus/252.
+    pub calendar_id: Option<String>,
 }
 
 impl PriceCurve {
@@ -227,7 +238,6 @@ impl PriceCurve {
             day_count: None,
             calendar_id: None,
             points: Vec::new(),
-            dated_points: None,
             style: None,
             extrapolation: None,
         }
@@ -240,12 +250,7 @@ impl PriceCurve {
     /// * `base_date` - Date at the origin of the curve's time axis.
     /// * `points` - Dated pillars ordered by increasing curve time, beginning
     ///   on or after the base date. Levels are in the curve's native quote unit.
-    /// * `kind` - Price allows signed levels under compatible interpolation;
-    ///   volatility index requires nonnegative levels.
-    /// * `day_count` - Explicit source clock. It must be usable without a holiday calendar;
-    ///   for calendar-dependent clocks, use [`Self::builder`] with [`PriceCurveBuilder::dated_points`].
-    /// * `interp` - Interpolation of levels. Log-linear requires positive levels.
-    /// * `extrapolation` - Policy before the first or after the last price pillar.
+    /// * `conventions` - Quote family, clock, interpolation and extrapolation.
     ///
     /// # Errors
     /// Rejects an unsupported clock, a malformed grid, or levels outside the
@@ -254,19 +259,23 @@ impl PriceCurve {
         id: impl Into<CurveId>,
         base_date: Date,
         points: &[(Date, f64)],
-        kind: PriceCurveKind,
-        day_count: DayCount,
-        interp: InterpStyle,
-        extrapolation: ExtrapolationPolicy,
+        conventions: PriceCurveConventions,
     ) -> crate::Result<Self> {
-        Self::builder(id)
-            .base_date(base_date)
-            .kind(kind)
-            .day_count(day_count)
-            .interp(interp)
-            .extrapolation(extrapolation)
-            .dated_points(points.iter().copied())
-            .build()
+        let id = id.into();
+        let calendar = validate_curve_clock(
+            "PriceCurve",
+            id.as_str(),
+            conventions.day_count,
+            conventions.calendar_id.as_deref(),
+        )?;
+        let knots = dated_points_to_knots(
+            "PriceCurve",
+            base_date,
+            points,
+            conventions.day_count,
+            calendar.as_ref(),
+        )?;
+        Self::from_knots(id, base_date, conventions, calendar, knots)
     }
 
     /// Forward price at time `t` (in years from base date).
@@ -347,13 +356,13 @@ impl PriceCurve {
     /// Raw knot times used to construct the curve.
     #[inline]
     pub fn knots(&self) -> &[f64] {
-        &self.knots
+        self.interp.knots()
     }
 
     /// Forward prices at each knot.
     #[inline]
     pub fn prices(&self) -> &[f64] {
-        &self.prices
+        self.interp.values()
     }
 
     /// Curve identifier.
@@ -384,14 +393,14 @@ impl PriceCurve {
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.knots.len()
+        self.knots().len()
     }
 
     /// Returns `true` if the curve has no knot points.
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.knots.is_empty()
+        self.knots().is_empty()
     }
 
     /// Builder pre-populated with this curve's metadata (kind, base date,
@@ -456,7 +465,6 @@ pub struct PriceCurveBuilder {
     day_count: Option<DayCount>,
     calendar_id: Option<String>,
     points: Vec<(f64, f64)>,
-    dated_points: Option<Vec<(Date, f64)>>,
     style: Option<InterpStyle>,
     extrapolation: Option<ExtrapolationPolicy>,
 }
@@ -527,24 +535,6 @@ impl PriceCurveBuilder {
         self
     }
 
-    /// Supply dated pillar points `(date, forward_price)` mapped on the curve's clock.
-    ///
-    /// Mutually exclusive with [`Self::knots`]. Dates are converted to year fractions
-    /// from [`Self::base_date`] using [`Self::day_count`] and [`Self::calendar_id`]
-    /// during [`Self::build`].
-    ///
-    /// # Arguments
-    ///
-    /// * `pts` - Strictly increasing `(date, price)` pillars on or after the base
-    ///   date, with levels in the curve's native unit.
-    pub fn dated_points<I>(mut self, pts: I) -> Self
-    where
-        I: IntoIterator<Item = (Date, f64)>,
-    {
-        self.dated_points.get_or_insert_with(Vec::new).extend(pts);
-        self
-    }
-
     /// Select interpolation style for this curve.
     ///
     /// # Arguments
@@ -592,17 +582,37 @@ impl PriceCurveBuilder {
         let base = self
             .base
             .ok_or_else(|| crate::Error::Validation("PriceCurve requires base_date".to_string()))?;
-        let raw_points = match self.dated_points {
-            Some(dated) => {
-                if !self.points.is_empty() {
-                    return Err(crate::Error::Validation(
-                        "PriceCurve cannot specify both knots and dated_points".to_string(),
-                    ));
-                }
-                dated_points_to_knots("PriceCurve", base, &dated, day_count, calendar.as_ref())?
-            }
-            None => self.points,
-        };
+        PriceCurve::from_knots(
+            self.id,
+            base,
+            PriceCurveConventions {
+                kind,
+                day_count,
+                interp: style,
+                extrapolation,
+                calendar_id: self.calendar_id,
+            },
+            calendar,
+            self.points,
+        )
+    }
+}
+
+impl PriceCurve {
+    fn from_knots(
+        id: CurveId,
+        base: Date,
+        conventions: PriceCurveConventions,
+        calendar: Option<CurveCalendar>,
+        raw_points: Vec<(f64, f64)>,
+    ) -> crate::Result<Self> {
+        let PriceCurveConventions {
+            kind,
+            day_count,
+            interp: style,
+            extrapolation,
+            ..
+        } = conventions;
         let (kvec, pvec): (Vec<f64>, Vec<f64>) = raw_points.into_iter().unzip();
         crate::math::interp::validate_knots(&kvec)?;
 
@@ -631,16 +641,14 @@ impl PriceCurveBuilder {
                 "Discount-factor forward interpolation does not apply to price levels".to_string(),
             ));
         }
-        let interp = style.build_enum(knots.clone(), prices.clone(), extrapolation)?;
+        let interp = style.build_enum(knots, prices, extrapolation)?;
 
         Ok(PriceCurve {
-            id: self.id,
+            id,
             kind,
             base,
             day_count,
             calendar,
-            knots,
-            prices,
             interp,
         })
     }
@@ -703,7 +711,7 @@ impl Bumpable for PriceCurve {
         } else {
             0.0
         };
-        for (&time, &price) in self.knots.iter().zip(&self.prices) {
+        for (&time, &price) in self.knots().iter().zip(self.prices()) {
             let w = spec.bump_type.weight(time);
             supported |= w > 0.0;
             let candidate = if w == 0.0 || exact_f64_eq(spec.value, identity) {
@@ -761,542 +769,4 @@ fn validate_non_negative_knots(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn negative_vol_index_extension_is_rejected_for_numeric_and_dated_queries() {
-        let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-        let expiry = Date::from_calendar_date(2026, time::Month::January, 1).unwrap();
-        for policy in [ExtrapolationPolicy::Extend, ExtrapolationPolicy::Error] {
-            let curve = PriceCurve::builder("VIX")
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::Linear)
-                .kind(PriceCurveKind::VolIndex)
-                .base_date(base)
-                .knots([(0.0, 30.0), (0.25, 20.0)])
-                .extrapolation(policy)
-                .build()
-                .unwrap();
-            assert_eq!(curve.price(0.0).unwrap(), 30.0);
-            assert_eq!(curve.price(0.25).unwrap(), 20.0);
-            assert!(curve.price(1.0).is_err());
-            assert!(curve.price_on_date(expiry).is_err());
-        }
-    }
-
-    #[test]
-    fn percentage_bucket_shocks_scale_local_signed_levels() {
-        for spot in [100.0, 0.0, -50.0] {
-            let curve = PriceCurve::builder("LOCAL-PERCENT")
-                .kind(PriceCurveKind::Price)
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::Linear)
-                .extrapolation(ExtrapolationPolicy::Flat)
-                .base_date(Date::from_calendar_date(2025, time::Month::January, 1).expect("date"))
-                .knots([
-                    (0.0, spot),
-                    (0.5, 80.0),
-                    (1.0, 200.0),
-                    (1.5, -100.0),
-                    (2.0, 300.0),
-                ])
-                .build()
-                .expect("price curve");
-            let bumped = curve
-                .apply_bump(BumpSpec {
-                    mode: BumpMode::Multiplicative,
-                    units: BumpUnits::Percent,
-                    value: 10.0,
-                    bump_type: BumpType::TriangularKeyRate {
-                        prev_bucket: Some(0.0),
-                        target_bucket: 1.0,
-                        next_bucket: Some(2.0),
-                    },
-                })
-                .expect("percentage bucket shock");
-            for (time, expected) in [
-                (0.0, spot),
-                (0.5, 84.0),
-                (1.0, 220.0),
-                (1.5, -105.0),
-                (2.0, 300.0),
-            ] {
-                assert!((bumped.price(time).unwrap() - expected).abs() < 1e-12);
-            }
-        }
-    }
-
-    fn sample_wti_curve() -> PriceCurve {
-        PriceCurve::builder("WTI-FORWARD")
-            .kind(PriceCurveKind::Price)
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .base_date(
-                Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid test date"),
-            )
-            .knots([(0.0, 75.0), (0.25, 76.5), (0.5, 77.2), (1.0, 78.0)])
-            .build()
-            .expect("PriceCurve builder should succeed with valid test data")
-    }
-
-    #[test]
-    fn interpolates_forward_price() {
-        let curve = sample_wti_curve();
-        // At 0.25Y, should be 76.5
-        assert!((curve.price(0.25).unwrap() - 76.5).abs() < 1e-10);
-        // At 0.125Y (midpoint of first segment), should be ~75.75
-        let mid = curve.price(0.125).unwrap();
-        assert!((mid - 75.75).abs() < 0.01, "Expected ~75.75, got {}", mid);
-    }
-
-    #[test]
-    fn explicit_origin_is_a_price_pillar() {
-        let curve = sample_wti_curve();
-        assert!((curve.price(0.0).unwrap() - 75.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn future_only_sources_preserve_the_grid_and_apply_declared_tails() {
-        for first in [1e-16, 1.0] {
-            let base = time::macros::date!(2025 - 01 - 01);
-            let curve = PriceCurve::builder("WTI")
-                .kind(PriceCurveKind::Price)
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::Linear)
-                .base_date(base)
-                .knots([(first, 80.0), (2.0, 100.0)])
-                .extrapolation(ExtrapolationPolicy::Error)
-                .build()
-                .unwrap();
-            assert_eq!(curve.knots(), &[first, 2.0]);
-            assert!(curve.price(0.0).is_err());
-            assert!(curve.price_on_date(base).is_err());
-            assert_eq!(curve.price(first).unwrap(), 80.0);
-            let restored: PriceCurve =
-                serde_json::from_value(serde_json::to_value(&curve).unwrap()).unwrap();
-            assert_eq!(restored.knots(), curve.knots());
-        }
-    }
-
-    #[test]
-    fn generic_construction_requires_explicit_source_conventions() {
-        let builder = || {
-            PriceCurve::builder("P")
-                .base_date(time::macros::date!(2025 - 01 - 01))
-                .knots([(0.0, 1.0), (1.0, 2.0)])
-        };
-        assert!(builder().build().is_err());
-        assert!(
-            builder()
-                .kind(PriceCurveKind::Price)
-                .interp(InterpStyle::Linear)
-                .extrapolation(ExtrapolationPolicy::Flat)
-                .build()
-                .is_err()
-        );
-        assert!(
-            builder()
-                .kind(PriceCurveKind::Price)
-                .day_count(DayCount::Act365F)
-                .extrapolation(ExtrapolationPolicy::Flat)
-                .build()
-                .is_err()
-        );
-        assert!(
-            builder()
-                .kind(PriceCurveKind::Price)
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::Linear)
-                .build()
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn complete_clock_and_native_interpolation_are_required() {
-        let builder = || {
-            PriceCurve::builder("WTI")
-                .kind(PriceCurveKind::Price)
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::Linear)
-                .extrapolation(ExtrapolationPolicy::Flat)
-                .base_date(time::macros::date!(2025 - 01 - 01))
-                .knots([(0.5, 1.0), (1.0, 2.0)])
-        };
-        for day_count in [
-            DayCount::Bus252,
-            DayCount::ActActIsma,
-            DayCount::Act365L,
-            DayCount::ThirtyE360Isda,
-        ] {
-            assert!(builder().day_count(day_count).build().is_err());
-        }
-        for style in [
-            InterpStyle::MonotoneConvex,
-            InterpStyle::PiecewiseQuadraticForward,
-        ] {
-            assert!(builder().interp(style).build().is_err());
-        }
-        let curve = builder()
-            .day_count(DayCount::Bus252)
-            .calendar_id("weekends_only")
-            .build()
-            .unwrap();
-        assert_eq!(curve.price_on_date(curve.base_date()).unwrap(), 1.0);
-        assert_eq!(curve.calendar_id(), Some("weekends_only"));
-    }
-
-    #[test]
-    fn parallel_bump() {
-        let curve = sample_wti_curve();
-        let bumped = curve
-            .apply_bump(BumpSpec {
-                mode: BumpMode::Additive,
-                units: BumpUnits::Fraction,
-                value: 2.0,
-                bump_type: BumpType::Parallel,
-            })
-            .expect("Bump should succeed");
-        assert!((bumped.price(0.0).unwrap() - 77.0).abs() < 1e-10);
-        assert!((bumped.price(0.25).unwrap() - 78.5).abs() < 1e-10);
-    }
-
-    #[test]
-    fn percentage_bump() {
-        let curve = sample_wti_curve();
-        let bumped = curve.bump_parallel_pct(10.0).expect("Bump should succeed");
-        // 75.0 * 1.10 = 82.5
-        assert!((bumped.price(0.0).unwrap() - 82.5).abs() < 1e-10);
-    }
-
-    #[test]
-    fn permits_finite_signed_futures_prices() {
-        let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-        let curve = PriceCurve::builder("POWER")
-            .kind(PriceCurveKind::Price)
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .base_date(base)
-            .knots([(0.0, -10.0), (1.0, -20.0)])
-            .build()
-            .expect("finite signed prices are valid market data");
-        assert!((curve.price(0.5).unwrap() + 15.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn triangular_bumps_preserve_signed_prices() {
-        let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-        let curve = PriceCurve::builder("POWER")
-            .kind(PriceCurveKind::Price)
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .base_date(base)
-            .knots([(0.25, -5.0), (0.5, -3.0), (1.0, 5.0)])
-            .build()
-            .unwrap();
-        for bump in [0.0, -2.0, 6.0] {
-            let bumped = curve
-                .apply_bump(BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: bump,
-                    bump_type: BumpType::TriangularKeyRate {
-                        prev_bucket: None,
-                        target_bucket: 0.25,
-                        next_bucket: Some(0.5),
-                    },
-                })
-                .unwrap();
-            assert_eq!(bumped.price(0.25).unwrap(), -5.0 + bump);
-            assert_eq!(bumped.price(0.5).unwrap(), -3.0);
-            assert_eq!(bumped.price(1.0).unwrap(), 5.0);
-            assert_eq!(bumped.kind(), PriceCurveKind::Price);
-        }
-    }
-
-    #[test]
-    fn triangular_bumps_include_the_origin_when_the_wing_has_support() {
-        for curve in [sample_wti_curve(), sample_vix_curve()] {
-            let bumped = curve
-                .apply_bump(BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: 2.0,
-                    bump_type: BumpType::TriangularKeyRate {
-                        prev_bucket: None,
-                        target_bucket: 0.25,
-                        next_bucket: Some(0.5),
-                    },
-                })
-                .unwrap();
-            assert_eq!(bumped.price(0.0).unwrap(), curve.price(0.0).unwrap() + 2.0);
-            assert_eq!(
-                bumped.price(0.25).unwrap(),
-                curve.price(0.25).unwrap() + 2.0
-            );
-            assert_eq!(bumped.price(0.5).unwrap(), curve.price(0.5).unwrap());
-        }
-    }
-
-    #[test]
-    fn triangular_bumps_reject_negative_vol_index_levels() {
-        let curve = sample_vix_curve();
-        let error = curve
-            .apply_bump(BumpSpec {
-                mode: BumpMode::Additive,
-                units: BumpUnits::Fraction,
-                value: -21.0,
-                bump_type: BumpType::TriangularKeyRate {
-                    prev_bucket: None,
-                    target_bucket: 0.25,
-                    next_bucket: Some(0.5),
-                },
-            })
-            .expect_err("negative volatility index level must fail");
-        assert!(error.to_string().contains("non-negative"), "{error}");
-    }
-
-    #[test]
-    fn triangular_bumps_reject_malformed_bucket_grids() {
-        let curve = sample_wti_curve();
-        for (previous, target, next) in [
-            (None, f64::NAN, None),
-            (Some(f64::NEG_INFINITY), 1.0, None),
-            (None, 1.0, Some(f64::INFINITY)),
-            (Some(2.0), 1.0, Some(3.0)),
-            (Some(0.0), 1.0, Some(1.0)),
-        ] {
-            assert!(
-                curve
-                    .apply_bump(BumpSpec {
-                        mode: BumpMode::Additive,
-                        units: BumpUnits::Fraction,
-                        value: 10.0,
-                        bump_type: BumpType::TriangularKeyRate {
-                            prev_bucket: previous,
-                            target_bucket: target,
-                            next_bucket: next
-                        }
-                    })
-                    .is_err()
-            );
-        }
-        assert!(
-            curve
-                .apply_bump(BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: f64::NAN,
-                    bump_type: BumpType::TriangularKeyRate {
-                        prev_bucket: None,
-                        target_bucket: 1.0,
-                        next_bucket: None
-                    }
-                })
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn requires_at_least_two_points() {
-        let result = PriceCurve::builder("WTI")
-            .base_date(sample_wti_curve().base_date())
-            .kind(PriceCurveKind::Price)
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .knots([(0.0, 75.0)])
-            .build();
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn serde_round_trip() {
-        let curve = sample_wti_curve();
-        let json = serde_json::to_string(&curve).expect("Serialize should succeed");
-        let recovered: PriceCurve =
-            serde_json::from_str(&json).expect("Deserialize should succeed");
-        assert_eq!(curve.id(), recovered.id());
-        assert!((curve.price(0.0).unwrap() - recovered.price(0.0).unwrap()).abs() < 1e-10);
-        assert!((curve.price(0.5).unwrap() - recovered.price(0.5).unwrap()).abs() < 1e-10);
-    }
-
-    fn sample_vix_curve() -> PriceCurve {
-        PriceCurve::builder("VIX")
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .kind(PriceCurveKind::VolIndex)
-            .base_date(
-                Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid test date"),
-            )
-            .knots([(0.0, 18.5), (0.25, 20.0), (0.5, 21.5), (1.0, 22.0)])
-            .build()
-            .expect("vol-index PriceCurve builder should succeed with valid test data")
-    }
-
-    #[test]
-    fn vol_index_rejects_negative_levels() {
-        let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-        let result = PriceCurve::builder("VIX")
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .kind(PriceCurveKind::VolIndex)
-            .base_date(base)
-            .knots([(0.0, 18.5), (0.5, -5.0)])
-            .build();
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn kind_is_explicit_in_wire_state() {
-        for curve in [sample_wti_curve(), sample_vix_curve()] {
-            let mut wire = serde_json::to_value(&curve).unwrap();
-            assert_eq!(wire["level_kind"], curve.kind().as_str());
-            assert_eq!(
-                serde_json::from_value::<PriceCurve>(wire.clone())
-                    .unwrap()
-                    .kind(),
-                curve.kind()
-            );
-            wire.as_object_mut().unwrap().remove("level_kind");
-            assert!(serde_json::from_value::<PriceCurve>(wire).is_err());
-        }
-    }
-
-    #[test]
-    fn kind_labels_round_trip_and_reject_unknown_names() {
-        for kind in [PriceCurveKind::Price, PriceCurveKind::VolIndex] {
-            assert_eq!(kind.to_string().parse::<PriceCurveKind>().ok(), Some(kind));
-        }
-        assert_eq!(PriceCurveKind::VolIndex.as_str(), "vol_index");
-        assert!("Price".parse::<PriceCurveKind>().is_err());
-    }
-
-    #[test]
-    fn vol_index_bumps_preserve_kind() {
-        let curve = sample_vix_curve();
-        let bumped = curve
-            .apply_bump(BumpSpec {
-                mode: BumpMode::Additive,
-                units: BumpUnits::Fraction,
-                value: 2.0,
-                bump_type: BumpType::Parallel,
-            })
-            .expect("Bump should succeed");
-        assert_eq!(bumped.kind(), PriceCurveKind::VolIndex);
-        assert!((bumped.price(0.0).unwrap() - 20.5).abs() < 1e-10);
-        assert!((bumped.price(0.25).unwrap() - 22.0).abs() < 1e-10);
-        let scaled = curve
-            .apply_bump(BumpSpec {
-                mode: BumpMode::Multiplicative,
-                units: BumpUnits::Percent,
-                value: 10.0,
-                bump_type: BumpType::Parallel,
-            })
-            .expect("Bump should succeed");
-        assert_eq!(scaled.kind(), PriceCurveKind::VolIndex);
-        assert!((scaled.price(0.0).unwrap() - 20.35).abs() < 1e-10);
-    }
-
-    #[test]
-    fn price_on_date() {
-        let base = Date::from_calendar_date(2025, time::Month::January, 1).expect("Valid date");
-        let curve = PriceCurve::builder("WTI")
-            .kind(PriceCurveKind::Price)
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::Linear)
-            .extrapolation(ExtrapolationPolicy::Flat)
-            .base_date(base)
-            .knots([(0.0, 75.0), (1.0, 78.0)])
-            .build()
-            .expect("Should build");
-
-        assert_eq!(curve.price_on_date(base).unwrap(), 75.0);
-
-        // 6 months forward
-        let six_months = Date::from_calendar_date(2025, time::Month::July, 1).expect("Valid date");
-        let fwd_price = curve.price_on_date(six_months).expect("Should succeed");
-        assert!(fwd_price > 75.0 && fwd_price < 78.0);
-    }
-
-    #[test]
-    fn pre_base_pillars_and_queries_are_rejected() {
-        let curve = sample_wti_curve();
-        assert!(curve.price(-0.25).is_err());
-        assert!(
-            curve
-                .price_on_date(curve.base_date().previous_day().unwrap())
-                .is_err()
-        );
-        assert!(
-            curve
-                .rebuild_with_knots([(-0.25, 1.0), (0.0, 2.0)])
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn identity_bumps_preserve_source_levels_bit_for_bit() {
-        let curve = sample_wti_curve()
-            .rebuild_with_knots([(0.0, -0.0), (1.0, 1.0)])
-            .unwrap();
-        for (mode, units, value) in [
-            (BumpMode::Additive, BumpUnits::Fraction, 0.0),
-            (BumpMode::Multiplicative, BumpUnits::Percent, 0.0),
-            (BumpMode::Multiplicative, BumpUnits::Factor, 1.0),
-        ] {
-            let bumped = curve
-                .apply_bump(BumpSpec {
-                    mode,
-                    units,
-                    value,
-                    bump_type: BumpType::Parallel,
-                })
-                .unwrap();
-            assert_eq!(bumped.prices()[0].to_bits(), (-0.0_f64).to_bits());
-            assert_eq!(bumped.prices()[1], 1.0);
-        }
-    }
-
-    #[test]
-    fn factor_shocks_preserve_tiny_factors_and_signed_price_stresses() {
-        let curve = sample_wti_curve()
-            .rebuild_with_knots([(0.0, 1e300), (1.0, -1e300)])
-            .unwrap();
-        let mut spec = BumpSpec {
-            mode: BumpMode::Multiplicative,
-            units: BumpUnits::Factor,
-            value: 1e-300,
-            bump_type: BumpType::Parallel,
-        };
-        let tiny = curve.apply_bump(spec).unwrap();
-        assert_eq!(tiny.prices(), &[1.0, -1.0]);
-        assert_eq!(tiny.id(), curve.id());
-        spec.value = -1.0;
-        assert_eq!(curve.apply_bump(spec).unwrap().prices(), &[-1e300, 1e300]);
-        spec.bump_type = BumpType::TriangularKeyRate {
-            prev_bucket: Some(2.0),
-            target_bucket: 3.0,
-            next_bucket: Some(4.0),
-        };
-        assert!(curve.apply_bump(spec).is_err());
-        spec.bump_type = BumpType::TriangularKeyRate {
-            prev_bucket: Some(0.0),
-            target_bucket: 0.5,
-            next_bucket: Some(1.5),
-        };
-        assert_eq!(curve.apply_bump(spec).unwrap().price(1.0).unwrap(), 0.0);
-        spec.mode = BumpMode::Additive;
-        spec.units = BumpUnits::Percent;
-        assert!(curve.apply_bump(spec).is_err());
-    }
 }

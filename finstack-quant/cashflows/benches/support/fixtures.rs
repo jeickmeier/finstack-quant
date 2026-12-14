@@ -587,8 +587,7 @@ pub(super) fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlow
             let date = base + time::Duration::days(days);
             let amount = Money::new(per, Currency::USD).expect("valid repayment");
             CashFlowParams::new(date, None, amount, CFKind::Amortization, 0.25, None)
-                .with_principal_delta(amount.checked_neg())
-                .with_principal_date(date)
+                .with_principal(amount.checked_neg(), date)
                 .build()
                 .expect("valid cashflow")
         })

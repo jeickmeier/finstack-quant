@@ -1,14 +1,14 @@
 //! Python bindings for DCF, WACC and the orchestrated corporate analysis.
 //!
 //! Typed inputs (`TerminalValueSpec`, `EquityBridge`, `ValuationDiscounts`,
-//! `LboCheckMappings`) and typed results (`CorporateValuationResult`,
+//! `LboCheckPolicies`) and typed results (`CorporateValuationResult`,
 //! `DcfShockReport`, `CorporateAnalysis`) wrap the Rust types one-to-one.
 
 mod corporate;
 mod inputs;
 mod sensitivity;
 
-pub use corporate::{PyCorporateAnalysis, PyLboCheckMappings, PyWaccInputs};
+pub use corporate::{PyCorporateAnalysis, PyLboCheckPolicies, PyWaccInputs};
 use corporate::{run_corporate_analysis, wacc};
 pub(crate) use inputs::PyStatementValuationCut;
 use inputs::{
@@ -47,7 +47,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDcfSensitivityEndpoint>()?;
     m.add_class::<PyDcfSensitivityPair>()?;
     m.add_class::<PyDcfShockReport>()?;
-    m.add_class::<PyLboCheckMappings>()?;
+    m.add_class::<PyLboCheckPolicies>()?;
     m.add_class::<PyCorporateAnalysis>()?;
     m.add_class::<PyWaccInputs>()?;
     m.add_function(pyo3::wrap_pyfunction!(wacc, m)?)?;

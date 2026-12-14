@@ -1,261 +1,471 @@
-//! Implied volatility solvers for vanilla option models.
-//!
-//! Provides economic adapters to the shared Black implied-volatility solver:
-//! - Black–Scholes / Garman–Kohlhagen (spot-based, with `r` and `q`)
-//! - Black-76 (forward-based, with discount factor `df`)
-//!
-//! These are intended as shared utilities used by instrument-specific `implied_vol` methods
-//! (e.g., equity and FX options) to avoid duplicated solvers and inconsistent edge handling.
+//! Bounded annual volatility inversion in original premium units.
 
-use finstack_quant_core::Result;
+use super::bachelier::{normal_log_distance, normal_log_time_value};
+use super::black::{
+    black_log_time_value, deterministic_log_moneyness, discounted_leg, shifted_log_moneyness,
+};
+use super::calculation::{OptionModel, price_at};
+use super::forward::{validate_bachelier, validate_black_shifted, validate_black76};
+use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::special_functions::{norm_cdf_unchecked, norm_pdf_unchecked};
+use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_positive};
+use finstack_quant_core::{Error, InputError, Result};
 
-use crate::types::OptionType;
-use crate::volatility::implied_vol_black;
-
-/// Error returned when implied volatility inputs contain non-finite values.
-const NON_FINITE_MSG: &str = "Implied volatility solver received non-finite input parameters";
-
-fn check_positive_implied_vol_inputs(
-    all_finite: bool,
-    expiry: f64,
-    positive_inputs: &[f64],
-    positive_msg: &str,
-) -> Result<()> {
-    if !all_finite {
-        return Err(finstack_quant_core::Error::Validation(
-            NON_FINITE_MSG.into(),
-        ));
-    }
-    if expiry <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "implied vol requires a positive time to expiry, got {expiry}; an expired option \
-             has no implied volatility"
-        )));
-    }
-    if positive_inputs.iter().any(|&v| v <= 0.0) {
-        return Err(finstack_quant_core::Error::Validation(positive_msg.into()));
-    }
-    Ok(())
+/// Search interval and paired premium replay tolerances. No defaults are inferred.
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(try_from = "RawIvControls")]
+pub struct IvControls {
+    max_vol: f64,
+    vol_tol: f64,
+    max_iterations: usize,
+    price_abs_tol: f64,
+    price_rel_tol: f64,
 }
 
-fn invert_discounted_black(
-    discounted_forward: f64,
-    discounted_strike: f64,
-    expiry: f64,
-    price: f64,
-    option_type: OptionType,
-    sub_intrinsic_msg: impl FnOnce(f64) -> String,
-) -> Result<f64> {
-    if !discounted_forward.is_finite() || !discounted_strike.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            NON_FINITE_MSG.into(),
-        ));
-    }
-    let intrinsic = option_type.intrinsic(discounted_forward, discounted_strike);
-    if price <= intrinsic {
-        return Err(finstack_quant_core::Error::Validation(sub_intrinsic_msg(
-            intrinsic,
-        )));
-    }
-    implied_vol_black(
-        price,
-        discounted_forward,
-        discounted_strike,
-        expiry,
-        option_type == OptionType::Call,
-    )
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RawIvControls {
+    /// Inclusive upper bound on annual volatility in model units.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    max_vol: f64,
+    /// Positive absolute stopping tolerance in annual volatility units.
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    vol_tol: f64,
+    /// Positive budget of Brent updates after endpoint evaluation.
+    #[schemars(range(min = 1))]
+    max_iterations: usize,
+    /// Absolute premium tolerance in the original price units.
+    #[schemars(range(min = 0.0))]
+    price_abs_tol: f64,
+    /// Relative tolerance as a fraction of each target premium.
+    #[schemars(range(min = 0.0))]
+    price_rel_tol: f64,
 }
 
-/// Solve for Black–Scholes / Garman–Kohlhagen implied volatility.
-///
-/// Finds \(\sigma\) such that `bs_price(&market_with_volatility) == price`.
-///
-/// - `price` is the **per-unit** option price (not contract-scaled).
-/// - Returns `Err` for non-finite inputs, non-positive `expiry` (an expired
-///   option has no implied volatility), non-positive `spot`/`strike`/`price`,
-///   or when the target cannot be bracketed.
-///
-/// # Arguments
-///
-/// * `spot` - Current underlying spot price in the option's price units.
-/// * `strike` - Exercise price in the same units as `spot`.
-/// * `rate` - Continuously compounded domestic risk-free rate as a decimal.
-/// * `div_yield` - Continuously compounded dividend yield or foreign-rate carry as a
-///   decimal.
-/// * `expiry` - Remaining time to expiry in years; must be strictly positive.
-/// * `price` - Observed per-unit option premium to match, excluding any
-///   contract multiplier.
-/// * `option_type` - Call or put payoff convention to invert.
-pub fn bs_implied_vol(
-    spot: f64,
-    strike: f64,
-    rate: f64,
-    div_yield: f64,
-    expiry: f64,
-    price: f64,
-    option_type: OptionType,
-) -> Result<f64> {
-    check_positive_implied_vol_inputs(
-        spot.is_finite()
-            && strike.is_finite()
-            && rate.is_finite()
-            && div_yield.is_finite()
-            && expiry.is_finite()
-            && price.is_finite(),
-        expiry,
-        &[spot, strike, price],
-        "implied vol requires positive spot, strike, and price",
-    )?;
+impl TryFrom<RawIvControls> for IvControls {
+    type Error = Error;
+    fn try_from(raw: RawIvControls) -> Result<Self> {
+        Self::new(
+            raw.max_vol,
+            raw.vol_tol,
+            raw.max_iterations,
+            raw.price_abs_tol,
+            raw.price_rel_tol,
+        )
+    }
+}
 
-    // Black prices are homogeneous in forward and strike. Discounting both
-    // coordinates keeps the target in its original premium units and avoids
-    // constructing a potentially overflowing forward S * exp((r - q) * T).
-    invert_discounted_black(
-        spot * (-div_yield * expiry).exp(),
-        strike * (-rate * expiry).exp(),
-        expiry,
-        price,
-        option_type,
-        |intrinsic| {
-            format!(
-                "Implied vol: target price {price:.6} is at or below intrinsic value \
-                 {intrinsic:.6} for spot={spot}, strike={strike}, rate={rate}, div_yield={div_yield}, expiry={expiry}. \
-                 A positive-volatility inversion requires a premium strictly above discounted intrinsic."
+impl IvControls {
+    /// Validate the search budget and both price acceptance gates.
+    ///
+    /// # Arguments
+    ///
+    /// * `max_vol` - Positive upper endpoint in annual model volatility units.
+    /// * `vol_tol` - Positive absolute coordinate tolerance in the same units.
+    /// * `max_iterations` - Maximum number of Brent updates, at least one.
+    /// * `price_abs_tol` - Nonnegative absolute error allowance in premium units.
+    /// * `price_rel_tol` - Nonnegative fractional error allowance applied separately
+    ///   to the total premium and to the out-of-the-money premium.
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-finite values, invalid bounds and two zero price tolerances.
+    pub fn new(
+        max_vol: f64,
+        vol_tol: f64,
+        max_iterations: usize,
+        price_abs_tol: f64,
+        price_rel_tol: f64,
+    ) -> Result<Self> {
+        validate_f64_positive(max_vol, "max_vol")?;
+        BrentSolver::new(vol_tol, max_iterations)?;
+        validate_f64_non_negative(price_abs_tol, "price_abs_tol")?;
+        validate_f64_non_negative(price_rel_tol, "price_rel_tol")?;
+        if price_abs_tol == 0.0 && price_rel_tol == 0.0 {
+            return Err(Error::Validation(
+                "at least one price tolerance must be positive".into(),
+            ));
+        }
+        Ok(Self {
+            max_vol,
+            vol_tol,
+            max_iterations,
+            price_abs_tol,
+            price_rel_tol,
+        })
+    }
+
+    /// Inclusive upper endpoint in annual model volatility units.
+    #[must_use]
+    pub fn get_max_vol(&self) -> f64 {
+        self.max_vol
+    }
+    /// Absolute Brent coordinate tolerance in annual model volatility units.
+    #[must_use]
+    pub fn get_vol_tol(&self) -> f64 {
+        self.vol_tol
+    }
+    /// Maximum Brent updates after endpoint evaluation.
+    #[must_use]
+    pub fn get_max_iterations(&self) -> usize {
+        self.max_iterations
+    }
+    /// Absolute acceptance tolerance in original premium units.
+    #[must_use]
+    pub fn get_price_abs_tol(&self) -> f64 {
+        self.price_abs_tol
+    }
+    /// Fractional premium tolerance.
+    #[must_use]
+    pub fn get_price_rel_tol(&self) -> f64 {
+        self.price_rel_tol
+    }
+
+    fn replay(&self, actual: f64, target: f64) -> Result<()> {
+        if target > 0.0 && actual <= 0.0 {
+            return Err(Error::Internal(
+                "positive option premium lost in final repricing".into(),
+            ));
+        }
+        let residual = (actual - target).abs();
+        // Divide only the positive remainder. This avoids forming an
+        // overflowing relative budget, or rounding it to zero on tiny quotes.
+        if actual.is_finite()
+            && (residual <= self.price_abs_tol
+                || (target > 0.0
+                    && self.price_rel_tol > 0.0
+                    && (residual - self.price_abs_tol) / target <= self.price_rel_tol))
+        {
+            return Ok(());
+        }
+        Err(InputError::VolatilityConversionFailed {
+            tolerance: self.price_rel_tol.mul_add(target, self.price_abs_tol),
+            residual,
+        }
+        .into())
+    }
+}
+
+/// Error-free addition of finite represented values when the high part fits.
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let hi = a + b;
+    let z = hi - a;
+    (hi, (a - (hi - z)) + (b - z))
+}
+
+enum Law {
+    Normal {
+        distance: f64,
+        log_distance: f64,
+    },
+    Black {
+        distance: f64,
+        scale: f64,
+        leg_ratio: f64,
+        cap_gap: f64,
+    },
+}
+
+impl Law {
+    fn black(distance: f64, scale: f64, cap_gap: f64) -> Self {
+        Self::Black {
+            distance,
+            scale,
+            leg_ratio: (-distance).exp(),
+            cap_gap,
+        }
+    }
+
+    /// In the central region compute (q - p)/(q + p) in units of the
+    /// normal standard deviation or the larger Black leg. Use the log-domain
+    /// kernel for the tails and whenever the scaling would lose a premium.
+    #[inline]
+    fn objective(&self, sigma: f64, h: f64, otm: f64, log_target: f64) -> Result<f64> {
+        if sigma == 0.0 {
+            return Ok(-1.0);
+        }
+        let sd = sigma * h;
+        match *self {
+            Self::Normal { distance, .. } if sd.is_normal() => {
+                let z = distance / sd;
+                if z < 4.0 {
+                    let q = norm_pdf_unchecked(z) - z * norm_cdf_unchecked(-z);
+                    let p = otm / sd;
+                    if p.is_normal() && q.is_normal() && q > 0.0 {
+                        return Ok((q - p) / (q + p));
+                    }
+                }
+            }
+            Self::Black {
+                distance,
+                scale,
+                leg_ratio,
+                cap_gap,
+            } if sd > 1.0 && leg_ratio.is_normal() && otm / scale > 0.5 * leg_ratio => {
+                // Near the cap, ln(p) can round to ln(cap) before the solver
+                // sees the supplied gap. Evaluate the same bounded residual
+                // via the two complementary Gaussian tails in units of scale.
+                let z = distance / sd;
+                let gap = leg_ratio * norm_cdf_unchecked(z - 0.5 * sd)
+                    + norm_cdf_unchecked(-z - 0.5 * sd);
+                let target_gap = cap_gap / scale;
+                if target_gap == 0.0 {
+                    return Err(Error::Internal("unresolved Black cap gap".into()));
+                }
+                return Ok((target_gap - gap) / (leg_ratio - gap + otm / scale));
+            }
+            Self::Black {
+                distance,
+                scale,
+                leg_ratio,
+                ..
+            } if (0.01..=8.0).contains(&sd) && distance <= 1.0 && distance < 4.0 * sd => {
+                let z = distance / sd;
+                let q = leg_ratio * norm_cdf_unchecked(0.5 * sd - z)
+                    - norm_cdf_unchecked(-0.5 * sd - z);
+                let p = otm / scale;
+                if p.is_normal() && q > 0.0 {
+                    return Ok((q - p) / (q + p));
+                }
+            }
+            _ => {}
+        }
+        Ok(((self.log_otm(sigma, h)? - log_target) * 0.5).tanh())
+    }
+
+    fn log_otm(&self, sigma: f64, h: f64) -> Result<f64> {
+        let result = match *self {
+            Self::Normal { log_distance, .. } => {
+                normal_log_time_value(log_distance, sigma.ln() + h.ln())
+            }
+            Self::Black {
+                distance, scale, ..
+            } => {
+                let log_scale = scale.ln();
+                let sd = sigma * h;
+                if sd.is_infinite() {
+                    // The finite log-price limit at infinite total deviation.
+                    log_scale - distance
+                } else if distance == 0.0 && sd > 1.0 {
+                    // Keep the small complement when erf rounds to the upper bound.
+                    log_scale + (-libm::erfc(sd / (2.0 * std::f64::consts::SQRT_2))).ln_1p()
+                } else if sd == 0.0 && distance == 0.0 {
+                    log_scale + sigma.ln() + h.ln() - 0.5 * std::f64::consts::TAU.ln()
+                } else if sd == 0.0 {
+                    return Err(Error::Internal("unresolved Black total deviation".into()));
+                } else {
+                    log_scale + black_log_time_value(distance, sd)?
+                }
+            }
+        };
+        if result.is_nan() {
+            return Err(Error::Internal("unresolved OTM log premium".into()));
+        }
+        Ok(result)
+    }
+}
+
+fn target(model: &OptionModel, price: f64) -> Result<(Law, f64, f64)> {
+    let (law, expiry, lower, upper) = match *model {
+        OptionModel::BlackScholes {
+            spot,
+            strike,
+            rate,
+            div_yield,
+            expiry,
+            is_call,
+            theta_days_per_year,
+        } => {
+            if let Some(days) = theta_days_per_year {
+                validate_f64_positive(days, "theta_days_per_year")?;
+            }
+            let _ = price_at(model, 0.0)?;
+            let a = discounted_leg(spot, div_yield, expiry, (-div_yield * expiry).exp());
+            let b = discounted_leg(strike, rate, expiry, (-rate * expiry).exp());
+            let m = deterministic_log_moneyness(spot, strike, rate, div_yield, expiry)
+                .ok_or_else(|| Error::Internal("unresolved spot inversion coordinates".into()))?;
+            let scale = a.max(b);
+            let lower = if rate == 0.0 && div_yield == 0.0 {
+                if is_call {
+                    two_sum(spot, -strike)
+                } else {
+                    two_sum(strike, -spot)
+                }
+            } else if (is_call && m > 0.0) || (!is_call && m < 0.0) {
+                if price == 0.0 {
+                    return Err(Error::Validation(
+                        "zero option premium falls below positive discounted intrinsic value"
+                            .into(),
+                    ));
+                }
+                let intrinsic = scale * -(-m.abs()).exp_m1();
+                if price < (if is_call { a } else { b })
+                    && (price - intrinsic).abs() <= scale * (4.0 * f64::EPSILON)
+                {
+                    return Err(Error::Internal(
+                        "cannot resolve discounted intrinsic boundary at the supplied precision"
+                            .into(),
+                    ));
+                }
+                (intrinsic, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+            let cap = if is_call { a } else { b };
+            (
+                Law::black(m.abs(), scale, cap - price),
+                expiry,
+                lower,
+                Some((cap, 0.0)),
             )
-        },
-    )
+        }
+        OptionModel::Bachelier {
+            forward,
+            strike,
+            expiry,
+            is_call,
+        } => {
+            validate_bachelier(forward, strike, 0.0, expiry)?;
+            let diff = if is_call {
+                two_sum(forward, -strike)
+            } else {
+                two_sum(strike, -forward)
+            };
+            (
+                Law::Normal {
+                    distance: diff.0.abs(),
+                    log_distance: normal_log_distance(forward, strike),
+                },
+                expiry,
+                diff,
+                None,
+            )
+        }
+        OptionModel::Black76 {
+            forward,
+            strike,
+            expiry,
+            is_call,
+        }
+        | OptionModel::ShiftedBlack {
+            forward,
+            strike,
+            expiry,
+            is_call,
+            ..
+        } => {
+            let shift = if let OptionModel::ShiftedBlack { shift, .. } = *model {
+                validate_black_shifted(forward, strike, 0.0, expiry, shift)?;
+                shift
+            } else {
+                validate_black76(forward, strike, 0.0, expiry)?;
+                0.0
+            };
+            let distance = shifted_log_moneyness(forward, strike, shift).abs();
+            let lower = if is_call {
+                two_sum(forward, -strike)
+            } else {
+                two_sum(strike, -forward)
+            };
+            let (cap, tail) = two_sum(if is_call { forward } else { strike }, shift);
+            (
+                Law::black(distance, forward.max(strike) + shift, (cap - price) + tail),
+                expiry,
+                lower,
+                Some((cap, tail)),
+            )
+        }
+    };
+    validate_f64_positive(expiry, "implied volatility expiry")?;
+    if let Some((cap, tail)) = upper
+        && (price > cap
+            || (price.partial_cmp(&cap) == Some(std::cmp::Ordering::Equal) && tail <= 0.0))
+    {
+        return Err(Error::Validation(format!(
+            "option premium {price} must be below the exclusive upper bound {cap}"
+        )));
+    }
+    let otm = if lower.0 > 0.0 {
+        (price - lower.0) - lower.1
+    } else {
+        price
+    };
+    if !otm.is_finite() || otm < 0.0 {
+        return Err(Error::Validation(format!(
+            "option premium {price} falls below intrinsic value {}",
+            lower.0
+        )));
+    }
+    Ok((law, expiry.sqrt(), otm))
 }
 
-/// Solve for Black-76 implied volatility (forward-based).
-///
-/// Finds \(\sigma\) such that:
-/// `df * bs_price(&market_with_zero_rates) == price`.
-///
-/// - `price` is the **per-unit** option price (not contract-scaled).
-/// - Returns `Err` for non-finite inputs, non-positive `expiry` (an expired
-///   option has no implied volatility), non-positive `forward`/`strike`/`df`/`price`,
-///   or when the target cannot be bracketed.
+/// Invert a European option premium on an explicit annual-volatility bracket.
+/// The coordinate stopping tolerance does not certify volatility accuracy.
+/// Every candidate must reprice both the supplied option and its OTM time value.
 ///
 /// # Arguments
 ///
-/// * `forward` - Forward price or rate at expiry in the option's quote units.
-/// * `strike` - Exercise price or rate in the same units as `forward`.
-/// * `df` - Discount factor from valuation date to expiry.
-/// * `expiry` - Remaining time to expiry in years; must be strictly positive.
-/// * `price` - Observed discounted per-unit option premium to match.
-/// * `option_type` - Call or put payoff convention to invert.
-pub(super) fn implied_vol_from_discounted_black(
-    forward: f64,
-    strike: f64,
-    df: f64,
-    expiry: f64,
-    price: f64,
-    option_type: OptionType,
-) -> Result<f64> {
-    check_positive_implied_vol_inputs(
-        forward.is_finite()
-            && strike.is_finite()
-            && df.is_finite()
-            && expiry.is_finite()
-            && price.is_finite(),
-        expiry,
-        &[forward, strike, df, price],
-        "implied vol requires positive forward, strike, df, and price",
-    )?;
-
-    invert_discounted_black(
-        df * forward,
-        df * strike,
-        expiry,
-        price,
-        option_type,
-        |_| "Implied vol requires a premium strictly above discounted intrinsic".to_string(),
-    )
+/// * `model` - Original option terms. Expiry must be positive in model years.
+/// * `price` - Nonnegative spot premium for Black-Scholes or undiscounted
+///   unit premium for Black-76, shifted Black and Bachelier.
+/// * `controls` - Annual-volatility bracket and paired premium tolerances.
+///   Normal volatility uses underlying units, other models use decimal volatility.
+///
+/// # Errors
+///
+/// Rejects unidentified or inadmissible quotes. Propagates insufficient bracket,
+/// exhausted solver budget, numerical range errors and failed premium checks.
+pub fn implied_vol(model: &OptionModel, price: f64, controls: &IvControls) -> Result<f64> {
+    validate_f64_non_negative(price, "option premium")?;
+    let (law, h, otm) = target(model, price)?;
+    let sigma = if otm == 0.0 {
+        0.0
+    } else {
+        let log_target = otm.ln();
+        let root = BrentSolver::new(controls.vol_tol, controls.max_iterations)?.solve_in_bracket(
+            |sigma| {
+                let residual = law.objective(sigma, h, otm, log_target)?;
+                // Normalizing the premium can flip the sign of a rounded
+                // endpoint zero. Require equality of the OTM leg in original
+                // units, since equality of rounded ITM premiums can hide an
+                // out-of-bracket target. Both replay gates still apply.
+                if sigma.to_bits() == controls.max_vol.to_bits() && residual < 0.0 {
+                    let mut leg = *model;
+                    if otm < price {
+                        let (OptionModel::BlackScholes { is_call, .. }
+                        | OptionModel::Black76 { is_call, .. }
+                        | OptionModel::ShiftedBlack { is_call, .. }
+                        | OptionModel::Bachelier { is_call, .. }) = &mut leg;
+                        *is_call = !*is_call;
+                    }
+                    if price_at(&leg, sigma)?.to_bits() == otm.to_bits() {
+                        return Ok(0.0);
+                    }
+                }
+                Ok(residual)
+            },
+            0.0,
+            controls.max_vol,
+        )?;
+        if !root.is_finite() || root <= 0.0 || root > controls.max_vol {
+            return Err(Error::Internal(format!(
+                "interior premium {price} produced invalid implied volatility {root}"
+            )));
+        }
+        root
+    };
+    controls.replay(price_at(model, sigma)?, price)?;
+    let replay = if sigma == 0.0 {
+        0.0
+    } else {
+        law.log_otm(sigma, h)?.exp()
+    };
+    controls.replay(replay, otm)?;
+    Ok(sigma)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::closed_form::bs_price_unchecked;
-
-    #[test]
-    fn solver_only_returns_ok_for_genuinely_converged_solutions() {
-        let cases = [
-            // (spot, strike, r, q, t, vol_used_to_make_target)
-            (100.0, 100.0, 0.05, 0.02, 1.0, 0.20),
-            (100.0, 80.0, 0.03, 0.0, 0.5, 0.45),
-            (100.0, 130.0, 0.06, 0.01, 2.0, 0.65),
-            (100.0, 100.0, 0.0, 0.0, 0.1, 0.10),
-            (50.0, 55.0, 0.08, 0.0, 0.25, 0.80),
-        ];
-        for &(spot, strike, r, q, t, vol) in &cases {
-            for option_type in [OptionType::Call, OptionType::Put] {
-                let target = bs_price_unchecked(spot, strike, r, q, vol, t, option_type);
-                let solved = bs_implied_vol(spot, strike, r, q, t, target, option_type)
-                    .expect("a price generated from a real vol must invert");
-                let repriced = bs_price_unchecked(spot, strike, r, q, solved, t, option_type);
-                assert!(
-                    (repriced - target).abs() <= 1e-6 * target.max(1.0),
-                    "solver returned a non-converged Ok: vol={vol} solved={solved} \
-                     target={target} repriced={repriced}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn sub_intrinsic_prices_are_rejected() {
-        let intrinsic =
-            (100.0_f64 * (-0.0_f64 * 1.0).exp() - 80.0_f64 * (-0.05_f64 * 1.0).exp()).max(0.0);
-        let err = bs_implied_vol(
-            100.0,
-            80.0,
-            0.05,
-            0.0,
-            1.0,
-            intrinsic * 0.5,
-            OptionType::Call,
-        )
-        .expect_err("sub-intrinsic target must not yield a silent Ok");
-        assert!(
-            matches!(err, finstack_quant_core::Error::Validation(_)),
-            "non-solvable implied-vol request must be a Validation error, got {err:?}"
-        );
-    }
-
-    #[test]
-    fn economic_adapters_share_the_black_kernel_across_scales() {
-        for scale in [1e-12, 1.0, 1e12] {
-            for (rate, carry, expiry, vol) in [
-                (-0.05, 0.02, 0.01, 0.4),
-                (0.08, -0.02, 1.0, 0.2),
-                (0.02, 0.03, 2.0, 1.5),
-            ] {
-                for option in [OptionType::Call, OptionType::Put] {
-                    let spot = 100.0 * scale;
-                    let strike = 105.0 * scale;
-                    let price = bs_price_unchecked(spot, strike, rate, carry, vol, expiry, option);
-                    let bs = bs_implied_vol(spot, strike, rate, carry, expiry, price, option)
-                        .expect("BS inverse");
-                    let df = (-rate * expiry).exp();
-                    let forward = spot * ((rate - carry) * expiry).exp();
-                    let black = implied_vol_from_discounted_black(
-                        forward, strike, df, expiry, price, option,
-                    )
-                    .expect("Black inverse");
-                    assert!((bs - vol).abs() < 1e-10, "{bs} vs {vol}");
-                    assert!((black - vol).abs() < 1e-10, "{black} vs {vol}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn adapters_reject_nonfinite_transformed_coordinates() {
-        assert!(bs_implied_vol(100.0, 100.0, -1000.0, 0.0, 1.0, 10.0, OptionType::Put).is_err());
-        assert!(
-            implied_vol_from_discounted_black(1e308, 1e308, 10.0, 1.0, 1.0, OptionType::Call)
-                .is_err()
-        );
-    }
-}
+#[path = "tests/implied_vol.rs"]
+mod tests;

@@ -163,8 +163,8 @@ pub fn excess_collateral_has_shortfall(
 /// # Errors
 ///
 /// Throws if `excess_collateral` is malformed.
-#[wasm_bindgen(js_name = excessCollateralExcessPercentage)]
-pub fn excess_collateral_excess_percentage(
+#[wasm_bindgen(js_name = excessCollateralExcessFraction)]
+pub fn excess_collateral_excess_fraction(
     #[wasm_bindgen(
         js_name = "excessCollateral",
         unchecked_param_type = "ExcessCollateral | string"
@@ -172,7 +172,7 @@ pub fn excess_collateral_excess_percentage(
     excess_collateral: JsValue,
 ) -> Result<f64, JsValue> {
     let value: metrics::ExcessCollateral = from_js_json(&excess_collateral, "excessCollateral")?;
-    Ok(value.excess_percentage())
+    Ok(value.excess_fraction())
 }
 
 // ---------------------------------------------------------------------------

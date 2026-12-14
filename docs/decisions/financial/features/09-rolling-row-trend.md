@@ -32,7 +32,7 @@ Output is response units per entity-row step. It can emit at a missing current r
 Public documentation expressly preserves row gaps. Proposed rationale is a consistent panel-grid trend; calendar-time regression or finite-observation positions would answer different questions. There is no recorded choice that one row represents one trading day, so annualized trend claims would be unsupported.
 
 - Owning [advanced slope](../../../../finstack-quant/features/src/timeseries/advanced.rs) `rolling_slope`, [rolling selection](../../../../finstack-quant/features/src/timeseries.rs), and [window indexing](../../../../finstack-quant/features/src/index.rs).
-- Inspected `rolling_windows_and_slope_preserve_row_gaps` in [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): [0,None,2] produces slope 1, preserving the missing row. Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs) include slope 1 on [1,2,3]. These are hand-sized behavioral oracles.
+- Inspected `rolling_windows_and_slope_preserve_row_gaps` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): [0,None,2] produces slope 1, preserving the missing row. Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) include slope 1 on [1,2,3]. These are hand-sized behavioral oracles.
 
 The source has no date-distance regression option.
 

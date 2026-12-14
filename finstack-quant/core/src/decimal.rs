@@ -195,14 +195,14 @@ const POW10_F64: [f64; 23] = [
 const EXACT_INT_F64_BOUND: f64 = 9_007_199_254_740_992.0;
 
 /// Fixed-capacity stack writer implementing `core::fmt::Write`.
-struct StackBuf<const N: usize> {
+pub(crate) struct StackBuf<const N: usize> {
     buf: [u8; N],
     len: usize,
 }
 
 impl<const N: usize> StackBuf<N> {
     #[inline]
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             buf: [0; N],
             len: 0,
@@ -210,6 +210,10 @@ impl<const N: usize> StackBuf<N> {
     }
 
     #[inline]
+    pub(crate) fn as_str(&self) -> core::result::Result<&str, core::fmt::Error> {
+        core::str::from_utf8(self.as_bytes()).map_err(|_| core::fmt::Error)
+    }
+
     fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
@@ -219,7 +223,7 @@ impl<const N: usize> core::fmt::Write for StackBuf<N> {
     #[inline]
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let bytes = s.as_bytes();
-        let next = self.len + bytes.len();
+        let next = self.len.checked_add(bytes.len()).ok_or(core::fmt::Error)?;
         if next > N {
             return Err(core::fmt::Error);
         }
@@ -685,4 +689,14 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+fn decimal_buffer_rejects_overflow_without_partial_writes() {
+    use core::fmt::Write;
+    let mut buf = StackBuf::<3>::new();
+    buf.write_str("12").unwrap();
+    assert!(buf.write_str("34").is_err());
+    buf.write_str("3").unwrap();
+    assert_eq!(buf.as_str().unwrap(), "123");
 }

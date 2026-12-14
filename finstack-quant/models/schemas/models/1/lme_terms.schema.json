@@ -1,71 +1,168 @@
 {
-  "$defs": {
-    "LmeType": {
-      "description": "Structure of a liability management exercise.\n\nEach variant reinterprets the `repurchase_price_pct` field of\n[`LmeTerms`]; see that function's documentation for the per-variant\nmeaning and admissible range.",
-      "oneOf": [
-        {
-          "const": "open_market_repurchase",
-          "description": "Open-market repurchase of debt below par.",
-          "type": "string"
-        },
-        {
-          "const": "tender_offer",
-          "description": "Public tender offer for debt at a stated price.",
-          "type": "string"
-        },
-        {
-          "const": "amend_and_extend",
-          "description": "Maturity extension in exchange for a consent fee; no par is retired.",
-          "type": "string"
-        },
-        {
-          "const": "dropdown",
-          "description": "Transfer of collateral to an unrestricted subsidiary; no par is\nretired and remaining holders are structurally diluted.",
-          "type": "string"
-        }
-      ]
-    }
-  },
   "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
   "description": "Terms of a liability management exercise, from the issuer's side.",
-  "properties": {
-    "ebitda": {
-      "default": null,
-      "description": "Optional EBITDA in the same unit as `notional`; a positive value\nproduces the leverage-impact block.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Repurchase of accepted principal in the open market.",
+      "properties": {
+        "ebitda": {
+          "description": "Positive EBITDA in the same currency for optional target leverage.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lme_type": {
+          "const": "open_market_repurchase",
+          "type": "string"
+        },
+        "notional": {
+          "description": "Positive face amount in the caller’s currency.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "participation_fraction": {
+          "description": "Fraction of target principal participating after proration, in [0, 1].",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "purchase_price_fraction": {
+          "description": "Positive cash price per unit of participating par, including premiums.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lme_type",
+        "notional",
+        "participation_fraction",
+        "purchase_price_fraction"
+      ],
+      "type": "object"
     },
-    "lme_type": {
-      "$ref": "#/$defs/LmeType",
-      "description": "Structure of the exercise, which selects how `repurchase_price_pct` is\ninterpreted (see [`analyze_lme`])."
+    {
+      "additionalProperties": false,
+      "description": "Cash tender extinguishing the accepted principal.",
+      "properties": {
+        "ebitda": {
+          "description": "Positive EBITDA in the same currency for optional target leverage.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lme_type": {
+          "const": "tender_offer",
+          "type": "string"
+        },
+        "notional": {
+          "description": "Positive face amount in the caller’s currency.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "participation_fraction": {
+          "description": "Fraction of target principal participating after proration, in [0, 1].",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "purchase_price_fraction": {
+          "description": "Positive cash price per unit of participating par, including premiums.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lme_type",
+        "notional",
+        "participation_fraction",
+        "purchase_price_fraction"
+      ],
+      "type": "object"
     },
-    "notional": {
-      "description": "Outstanding face amount of the target instrument; strictly positive.",
-      "format": "double",
-      "type": "number"
+    {
+      "additionalProperties": false,
+      "description": "Extension fee on participating debt which remains outstanding.",
+      "properties": {
+        "ebitda": {
+          "description": "Positive EBITDA in the same currency for optional target leverage.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fee_fraction": {
+          "description": "Nonnegative fee per unit of participating par.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "lme_type": {
+          "const": "amend_and_extend",
+          "type": "string"
+        },
+        "notional": {
+          "description": "Positive face amount in the caller’s currency.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "participation_fraction": {
+          "description": "Fraction of target principal participating after proration, in [0, 1].",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "lme_type",
+        "notional",
+        "participation_fraction",
+        "fee_fraction"
+      ],
+      "type": "object"
     },
-    "opt_acceptance_pct": {
-      "description": "Fraction of holders participating, in `[0, 1]`.",
-      "format": "double",
-      "type": "number"
-    },
-    "repurchase_price_pct": {
-      "description": "Price, extension fee, or transferred-asset fraction, by `lme_type`.",
-      "format": "double",
-      "type": "number"
+    {
+      "additionalProperties": false,
+      "description": "Transfer of assets without debt participation or cash consideration.",
+      "properties": {
+        "asset_basis": {
+          "description": "Description of the assets forming the denominator of the transfer.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "lme_type": {
+          "const": "dropdown",
+          "type": "string"
+        },
+        "transfer_fraction": {
+          "description": "Share of the named asset basis transferred, in [0, 1].",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "lme_type",
+        "asset_basis",
+        "transfer_fraction"
+      ],
+      "type": "object"
     }
-  },
-  "required": [
-    "lme_type",
-    "notional",
-    "repurchase_price_pct",
-    "opt_acceptance_pct"
   ],
-  "title": "LmeTerms",
-  "type": "object"
+  "title": "LmeTerms"
 }

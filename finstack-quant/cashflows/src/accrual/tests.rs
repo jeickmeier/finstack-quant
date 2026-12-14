@@ -192,7 +192,6 @@ fn accrual_window_bounds_preserve_full_scan_order_and_values() {
                 days_before_coupon: 7,
                 calendar_id: None,
             }),
-            ..Default::default()
         },
     ] {
         let index = AccrualIndex::build(&schedule, &cfg).unwrap();
@@ -320,6 +319,47 @@ fn accrual_index_rejects_unsorted_schedule() {
     schedule.meta.issue_date = Some(make_date(2025, 1, 1));
     AccrualIndex::build(&schedule, &AccrualConfig::default())
         .expect_err("public accrual entry validates schedule order");
+}
+
+#[test]
+fn same_day_groups_merge_nonadjacent_segments_across_the_inline_limit() {
+    let payment = make_date(2025, 7, 1);
+    let next = make_date(2025, 8, 1);
+    let schedule = make_test_schedule(
+        &[
+            (payment, 0.5),
+            (payment, 0.2),
+            (payment, 0.3),
+            (payment, 0.4),
+            (payment, 0.1),
+            (payment, 0.5),
+            (next, 0.5),
+        ],
+        DayCount::Thirty360,
+    );
+    let cfg = AccrualConfig::default();
+    let index = AccrualIndex::build(&schedule, &cfg).unwrap();
+    let groups: Vec<_> = index
+        .period_inputs
+        .iter()
+        .map(|p| (p.payment_date, p.total_yf, p.coupon_total))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            (payment, 0.5, 50_000.0),
+            (payment, 0.2, 25_000.0),
+            (payment, 0.3, 25_000.0),
+            (payment, 0.4, 25_000.0),
+            (payment, 0.1, 25_000.0),
+            (next, 0.5, 25_000.0),
+        ]
+    );
+    let as_of = make_date(2025, 4, 1);
+    assert_eq!(
+        index.accrued_at(as_of).unwrap(),
+        accrued_interest_amount(&schedule, as_of, &cfg).unwrap()
+    );
 }
 
 #[test]
@@ -530,7 +570,6 @@ fn ex_coupon_cfg(days: u32) -> AccrualConfig {
             days_before_coupon: days,
             calendar_id: None,
         }),
-        ..Default::default()
     }
 }
 
@@ -556,10 +595,7 @@ fn ex_date_trades_ex_coupon_and_prior_day_retains_coupon() {
     let schedule = ex_coupon_test_schedule();
     {
         let cfg = ex_coupon_cfg(7);
-        let cum_cfg = AccrualConfig {
-            ex_coupon: None,
-            ..cfg
-        };
+        let cum_cfg = AccrualConfig::default();
         let prior = make_date(2025, 6, 23);
         let ex_date = make_date(2025, 6, 24);
         let actual = accrued_interest_amount(&schedule, prior, &cfg)
@@ -648,7 +684,6 @@ fn gilt_ex_date_counts_business_days_and_trades_ex_inclusive() {
     .expect("valid schedule fixture");
     let cfg = AccrualConfig {
         ex_coupon: Some(rule),
-        frequency: Some(Tenor::semi_annual()),
     };
     let prior = accrued_interest_amount(&schedule, make_date(2025, 6, 20), &cfg)
         .expect("AI")
@@ -866,23 +901,42 @@ fn act_act_isma_uses_the_frequency_retained_on_its_cash_coupon() {
 }
 
 #[test]
-fn nan_coupon_total_is_rejected() {
-    let end = make_date(2025, 7, 1);
-    let periods = [CouponPeriod {
-        date: end,
-        cash_amount: f64::NAN,
-        accrual_factor: 0.5,
-        accrual: CashFlowAccrual::new(
-            make_date(2025, 1, 1),
-            end,
-            DayCount::Thirty360,
-            None,
-            Default::default(),
-        )
-        .expect("accrual"),
-    }];
-    let err = build_period_inputs(&periods).expect_err("NaN coupon total must be rejected");
-    assert!(err.to_string().contains("non-finite"));
+fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
+    use rust_decimal_macros::dec;
+
+    let end = make_date(2025, 7, 15);
+    let mid = make_date(2025, 4, 15);
+    let cfg = AccrualConfig::default();
+    let ccy = Currency::USD;
+    let max = rust_decimal::Decimal::MAX;
+    for (amounts, expected) in [
+        (
+            [dec!(-10000000000000000), dec!(1), dec!(10000000000000000)],
+            Some(dec!(0.5)),
+        ),
+        ([dec!(-0.30), dec!(0.10), dec!(0.20)], Some(dec!(0))),
+        ([-max, dec!(-1), max], Some(dec!(-0.5))),
+        ([max, dec!(1), dec!(0)], None),
+    ] {
+        let mut schedule = make_test_schedule(&[(end, 0.5); 3], DayCount::Thirty360);
+        for (flow, amount) in schedule.flows.iter_mut().zip(amounts) {
+            let mut row = CashFlowParams::from(&*flow);
+            row.amount = Money::from_decimal(amount, ccy);
+            *flow = row.build().expect("valid coupon component");
+        }
+        let direct = accrued_interest_amount(&schedule, mid, &cfg);
+        let index = AccrualIndex::build(&schedule, &cfg);
+        let Some(expected) = expected else {
+            // The full coupon must fit even when its midpoint quote would fit.
+            assert!(direct.is_err());
+            assert!(index.is_err());
+            continue;
+        };
+        let direct = direct.expect("direct");
+        let indexed = index.expect("index").accrued_at(mid).expect("indexed");
+        assert_eq!(direct, Money::from_decimal(expected, ccy));
+        assert_eq!(indexed, direct);
+    }
 }
 
 #[test]
@@ -913,13 +967,20 @@ fn ex_coupon_window_spanning_full_period_is_rejected() {
 
 #[test]
 fn accrual_config_rejects_unknown_json_fields() {
-    let err =
-        serde_json::from_str::<AccrualConfig>(r#"{"frequency":null,"strict_issue_date":true}"#)
-            .expect_err("unknown top-level accrual field must be rejected");
+    for removed in [
+        r#"{"frequency":null}"#,
+        r#"{"frequency":{"count":6,"unit":"months"}}"#,
+    ] {
+        let error =
+            serde_json::from_str::<AccrualConfig>(removed).expect_err("the coupon owns frequency");
+        assert!(error.to_string().contains("frequency"));
+    }
+    let err = serde_json::from_str::<AccrualConfig>(r#"{"strict_issue_date":true}"#)
+        .expect_err("unknown top-level accrual field must be rejected");
     assert!(err.to_string().contains("strict_issue_date"));
 
     let nested = serde_json::from_str::<AccrualConfig>(
-        r#"{"frequency":null,"ex_coupon":{"days_before_coupon":7,"bogus":1}}"#,
+        r#"{"ex_coupon":{"days_before_coupon":7,"bogus":1}}"#,
     )
     .expect_err("unknown nested ex-coupon field must be rejected");
     assert!(nested.to_string().contains("bogus"));

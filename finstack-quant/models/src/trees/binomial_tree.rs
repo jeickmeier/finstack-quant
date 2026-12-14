@@ -1,12 +1,12 @@
 //! Binomial tree models for option pricing.
 //!
 //! Implements the Leisen-Reimer binomial tree for American, Bermudan and
-//! European options on the shared recombining-lattice engine.
+//! European options with a built-in vanilla payoff and backward induction.
 
-use crate::closed_form::d1_d2;
+use crate::capture::{TreeNode, TreeRecorder};
+use crate::closed_form::{bs_price, d1_d2};
 use crate::types::{OptionMarketParams, OptionType};
-
-use finstack_quant_core::validation::validate_f64_positive;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::{Error, Result};
 
 /// Early-exercise rights on a prepared uniform lattice.
@@ -24,6 +24,17 @@ const EX_RIGHT: u8 = 1;
 /// Exercise-right bitmask flag for pre-dividend (cum-dividend) exercise.
 const CUM_RIGHT: u8 = 2;
 
+/// Retain log moves and the small PP2 weight even when their standalone
+/// binary64 values cannot represent a branch's contribution.
+#[derive(Clone, Copy)]
+struct Branches {
+    log_up: f64,
+    log_down: f64,
+    p_up: f64,
+    p_down: f64,
+    log_small: f64,
+}
+
 /// Parameters for direct bit-pinned vanilla binomial backward induction.
 struct VanillaInductParams<'a> {
     steps: usize,
@@ -32,7 +43,7 @@ struct VanillaInductParams<'a> {
     strike: f64,
     option_type: OptionType,
     escrowed_spot: f64,
-    factors: (f64, f64, f64),
+    factors: Branches,
     rights: &'a [u8],
     ex_dividends: &'a [f64],
     cum_dividends: &'a [f64],
@@ -41,6 +52,123 @@ struct VanillaInductParams<'a> {
 #[inline]
 fn reserve_at(reserves: &[f64], step: usize) -> f64 {
     reserves.get(step).copied().unwrap_or(0.0)
+}
+
+// When both sides of a dividend transfer are eligible, a call prefers
+// the higher reserve and a put the lower one.
+fn exercise_reserve(side: OptionType, rights: u8, step: usize, ex: &[f64], cum: &[f64]) -> f64 {
+    if side == OptionType::Call && rights & CUM_RIGHT != 0 {
+        reserve_at(cum, step)
+    } else {
+        reserve_at(ex, step)
+    }
+}
+
+/// Attach the two possible exercise phases to a node. The quoted underlying is
+/// always ex-dividend. Only the American call can strictly prefer a cum right.
+fn record_exercise(
+    mut node: TreeNode,
+    side: OptionType,
+    strike: f64,
+    rights: u8,
+    reserves: (f64, f64),
+    escrowed: f64,
+    exercised: bool,
+) -> TreeNode {
+    let (ex, cum) = reserves;
+    let spot = escrowed + ex;
+    node.spot = Some(spot);
+    if cum > ex {
+        node.cum_spot = Some(escrowed + cum);
+    }
+    if node.continuation.is_none() {
+        node.exercise_value = node.value;
+        node.decision = Some("maturity".into());
+        return node;
+    }
+    if rights & EX_RIGHT != 0 {
+        node.exercise_value = Some(side.intrinsic(spot, strike));
+    }
+    if rights & CUM_RIGHT != 0 {
+        node.cum_exercise_value = Some(side.intrinsic(escrowed + cum, strike));
+    }
+    node.decision = Some(
+        if exercised {
+            if rights & CUM_RIGHT != 0 && side == OptionType::Call {
+                node.cum_exercise_value = node.value;
+                "exercise_cum"
+            } else {
+                node.exercise_value = node.value;
+                "exercise"
+            }
+        } else {
+            "hold"
+        }
+        .into(),
+    );
+    node
+}
+
+impl VanillaInductParams<'_> {
+    /// Copy the actual pre- and post-exercise rows before the buffers rotate.
+    /// Compare values in the native representation, before a log-price
+    /// conversion might collapse two distinct alternatives onto the same quote.
+    /// Spots use the same arithmetic as the pricing kernel, even at levels
+    /// where the contract has no exercise rights and computes no intrinsic.
+    fn capture_row(
+        &self,
+        recorder: &mut TreeRecorder,
+        step: usize,
+        continuation: &[f64],
+        values: &[f64],
+        mut spot: impl FnMut(usize) -> f64,
+        log_weights: Option<(f64, f64)>,
+    ) {
+        let amount = |x: f64| if log_weights.is_some() { x.exp() } else { x };
+        let dt = self.time_to_maturity / self.steps as f64;
+        let discount_factor = (step < self.steps).then(|| (-self.rate * dt).exp());
+        let time = self.time_to_maturity * (step as f64 / self.steps as f64);
+        let reserves = (
+            reserve_at(self.ex_dividends, step),
+            reserve_at(self.cum_dividends, step),
+        );
+        for (index, &value) in values.iter().enumerate() {
+            let node = TreeNode {
+                step,
+                index,
+                time,
+                discount_factor,
+                continuation: continuation.get(index).copied().map(amount),
+                value: Some(amount(value)),
+                ..TreeNode::default()
+            };
+            recorder.node(record_exercise(
+                node,
+                self.option_type,
+                self.strike,
+                self.rights[step],
+                reserves,
+                spot(index),
+                continuation.get(index).is_some_and(|&hold| value > hold),
+            ));
+            if step < self.steps {
+                recorder.edge_with_log(
+                    step,
+                    index,
+                    index,
+                    self.factors.p_down,
+                    log_weights.map(|(_, down)| down),
+                );
+                recorder.edge_with_log(
+                    step,
+                    index,
+                    index + 1,
+                    self.factors.p_up,
+                    log_weights.map(|(up, _)| up),
+                );
+            }
+        }
+    }
 }
 
 /// Leisen-Reimer binomial tree for option pricing.
@@ -60,7 +188,7 @@ impl BinomialTree {
         Self { steps }
     }
 
-    /// Calculate tree parameters based on model type
+    /// Leisen–Reimer factors for admitted inputs with positive volatility.
     fn calculate_parameters(
         &self,
         spot: f64,
@@ -69,39 +197,12 @@ impl BinomialTree {
         sigma: f64,
         t: f64,
         q: f64,
-    ) -> Result<(f64, f64, f64)> {
-        if !t.is_finite() || t <= 0.0 {
-            return Err(Error::Validation(format!(
-                "binomial tree requires positive time_to_maturity, got {t}"
-            )));
-        }
-        if !sigma.is_finite() || sigma < 0.0 {
-            return Err(Error::Validation(format!(
-                "binomial tree requires non-negative finite volatility, got {sigma}"
-            )));
-        }
-        if self.steps == 0 || !r.is_finite() || !q.is_finite() {
-            return Err(Error::Validation(
-                "binomial tree requires positive steps and finite rate/carry".into(),
-            ));
-        }
-        if self.steps.is_multiple_of(2)
-            || !spot.is_finite()
-            || spot <= 0.0
-            || !strike.is_finite()
-            || strike <= 0.0
-        {
-            return Err(Error::Validation("Leisen-Reimer requires an odd grid and positive finite spot and strike; generic payoffs must select a compatible tree".into()));
-        }
+    ) -> Result<Branches> {
         let dt = t / self.steps as f64;
-        if sigma == 0.0 {
-            let growth = ((r - q) * dt).exp();
-            return Ok((growth, growth, 0.5));
-        }
 
         // QuantLib / Leisen-Reimer: p=PP(d2), p'=PP(d1),
         // u=exp((r-q)dt)*p'/p, d=exp((r-q)dt)*(1-p')/(1-p).
-        let (d1, d2) = d1_d2(spot, strike, r, sigma, t, q);
+        let (d1, d2) = d1_d2(spot, strike, r, sigma, t, q)?;
         let n = self.steps as f64;
         let denominator = n + 1.0 / 3.0 + 0.1 / (n + 1.0);
         let coefficient = (n + 1.0 / 6.0) / denominator.powi(2);
@@ -112,7 +213,13 @@ impl BinomialTree {
         let large_change = root1.ln_1p() - root2.ln_1p();
         // d1²-d2² = 2*log(F/K): avoid subtracting huge squares
         // in near-deterministic deep-ITM/OTM inversion brackets.
-        let beta_change = 2.0 * coefficient * ((spot / strike).ln() + (r - q) * t);
+        let ratio = spot / strike;
+        let log_ratio = if ratio.is_normal() {
+            ratio.ln()
+        } else {
+            spot.ln() - strike.ln()
+        };
+        let beta_change = 2.0 * coefficient * (log_ratio + (r - q) * t);
         let small_change = -beta_change - large_change;
         let (log_up_ratio, log_down_ratio) = if d2 >= 0.0 {
             (large_change, small_change)
@@ -124,49 +231,66 @@ impl BinomialTree {
                 -beta1 - root1.ln_1p() - root2.ln_1p(),
             )
         };
-        let p = if d2 >= 0.0 {
-            0.5 * (1.0 + root2)
+        let small = (-beta2).exp() / (2.0 * (1.0 + root2));
+        let (p_up, p_down) = if d2 >= 0.0 {
+            (0.5 * (1.0 + root2), small)
         } else {
-            (-beta2).exp() / (2.0 * (1.0 + root2))
+            (small, 1.0 - small)
         };
-        let u = ((r - q) * dt + log_up_ratio).exp();
-        let d = ((r - q) * dt + log_down_ratio).exp();
-        if !u.is_finite() || !d.is_finite() || u < d || d <= 0.0 || !p.is_finite() {
+        let log_up = (r - q) * dt + log_up_ratio;
+        let log_down = (r - q) * dt + log_down_ratio;
+        let log_small = -beta2 - std::f64::consts::LN_2 - root2.ln_1p();
+        if !log_up.is_finite()
+            || !log_down.is_finite()
+            || log_up <= log_down
+            || !log_small.is_finite()
+        {
             return Err(Error::Validation(
-                "Leisen-Reimer factors exceed finite numerical range".into(),
+                "Leisen-Reimer log branches must be distinct and finite".into(),
             ));
         }
-        Ok((u, d, p))
+        Ok(Branches {
+            log_up,
+            log_down,
+            p_up,
+            p_down,
+            log_small,
+        })
     }
 
     /// Direct vanilla backward induction using double buffers and exact
     /// bit-pinned continuation and spot-recurrence arithmetic.
-    fn induct_vanilla(params: &VanillaInductParams<'_>) -> f64 {
+    fn induct_vanilla(params: &VanillaInductParams<'_>, up_factor: f64, down_factor: f64) -> f64 {
         let steps = params.steps;
         let dt = params.time_to_maturity / steps as f64;
         let flat_df = (-params.rate * dt).exp();
-        let (up_factor, down_factor, p_up) = params.factors;
-        let p_down = 1.0 - p_up;
+        let Branches { p_up, p_down, .. } = params.factors;
         let ud_ratio = up_factor / down_factor;
+        let mut capture = TreeRecorder::new("leisen_reimer", steps, |step| step + 1);
+        let spots = |step| {
+            let mut spot = params.escrowed_spot * down_factor.powi(step as i32);
+            move |_| {
+                let current = spot;
+                spot *= ud_ratio;
+                current
+            }
+        };
 
         let mut curr = vec![0.0_f64; steps + 1];
         let mut next = vec![0.0_f64; steps + 1];
 
         let term_ex = reserve_at(params.ex_dividends, steps);
-        let term_cum = reserve_at(params.cum_dividends, steps);
-        let term_has_cum = (params.rights[steps] & CUM_RIGHT) != 0;
         let mut spot = params.escrowed_spot * down_factor.powi(steps as i32);
         for (i, slot) in curr.iter_mut().enumerate() {
-            let mut value = params.option_type.intrinsic(spot + term_ex, params.strike);
-            if term_has_cum {
-                value = value.max(params.option_type.intrinsic(spot + term_cum, params.strike));
-            }
-            *slot = value;
+            *slot = params.option_type.intrinsic(spot + term_ex, params.strike);
             if i < steps {
                 spot *= ud_ratio;
             }
         }
 
+        if let Some(rec) = capture.as_mut().filter(|r| r.includes(steps)) {
+            params.capture_row(rec, steps, &[], &curr, spots(steps), None);
+        }
         for step in (0..steps).rev() {
             let curr_lo = &curr[..=step];
             let curr_hi = &curr[1..=step + 1];
@@ -175,6 +299,10 @@ impl BinomialTree {
                 next_row[i] = flat_df * (p_up * curr_hi[i] + p_down * curr_lo[i]);
             }
 
+            let retained = capture
+                .as_mut()
+                .filter(|r| r.includes(step))
+                .map(|rec| (rec, next_row.to_vec()));
             let step_rights = params.rights[step];
             if step_rights != 0 {
                 let has_ex = (step_rights & EX_RIGHT) != 0;
@@ -223,10 +351,133 @@ impl BinomialTree {
                 }
             }
 
+            if let Some((rec, continuation)) = retained {
+                params.capture_row(rec, step, &continuation, next_row, spots(step), None);
+            }
             std::mem::swap(&mut curr, &mut next);
         }
 
+        if let Some(mut rec) = capture {
+            rec.set_root(curr[0]);
+            rec.publish();
+        }
         curr[0]
+    }
+
+    /// When the wings exceed binary64 range, store log payoffs. Each
+    /// continuation is scaled by its larger weighted leg before addition.
+    /// Center each row independently so an unrepresentable tail cannot
+    /// erase the at-the-money nodes or contaminate the opposite tail.
+    fn induct_log_scaled(params: &VanillaInductParams<'_>) -> Result<f64> {
+        fn log_add(a: f64, b: f64) -> f64 {
+            if a == f64::NEG_INFINITY {
+                return b;
+            }
+            if b == f64::NEG_INFINITY {
+                return a;
+            }
+            a.max(b) + (-(a - b).abs()).exp().ln_1p()
+        }
+
+        let Branches {
+            log_up,
+            log_down,
+            p_up,
+            p_down,
+            log_small,
+        } = params.factors;
+        let log_origin = params.escrowed_spot.ln();
+        let log_discount = -params.rate * (params.time_to_maturity / params.steps as f64);
+        let (log_p, log_q) = if p_up < p_down {
+            (log_small, (-p_up).ln_1p())
+        } else {
+            ((-p_down).ln_1p(), log_small)
+        };
+        let log_weights = Some((log_p, log_q));
+        let log_p = log_p + log_discount;
+        let log_q = log_q + log_discount;
+        let mut capture = TreeRecorder::new("leisen_reimer", params.steps, |step| step + 1);
+        let mut values = vec![f64::NEG_INFINITY; params.steps + 1];
+        for step in (0..=params.steps).rev() {
+            if step < params.steps {
+                for i in 0..=step {
+                    values[i] = log_add(log_p + values[i + 1], log_q + values[i]);
+                }
+            }
+            let rights = params.rights[step];
+            let rec = capture.as_mut().filter(|r| r.includes(step));
+            if step < params.steps && rights == 0 && rec.is_none() {
+                continue;
+            }
+
+            let mid = 0.5 * step as f64;
+            let center = log_origin + mid * (log_up + log_down);
+            let spot = |i: usize| (center + (i as f64 - mid) * (log_up - log_down)).exp();
+            if step < params.steps && rights == 0 {
+                if let Some(rec) = rec {
+                    params.capture_row(
+                        rec,
+                        step,
+                        &values[..=step],
+                        &values[..=step],
+                        spot,
+                        log_weights,
+                    );
+                }
+                continue;
+            }
+            let retained = rec.map(|rec| {
+                let before = if step == params.steps {
+                    Vec::new()
+                } else {
+                    values[..=step].to_vec()
+                };
+                (rec, before)
+            });
+            let reserve = exercise_reserve(
+                params.option_type,
+                rights,
+                step,
+                params.ex_dividends,
+                params.cum_dividends,
+            );
+            let strike = params.strike - reserve;
+            let log_strike = strike.abs().ln();
+            for (i, slot) in values[..=step].iter_mut().enumerate() {
+                let log_spot = center + (i as f64 - mid) * (log_up - log_down);
+                let intrinsic = if strike <= 0.0 {
+                    match params.option_type {
+                        OptionType::Call => log_add(log_spot, log_strike),
+                        OptionType::Put => f64::NEG_INFINITY,
+                    }
+                } else {
+                    let (large, small) = match params.option_type {
+                        OptionType::Call => (log_spot, log_strike),
+                        OptionType::Put => (log_strike, log_spot),
+                    };
+                    if large > small {
+                        large + (-(small - large).exp_m1()).ln()
+                    } else {
+                        f64::NEG_INFINITY
+                    }
+                };
+                *slot = slot.max(intrinsic);
+            }
+            if let Some((rec, before)) = retained {
+                params.capture_row(rec, step, &before, &values[..=step], spot, log_weights);
+            }
+        }
+        let price = values[0].exp();
+        if !price.is_finite() || (price == 0.0 && values[0].is_finite()) {
+            return Err(Error::Validation(
+                "Leisen-Reimer price is outside the representable range".into(),
+            ));
+        }
+        if let Some(mut rec) = capture {
+            rec.set_root(price);
+            rec.publish();
+        }
+        Ok(price)
     }
 
     fn exact_node(&self, time: f64, horizon: f64) -> Result<usize> {
@@ -261,31 +512,45 @@ impl BinomialTree {
     }
 
     /// Price a vanilla option on explicitly prepared exercise and ex-dividend nodes.
-    /// The terminal payoff uses ex-dividend spot. A terminal cum right is exercised separately.
+    /// The terminal payoff uses ex-dividend spot. Cum-dividend exercise is available only before expiry.
     ///
     /// # Arguments
     ///
-    /// * `market_params` - Positive spot and strike, nonnegative annual volatility, flat continuous annual discount and dividend rates, and option expiry in years.
+    /// * `market_params` - Positive spot and strike, nonnegative annual volatility, flat continuous annual discount and dividend rates, and positive option expiry in years.
     /// * `exercise` - Permitted ex-dividend exercise nodes, or continuous American eligibility.
     /// * `dividends` - Sorted live ex-dividend node indices and positive ex-claim amounts per share.
     ///
     /// # Errors
     ///
-    /// Returns an error if events, lattice inputs, or the opening ex-dividend component are invalid.
+    /// Returns an error if events, lattice inputs, or the opening ex-dividend component are invalid,
+    /// or when the rights, reserve and rollback buffers exceed 512 million bytes.
     pub fn price_at_nodes(
         &self,
         market_params: &OptionMarketParams,
         exercise: LatticeExercise<'_>,
         dividends: &[(usize, f64)],
     ) -> Result<f64> {
-        if self.steps == 0 || self.steps == usize::MAX || self.steps.is_multiple_of(2) {
+        if self.steps.is_multiple_of(2) {
             return Err(Error::Validation(
                 "a positive step count and odd Leisen–Reimer grid are required".into(),
             ));
         }
         market_params.validate_allow_zero_vol()?;
-        validate_f64_positive(market_params.spot, "OptionMarketParams.spot")?;
-        validate_f64_positive(market_params.strike, "OptionMarketParams.strike")?;
+        if market_params.time_to_expiry == 0.0 {
+            return Err(Error::Validation(
+                "binomial tree requires positive time_to_maturity".into(),
+            ));
+        }
+        // One byte of rights per time level, two dividend reserves when
+        // needed, and at most two value rows for stochastic induction.
+        let buffers =
+            usize::from(!dividends.is_empty()) + usize::from(market_params.volatility > 0.0);
+        let bytes_per_level = size_of::<u8>() + 2 * buffers * size_of::<f64>();
+        if self.steps >= MAX_WORKSPACE_BYTES / bytes_per_level {
+            return Err(Error::Validation(
+                "Leisen-Reimer lattice exceeds the live storage budget".into(),
+            ));
+        }
         if dividends.iter().any(|&(step, amount)| {
             step == 0 || step > self.steps || !amount.is_finite() || amount <= 0.0
         }) || dividends.windows(2).any(|p| p[0].0 > p[1].0)
@@ -350,6 +615,99 @@ impl BinomialTree {
             (escrowed_spot, ex_vals, cum_vals)
         };
 
+        if market_params.volatility == 0.0 {
+            // Compare each exercise value at time zero. The undiscounted
+            // forward spot need not fit even when the premium does.
+            let mut pv = 0.0_f64;
+            let capture = TreeRecorder::new("leisen_reimer_deterministic", self.steps, |_| 1);
+            let mut retained = Vec::new();
+            let mut best_after = 0.0_f64;
+            for (step, &right) in rights.iter().enumerate() {
+                let visible = capture.as_ref().is_some_and(|rec| rec.includes(step));
+                if step < self.steps && right == 0 {
+                    if visible {
+                        retained.push((step, None));
+                    }
+                    continue;
+                }
+                let time = market_params.time_to_expiry * (step as f64 / self.steps as f64);
+                let reserve = exercise_reserve(
+                    market_params.option_type,
+                    right,
+                    step,
+                    &ex_dividend_values,
+                    &cum_dividend_values,
+                );
+                let strike = market_params.strike - reserve;
+                let exercise = if strike > 0.0 {
+                    bs_price(&OptionMarketParams {
+                        spot: escrowed_spot,
+                        strike,
+                        time_to_expiry: time,
+                        ..*market_params
+                    })?
+                } else if market_params.option_type == OptionType::Call {
+                    // The dividend reserve alone covers the strike.
+                    (-market_params.dividend_yield)
+                        .mul_add(time, escrowed_spot.ln())
+                        .exp()
+                        + (-market_params.rate).mul_add(time, (-strike).ln()).exp()
+                } else {
+                    0.0
+                };
+                if !reserve.is_finite() || !exercise.is_finite() {
+                    return Err(Error::Validation(
+                        "non-finite deterministic lattice price".into(),
+                    ));
+                }
+                pv = pv.max(exercise);
+                if visible {
+                    retained.push((step, Some(exercise)));
+                } else if !retained.is_empty() {
+                    best_after = best_after.max(exercise);
+                }
+            }
+            if let Some(mut rec) = capture {
+                // The deterministic optimizer compares discounted exercise
+                // opportunities directly. Keep just the visible candidates
+                // and the best remaining PV, then express each in node units.
+                let discount = (-market_params.rate * dt).exp();
+                for (step, candidate) in retained.into_iter().rev() {
+                    let time = market_params.time_to_expiry * (step as f64 / self.steps as f64);
+                    let roll = (market_params.rate * time).exp();
+                    let continuation = (step < self.steps).then_some(roll * best_after);
+                    let exercised = candidate.is_some_and(|pv| pv > best_after);
+                    best_after = best_after.max(candidate.unwrap_or(0.0));
+                    rec.node(record_exercise(
+                        TreeNode {
+                            step,
+                            index: 0,
+                            time,
+                            discount_factor: (step < self.steps).then_some(discount),
+                            continuation,
+                            value: Some(roll * best_after),
+                            ..TreeNode::default()
+                        },
+                        market_params.option_type,
+                        market_params.strike,
+                        rights[step],
+                        (
+                            reserve_at(&ex_dividend_values, step),
+                            reserve_at(&cum_dividend_values, step),
+                        ),
+                        escrowed_spot * (carry * time).exp(),
+                        exercised,
+                    ));
+                    if step < self.steps {
+                        rec.edge(step, 0, 0, 1.0);
+                    }
+                }
+                rec.set_root(pv);
+                rec.publish();
+            }
+            return Ok(pv);
+        }
+
         let factors = self.calculate_parameters(
             escrowed_spot,
             market_params.strike,
@@ -359,43 +717,7 @@ impl BinomialTree {
             market_params.dividend_yield,
         )?;
 
-        if market_params.volatility == 0.0 {
-            let opt = market_params.option_type;
-            let strike = market_params.strike;
-            let spot_at = |step: usize| escrowed_spot * (carry * (step as f64 * dt)).exp();
-            let term_spot = spot_at(self.steps);
-            let mut pv = opt.intrinsic(
-                term_spot + reserve_at(&ex_dividend_values, self.steps),
-                strike,
-            );
-            if (rights[self.steps] & CUM_RIGHT) != 0 {
-                pv = pv.max(opt.intrinsic(
-                    term_spot + reserve_at(&cum_dividend_values, self.steps),
-                    strike,
-                ));
-            }
-            let discount = (-market_params.rate * dt).exp();
-            for step in (0..self.steps).rev() {
-                pv *= discount;
-                let r = rights[step];
-                if r != 0 {
-                    let spot = spot_at(step);
-                    if (r & EX_RIGHT) != 0 {
-                        pv = pv.max(
-                            opt.intrinsic(spot + reserve_at(&ex_dividend_values, step), strike),
-                        );
-                    }
-                    if (r & CUM_RIGHT) != 0 {
-                        pv = pv.max(
-                            opt.intrinsic(spot + reserve_at(&cum_dividend_values, step), strike),
-                        );
-                    }
-                }
-            }
-            return Ok(pv);
-        }
-
-        Ok(Self::induct_vanilla(&VanillaInductParams {
+        let params = VanillaInductParams {
             steps: self.steps,
             time_to_maturity: market_params.time_to_expiry,
             rate: market_params.rate,
@@ -406,7 +728,32 @@ impl BinomialTree {
             rights: &rights,
             ex_dividends: &ex_dividend_values,
             cum_dividends: &cum_dividend_values,
-        }))
+        };
+        let up = factors.log_up.exp();
+        let down = factors.log_down.exp();
+        let log_seed = self.steps as f64 * factors.log_down;
+        let low = escrowed_spot.ln() + log_seed.min(0.0);
+        let high = escrowed_spot.ln() + (self.steps as f64 * factors.log_up).max(0.0);
+        if !(-market_params.rate * dt).exp().is_normal()
+            || !factors.p_up.min(factors.p_down).is_normal()
+            || log_seed < f64::MIN_POSITIVE.ln()
+            || log_seed >= f64::MAX.ln()
+            || low < f64::MIN_POSITIVE.ln()
+            || high >= f64::MAX.ln()
+            || !(up / down).is_finite()
+        {
+            return Self::induct_log_scaled(&params);
+        }
+        if up <= down {
+            return Err(Error::Validation(
+                "Leisen-Reimer branches must be distinct".into(),
+            ));
+        }
+        let price = Self::induct_vanilla(&params, up, down);
+        if !price.is_finite() {
+            return Err(Error::Validation("non-finite Leisen-Reimer price".into()));
+        }
+        Ok(price)
     }
 
     /// Price an American option, optionally with known cash dividends.
@@ -437,417 +784,5 @@ impl BinomialTree {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn european(tree: &BinomialTree, params: &OptionMarketParams) -> Result<f64> {
-        tree.price_at_nodes(params, LatticeExercise::Bermudan(&[]), &[])
-    }
-
-    fn bermudan(
-        tree: &BinomialTree,
-        params: &OptionMarketParams,
-        exercise_times: &[f64],
-        dividends: &[(f64, f64)],
-    ) -> Result<f64> {
-        let horizon = params.time_to_expiry;
-        let rights = exercise_times
-            .iter()
-            .map(|&time| tree.exact_node(time, horizon))
-            .collect::<Result<Vec<_>>>()?;
-        let nodes = tree.dividend_nodes(horizon, dividends)?;
-        tree.price_at_nodes(params, LatticeExercise::Bermudan(&rights), &nodes)
-    }
-
-    /// Bit-exact prices across lattice kinds and exercise styles: the node
-    /// state plumbing must not perturb the backward induction arithmetic.
-    #[test]
-    fn binomial_tree_prices_are_bit_pinned() {
-        let put = OptionMarketParams {
-            spot: 100.0,
-            strike: 110.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Put,
-        };
-        let call = OptionMarketParams {
-            spot: 100.0,
-            strike: 95.0,
-            rate: 0.04,
-            volatility: 0.25,
-            time_to_expiry: 0.75,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Call,
-        };
-        let tree = BinomialTree::new(51);
-        let prices = [
-            european(&tree, &call),
-            bermudan(&tree, &put, &[13.0 / 51.0, 26.0 / 51.0, 38.0 / 51.0], &[]),
-        ];
-        let bits: Vec<u64> = prices
-            .into_iter()
-            .map(|price| price.expect("price").to_bits())
-            .collect();
-        assert_eq!(
-            bits,
-            [4_623_374_120_383_711_458_u64, 4_622_789_733_392_889_670]
-        );
-    }
-
-    #[test]
-    fn vanilla_tree_entry_points_reject_invalid_prices() {
-        {
-            let tree = BinomialTree::new(21);
-            for invalid in [0.0, -100.0, f64::NAN, f64::INFINITY] {
-                for (spot, strike) in [(invalid, 100.0), (100.0, invalid)] {
-                    let params = OptionMarketParams {
-                        spot,
-                        strike,
-                        rate: 0.05,
-                        volatility: 0.2,
-                        time_to_expiry: 1.0,
-                        dividend_yield: 0.0,
-                        option_type: crate::types::OptionType::Call,
-                    };
-                    assert!(european(&tree, &params).is_err());
-                    assert!(tree.price_american(&params, &[]).is_err());
-                    assert!(tree.price_american(&params, &[(10.0 / 21.0, 2.0)]).is_err());
-                    assert!(bermudan(&tree, &params, &[10.0 / 21.0], &[]).is_err());
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn cash_dividend_tree_preserves_continuous_carry_in_deterministic_limit() {
-        {
-            let tree = BinomialTree::new(101);
-            for yield_rate in [-0.02, 0.0, 0.03, 0.08] {
-                for option_type in [OptionType::Call, OptionType::Put] {
-                    let params = OptionMarketParams {
-                        spot: 100.0,
-                        strike: 100.0,
-                        rate: 0.05,
-                        volatility: 0.0,
-                        time_to_expiry: 1.0,
-                        dividend_yield: yield_rate,
-                        option_type,
-                    };
-                    let cash_time = 50.0 / tree.steps as f64;
-                    let actual = bermudan(&tree, &params, &[], &[(cash_time, 2.0)])
-                        .expect("deterministic cash dividend and continuous carry");
-                    let carry = params.rate - params.dividend_yield;
-                    let terminal_spot =
-                        params.spot * carry.exp() - 2.0 * (carry * (1.0 - cash_time)).exp();
-                    let expected =
-                        option_type.intrinsic(terminal_spot, params.strike) * (-params.rate).exp();
-                    assert!(
-                        (actual - expected).abs() < 1e-10,
-                        "yield={yield_rate}, side={option_type}: {actual} vs {expected}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn vanishing_cash_dividend_converges_to_continuous_yield_price() {
-        let mut params = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.2,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Call,
-        };
-        params.dividend_yield = 0.05;
-        {
-            let tree = BinomialTree::new(101);
-            let without_cash = tree.price_american(&params, &[]).expect("continuous yield");
-            let with_cash = tree
-                .price_american(&params, &[(50.0 / tree.steps as f64, 1e-8)])
-                .expect("vanishing cash dividend");
-            assert!(
-                (with_cash - without_cash).abs() < 1e-6,
-                "cash-dividend limit must retain yield: {with_cash} vs {without_cash}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_leisen_reimer_converges_call() {
-        let market_params = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Call,
-        };
-
-        let lr = BinomialTree::new(401);
-        let lr_price = european(&lr, &market_params).expect("should succeed");
-
-        let bs_value = 10.4506;
-
-        assert!(
-            (lr_price - bs_value).abs() < 0.10,
-            "LR(401) price {} should be within 10c of BS {}, diff={}",
-            lr_price,
-            bs_value,
-            (lr_price - bs_value).abs()
-        );
-    }
-
-    #[test]
-    fn test_leisen_reimer_converges_put() {
-        let market_params = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Put,
-        };
-
-        let lr = BinomialTree::new(201);
-        let lr_put = european(&lr, &market_params).expect("should succeed");
-
-        // P = C − S e^{−qT} + K e^{−rT}
-        let bs_call = 10.4506;
-        let bs_put = bs_call
-            - market_params.spot
-                * (-market_params.dividend_yield * market_params.time_to_expiry).exp()
-            + market_params.strike * (-market_params.rate * market_params.time_to_expiry).exp();
-
-        assert!(
-            (lr_put - bs_put).abs() < 0.10,
-            "LR(201) put {} should be within 10c of BS put {}, diff={}",
-            lr_put,
-            bs_put,
-            (lr_put - bs_put).abs()
-        );
-    }
-
-    #[test]
-    fn test_leisen_reimer_parameter_sanity_edges() {
-        let spot = 100.0;
-        let strike = 100.0;
-        let r = 0.02;
-        let q = 0.01;
-        let t_small = 1e-3;
-
-        for &sigma in &[0.01, 0.10, 0.50] {
-            let tree = BinomialTree::new(51);
-            let (u, d, p) = tree
-                .calculate_parameters(spot, strike, r, sigma, t_small, q)
-                .expect("LR params should compute");
-
-            assert!((0.0..=1.0).contains(&p), "p must be in [0,1], got {}", p);
-            assert!(
-                u > 1.0 && d < 1.0 && u > d,
-                "u>1>d must hold: u={}, d={}",
-                u,
-                d
-            );
-        }
-    }
-
-    #[test]
-    fn test_american_put_early_exercise_premium() {
-        // American put should be worth more than European put
-        let market_params = OptionMarketParams {
-            spot: 100.0,
-            strike: 110.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Put,
-        };
-
-        let tree = BinomialTree::new(101);
-
-        let american = tree
-            .price_american(&market_params, &[])
-            .expect("should succeed");
-        let european = european(&tree, &market_params).expect("should succeed");
-
-        println!(
-            "American put: {}, European put: {}, Premium: {}",
-            american,
-            european,
-            american - european
-        );
-
-        // American should be worth more due to early exercise
-        assert!(american >= european);
-        assert!(
-            american - european > 0.001,
-            "Early exercise premium {} should be meaningful",
-            american - european
-        ); // Should have some early exercise premium
-    }
-
-    #[test]
-    fn test_bermudan_between_european_and_american() {
-        // Bermudan should be between European and American
-        let market_params = OptionMarketParams {
-            spot: 100.0,
-            strike: 110.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Put,
-        };
-
-        let tree = BinomialTree::new(101);
-
-        // Exercise allowed roughly quarterly, on exact lattice nodes.
-        let exercise_dates = [25.0 / 101.0, 50.0 / 101.0, 76.0 / 101.0, 1.0];
-
-        let american = tree
-            .price_american(&market_params, &[])
-            .expect("should succeed");
-        let bermudan =
-            bermudan(&tree, &market_params, &exercise_dates, &[]).expect("should succeed");
-        let european = european(&tree, &market_params).expect("should succeed");
-
-        // Bermudan should be between European and American
-        assert!(bermudan >= european);
-        assert!(bermudan <= american);
-    }
-
-    #[test]
-    fn raw_bermudan_events_must_be_exact_nodes() {
-        let tree = BinomialTree::new(201);
-        assert!(tree.exact_node(181.0 / 365.0, 1.0).is_err());
-        assert!(tree.exact_node(182.0 / 365.0, 1.0).is_err());
-        assert_eq!(tree.exact_node(99.0 / 201.0, 1.0).expect("node"), 99);
-    }
-
-    #[test]
-    fn test_leisen_reimer_helper() {
-        let tree = BinomialTree::new(100);
-        assert_eq!(tree.steps, 100);
-        assert!(
-            tree.calculate_parameters(100.0, 100.0, 0.05, 0.2, 1.0, 0.0)
-                .is_err()
-        );
-    }
-
-    /// Golden test: LR odd-step tree achieves better convergence
-    #[test]
-    fn test_golden_lr_odd_converges_faster() {
-        let market_params = OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: crate::types::OptionType::Call,
-        };
-        let bs_analytical = 10.4506;
-
-        // LR with odd steps (101) should be within 1 cent of BS
-        let lr_tree = BinomialTree::new(101);
-        assert_eq!(lr_tree.steps, 101, "literal odd size");
-
-        let lr_price = european(&lr_tree, &market_params).expect("should succeed");
-
-        let error = (lr_price - bs_analytical).abs();
-        assert!(
-            error < 0.05, // 5 cents tolerance
-            "LR(101) price {} should be within 5c of BS {} (error={})",
-            lr_price,
-            bs_analytical,
-            error
-        );
-    }
-
-    #[test]
-    fn test_calculate_parameters_rejects_invalid_time_or_volatility() {
-        let tree = BinomialTree::new(101);
-
-        let time_err = tree
-            .calculate_parameters(100.0, 100.0, 0.05, 0.2, 0.0, 0.0)
-            .expect_err("zero maturity should fail");
-        assert!(time_err.to_string().contains("positive time_to_maturity"));
-
-        let vol_err = tree
-            .calculate_parameters(100.0, 100.0, 0.05, -0.1, 1.0, 0.0)
-            .expect_err("negative volatility should fail");
-        assert!(
-            vol_err
-                .to_string()
-                .contains("non-negative finite volatility"),
-            "a volatility error must name volatility, not maturity: {vol_err}"
-        );
-    }
-
-    #[test]
-    fn test_leisen_reimer_rejects_missing_spot_or_strike() {
-        let tree = BinomialTree::new(51);
-        for (spot, strike) in [(0.0, 100.0), (100.0, 0.0), (-1.0, 100.0), (f64::NAN, 100.0)] {
-            assert!(
-                tree.calculate_parameters(spot, strike, 0.03, 0.25, 1.0, 0.01)
-                    .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn leisen_reimer_deterministic_limit_is_finite() {
-        let tree = BinomialTree::new(201);
-        for spot in [50.0, 100.0, 200.0] {
-            for volatility in [0.0, 1e-8, 1e-4] {
-                let mut params = OptionMarketParams {
-                    spot,
-                    strike: 100.0,
-                    rate: 0.05,
-                    volatility,
-                    time_to_expiry: 1.0,
-                    dividend_yield: 0.0,
-                    option_type: crate::types::OptionType::Call,
-                };
-                params.dividend_yield = 0.02;
-                let actual = european(&tree, &params).expect("finite deterministic price");
-                let expected = (spot * (-0.02_f64).exp() - 100.0 * (-0.05_f64).exp()).max(0.0);
-                assert!(
-                    (actual - expected).abs() < 1e-8,
-                    "{spot}/{volatility}: {actual} vs {expected}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn cash_dividend_at_maturity_is_ex_dividend_at_expiry() {
-        let tree = BinomialTree::new(101);
-        let params = OptionMarketParams {
-            spot: 100.0,
-            strike: 90.0,
-            rate: 0.05,
-            volatility: 0.0,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.0,
-            option_type: OptionType::Call,
-        };
-        let div_amount = 5.0;
-        let actual =
-            bermudan(&tree, &params, &[], &[(1.0, div_amount)]).expect("terminal cash dividend");
-        let terminal_spot = params.spot * params.rate.exp() - div_amount;
-        let expected = (terminal_spot - params.strike).max(0.0) * (-params.rate).exp();
-        assert!(
-            (actual - expected).abs() < 1e-10,
-            "terminal dividend must not be added back at expiry: got {actual}, expected {expected}"
-        );
-    }
-}
+#[path = "tests/binomial_tree.rs"]
+mod tests;

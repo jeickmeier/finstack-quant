@@ -294,7 +294,7 @@ inputs, but cannot recover premium information already rounded away.
 
 ## Implementation and validation evidence
 
-[implied.rs](../../../../finstack-quant/models/src/volatility/implied.rs) and [implied_vol.rs](../../../../finstack-quant/models/src/closed_form/implied_vol.rs). `solver_only_returns_ok_for_genuinely_converged_solutions` reprices accepted inversions and `sub_intrinsic_prices_are_rejected` checks bounds. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/vol_models_quantlib_tests.rs) uses external premiums plus IV round trips; round trips primarily test inversion consistency. References: [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900). No canonical reference for this precise hybrid/seed/ceiling policy was established.
+[implied.rs](../../../../finstack-quant/models/src/volatility/implied.rs) and [implied_vol.rs](../../../../finstack-quant/models/src/closed_form/implied_vol.rs). `solver_only_returns_ok_for_genuinely_converged_solutions` reprices accepted inversions and `sub_intrinsic_prices_are_rejected` checks bounds. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) uses external premiums plus IV round trips; round trips primarily test inversion consistency. References: [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900). No canonical reference for this precise hybrid/seed/ceiling policy was established.
 
 Observed constants and epsilon/intrinsic/OTM branches are in implied.rs; existing
 adapters reject intrinsic equality and use rounded discounted coordinates.

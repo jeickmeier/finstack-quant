@@ -195,6 +195,9 @@ impl GbmParams {
 /// [`ExactGbm`](crate::monte_carlo::discretization::exact::ExactGbm) price path-dependent
 /// payoffs (Asian, lookback) on a non-flat rate curve without the per-fixing
 /// forward bias a single maturity-averaged drift introduces.
+///
+/// GBM and Heston capture store each original knot as `drift_time_{i}` in
+/// years and `cumulative_drift_{i}` in log units with zero-based indices.
 #[derive(Debug, Clone)]
 pub struct DriftSchedule {
     /// Sorted, strictly increasing knot times (years).
@@ -245,6 +248,16 @@ impl DriftSchedule {
             times,
             cumulative_drift,
         })
+    }
+
+    /// Keep the original knots, including the origin, so a consumer can
+    /// reproduce the exact drift increments even when observation dates
+    /// do not coincide with the pricing grid.
+    pub(super) fn append_metadata(&self, params: &mut ProcessParams) {
+        for (i, (&time, &drift)) in self.times.iter().zip(&self.cumulative_drift).enumerate() {
+            params.add_param(format!("drift_time_{i}"), time);
+            params.add_param(format!("cumulative_drift_{i}"), drift);
+        }
     }
 
     /// Cumulative log-drift `M(t)`, linearly interpolated between knots and
@@ -311,7 +324,7 @@ impl GbmProcess {
     /// `(r − q)·Δt`, removing the per-fixing forward bias on a non-flat rate
     /// curve. The instantaneous [`StochasticProcess::drift`] (used by generic
     /// Euler / Milstein schemes) keeps the constant `(r − q)` rate, so a
-    /// schedule should be paired with `ExactGbm`.
+    /// schedule requires `ExactGbm`.
     pub fn with_drift_schedule(mut self, schedule: Arc<DriftSchedule>) -> Self {
         self.id = NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
         self.drift_schedule = Some(schedule);
@@ -345,6 +358,14 @@ impl GbmProcess {
 }
 
 impl StochasticProcess for GbmProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        self.drift_schedule.as_ref().map(|_| "exact_gbm")
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -371,6 +392,9 @@ impl ProcessMetadata for GbmProcess {
         params.add_param("r", self.params.r);
         params.add_param("q", self.params.q);
         params.add_param("sigma", self.params.sigma);
+        if let Some(schedule) = &self.drift_schedule {
+            schedule.append_metadata(&mut params);
+        }
         params.with_factors(vec!["spot".to_string()])
     }
 }
@@ -443,6 +467,10 @@ impl MultiGbmProcess {
 }
 
 impl StochasticProcess for MultiGbmProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_initial_spots(initial_state)
+    }
+
     fn dim(&self) -> usize {
         self.params.len()
     }
@@ -658,6 +686,39 @@ mod tests {
             DriftSchedule::new(vec![0.0, f64::NAN], vec![0.0, 0.03]).is_err(),
             "non-finite time must be rejected"
         );
+    }
+
+    #[test]
+    fn capture_metadata_records_each_effective_gbm_and_heston_drift_knot() {
+        use crate::monte_carlo::process::heston::{HestonProcess, HestonProcessParams};
+        let gbm = GbmProcess::new(GbmParams::new(0.02, 0.01, 0.20).unwrap());
+        let heston = HestonProcess::new(
+            HestonProcessParams::new(0.02, 0.01, 2.0, 0.04, 0.20, -0.5, 0.04).unwrap(),
+        );
+        let original = [gbm.metadata(), heston.metadata()];
+        let times = [0.0, 0.25, 0.75, 1.0];
+        let drifts = [0.0, -0.002, 0.006, 0.01];
+        let schedule = Arc::new(DriftSchedule::new(times.to_vec(), drifts.to_vec()).unwrap());
+        let effective = [
+            gbm.with_drift_schedule(Arc::clone(&schedule)).metadata(),
+            heston.with_drift_schedule(schedule).metadata(),
+        ];
+        for (flat, scheduled) in original.into_iter().zip(effective) {
+            assert_eq!(
+                scheduled.parameters.len(),
+                flat.parameters.len() + 2 * times.len()
+            );
+            for (key, value) in flat.parameters {
+                assert_eq!(scheduled.parameters[&key], value);
+            }
+            for (i, (time, drift)) in times.into_iter().zip(drifts).enumerate() {
+                assert_eq!(scheduled.parameters[&format!("drift_time_{i}")], time);
+                assert_eq!(
+                    scheduled.parameters[&format!("cumulative_drift_{i}")],
+                    drift
+                );
+            }
+        }
     }
 
     #[test]

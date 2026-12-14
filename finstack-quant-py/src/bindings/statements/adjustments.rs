@@ -42,12 +42,12 @@ impl PyAdjustment {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.percentage")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.fraction")]
     #[staticmethod]
-    #[pyo3(text_signature = "(id, name, node_id, percentage)")]
-    fn percentage(id: &str, name: &str, node_id: &str, percentage: f64) -> Self {
+    #[pyo3(text_signature = "(id, name, node_id, fraction)")]
+    fn fraction(id: &str, name: &str, node_id: &str, fraction: f64) -> Self {
         Self {
-            inner: Adjustment::percentage(id, name, node_id, percentage),
+            inner: Adjustment::fraction(id, name, node_id, fraction),
         }
     }
 
@@ -76,7 +76,7 @@ py_getters!(PyAdjustment("Adjustment", module = "finstack_quant.statements._adju
     category -> Option<&str> = s.inner.category.as_deref();
     value_type -> &'static str = match s.inner.value {
         AdjustmentValue::Fixed { .. } => "fixed",
-        AdjustmentValue::PercentageOfNode { .. } => "percentage_of_node",
+        AdjustmentValue::FractionOfNode { .. } => "fraction_of_node",
     };
     has_cap -> bool = s.inner.has_cap();
 });
@@ -168,7 +168,7 @@ py_getters!(PyNormalizationResult("NormalizationResult", module = "finstack_quan
     total_raw_adjustments -> Option<f64> = s.inner.total_raw_adjustments.map(|amount| amount.value());
     total_applied_adjustments -> Option<f64> = s.inner.total_applied_adjustments.map(|amount| amount.value());
     total_cap_haircut -> Option<f64> = s.inner.total_cap_haircut.map(|amount| amount.value());
-    addbacks_pct_of_adjusted -> Option<f64> = s.inner.addbacks_pct_of_adjusted;
+    addbacks_share_of_adjusted -> Option<f64> = s.inner.addbacks_share_of_adjusted;
 });
 
 serde_getters!(

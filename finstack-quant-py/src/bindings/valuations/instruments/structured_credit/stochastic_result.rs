@@ -1,5 +1,6 @@
 //! Typed stochastic pricing result of a structured-credit deal.
 
+use crate::bindings::models::capture::PyPricingCapture;
 use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
@@ -35,13 +36,6 @@ impl PyStochasticPricingResult {
         serde_to_py(py, &self.inner.tranche_results)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.draw_option_cost_table")]
-    #[pyo3(text_signature = "($self)")]
-    fn draw_option_cost_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.draw_option_cost_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "StochasticPricingResult(npv={}, expected_loss={}, num_paths={}, tranches={})",
@@ -73,6 +67,15 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result"
 );
 
+#[pymethods]
+impl PyStochasticPricingResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.stochastic_result", "StochasticPricingResult.capture")]
+    #[getter]
+    fn capture(slf: &Bound<'_, Self>) -> Option<PyPricingCapture> {
+        PyPricingCapture::from_parent(slf, |owner| owner.get().inner.capture.as_deref())
+    }
+}
+
 crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricingResult", module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result") |s| {
     npv -> PyMoney = PyMoney::from_inner(s.inner.npv);
 
@@ -97,6 +100,4 @@ crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricin
     expected_collateral_draws -> PyMoney = PyMoney::from_inner(s.inner.expected_collateral_draws);
 
     draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost);
-
-    draw_option_cost_paths -> Vec<f64> = s.inner.draw_option_cost_paths.clone();
 });

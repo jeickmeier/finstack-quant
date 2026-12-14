@@ -13,6 +13,7 @@ from finstack_quant.models import (
     black76_price,
     bs_cos_price,
     bs_price,
+    implied_vol,
     merton_jump_cos_price,
     vg_cos_price,
 )
@@ -20,10 +21,7 @@ from finstack_quant.models.volatility import (
     SabrCalibrator,
     SabrParameters,
     SabrSmile,
-    check_local_vol_density_grid,
-    check_surface_grid,
-    implied_vol_bachelier,
-    implied_vol_black,
+    convert_atm_volatility,
 )
 
 
@@ -182,24 +180,7 @@ def test_sabr_repair_enforces_maximum_spread_payoff() -> None:
     assert 0 <= calls[0] - calls[1] <= 5.0 + 1e-8
 
 
-@pytest.mark.parametrize("forward", [0.0, -100.0, math.nan, math.inf])
-def test_arbitrage_check_rejects_invalid_forwards(forward: float) -> None:
-    with pytest.raises(ValueError, match="forward"):
-        check_surface_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.3] * 3, [0.1] * 3], [forward])
-
-
-def test_density_check_requires_one_forward_per_expiry() -> None:
-    with pytest.raises(ValueError, match="entries"):
-        check_local_vol_density_grid([1.0, 2.0], [90.0, 100.0, 110.0], [[0.2] * 3] * 2, [100.0])
-    assert (
-        check_local_vol_density_grid(
-            [1.0, 2.0],
-            [90.0, 100.0, 110.0],
-            [[0.2] * 3] * 2,
-            [100.0, 100.0],
-        )
-        == []
-    )
+IV_CONTROLS = {"max_vol": 5.0, "vol_tol": 1e-14, "max_iterations": 150, "price_abs_tol": 0.0, "price_rel_tol": 1e-9}
 
 
 # MODB-019: a normal-model price inverts to its normal vol, including the
@@ -208,18 +189,24 @@ def test_density_check_requires_one_forward_per_expiry() -> None:
     ("forward", "strike", "normal_vol", "is_call"),
     [(0.03, 0.025, 0.005, True), (-0.002, -0.001, 0.006, True), (-0.002, -0.001, 0.006, False)],
 )
-def test_implied_vol_bachelier_inverts_bachelier_price(
-    forward: float, strike: float, normal_vol: float, is_call: bool
-) -> None:
+def test_implied_vol_inverts_bachelier_price(forward: float, strike: float, normal_vol: float, is_call: bool) -> None:
     price = bachelier_price(forward, strike, normal_vol, 1.0, is_call)
-    assert implied_vol_bachelier(price, forward, strike, 1.0, is_call) == pytest.approx(normal_vol, abs=1e-12)
+    assert implied_vol(
+        {"kind": "bachelier", "forward": forward, "strike": strike, "expiry": 1.0, "is_call": is_call},
+        price,
+        IV_CONTROLS,
+    ) == pytest.approx(normal_vol, abs=1e-12)
 
 
-def test_implied_vol_black_matches_undiscounted_black76() -> None:
-    price = black76_price(100.0, 105.0, 1.0, 0.25, 1.0, True)
-    assert implied_vol_black(price, 100.0, 105.0, 1.0, True) == pytest.approx(0.25, abs=1e-12)
+def test_implied_vol_matches_undiscounted_black76() -> None:
+    price = black76_price(100.0, 105.0, 0.25, 1.0, True)
+    assert implied_vol(
+        {"kind": "black76", "forward": 100.0, "strike": 105.0, "expiry": 1.0, "is_call": True}, price, IV_CONTROLS
+    ) == pytest.approx(0.25, abs=1e-12)
     with pytest.raises(ValueError, match="positive"):
-        implied_vol_black(0.001, -0.002, -0.001, 1.0, True)
+        implied_vol(
+            {"kind": "black76", "forward": -0.002, "strike": -0.001, "expiry": 1.0, "is_call": True}, 0.001, IV_CONTROLS
+        )
 
 
 # MODB-020: the SABR typed surface binds the Rust members.
@@ -256,11 +243,11 @@ def test_sabr_parameter_factories_fix_beta_and_shift() -> None:
 
 def test_sabr_smile_delta_strike_and_arbitrage_methods() -> None:
     smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
-    call_strike = smile.strike_from_delta(0.25, True)
-    put_strike = smile.strike_from_delta(0.25, False)
+    call_strike = smile.strike_from_atm_delta(0.25, True, 1e-10)
+    put_strike = smile.strike_from_atm_delta(0.25, False, 1e-10)
     assert put_strike < 100.0 < call_strike
     with pytest.raises(ValueError, match="between zero and one"):
-        smile.strike_from_delta(1.0, True)
+        smile.strike_from_atm_delta(1.0, True, 1e-10)
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     assert smile.validate_no_arbitrage(strikes, 0.0).status == "passed"
     with pytest.raises(ValueError, match="strictly ascending"):
@@ -273,7 +260,8 @@ def test_sabr_calibrator_getters_read_back_settings() -> None:
     assert (default.shift, default.atm_pinning) == (None, False)
     cal = default.with_tolerance(1e-8).with_max_iterations(77).with_shift(0.01).with_atm_pinning(True)
     assert (cal.tolerance, cal.max_iterations, cal.shift, cal.atm_pinning) == (1e-8, 77, 0.01, True)
-    assert default.with_shift("auto").shift == "auto"
+    assert default.with_shift(0.0).shift == 0.0
+    assert cal.with_shift(None).shift is None
 
 
 def test_sabr_smile_dataframe_log_moneyness_is_shift_aware() -> None:
@@ -285,3 +273,36 @@ def test_sabr_smile_dataframe_log_moneyness_is_shift_aware() -> None:
     positive = SabrSmile(shifted, 0.01, 1.0, "shifted_black_lognormal").to_pandas(strikes=[0.005, 0.01, 0.02])
     expected = [math.log((k + 0.02) / 0.03) for k in (0.005, 0.01, 0.02)]
     assert list(positive["log_moneyness"]) == pytest.approx(expected, abs=1e-14)
+
+
+def test_normal_sabr_uses_signed_offsets_and_checks_delta_strikes() -> None:
+    smile = SabrSmile(SabrParameters(alpha=0.01, beta=0.0, nu=0.3, rho=-0.1), -0.001, 1.0, "normal")
+    values = [-0.001, 0.001]
+    assert smile.to_arrow(values).column_names() == ["strike", "vol", "strike_offset"]
+    assert list(smile.to_pandas(values)["strike_offset"]) == pytest.approx([0.0, 0.002])
+    assert smile.strike_from_atm_delta(0.99, True, 1e-10) < 0
+    positive = SabrSmile(SabrParameters(alpha=0.5, beta=1.0, nu=0.0, rho=0.0), 0.01, 1.0, "normal")
+    with pytest.raises(ValueError, match="backbone"):
+        positive.strike_from_atm_delta(0.99, True, 1e-10)
+
+
+@pytest.mark.parametrize("backend", ["polars", "pyarrow"])
+def test_normal_sabr_optional_tables_preserve_signed_offsets(backend: str) -> None:
+    pytest.importorskip(backend)
+    smile = SabrSmile(SabrParameters.normal(0.01, 0.3, -0.1), -0.001, 1.0, "normal")
+    strikes = [-0.002, 0.001]
+    if backend == "polars":
+        offsets = list(smile.to_polars(strikes)["strike_offset"])
+    else:
+        offsets = smile.to_pyarrow(strikes)["strike_offset"].to_pylist()
+    assert offsets == pytest.approx([-0.001, 0.002])
+
+
+def test_atm_conversion_does_not_merge_close_shifts() -> None:
+    source = {"shifted_lognormal": {"shift": 1e-13}}
+    target = {"shifted_lognormal": {"shift": 2e-13}}
+    converted = convert_atm_volatility(0.2, source, target, 0.0, 1.0, 1e-12, 1e-9)
+    assert 0.099 < converted < 0.101
+    assert convert_atm_volatility(0.0, source, target, 0.0, 1.0, 1e-12, 1e-9) == 0.0
+    with pytest.raises(ValueError, match="expiry"):
+        convert_atm_volatility(0.2, source, source, 0.0, math.inf, 1e-12, 1e-9)

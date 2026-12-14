@@ -232,14 +232,9 @@ mod matrix_tests {
     fn compose_identity() {
         let scale = two_state_scale();
         let p = TransitionMatrix::new(scale.clone(), &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
-        let _p = TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 0.0);
-        // identity has invalid horizon 0 so build it manually
-        let id = TransitionMatrix {
-            data: nalgebra::DMatrix::identity(2, 2),
-            horizon: 0.0,
-            scale: p.scale().clone(),
-        };
+        let id = TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 1.0).unwrap();
         let composed = p.compose(&id).unwrap();
+        assert_eq!(composed.horizon(), 2.0);
         assert!((composed.probability("IG", "IG").unwrap() - 0.9).abs() < 1e-12);
     }
 
@@ -474,7 +469,7 @@ mod generator_tests {
     }
 
     #[test]
-    fn rejects_positive_off_diagonal() {
+    fn rejects_positive_diagonal() {
         // Diagonal must be ≤ 0
         let scale = two_state_scale();
         let err =
@@ -489,17 +484,6 @@ mod generator_tests {
         let err = GeneratorMatrix::new(scale, &[-0.1, 0.05, 0.0, 0.0]).expect_err("bad row sum");
         assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
         assert!(err.to_string().contains("sums to"));
-    }
-
-    #[test]
-    fn kreinin_sidenius_correction() {
-        // The correction should clamp small negative off-diagonals and produce
-        // a valid generator.
-        let scale = two_state_scale();
-        let p = TransitionMatrix::new(scale, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
-        // Should succeed even if raw log has a tiny negative off-diagonal.
-        GeneratorMatrix::from_transition_matrix(&p, None)
-            .expect("Kreinin-Sidenius should produce valid generator");
     }
 
     #[test]
@@ -527,11 +511,8 @@ mod generator_tests {
         assert!(err.to_string().contains("non-positive"));
     }
 
-    /// Policy-visibility stamping : a matrix
-    /// whose log requires Kreinin-Sidenius clamping must report non-zero
-    /// `regularization_l1`, and the round-trip error must be stamped.
     #[test]
-    fn regularization_and_round_trip_error_are_stamped() {
+    fn kreinin_sidenius_clamps_negative_intensity_and_reports_its_magnitude() {
         // 3-state downgrade chain with distinct eigenvalues (0.90, 0.85, 1):
         // A can only reach D through B over one period, so log(P) has a
         // negative (A, D) entry (≈ −0.009), forcing K-S clamping.
@@ -554,11 +535,13 @@ mod generator_tests {
         let r#gen = GeneratorMatrix::from_transition_matrix(&p, Some(5e-2))
             .expect("generator extraction should succeed");
 
-        assert!(
-            r#gen.regularization_l1() > 0.0,
-            "K-S clamping occurred but regularization_l1 = {}",
-            r#gen.regularization_l1()
-        );
+        // The divided difference of log gives Q_AB. Row sums of the
+        // uncorrected log vanish, so −Q_AD = Q_AB + log(P_AA).
+        let q_ab = 0.10 * (0.90_f64 / 0.85).ln() / 0.05;
+        let removed = q_ab + 0.90_f64.ln();
+        assert_eq!(r#gen.intensity("A", "D").unwrap(), 0.0);
+        assert!((r#gen.intensity("A", "B").unwrap() - q_ab).abs() < 1e-12);
+        assert!((r#gen.regularization_l1() - removed).abs() < 1e-12);
         assert!(
             r#gen.round_trip_error() > 0.0 && r#gen.round_trip_error() <= 5e-2,
             "round-trip error must be stamped and within the requested \

@@ -3,7 +3,7 @@
 //! One table says how each standard key scales with a holding and which
 //! market shock defines it. A registration takes this declaration unless it
 //! names a different aggregation for its instrument. A key absent from the
-//! table declares none: its value (a yield, price or ratio) is not scaled by
+//! table declares none: its value (a yield, quote or ratio) is not scaled by
 //! holding size. Custom keys are declared where they are registered.
 
 use super::MetricId;
@@ -30,6 +30,11 @@ impl MetricId {
                 (MetricAggregation::PositionOnly, ShockBasis::HazardRate)
             }
             "accrued"
+            | "clean_price"
+            | "dirty_price"
+            | "embedded_option_vega"
+            | "hw_sigma_vega"
+            | "variance_vega"
             | "bucketed_vega"
             | "cross_gamma_credit_vol"
             | "cross_gamma_rates_credit"

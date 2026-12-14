@@ -60,7 +60,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use time::macros::date;
 
-// Fixed-rate 5Y bullet with 2.5%-per-period amortization.
+// Fixed-rate 5Y loan with 2.5%-per-period amortization.
 let loan = TermLoan::builder()
     .id(InstrumentId::new("TL-USD-5Y"))
     .currency(Currency::USD)
@@ -73,7 +73,7 @@ let loan = TermLoan::builder()
     .business_day_convention(BusinessDayConvention::ModifiedFollowing)
     .stub(StubKind::None)
     .discount_curve_id(CurveId::new("USD-OIS"))
-    .amortization(AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.025 })
+    .amortization(AmortizationSpec::percent_of_remaining_per_period(rust_decimal::Decimal::new(25, 3))?)
     .coupon_type(CouponType::Cash)
     .instrument_pricing_overrides(InstrumentPricingOverrides::default())
     .attributes(Attributes::new())
@@ -85,16 +85,16 @@ Notes that bite:
 - Every `Option<T>` field has two setters: `.ddtl(spec)` for the inner value,
   `.ddtl_opt(Some(spec))` for the `Option` — the builder rejects a build that
   leaves a required field unset.
-- The fixed rate and amortization percentages are **decimals** (`rate: 0.06`,
-  `pct: 0.025`); contractual margin and fee inputs (`MarginStep.delta_bp`, the
-  DDTL `usage_fee_bp` / `commitment_fee_bp`, `OidPolicy::*Bp`) are `Decimal`
-  basis points (JSON strings); the make-whole `spread_bp` is an `f64` model
-  input.
+- The fixed rate uses a decimal rate (`rate: 0.06` for 6%). Contractual margin
+  and fee inputs (`MarginStep.delta_bp`, the DDTL `usage_fee_bp` and
+  `commitment_fee_bp`, and `OidPolicy::*Bp`) are `Decimal` basis points
+  encoded as JSON strings. The make-whole `spread_bp` is an `f64` model input.
 - `notional_limit` is the *commitment*, not the funded balance. Without a
   `DdtlSpec` the loan funds the full commitment at issue.
-- `AmortizationSpec::PercentOfRemainingPerPeriod { pct }` applies to the **declining**
-  outstanding balance, so dollar amortization decays geometrically. It is not a
-  flat percentage of original notional.
+- Both per-period amortization variants require an exact `Decimal` fraction
+  in `[0, 1]`. The wire field `"fraction": "0.025"` repays 2.5% at each
+  coupon boundary. `PercentOfRemainingPerPeriod` uses the declining balance.
+  `PercentOfOriginalPerPeriod` uses original principal.
 - Every `FloatingRateSpec` field is honored. The loan-level `calendar_id`
   drives the payment schedule and business-day adjustment; the spec's
   `fixing_calendar_id` (the loan calendar when unset) drives the reset lag and

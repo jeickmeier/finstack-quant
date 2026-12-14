@@ -8,7 +8,6 @@ import pytest
 from finstack_quant.models.liquidity import (
     AlmgrenChrissModel,
     KyleLambdaModel,
-    LiquidityProfile,
     TradeParams,
 )
 from finstack_quant.models.rates.dtsm import (
@@ -31,8 +30,8 @@ def test_yield_panel_snapshot_rejects_empty_observations() -> None:
 def test_diebold_li_snapshot_rejects_incomplete_fitted_state() -> None:
     """Partial VAR state fails while loading, before forecast can panic."""
     payload = json.loads(DieboldLi().to_json())
-    payload["mu"] = [[0.0, 0.0, 0.0], 3, None]
-    with pytest.raises(ValueError, match="fitted together"):
+    payload["dynamics"] = {"intercept": [[0.0, 0.0, 0.0], 3, None]}
+    with pytest.raises(ValueError, match="missing field"):
         DieboldLi.from_json(json.dumps(payload))
 
 
@@ -57,12 +56,9 @@ def test_diebold_li_snapshot_rejects_incomplete_fitted_state() -> None:
         (
             YieldPca,
             {
-                "eigenvalues": [1.0, 0.0],
                 "loadings": [[], 0, 0],
                 "scores": [[], 0, 0],
                 "tenors": [1.0, 2.0],
-                "variance_explained": [1.0, 0.0],
-                "cumulative_variance": [1.0, 1.0],
                 "mean_change": [[0.0, 0.0], 2, None],
             },
         ),
@@ -72,6 +68,7 @@ def test_diebold_li_snapshot_rejects_incomplete_fitted_state() -> None:
                 "loadings": [[], []],
                 "scores": [[0.0], [0.0]],
                 "eigenvalues": [1.0],
+                "total_variance": 1.0,
                 "explained_variance_ratio": [1.0],
                 "cumulative_variance": [1.0],
                 "mean_change": [0.0, 0.0],
@@ -101,19 +98,11 @@ def test_impact_model_snapshots_reject_invalid_parameters(model_type: type[Any],
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -1.0, 0.0])
 @pytest.mark.parametrize("field", ["daily_volatility", "reference_price"])
 def test_kyle_cost_and_trajectory_reject_invalid_risk_inputs(field: str, invalid: float) -> None:
-    profile = LiquidityProfile(
-        instrument_id="ACME",
-        mid=100.0,
-        bid=99.0,
-        ask=101.0,
-        avg_daily_volume=1_000_000.0,
-        spread_volatility=0.001,
-    )
     volatility = invalid if field == "daily_volatility" else 0.02
-    reference_price = invalid if field == "reference_price" else None
-    params = TradeParams(1000.0, 5.0, volatility, profile, reference_price=reference_price)
-    model = KyleLambdaModel(0.001)
+    reference_price = invalid if field == "reference_price" else 100.0
+    if field == "daily_volatility" and invalid == 0.0:
+        params = TradeParams(1000.0, 5.0, volatility, reference_price)
+        assert KyleLambdaModel(0.001).uniform_trajectory(params, 1).cost_variance == 0.0
+        return
     with pytest.raises(ValueError, match=field):
-        model.estimate_cost(params)
-    with pytest.raises(ValueError, match=field):
-        model.uniform_trajectory(params, 1)
+        TradeParams(1000.0, 5.0, volatility, reference_price)

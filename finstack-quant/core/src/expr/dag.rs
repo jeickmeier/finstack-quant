@@ -184,87 +184,51 @@ fn bind_operand(
     }
 }
 
-fn collect_dead_deps(kind: ExecKind, last_use: &[u32], op_idx: u32) -> ([u32; 3], usize) {
-    let mut dead = [0_u32; 3];
-    let mut len = 0_usize;
-    let mut consider = |operand: OperandRef| {
-        if let OperandRef::Slot(dep_op_idx) = operand
-            && last_use[dep_op_idx as usize] == op_idx
-            && !dead[..len].contains(&dep_op_idx)
-        {
-            dead[len] = dep_op_idx;
-            len += 1;
+/// Replace dependency indices with arena slots and record each last use once.
+fn remap_inputs(
+    kind: &mut ExecKind,
+    op_slot: &[u32],
+    last_use: &[u32],
+    op_idx: u32,
+) -> SmallVec<[u32; 3]> {
+    let mut dead = SmallVec::new();
+    let mut remap = |operand: &mut OperandRef| {
+        let OperandRef::Slot(dep) = operand else {
+            return;
+        };
+        if last_use[*dep as usize] == op_idx && !dead.contains(dep) {
+            dead.push(*dep);
         }
+        *dep = op_slot[*dep as usize];
     };
     match kind {
         ExecKind::BinOp { left, right, .. } => {
-            consider(left);
-            consider(right);
+            remap(left);
+            remap(right);
         }
         ExecKind::UnaryOp { operand, .. }
         | ExecKind::UnaryFn { arg: operand, .. }
-        | ExecKind::Round { arg: operand, .. } => {
-            consider(operand);
-        }
+        | ExecKind::Round { arg: operand, .. } => remap(operand),
         ExecKind::IfThenElse {
             cond,
             then_val,
             else_val,
         } => {
-            consider(cond);
-            consider(then_val);
-            consider(else_val);
+            remap(cond);
+            remap(then_val);
+            remap(else_val);
         }
         ExecKind::Pow { base, exp } => {
-            consider(base);
-            consider(exp);
+            remap(base);
+            remap(exp);
         }
         ExecKind::Clamp { arg, lo, hi } => {
-            consider(arg);
-            consider(lo);
-            consider(hi);
+            remap(arg);
+            remap(lo);
+            remap(hi);
         }
     }
-    (dead, len)
-}
-
-#[inline]
-fn remap_operand(operand: &mut OperandRef, op_slot: &[u32]) {
-    if let OperandRef::Slot(dep_op_idx) = operand {
-        *dep_op_idx = op_slot[*dep_op_idx as usize];
-    }
-}
-
-fn remap_kind(kind: &mut ExecKind, op_slot: &[u32]) {
-    match kind {
-        ExecKind::BinOp { left, right, .. } => {
-            remap_operand(left, op_slot);
-            remap_operand(right, op_slot);
-        }
-        ExecKind::UnaryOp { operand, .. }
-        | ExecKind::UnaryFn { arg: operand, .. }
-        | ExecKind::Round { arg: operand, .. } => {
-            remap_operand(operand, op_slot);
-        }
-        ExecKind::IfThenElse {
-            cond,
-            then_val,
-            else_val,
-        } => {
-            remap_operand(cond, op_slot);
-            remap_operand(then_val, op_slot);
-            remap_operand(else_val, op_slot);
-        }
-        ExecKind::Pow { base, exp } => {
-            remap_operand(base, op_slot);
-            remap_operand(exp, op_slot);
-        }
-        ExecKind::Clamp { arg, lo, hi } => {
-            remap_operand(arg, op_slot);
-            remap_operand(lo, op_slot);
-            remap_operand(hi, op_slot);
-        }
-    }
+    dead
 }
 
 /// Linear-scan liveness slot allocator over topologically ordered `ops`.
@@ -279,8 +243,7 @@ fn assign_slots(ops: &mut [ExecOp], last_use: &[u32]) -> crate::Result<usize> {
     let last_op = ops.len().saturating_sub(1);
 
     for (op_idx, op) in ops.iter_mut().enumerate() {
-        let (dead_deps, dead_len) = collect_dead_deps(op.kind, last_use, op_idx as u32);
-        remap_kind(&mut op.kind, &op_slot);
+        let dead_deps = remap_inputs(&mut op.kind, &op_slot, last_use, op_idx as u32);
 
         if op_idx == last_op {
             op.out_slot = ROOT_SLOT;
@@ -295,7 +258,7 @@ fn assign_slots(ops: &mut [ExecOp], last_use: &[u32]) -> crate::Result<usize> {
             op.out_slot = slot;
         }
 
-        for &dep_op_idx in &dead_deps[..dead_len] {
+        for &dep_op_idx in &dead_deps {
             free_slots.try_reserve(1).map_err(smallvec_alloc_error)?;
             free_slots.push(op_slot[dep_op_idx as usize]);
         }

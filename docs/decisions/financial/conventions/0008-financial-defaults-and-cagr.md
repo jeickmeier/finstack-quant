@@ -59,5 +59,5 @@ records the checked scope and numerical limits.
 
 - [CAGR day-count type and calculation](../../../../finstack-quant/analytics/src/risk_metrics/return_based.rs).
 - [Performance CAGR and default-dependent calculations](../../../../finstack-quant/analytics/src/performance/scalar.rs).
-- [Existing CAGR default regression](../../../../finstack-quant/analytics/tests/correctness_regressions.rs).
+- [Existing CAGR default regression](../../../../finstack-quant/analytics/tests/analytics/correctness_regressions.rs).
 - [Microsoft XIRR documentation](https://support.microsoft.com/en-us/excel/functions/xirr-function) specifies a fixed 365-day discounting year. This supports the chosen year basis; XIRR and CAGR remain distinct calculations.

@@ -8,10 +8,10 @@
 //!
 //! # Barrier Option Types
 //!
-//! - **Up-and-In**: Activated when spot rises above barrier (S > H)
-//! - **Up-and-Out**: Deactivated when spot rises above barrier
-//! - **Down-and-In**: Activated when spot falls below barrier (S < H)
-//! - **Down-and-Out**: Deactivated when spot falls below barrier
+//! - **Up-and-In** activates when spot reaches the upper barrier (S ≥ H).
+//! - **Up-and-Out** deactivates when spot reaches the upper barrier.
+//! - **Down-and-In** activates when spot reaches the lower barrier (S ≤ H).
+//! - **Down-and-Out** deactivates when spot reaches the lower barrier.
 //!
 //! # Mathematical Foundation
 //!
@@ -88,8 +88,8 @@
 //! # Implementation Notes
 //!
 //! - Formulas are numerically stable for typical parameter ranges
-//! - Public wrappers return finite values for `time <= 0` and `vol <= 0`
-//! - Zero-vol and near-zero-vol touch probability paths fall back to the deterministic limit
+//! - At zero volatility, prices, touch probabilities and rebates compare the
+//!   deterministic drift to log barrier distance. An unresolved comparison returns `NaN`.
 //! - `time <= 0` helper behavior uses the current terminal spot as a convenience convention;
 //!   realized expired barrier state still requires observed path history at the instrument layer
 //! - Knock-out rebates support explicit [`PayoutTiming::AtHit`](finstack_quant_core::types::PayoutTiming::AtHit) and

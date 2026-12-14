@@ -33,7 +33,7 @@ The audited dispatcher requires a base even when a method uses its own supplied 
 
 ## Evidence
 
-[Forecast integration](../../../../finstack-quant/statements/src/evaluator/forecast_eval.rs), [method dispatch and bounds](../../../../finstack-quant/statements/src/forecast/mod.rs), [precedence](../../../../finstack-quant/statements/src/evaluator/precedence.rs). Inspected [production reporting regression](../../../../finstack-quant/statements/tests/production_reporting_audit.rs) replaces the first forecast with 999 and verifies later growth/seasonal cells equal the baseline. Inspected [forecast regressions](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs) verify peer clipping and explicit replacement preserve follower latent paths. These are strong behavior characterizations, not independent forecasting validation. No tests were executed.
+[Forecast integration](../../../../finstack-quant/statements/src/evaluator/forecast_eval.rs), [method dispatch and bounds](../../../../finstack-quant/statements/src/forecast/mod.rs), [precedence](../../../../finstack-quant/statements/src/evaluator/precedence.rs). Inspected [production reporting regression](../../../../finstack-quant/statements/tests/statements/production_reporting_audit.rs) replaces the first forecast with 999 and verifies later growth/seasonal cells equal the baseline. Inspected [forecast regressions](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs) verify peer clipping and explicit replacement preserve follower latent paths. These are strong behavior characterizations, not independent forecasting validation. No tests were executed.
 
 ## Follow-up tracking
 

@@ -858,8 +858,8 @@
       "ati_node": "ebitda",
       "ebit_node": "ebit",
       "interest_expense_node": "interest_expense",
-      "interest_limit_pct": 0.3,
-      "nol_utilization_cap_pct": 0.8,
+      "interest_limit_fraction": 0.3,
+      "nol_utilization_cap_fraction": 0.8,
       "statutory_tax_rate": 0.21
     }
   ],
@@ -876,13 +876,13 @@
       "description": "Statement node ID holding total tax-relevant interest expense (positive outflow).",
       "type": "string"
     },
-    "interest_limit_pct": {
+    "interest_limit_fraction": {
       "default": 0.3,
       "description": "Maximum deductible interest as a decimal share of positive ATI\n(e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).",
       "format": "double",
       "type": "number"
     },
-    "nol_utilization_cap_pct": {
+    "nol_utilization_cap_fraction": {
       "default": 0.8,
       "description": "Maximum decimal share of positive pre-NOL taxable income offsettable by\nNOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;\nmust lie in `[0.0, 1.0]`).",
       "format": "double",

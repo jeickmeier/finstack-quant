@@ -202,7 +202,7 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
     lifetime.credit_model.default_spec = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5);
     assert!(
         lifetime
-            .price_stochastic_with_mode(&market(), close(), mode.clone())
+            .price_stochastic_with_mode(&market(), close(), mode.clone(), None)
             .is_err()
     );
 
@@ -211,7 +211,7 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
         RecoveryModelSpec::with_lag(0.5, 0).with_severity_vector(vec![0.6]);
     assert!(
         severity
-            .price_stochastic_with_mode(&market(), close(), mode)
+            .price_stochastic_with_mode(&market(), close(), mode, None)
             .is_err()
     );
 }

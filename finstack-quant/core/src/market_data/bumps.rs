@@ -41,7 +41,7 @@ pub enum BumpMode {
 
 /// Type of bump to apply.
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BumpType {
     /// Parallel shift across all maturities.
     #[default]
@@ -257,131 +257,14 @@ impl BumpSpec {
         }
     }
 
-    /// Create a triangular key-rate bump for an **interior** bucket.
-    ///
-    /// This is the market-standard implementation (per Tuckman / Fabozzi)
-    /// where the triangular weight is defined by the bucket grid. For
-    /// interior buckets a full triangle peaks at `target_bucket` and
-    /// falls to zero at `prev_bucket` and `next_bucket`.
-    ///
-    /// Use [`Self::triangular_key_rate_first_bp`] for the first bucket
-    /// (no left neighbour) and [`Self::triangular_key_rate_last_bp`]
-    /// for the last bucket (no right neighbour) — those constructors
-    /// produce half-triangles that preserve the unity-partition
-    /// invariant at the wings.
-    ///
-    /// # Arguments
-    /// * `prev_bucket` - Previous bucket time in years
-    /// * `target_bucket` - Target bucket time in years (peak of the triangle)
-    /// * `next_bucket` - Next bucket time in years
-    /// * `bump_bp` - Bump size in basis points (e.g., 1.0 = 1bp)
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_core::market_data::bumps::BumpSpec;
-    ///
-    /// // 5Y bucket with neighbours at 3Y and 7Y.
-    /// let spec = BumpSpec::triangular_key_rate_bp(3.0, 5.0, 7.0, 1.0);
-    /// ```
-    pub fn triangular_key_rate_bp(
-        prev_bucket: f64,
-        target_bucket: f64,
-        next_bucket: f64,
-        bump_bp: f64,
-    ) -> Self {
-        Self {
-            mode: BumpMode::Additive,
-            units: BumpUnits::RateBp,
-            value: bump_bp,
-            bump_type: BumpType::TriangularKeyRate {
-                prev_bucket: Some(prev_bucket),
-                target_bucket,
-                next_bucket: Some(next_bucket),
-            },
-        }
-    }
-
-    /// Create a triangular key-rate bump for the **first bucket** (no left
-    /// neighbour). The weight is flat at 1.0 for `t ≤ target_bucket`,
-    /// then linearly tapers to 0 at `next_bucket`.
-    ///
-    /// Using this constructor (rather than passing `0.0` as `prev_bucket`
-    /// to [`Self::triangular_key_rate_bp`]) preserves the
-    /// `Σ wᵢ(t) = 1.0` invariant at the short end of the curve. The
-    /// rising-triangle convention with `prev = 0.0` understates DV01 for
-    /// any knot in `(0, target_first)` because the weight there is
-    /// `t / target_first < 1`, leaving the interval with sub-unity total
-    /// weight.
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_core::market_data::bumps::BumpSpec;
-    ///
-    /// // First bucket at 3M, next bucket at 6M, 1bp shock.
-    /// let first = BumpSpec::triangular_key_rate_first_bp(0.25, 0.5, 1.0);
-    /// ```
-    ///
-    /// # Arguments
-    ///
-    /// * `target_bucket` - Risk bucket receiving the requested market bump.
-    /// * `next_bucket` - Adjacent higher bucket used to interpolate a triangular bump.
-    /// * `bump_bp` - Parallel or bucket bump size expressed in basis points.
-    pub fn triangular_key_rate_first_bp(
-        target_bucket: f64,
-        next_bucket: f64,
-        bump_bp: f64,
-    ) -> Self {
-        Self {
-            mode: BumpMode::Additive,
-            units: BumpUnits::RateBp,
-            value: bump_bp,
-            bump_type: BumpType::TriangularKeyRate {
-                prev_bucket: None,
-                target_bucket,
-                next_bucket: Some(next_bucket),
-            },
-        }
-    }
-
-    /// Create a triangular key-rate bump for the **last bucket** (no
-    /// right neighbour). The weight rises linearly from 0 at
-    /// `prev_bucket` to 1 at `target_bucket`, then stays flat at 1.0
-    /// for `t > target_bucket`.
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_core::market_data::bumps::BumpSpec;
-    ///
-    /// // Last bucket at 30Y with previous neighbour at 20Y.
-    /// let last = BumpSpec::triangular_key_rate_last_bp(20.0, 30.0, 1.0);
-    /// ```
-    ///
-    /// # Arguments
-    ///
-    /// * `prev_bucket` - Adjacent lower bucket used to interpolate a triangular bump.
-    /// * `target_bucket` - Risk bucket receiving the requested market bump.
-    /// * `bump_bp` - Parallel or bucket bump size expressed in basis points.
-    pub fn triangular_key_rate_last_bp(prev_bucket: f64, target_bucket: f64, bump_bp: f64) -> Self {
-        Self {
-            mode: BumpMode::Additive,
-            units: BumpUnits::RateBp,
-            value: bump_bp,
-            bump_type: BumpType::TriangularKeyRate {
-                prev_bucket: Some(prev_bucket),
-                target_bucket,
-                next_bucket: None,
-            },
-        }
-    }
-
     /// Create the triangular key-rate bump for one bucket of a bucket grid,
     /// choosing the shape from which neighbours exist.
     ///
     /// | `prev_bucket` | `next_bucket` | Shape |
     /// |---|---|---|
-    /// | `Some` | `Some` | [`Self::triangular_key_rate_bp`] (interior triangle) |
-    /// | `None` | `Some` | [`Self::triangular_key_rate_first_bp`] (flat left wing) |
-    /// | `Some` | `None` | [`Self::triangular_key_rate_last_bp`] (flat right wing) |
+    /// | `Some` | `Some` | interior triangle |
+    /// | `None` | `Some` | flat left wing |
+    /// | `Some` | `None` | flat right wing |
     /// | `None` | `None` | [`Self::parallel_bp`] (sole bucket) |
     ///
     /// Bumping every bucket of a grid this way partitions unity, so the
@@ -408,10 +291,7 @@ impl BumpSpec {
     ///     grid.get(i + 1).copied(),
     ///     1.0,
     /// );
-    /// assert_eq!(
-    ///     spec.bump_type,
-    ///     BumpSpec::triangular_key_rate_first_bp(1.0, 2.0, 1.0).bump_type
-    /// );
+    /// assert!(matches!(spec.bump_type, finstack_quant_core::market_data::bumps::BumpType::TriangularKeyRate {prev_bucket: None, next_bucket: Some(_), ..}));
     /// ```
     pub fn triangular_key_rate_bucket_bp(
         prev_bucket: Option<f64>,
@@ -419,13 +299,18 @@ impl BumpSpec {
         next_bucket: Option<f64>,
         bump_bp: f64,
     ) -> Self {
-        match (prev_bucket, next_bucket) {
-            (Some(prev), Some(next)) => {
-                Self::triangular_key_rate_bp(prev, target_bucket, next, bump_bp)
-            }
-            (None, Some(next)) => Self::triangular_key_rate_first_bp(target_bucket, next, bump_bp),
-            (Some(prev), None) => Self::triangular_key_rate_last_bp(prev, target_bucket, bump_bp),
-            (None, None) => Self::parallel_bp(bump_bp),
+        if prev_bucket.is_none() && next_bucket.is_none() {
+            return Self::parallel_bp(bump_bp);
+        }
+        Self {
+            mode: BumpMode::Additive,
+            units: BumpUnits::RateBp,
+            value: bump_bp,
+            bump_type: BumpType::TriangularKeyRate {
+                prev_bucket,
+                target_bucket,
+                next_bucket,
+            },
         }
     }
 
@@ -662,7 +547,20 @@ impl MarketDataTarget {
     /// * `spec` - Bump mode, units, magnitude, and shape to apply to `self`.
     #[must_use]
     pub fn into_bump(self, spec: BumpSpec) -> MarketBump {
-        MarketBump::from_target(self, spec)
+        match self {
+            Self::DiscountCurve(id) => MarketBump::DiscountCurve { id, spec },
+            Self::ForwardCurve(id) => MarketBump::ForwardCurve { id, spec },
+            Self::ParametricCurve(id) => MarketBump::ParametricCurve { id, spec },
+            Self::HazardCurve(id) => MarketBump::HazardCurve { id, spec },
+            Self::InflationCurve(id) => MarketBump::InflationCurve { id, spec },
+            Self::PriceCurve(id) => MarketBump::PriceCurve { id, spec },
+            Self::VolIndexCurve(id) => MarketBump::VolIndexCurve { id, spec },
+            Self::BaseCorrelation(id) => MarketBump::BaseCorrelation { id, spec },
+            Self::VolSurface(id) => MarketBump::VolSurface { id, spec },
+            Self::PriceScalar(id) => MarketBump::PriceScalar { id, spec },
+            Self::UnitlessScalar(id) => MarketBump::UnitlessScalar { id, spec },
+            Self::Series(id) => MarketBump::Series { id, spec },
+        }
     }
 }
 
@@ -673,7 +571,7 @@ impl MarketDataTarget {
 /// Every variant specifies the exact target family and subkind rather than
 /// probing multiple collections by bare identifier.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketBump {
     /// Discount curve bump.
     DiscountCurve {
@@ -796,30 +694,6 @@ pub enum MarketBump {
 }
 
 impl MarketBump {
-    /// Construct a typed `MarketBump` from a [`MarketDataTarget`] and [`BumpSpec`].
-    ///
-    /// # Arguments
-    ///
-    /// * `target` - Typed namespace and identifier of the market object to bump.
-    /// * `spec` - Bump mode, units, magnitude, and shape to apply.
-    #[must_use]
-    pub fn from_target(target: MarketDataTarget, spec: BumpSpec) -> Self {
-        match target {
-            MarketDataTarget::DiscountCurve(id) => Self::DiscountCurve { id, spec },
-            MarketDataTarget::ForwardCurve(id) => Self::ForwardCurve { id, spec },
-            MarketDataTarget::ParametricCurve(id) => Self::ParametricCurve { id, spec },
-            MarketDataTarget::HazardCurve(id) => Self::HazardCurve { id, spec },
-            MarketDataTarget::InflationCurve(id) => Self::InflationCurve { id, spec },
-            MarketDataTarget::PriceCurve(id) => Self::PriceCurve { id, spec },
-            MarketDataTarget::VolIndexCurve(id) => Self::VolIndexCurve { id, spec },
-            MarketDataTarget::BaseCorrelation(id) => Self::BaseCorrelation { id, spec },
-            MarketDataTarget::VolSurface(id) => Self::VolSurface { id, spec },
-            MarketDataTarget::PriceScalar(id) => Self::PriceScalar { id, spec },
-            MarketDataTarget::UnitlessScalar(id) => Self::UnitlessScalar { id, spec },
-            MarketDataTarget::Series(id) => Self::Series { id, spec },
-        }
-    }
-
     /// Extract the target descriptor and bump spec when this is a target-spec bump.
     #[must_use]
     pub fn target_and_spec(&self) -> Option<(MarketDataTarget, &BumpSpec)> {

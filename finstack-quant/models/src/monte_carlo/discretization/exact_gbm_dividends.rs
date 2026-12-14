@@ -28,37 +28,86 @@
 //! `√(Δtᵢ/Δt)` scaling fixes the total variance but distorts intermediate
 //! marginals (path-dependent and dividend timing).
 
-use super::super::process::gbm_dividends::{Dividend, GbmWithDividends};
-use super::super::traits::Discretization;
-use smallvec::SmallVec;
-
-/// Stack-allocated capacity for the typical number of dividend
-/// sub-intervals per simulation step (most steps see 0–1 dividends, so
-/// the inline buffer of 4 covers virtually all cases without heap
-/// allocation in the hot path).
-type SubIntervals = SmallVec<[(f64, f64, Option<Dividend>); 4]>;
+use super::super::process::gbm_dividends::GbmWithDividends;
+use super::super::traits::{Discretization, StepInterval};
+use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::{Error, Result};
 
 /// Exact discretization for GBM with discrete dividends.
 ///
 /// Combines exact GBM evolution with discrete dividend jumps.
 #[derive(Debug, Clone, Default)]
-pub struct ExactGbmWithDividends;
+pub struct ExactGbmWithDividends {
+    times: Vec<f64>,
+}
 
 impl ExactGbmWithDividends {
     /// Create a new exact GBM with dividends discretization.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
-    /// Evolve spot under GBM from time t to t+dt.
-    ///
-    /// Uses exact solution: S(t+dt) = S(t) * exp((r - q - σ²/2)*dt + σ*√dt*Z)
-    fn evolve_gbm(&self, spot: f64, r: f64, q: f64, sigma: f64, dt: f64, z: f64) -> f64 {
-        spot * super::exact::gbm_growth((r - q - 0.5 * sigma * sigma) * dt, sigma, dt, z)
+    fn advance(
+        process: &GbmWithDividends,
+        t: f64,
+        dt: f64,
+        end: Option<f64>,
+        x: &mut [f64],
+        z: &[f64],
+    ) -> Result<()> {
+        let params = process.params();
+        let sigma = params.sigma;
+        let mut shocks = z.iter();
+        let mut evolve = |spot: f64, length: f64| -> Result<f64> {
+            let shock = shocks.next().ok_or_else(|| {
+                Error::Validation(
+                    "each dividend-separated GBM interval requires its own shock".into(),
+                )
+            })?;
+            let drift = super::exact::flat_drift(params.r, params.q, sigma, length);
+            super::exact::gbm_spot(spot, drift + sigma * length.sqrt() * *shock)
+        };
+        let mut spot = x[0];
+        let mut previous = t;
+        for (date, dividend) in process.interval_events(t, dt, end) {
+            spot = dividend.apply(evolve(spot, *date - previous)?);
+            previous = *date;
+        }
+        let tail = end.map_or(dt - (previous - t), |boundary| boundary - previous);
+        if tail > 0.0 {
+            spot = evolve(spot, tail)?;
+        }
+        x[0] = spot;
+        Ok(())
     }
 }
 
 impl Discretization<GbmWithDividends> for ExactGbmWithDividends {
+    fn prepare(&mut self, _process: &GbmWithDividends, time_grid: &TimeGrid) {
+        // The stored right knot can differ from t + (right - t) by one ulp.
+        self.times = time_grid.times().to_vec();
+    }
+
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &GbmWithDividends,
+        x: &mut [f64],
+        z: &[f64],
+        _work: &mut [f64],
+    ) -> Result<()> {
+        let StepInterval { index, t, dt } = interval;
+        let end = self.times.get(index..).and_then(|pair| match pair {
+            [left, right, ..]
+                if left.to_bits() == t.to_bits() && (right - left).to_bits() == dt.to_bits() =>
+            {
+                Some(*right)
+            }
+            _ => None,
+        });
+        Self::advance(process, t, dt, end, x, z)
+    }
+
     fn step(
         &self,
         process: &GbmWithDividends,
@@ -67,61 +116,8 @@ impl Discretization<GbmWithDividends> for ExactGbmWithDividends {
         x: &mut [f64],
         z: &[f64],
         _work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        let params = process.params();
-        let r = params.r;
-        let q = params.q;
-        let sigma = params.sigma;
-
-        let mut spot = x[0];
-
-        // Find dividends in (t, t+dt]
-        let dividends_in_period = process.dividends_in_interval(t, dt);
-
-        if dividends_in_period.is_empty() {
-            // No dividends: simple exact GBM evolution
-            spot = self.evolve_gbm(spot, r, q, sigma, dt, z[0]);
-        } else {
-            let mut z_idx = 0_usize;
-            // Sub-divide interval at dividend times. Most steps see 0–1
-            // dividends so the inline SmallVec buffer of 4 keeps this on the
-            // stack and avoids per-step heap allocation in the hot path.
-            let mut sub_intervals: SubIntervals = SmallVec::new();
-            let mut prev_time = t;
-
-            for (div_time, div) in &dividends_in_period {
-                // Add interval before dividend
-                if *div_time > prev_time {
-                    sub_intervals.push((prev_time, *div_time, None));
-                }
-                // Mark dividend application point
-                sub_intervals.push((*div_time, *div_time, Some((*div).clone())));
-                prev_time = *div_time;
-            }
-
-            // Add final interval after last dividend
-            if prev_time < t + dt {
-                sub_intervals.push((prev_time, t + dt, None));
-            }
-
-            for (start, end, div_opt) in sub_intervals.into_iter() {
-                if let Some(div) = div_opt {
-                    // Apply dividend jump
-                    spot = div.apply(spot);
-                } else {
-                    // Evolve GBM for this sub-interval
-                    let sub_dt = end - start;
-                    if sub_dt > 1e-10 {
-                        let z_seg = z[z_idx];
-                        z_idx += 1;
-                        spot = self.evolve_gbm(spot, r, q, sigma, sub_dt, z_seg);
-                    }
-                }
-            }
-        }
-
-        x[0] = spot;
-        Ok(())
+    ) -> Result<()> {
+        Self::advance(process, t, dt, None, x, z)
     }
 
     fn work_size(&self, _process: &GbmWithDividends) -> usize {
@@ -140,6 +136,60 @@ mod tests {
     use super::super::super::process::gbm::GbmParams;
     use super::super::super::process::gbm_dividends::Dividend;
     use super::*;
+
+    #[test]
+    fn dividend_step_uses_integrated_variance_before_applying_cash() {
+        let dt = 1e-310;
+        let p = GbmWithDividends::new(
+            GbmParams::new(0.0, 0.0, 1e155).unwrap(),
+            vec![(dt, Dividend::Cash(10.0))],
+        )
+        .unwrap();
+        let mut state = [100.0];
+        ExactGbmWithDividends::new()
+            .step(&p, 0.0, dt, &mut state, &[1.0], &mut [])
+            .unwrap();
+        assert!((state[0] - (100.0 * 0.5_f64.exp() - 10.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn dividend_after_maturity_is_excluded_and_each_tiny_leg_uses_its_own_draw() {
+        let t = 0.03_f64;
+        let end = 0.29_f64;
+        let dt = end - t;
+        assert_eq!(t + dt, end.next_up());
+        let grid = TimeGrid::from_times(vec![0.0, t, end]).unwrap();
+        let process = GbmWithDividends::new(
+            GbmParams::new(0.0, 0.0, 0.0).unwrap(),
+            vec![
+                (end, Dividend::Cash(1.0)),
+                (end.next_up(), Dividend::Cash(25.0)),
+            ],
+        )
+        .unwrap();
+        let mut disc = ExactGbmWithDividends::new();
+        disc.prepare(&process, &grid);
+        let mut spot = [100.0];
+        disc.step_at(
+            StepInterval { index: 1, t, dt },
+            &process,
+            &mut spot,
+            &[0.0; 3],
+            &mut [],
+        )
+        .unwrap();
+        assert_eq!(spot[0], 99.0);
+
+        let process = GbmWithDividends::new(
+            GbmParams::new(0.5, 0.0, 1.0).unwrap(),
+            vec![(1e-12, Dividend::Cash(1.0))],
+        )
+        .unwrap();
+        let mut spot = [100.0];
+        disc.step(&process, 0.0, 1.0, &mut spot, &[1.0, 0.0], &mut [])
+            .unwrap();
+        assert!((spot[0] - (100.0 * 1e-6_f64.exp() - 1.0)).abs() < 1e-12);
+    }
 
     #[test]
     fn test_exact_gbm_div_no_dividends() {

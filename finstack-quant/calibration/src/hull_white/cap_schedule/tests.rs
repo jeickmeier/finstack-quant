@@ -109,6 +109,7 @@ fn contractual_fixings_payments_and_stub_accruals_survive_calibration() {
                 discount_df(period.payment_time),
                 false,
             )
+            .expect("valid forward")
         })
         .sum();
     let quote = CapFloorQuote::new(1.1, strike, normal_vol, false, true).expect("valid quote");
@@ -144,8 +145,58 @@ fn contractual_fixings_payments_and_stub_accruals_survive_calibration() {
             strike,
             normal_vol,
             false,
-        );
+        )
+        .expect("valid altered schedule");
         assert!((altered_market - expected_market).abs() > 1e-8);
+    }
+}
+
+#[test]
+fn off_the_money_cap_refits_when_lower_bracket_premiums_round_to_zero() {
+    let df = |time: f64| (-0.03 * time).exp();
+    let schedule = quarterly_act360_schedule(5.0);
+    let schedules = Some(std::slice::from_ref(&schedule));
+    let strike = 0.0365;
+    let kappa = 0.0342;
+    let sigma_min = 1e-5;
+    let trial = HullWhiteParams::constant(kappa, sigma_min).unwrap();
+    let low = scheduled_cap_floor_price(&trial, &df, &df, &schedule, strike, true).unwrap();
+    assert_eq!(low.to_bits(), 0.0_f64.to_bits());
+    let prior = CapFloorQuote::new(5.0, strike, 0.02, true, true).unwrap();
+    let (strip, report) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
+        &df,
+        &df,
+        &[prior],
+        schedules,
+        PiecewiseSigmaCalibrationConfig {
+            fit_tolerance: 1e-9,
+            fixed_kappa: kappa,
+            sigma_min,
+            sigma_max: 2.0,
+            frequency: SwapFrequency::Annual,
+        },
+    )
+    .expect("piecewise cap bootstrap");
+    assert!(report.success);
+    let quote = CapFloorQuote::new(5.0, strike, 0.01, true, true).unwrap();
+    let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
+        &df,
+        &df,
+        &[quote],
+        schedules,
+        CapFloorCalibrationConfig {
+            fixed_kappa: Some(kappa),
+            ..config()
+        },
+    )
+    .expect("scalar cap refit");
+    assert!(report.success);
+    let scalar = HullWhiteParams::constant(params.kappa, params.sigma).unwrap();
+    for (model, vol) in [(&strip, 0.02), (&scalar, 0.01)] {
+        let price = scheduled_cap_floor_price(model, &df, &df, &schedule, strike, true).unwrap();
+        let market =
+            scheduled_bachelier_cap_floor_price(&df, &df, &schedule, strike, vol, true).unwrap();
+        assert!((price - market).abs() < 1e-10);
     }
 }
 

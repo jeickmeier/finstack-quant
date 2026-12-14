@@ -68,7 +68,8 @@ getters!(JsAutocallable, "Autocallable", |i| {
     /// @returns Type of final payoff (capital protection, participation, knock-in put)
     final_payoff_type as finalPayoffType: "generated.valuations.Autocallable['final_payoff_type']" => json(i.final_payoff_type),
     /// Read the contract's cap level.
-    /// @returns Cap level for final payoff (maximum return)
+    /// @returns Positive cap on the final spot divided by the initial spot, applied before
+    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
     cap_level as capLevel: "number" => json(i.cap_level),
     /// Read the contract's notional.
     /// @returns Notional amount
@@ -177,7 +178,8 @@ setters!(JsAutocallableBuilder, "AutocallableBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     final_payoff_type as finalPayoffType: "generated.valuations.Autocallable['final_payoff_type']" => js_wire,
     /// Set the contract's cap level.
-    /// @param value - Cap level for final payoff (maximum return)
+    /// @param value - Positive cap on the final spot divided by the initial spot, applied before
+    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     cap_level as capLevel: "number" => js_f64,

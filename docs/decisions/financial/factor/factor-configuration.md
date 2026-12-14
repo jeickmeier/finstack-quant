@@ -50,7 +50,7 @@ Typed mappings carry the unit of each financial operation. Shared admission lets
 - [src/primitives/dependency.rs](../../../../finstack-quant/factor/src/primitives/dependency.rs) — inspected implementation.
 - [src/envelope.rs](../../../../finstack-quant/factor/src/envelope.rs) — inspected implementation.
 
-[tests/multi_asset_config.rs](../../../../finstack-quant/factor/tests/multi_asset_config.rs) covers multi-asset, exact-axis and strict-envelope behavior. [src/config.rs](../../../../finstack-quant/factor/src/config.rs) contains matcher-universe, confidence and volatility unit tests. These tests passed against the current implementation. Qualify the accepted admission rules, host parity and downstream unit consistency.
+[tests/factor/multi_asset_config.rs](../../../../finstack-quant/factor/tests/factor/multi_asset_config.rs) covers multi-asset, exact-axis and strict-envelope behavior. [src/config.rs](../../../../finstack-quant/factor/src/config.rs) contains matcher-universe, confidence and volatility unit tests. These tests passed against the current implementation. Qualify the accepted admission rules, host parity and downstream unit consistency.
 
 ## Follow-up tracking
 

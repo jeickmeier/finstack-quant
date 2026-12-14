@@ -103,7 +103,7 @@ borrower_loan = (
     .yield_basis("act_360")
     .quote_compounding("quarterly")
     .stub("none")
-    .amortization({"percent_of_original_per_period": {"pct": 0.025}})
+    .amortization({"percent_of_original_per_period": {"fraction": "0.025"}})
     .discount_curve_id("USD-OIS")
     .attributes({"tags": ["leveraged-loan"], "meta": {"sector": "corporate", "borrower": "ACME"}})
     .build()
@@ -239,9 +239,14 @@ print(
 
 credit_specs = [
     CovenantSpec(
-        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "net-leverage").with_test_frequency("3M"), "net_leverage"
+        Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "net-leverage").with_test_frequency(
+            "3M"
+        ),
+        "net_leverage",
     ),
-    CovenantSpec(Covenant(CovenantType.min_dscr(1.1), "debt-service").with_test_frequency("3M"), "dscr"),
+    CovenantSpec(
+        Covenant(CovenantType.min_dscr(1.1), "debt-service").with_test_frequency("3M"), "dscr"
+    ),
 ]
 credit_engine = CovenantEngine(credit_specs)
 credit_engine.validate()
@@ -308,13 +313,13 @@ current_assets_assumed = current_liabilities_assumed + working_capital
 annual_period = "2024"
 annual = ModelBuilder("approved-credit-annual").periods("2024..2024", "2024").currency("USD")
 annual_balances_and_flows = {
-    "assets": assets,
-    "liabilities": liabilities,
+    "total_assets": assets,
+    "total_liabilities": liabilities,
     "working_capital": working_capital,
     "retained_earnings": retained_earnings,
     "ebit": annual_ebit,
-    "sales": annual_sales,
-    "book_equity": book_equity,
+    "revenue": annual_sales,
+    "total_equity": book_equity,
     "current_assets": current_assets_assumed,
     "current_liabilities": current_liabilities_assumed,
     "net_income": annual_income,
@@ -338,7 +343,6 @@ import math
 from finstack_quant.models.credit import pd as credit_pd, scoring
 from finstack_quant.statements_analytics import (
     CreditScoringModel,
-    StatementScoringMapping,
     score_statement,
 )
 
@@ -353,25 +357,11 @@ score_ratios = {
 # market equity, so the statement adapter is used for the book-value models.
 z_public = scoring.altman_z_score(scoring.AltmanZScoreInput(**score_ratios))
 
-score_nodes = StatementScoringMapping(
-    total_assets="assets",
-    total_liabilities="liabilities",
-    working_capital="working_capital",
-    retained_earnings="retained_earnings",
-    ebit="ebit",
-    sales="sales",
-    book_equity="book_equity",
-    current_assets="current_assets",
-    current_liabilities="current_liabilities",
-    net_income="net_income",
-)
-z_private = score_statement(
-    annual_statement, annual_period, score_nodes, CreditScoringModel.altman_z_prime()
-)
+# The annual statement holds the standard line items the scores read by id.
+z_private = score_statement(annual_statement, annual_period, CreditScoringModel.altman_z_prime())
 z_nonmanufacturing = score_statement(
     annual_statement,
     annual_period,
-    score_nodes,
     CreditScoringModel.altman_z_double_prime(),
 )
 
@@ -390,9 +380,7 @@ ohlson = scoring.ohlson_o_score(
         net_income_change=0.05,
     )
 )
-zmijewski = score_statement(
-    annual_statement, annual_period, score_nodes, CreditScoringModel.zmijewski()
-)
+zmijewski = score_statement(annual_statement, annual_period, CreditScoringModel.zmijewski())
 master = credit_pd.MasterScale.default_calibration()
 
 print(

@@ -12,6 +12,7 @@
 //! - [`liquidity`] — liquidity estimation, risk, and market-impact models.
 //! - [`rates`] — interest-rate models and dynamic term-structure engines.
 
+pub mod capture;
 pub mod closed_form;
 pub mod correlation;
 pub mod credit;

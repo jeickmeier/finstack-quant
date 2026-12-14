@@ -66,9 +66,7 @@ def test_commodity_mc_details_survive_binding_and_scale_with_position() -> None:
     assert details["seed"] == "42"
     assert len(details["time_grid"]) == 253
     assert details["time_grid"][0] == 0
-    assert not details["antithetic"]
-    assert not details["sobol"]
-    assert not details["brownian_bridge"]
+    assert details["sampling"]["type"] == "independent"
     instrument["instrument"]["spec"]["quantity"] *= 10
     scaled = price()
     assert float(scaled["value"]["amount"]) == pytest.approx(10 * float(base["value"]["amount"]))

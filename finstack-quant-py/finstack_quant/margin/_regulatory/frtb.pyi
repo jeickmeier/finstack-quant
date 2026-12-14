@@ -137,13 +137,12 @@ class FrtbSensitivities:
     ``FrtbSbaEngine.calculate`` to compute the capital charge under one or
     more correlation scenarios per BCBS d457.
 
-    Units: GIRR deltas are base-currency P&L per **1 percentage point** of
-    curve shift (``100 x DV01``); CSR deltas are base-currency P&L per 1 percentage
-    point of spread; equity, commodity and FX deltas are base-currency P&L per
-    1 percentage point of the underlying; vegas are base-currency P&L per unit
-    implied-volatility move; curvature pairs are the up/down shocked P&L
-    positions; DRC amounts are signed JTD notionals before LGD; RRAO amounts
-    are gross notionals. Bucket numbers are 1-based FRTB buckets.
+    GIRR and CSR deltas are base-currency P&L for an absolute one percentage
+    point increase in the curve rate or credit spread (100 bp). Equity,
+    commodity and FX deltas use a relative 1% price increase. Vega is
+    volatility-scaled (sigma * dV/dsigma). Curvature pairs give up and
+    down shocked P&L. DRC amounts are signed JTD notionals before LGD.
+    RRAO amounts are gross notionals. Bucket numbers are 1-based.
 
     Parameters
     ----------
@@ -635,7 +634,7 @@ class FrtbSensitivities:
         bucket : int
             1-based equity bucket (MAR21.72).
         amount : float
-            Base-currency P&L per 1 percentage point move in the underlier.
+            Base-currency P&L per a relative 1% move in the underlier.
         Notes
         -----
         This method does not raise; it updates stored state in place.
@@ -683,7 +682,7 @@ class FrtbSensitivities:
         ccy2 : Currency | str
             Second currency in the FX pair.
         amount : float
-            Base-currency P&L per 1 percentage point move in the exchange
+            Base-currency P&L per a relative 1% move in the exchange
             rate.
         Raises
         ------
@@ -714,7 +713,7 @@ class FrtbSensitivities:
             Explicit spread curve identifier (bond/CDS) or commodity delivery
             location. Equal labels identify the same basis for correlation.
         amount : float
-            Base-currency P&L per 1 percentage point move in the commodity
+            Base-currency P&L per a relative 1% move in the commodity
             price.
         Notes
         -----

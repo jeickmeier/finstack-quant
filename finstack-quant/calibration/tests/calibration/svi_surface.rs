@@ -42,7 +42,7 @@ use finstack_quant_core::types::UnderlyingId;
 use finstack_quant_models::volatility::svi::SviParams;
 use time::Month;
 
-use crate::calibration::calibration_support as cal_utils;
+use crate::cal_utils;
 
 const SPOT: f64 = 100.0;
 const UNDERLYING: &str = "SPX";
@@ -88,33 +88,15 @@ fn true_slices() -> [(f64, SviParams); 3] {
     [
         (
             0.5,
-            SviParams {
-                a: 0.020,
-                b: 0.15,
-                rho: 0.3,
-                m: 0.10,
-                sigma: 0.25,
-            },
+            SviParams::new(0.020, 0.15, 0.3, 0.10, 0.25).expect("valid SVI fixture"),
         ),
         (
             1.5,
-            SviParams {
-                a: 0.070,
-                b: 0.16,
-                rho: 0.3,
-                m: 0.05,
-                sigma: 0.25,
-            },
+            SviParams::new(0.070, 0.16, 0.3, 0.05, 0.25).expect("valid SVI fixture"),
         ),
         (
             3.0,
-            SviParams {
-                a: 0.190,
-                b: 0.17,
-                rho: 0.3,
-                m: 0.0,
-                sigma: 0.25,
-            },
+            SviParams::new(0.190, 0.17, 0.3, 0.0, 0.25).expect("valid SVI fixture"),
         ),
     ]
 }
@@ -556,13 +538,7 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
 fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
     use finstack_quant_calibration::validation::ValidationMode;
     let base_date = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
-    let truth = SviParams {
-        a: 0.015,
-        b: 0.5,
-        rho: 0.6,
-        m: 0.2,
-        sigma: 0.1,
-    };
+    let truth = SviParams::new(0.015, 0.5, 0.6, 0.2, 0.1).expect("valid SVI fixture");
     truth.validate().expect("necessary SVI conditions");
     assert!(
         (0..=200).any(|i| truth.durrleman_g(-1.5 + 0.015 * f64::from(i)) < -1e-10),
@@ -574,10 +550,14 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
         .collect();
     // Lift the second smile by a constant in total variance. The full strike
     // grid then has calendar coverage without introducing a calendar breach.
-    let later = SviParams {
-        a: truth.a + 0.01,
-        ..truth
-    };
+    let later = SviParams::new(
+        truth.a() + 0.01,
+        truth.b(),
+        truth.rho(),
+        truth.m(),
+        truth.sigma(),
+    )
+    .expect("parallel variance shift");
     let mut quotes = Vec::new();
     for (years, params) in [(1, truth), (2, later)] {
         let expiry = base_date + time::Duration::days(365 * i64::from(years));

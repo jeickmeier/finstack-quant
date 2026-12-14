@@ -38,7 +38,7 @@ Inverse-volatility weighting ignores correlation and sampling uncertainty. Risk 
 
 ## Evidence
 
-[Source and inline tests](../../../../finstack-quant/portfolio/src/allocation.rs) establish branch behavior, input rejection and zero-budget cases. [Allocation integration tests](../../../../finstack-quant/portfolio/tests/weight_allocation.rs) provide formula/invariant examples; these were located, not rerun. The [core sample-statistics record](../core-numerics/sample-statistics.md) owns variance numerics.
+[Source and inline tests](../../../../finstack-quant/portfolio/src/allocation.rs) establish branch behavior, input rejection and zero-budget cases. [Allocation integration tests](../../../../finstack-quant/portfolio/tests/portfolio/weight_allocation.rs) provide formula/invariant examples; these were located, not rerun. The [core sample-statistics record](../core-numerics/sample-statistics.md) owns variance numerics.
 
 ## Follow-up tracking
 

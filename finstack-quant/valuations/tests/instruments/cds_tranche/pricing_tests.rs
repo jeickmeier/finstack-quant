@@ -47,7 +47,11 @@ fn direct_pricer_rejects_mutated_invalid_tranche() {
     let error = pricer
         .price_tranche(&tranche, &standard_market_context(), base_date())
         .expect_err("zero-width tranche must fail before pricing");
-    assert!(error.to_string().contains("must be less than"));
+    assert!(
+        error
+            .to_string()
+            .contains("attachment must be strictly below detachment")
+    );
 }
 
 #[test]

@@ -91,7 +91,7 @@ export const margin = {
   eligibleCollateralScheduleIsEligible: wasm.eligibleCollateralScheduleIsEligible,
   eligibleCollateralScheduleUsTreasuries: wasm.eligibleCollateralScheduleUsTreasuries,
   excessCollateral: wasm.excessCollateral,
-  excessCollateralExcessPercentage: wasm.excessCollateralExcessPercentage,
+  excessCollateralExcessFraction: wasm.excessCollateralExcessFraction,
   excessCollateralHasExcess: wasm.excessCollateralHasExcess,
   excessCollateralHasShortfall: wasm.excessCollateralHasShortfall,
   exposureProfileValidate: wasm.exposureProfileValidate,

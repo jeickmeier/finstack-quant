@@ -37,7 +37,7 @@ Convex risk-budget formulations, coordinate descent and constrained nonlinear so
 
 ## Evidence
 
-[Owning solver and inline tests](../../../../finstack-quant/portfolio/src/allocation.rs), [integration fixtures](../../../../finstack-quant/portfolio/tests/weight_allocation.rs), and [matrix factorization methodology](../core-numerics/matrix-factorization.md) establish implementation and local invariant evidence. [Meucci](../../../REFERENCES.md#meucci-risk-and-asset-allocation) and [Tasche](../../../REFERENCES.md#tasche-2008-capital-allocation) give risk-allocation context; no source-to-source independent solver benchmark is claimed.
+[Owning solver and inline tests](../../../../finstack-quant/portfolio/src/allocation.rs), [integration fixtures](../../../../finstack-quant/portfolio/tests/portfolio/weight_allocation.rs), and [matrix factorization methodology](../core-numerics/matrix-factorization.md) establish implementation and local invariant evidence. [Meucci](../../../REFERENCES.md#meucci-risk-and-asset-allocation) and [Tasche](../../../REFERENCES.md#tasche-2008-capital-allocation) give risk-allocation context; no source-to-source independent solver benchmark is claimed.
 
 Extreme finite-input overflow is not independently qualified.
 

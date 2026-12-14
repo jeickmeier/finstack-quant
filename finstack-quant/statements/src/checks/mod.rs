@@ -17,6 +17,7 @@ pub(crate) mod identity;
 pub(crate) mod lookup;
 mod report_tables;
 mod suite;
+mod tie_out;
 mod traits;
 pub(crate) mod types;
 
@@ -27,6 +28,7 @@ pub use suite::{
     BuiltinCheckSpec, CheckSuite, CheckSuiteBuilder, CheckSuiteSpec, FormulaCheckMode,
     FormulaCheckSpec,
 };
+pub use tie_out::taxonomy_checks;
 pub use traits::{Check, CheckContext};
 pub use types::{
     CheckCategory, CheckComparison, CheckConfig, CheckFinding, CheckOutcome, CheckReport,

@@ -183,7 +183,11 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
                 Some(MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney) => {
                     "currency"
                 }
-                _ => metric_id.unit().as_str(),
+                _ => position_metrics
+                    .metric_conventions
+                    .get(metric_id)
+                    .map_or_else(|| metric_id.unit(), |c| c.unit)
+                    .as_str(),
             };
             currencies.push(
                 (unit == MetricUnit::Currency.as_str())
@@ -327,7 +331,7 @@ mod tests {
     use super::*;
     use crate::Portfolio;
     use crate::position::{Position, PositionUnit};
-    use crate::test_utils::build_test_market;
+    use crate::test_utils::market_with_usd;
     use crate::types::Entity;
     use crate::valuation::value_portfolio;
     use finstack_quant_core::config::FinstackConfig;
@@ -372,7 +376,7 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())

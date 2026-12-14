@@ -8,8 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "Credit covenant forecasting, alignment analysis, and reporting analytics over Finstack Quant statements"
 
-autotests = false
-
 [dependencies]
 rust_decimal = { workspace = true }
 finstack-quant-core = { path = "../core", version = "0.11.0-dev.202610210600" }
@@ -36,8 +34,3 @@ test = false
 
 [lints]
 workspace = true
-
-# Consolidated integration tests
-[[test]]
-name = "statements_analytics"
-path = "tests/main.rs"

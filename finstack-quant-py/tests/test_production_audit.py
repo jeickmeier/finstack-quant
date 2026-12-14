@@ -45,6 +45,23 @@ def _flat_carry_equity() -> dict:
     return fixture
 
 
+def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial() -> None:
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_equity.json"
+    f = json.loads(path.read_text())
+    spec = f["instrument"]["instrument"]["spec"]
+    spec.update(strike=50, option_type="put", exercise_style="american")
+    spec["instrument_pricing_overrides"] = {
+        "market_quotes": {"implied_volatility": 0.2},
+        "model_config": {"tree_steps": 201},
+    }
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    pv = price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount
+    assert 0.0 < pv < 0.001
+    spec["instrument_pricing_overrides"]["market_quotes"] = {"quoted_premium": pv}
+    result = price_instrument(f["instrument"], market, f["as_of"], "black76", ["implied_vol"])
+    assert result.get_metric("implied_vol") == pytest.approx(0.2, abs=1e-8)
+
+
 def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
     f = _flat_carry_equity()
     spec = f["instrument"]["instrument"]["spec"]

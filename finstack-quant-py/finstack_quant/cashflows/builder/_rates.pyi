@@ -78,6 +78,8 @@ def annual_to_monthly(annual: float) -> float:
     ------
     ValueError
         If ``annual`` is non-finite or outside ``[0, 1]``.
+    RuntimeError
+        If a positive annual rate gives an unrepresentably small monthly rate.
 
     Examples
     --------

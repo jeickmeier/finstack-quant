@@ -114,7 +114,6 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     convertible::register(py, &m)?;
     convertible_spot_ladder::register(&m)?;
     structured_credit::register(py, &m)?;
-    revolving_credit::register(py, &m)?;
     asset_backed_facility::register(py, &m)?;
     pricing::register(py, &m)?;
     metadata::register(&m)?;
@@ -129,7 +128,6 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     exports.extend_from_slice(convertible::EXPORTS);
     exports.extend_from_slice(convertible_spot_ladder::EXPORTS);
     exports.extend_from_slice(structured_credit::EXPORTS);
-    exports.extend_from_slice(revolving_credit::EXPORTS);
     exports.extend_from_slice(asset_backed_facility::EXPORTS);
     exports.extend_from_slice(pricing::EXPORTS);
     exports.extend_from_slice(metadata::EXPORTS);

@@ -656,7 +656,7 @@
     "dv01": -650.0,
     "yield_dv01": -650.0,
     "embedded_option_value": -700.0,
-    "vega": -0.01
+    "embedded_option_vega": -100.0
   },
   "tolerances": {
     "clean_price": {
@@ -715,9 +715,9 @@
       "abs": 50.0,
       "tolerance_reason": "Bloomberg option price value is displayed to 0.01 price points; on 1MM face, half the display increment is 50 currency units."
     },
-    "vega": {
-      "abs": 0.01,
-      "tolerance_reason": "Bloomberg OAS screen displays vega to 0.01."
+    "embedded_option_vega": {
+      "abs": 100.0,
+      "tolerance_reason": "Bloomberg OAS displays -0.01 per 100 face per +0.01 BDT sigma. Scale the screen value and 0.01 point tolerance by 1,000,000 / 100 to report native cash."
     }
   }
 }

@@ -55,7 +55,7 @@ mod valuation_result;
 pub use dataframe::{ValuationLongRow, ValuationRow};
 pub use details::{
     CreditDerivativeValuationDetails, FxValuationDetails, MonteCarloValuationDetails,
-    ValuationDetails,
+    RevolvingCreditValuationDetails, ValuationDetails,
 };
 pub use field_units::MetricFieldUnit;
 pub use provenance::{SensitivityBumps, ValuationProvenance};

@@ -87,7 +87,7 @@ fn sweep(percentage: f64, target: Option<&str>) -> EcfSweepSpec {
             crate::capital_structure::EcfTerm::PaidScheduledPrincipal,
         ],
         credits: Vec::new(),
-        sweep_percentage: percentage,
+        sweep_fraction: percentage,
         facilities: (target.map(str::to_owned)).map_or(
             crate::capital_structure::FacilitySelection::AllEligible,
             |id| crate::capital_structure::FacilitySelection::Named(vec![id]),
@@ -639,8 +639,7 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date!(2025 - 04 - 02))
+                    .with_principal(cash.checked_neg(), date!(2025 - 04 - 02))
                     .build()
                     .expect("valid cashflow")
                 },
@@ -654,8 +653,7 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(date!(2025 - 04 - 03))
+                    .with_principal(cash.checked_neg(), date!(2025 - 04 - 03))
                     .build()
                     .expect("valid cashflow")
                 },
@@ -1162,7 +1160,7 @@ fn elected_sweep(facilities: FacilitySelection) -> WaterfallSpec {
             cash_measure: "measure".into(),
             deductions: vec![input("capex"), input("taxes")],
             credits: Vec::new(),
-            sweep_percentage: 0.5,
+            sweep_fraction: 0.5,
             facilities,
             payment_lag_days: None,
             step_down: None,
@@ -1240,7 +1238,7 @@ fn deductions_and_credits_are_only_the_elected_terms() {
         let sweep = spec.ecf_sweep.as_mut().expect("sweep");
         sweep.deductions = deductions;
         sweep.credits = credits;
-        sweep.sweep_percentage = 1.0;
+        sweep.sweep_fraction = 1.0;
         let result = execute_waterfall_same_period(
             &context(&[("cash", 500.0), ("measure", 100.0), ("refund", 5.0)]),
             &spec,
@@ -1337,7 +1335,7 @@ fn a_prepayment_repays_only_its_elected_facilities() {
 #[test]
 fn prepayment_elections_are_validated_before_any_period() {
     let mut zero = elected_sweep(FacilitySelection::AllEligible);
-    zero.ecf_sweep.as_mut().expect("sweep").sweep_percentage = 0.0;
+    zero.ecf_sweep.as_mut().expect("sweep").sweep_fraction = 0.0;
     zero.validate()
         .expect("a zero-percentage sweep with its priority");
     zero.priority_of_payments
@@ -1368,14 +1366,14 @@ fn prepayment_elections_are_validated_before_any_period() {
     let spec: EcfSweepSpec = serde_json::from_value(serde_json::json!({
         "cash_measure": "ebitda",
         "deductions": [{"type": "input", "expression": "capex"}, {"type": "paid_cash_interest"}],
-        "sweep_percentage": 0.5,
+        "sweep_fraction": 0.5,
         "facilities": {"named": ["TL"]}
     }))
     .expect("explicit sweep");
     assert_eq!(spec.facilities, FacilitySelection::Named(vec!["TL".into()]));
     assert!(
         serde_json::from_value::<EcfSweepSpec>(serde_json::json!({
-            "cash_measure": "ebitda", "sweep_percentage": 0.5
+            "cash_measure": "ebitda", "sweep_fraction": 0.5
         }))
         .is_err(),
         "the eligible facilities must be elected"

@@ -16,6 +16,7 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::macros::date;
 
 /// Helper to build a flat discount curve for property tests.
@@ -45,6 +46,9 @@ fn build_test_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_failure_persistence(
+        WithSource("proptest-regressions")
+    ))]
     /// Property: Receiver swap NPV should increase as fixed rate increases (holding curves constant).
     ///
     /// For a receiver swap (receive fixed, pay floating), the NPV should be

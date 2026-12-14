@@ -26,7 +26,7 @@ use finstack_quant_core::types::CurveId;
 ///   well above 1e-8, so the floor rarely activates for normal equities.
 /// - **FX rates** (typically 0.5-200): 1% bump on a 0.01 rate = 1e-4, still safe.
 /// - **Fractional shares or near-zero prices**: The floor activates to prevent
-///   instability when spot × bump_pct would be dangerously small.
+///   instability when spot × bump_fraction would be dangerously small.
 ///
 /// # Limitations
 ///
@@ -65,8 +65,9 @@ pub(super) struct SpotBump {
 /// than [`MIN_ABSOLUTE_BUMP`]. In that case the relative bump is increased so
 /// the market scenario and finite-difference denominator use the same move.
 #[inline]
-pub(super) fn effective_spot_bump(spot: f64, bump_pct: f64) -> SpotBump {
-    let signed_relative = bump_pct.signum() * (spot * bump_pct).abs().max(MIN_ABSOLUTE_BUMP) / spot;
+pub(super) fn effective_spot_bump(spot: f64, bump_fraction: f64) -> SpotBump {
+    let signed_relative =
+        bump_fraction.signum() * (spot * bump_fraction).abs().max(MIN_ABSOLUTE_BUMP) / spot;
     SpotBump {
         relative: signed_relative,
         absolute: (spot * signed_relative).abs(),
@@ -119,24 +120,6 @@ pub(super) fn is_expired(instrument: &dyn Instrument, as_of: Date) -> Result<boo
         )
     })?;
     Ok(as_of >= expiry)
-}
-
-// Keep central higher-order differences inside the positive-volatility domain.
-pub(super) fn symmetric_volatility_step(
-    instrument: &dyn Instrument,
-    market: &MarketContext,
-    volatility_surface_ids: &[CurveId],
-    requested: f64,
-) -> Result<f64> {
-    let minimum = active_minimum_vol(instrument, market, volatility_surface_ids)?;
-    match minimum {
-        Some(volatility) if volatility.is_finite() && volatility > 0.0 => {
-            Ok(requested.min(volatility * 0.5))
-        }
-        _ => Err(finstack_quant_core::Error::Validation(
-            "Central volatility Greeks require positive active volatility".into(),
-        )),
-    }
 }
 
 /// Guard against NaN / ±Inf leaking out of finite-difference calculations.
@@ -194,8 +177,8 @@ pub(super) fn eval_raw_with_scratch_bumps(
         Some((_, bump_abs)) => bumped_volatility_override_dyn(instrument, bump_abs, false)?,
         None => None,
     };
-    let price_token = if let Some((spot_id, bump_pct)) = spot_bump {
-        Some(scratch.apply_price_bump_fraction_in_place(spot_id, bump_pct)?)
+    let price_token = if let Some((spot_id, bump_fraction)) = spot_bump {
+        Some(scratch.apply_price_bump_fraction_in_place(spot_id, bump_fraction)?)
     } else {
         None
     };
@@ -239,6 +222,14 @@ struct FdPrices {
     vol: Option<CentralPair>,
 }
 
+#[derive(Clone)]
+pub(super) struct FdSetup {
+    pub(super) seeded: std::sync::Arc<dyn Instrument>,
+    pub(super) spot_id: Option<String>,
+    pub(super) vol_surface_ids: Option<Vec<CurveId>>,
+    pub(super) min_vol: Option<Option<f64>>,
+}
+
 #[derive(Clone, Copy)]
 struct CentralPair {
     step: f64,
@@ -249,6 +240,54 @@ struct CentralPair {
 pub(super) enum Axis<'a> {
     Spot(&'a str),
     Vol(&'a [CurveId]),
+}
+
+pub(super) fn cached_spot_and_surfaces(
+    context: &mut MetricContext,
+    need_spot: bool,
+    need_vol: bool,
+    greek_name: &str,
+) -> Result<FdSetup> {
+    let mut setup = if let Some(existing) = context.ext::<FdSetup>() {
+        existing.clone()
+    } else {
+        FdSetup {
+            seeded: std::sync::Arc::from(clone_with_crn_seed(context.instrument.as_ref())?),
+            spot_id: None,
+            vol_surface_ids: None,
+            min_vol: None,
+        }
+    };
+
+    let missing_spot = need_spot && setup.spot_id.is_none();
+    let missing_vol = need_vol && setup.vol_surface_ids.is_none();
+    let mut changed = context.ext::<FdSetup>().is_none();
+
+    if missing_spot || missing_vol {
+        let deps = context.instrument.market_dependencies()?;
+        if missing_spot {
+            setup.spot_id = Some(spot_id(&deps, greek_name)?.clone());
+            changed = true;
+        }
+        if missing_vol {
+            let ids = bumped_vol_surface_ids(
+                context.instrument.as_ref(),
+                &deps,
+                &context.curves,
+                greek_name,
+            )?;
+            let min_vol = active_minimum_vol(context.instrument.as_ref(), &context.curves, &ids)?;
+            setup.vol_surface_ids = Some(ids);
+            setup.min_vol = Some(min_vol);
+            changed = true;
+        }
+    }
+
+    if changed {
+        context.set_ext(setup.clone());
+    }
+
+    Ok(setup)
 }
 
 /// The reported base value may be rounded or use another Monte Carlo seed.

@@ -1,5 +1,8 @@
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::{Error, Result};
+use finstack_quant_models::closed_form::{bachelier_greeks, bachelier_price};
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
+use finstack_quant_models::types::OptionType;
 
 use super::*;
 
@@ -10,13 +13,13 @@ pub(super) fn scheduled_bachelier_cap_floor_price(
     strike: f64,
     normal_vol: f64,
     is_cap: bool,
-) -> f64 {
+) -> Result<f64> {
     schedule
         .periods
         .iter()
         .map(|period| {
             normal_caplet_price(
-                scheduled_forward_rate(forward_df, period),
+                scheduled_forward_rate(forward_df, period)?,
                 strike,
                 normal_vol,
                 period.fixing_time,
@@ -34,37 +37,49 @@ pub(super) fn scheduled_cap_floor_bachelier_vega(
     schedule: &CapFloorSchedule,
     strike: f64,
     normal_vol: f64,
-) -> f64 {
+) -> Result<f64> {
     schedule
         .periods
         .iter()
         .map(|period| {
-            normal_caplet_vega(
-                scheduled_forward_rate(forward_df, period),
+            let greeks = bachelier_greeks(
+                scheduled_forward_rate(forward_df, period)?,
                 strike,
                 normal_vol,
                 period.fixing_time,
-            ) * period.accrual
-                * discount_df(period.payment_time)
+                OptionType::Call,
+            )?
+            .ok_or_else(|| {
+                Error::Validation("Hull-White caplet quote vega is unavailable".into())
+            })?;
+            discounted_caplet_value(
+                greeks.get_vega(),
+                period.accrual,
+                discount_df(period.payment_time),
+            )
         })
         .sum()
 }
 
 /// Simple forward rate over a caplet period from a discount-factor function.
-///
-/// Non-finite or non-positive discount factors propagate as `NaN` instead of
-/// being clamped: the cap/floor residuals and the fixed-kappa sigma solve rely
-/// on the non-finite-price check to detect broken curves.
 pub(super) fn scheduled_forward_rate(
     forward_df: &(dyn Fn(f64) -> f64 + Sync),
     period: &CapletSchedule,
-) -> f64 {
+) -> Result<f64> {
     let p_start = forward_df(period.index_start_time);
     let p_end = forward_df(period.index_end_time);
     if !p_start.is_finite() || !p_end.is_finite() || p_start <= 0.0 || p_end <= 0.0 {
-        return f64::NAN;
+        return Err(Error::Validation(
+            "Hull-White projection discounts must be finite and positive".into(),
+        ));
     }
-    (p_start / p_end - 1.0) / period.index_accrual
+    let rate = (p_start / p_end - 1.0) / period.index_accrual;
+    if !rate.is_finite() {
+        return Err(Error::Validation(
+            "Hull-White forward rate is not finite".into(),
+        ));
+    }
+    Ok(rate)
 }
 
 /// Price contractual term-index coupons with the same scheduled-HW kernel as
@@ -118,13 +133,13 @@ pub(crate) fn scheduled_cap_floor_implied_normal_vol(
     }
     let residual = |vol: f64| {
         scheduled_bachelier_cap_floor_price(discount_df, forward_df, schedule, strike, vol, is_cap)
-            - target
+            .map(|value| value - target)
     };
     let mut hi = 0.01;
-    while residual(hi) < 0.0 && hi < 100.0 {
+    while residual(hi)? < 0.0 && hi < 100.0 {
         hi *= 2.0;
     }
-    BrentSolver::new(1e-14, 100)?.solve_in_bracket(|x| Ok(residual(x)), 0.0, hi)
+    BrentSolver::new(1e-14, 100)?.solve_in_bracket(residual, 0.0, hi)
 }
 
 /// Caplet periods `(t_start, t_end, accrual)` for a spot-start cap quote.
@@ -156,16 +171,22 @@ pub(super) fn normal_caplet_price(
     accrual: f64,
     df: f64,
     is_cap: bool,
-) -> f64 {
-    use finstack_quant_models::closed_form::{bachelier_call, bachelier_put};
-    let unit_price = if is_cap {
-        bachelier_call(forward, strike, vol, expiry)
+) -> Result<f64> {
+    let side = if is_cap {
+        OptionType::Call
     } else {
-        bachelier_put(forward, strike, vol, expiry)
+        OptionType::Put
     };
-    unit_price * (accrual * df)
+    let unit_price = bachelier_price(forward, strike, vol, expiry, side)?;
+    discounted_caplet_value(unit_price, accrual, df)
 }
 
-fn normal_caplet_vega(forward: f64, strike: f64, vol: f64, expiry: f64) -> f64 {
-    finstack_quant_models::closed_form::bachelier_vega(forward, strike, vol, expiry)
+fn discounted_caplet_value(unit_value: f64, accrual: f64, df: f64) -> Result<f64> {
+    let value = unit_value * (accrual * df);
+    if !value.is_finite() || df <= 0.0 || accrual <= 0.0 {
+        return Err(Error::Validation(
+            "Invalid discounted Hull-White caplet quote".into(),
+        ));
+    }
+    Ok(value)
 }

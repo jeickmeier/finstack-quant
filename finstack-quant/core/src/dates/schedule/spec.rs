@@ -1,6 +1,5 @@
 //! Serializable schedule specification.
 
-use super::generation::BuilderInternal;
 use super::*;
 use crate::dates::{BusinessDayConvention, Date, Tenor};
 
@@ -15,13 +14,13 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 /// grid or payment convention. Only the operation defaults remain: zero
 /// extra payment lag and no fixing series. A specification is validated when
 /// it is deserialized and again before generation, so a value assembled or
-/// mutated directly cannot bypass the rules. Build it with
-/// `ScheduleBuilder::from(spec).build()`.
+/// mutated directly cannot bypass the rules. Generate the schedule with
+/// [`Schedule::from_spec`].
 ///
 /// # Examples
 /// ```rust
 /// use finstack_quant_core::dates::{
-///     BusinessDayConvention, GridMode, ScheduleBuilder, ScheduleSpec, StubKind, Tenor,
+///     BusinessDayConvention, GridMode, Schedule, ScheduleSpec, StubKind, Tenor,
 /// };
 /// use time::macros::date;
 ///
@@ -36,7 +35,7 @@ use crate::dates::{BusinessDayConvention, Date, Tenor};
 ///     payment_lag_days: 0,
 ///     fixing_lag_business_days: None,
 /// };
-/// let schedule = ScheduleBuilder::from(spec).build()?;
+/// let schedule = Schedule::from_spec(spec)?;
 /// assert_eq!(schedule.get_dates().len(), 5);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
@@ -62,7 +61,7 @@ pub struct ScheduleSpec {
     pub calendar_id: Option<String>,
     /// Business days after each adjusted period end for the payment date.
     pub payment_lag_days: i32,
-    /// T-minus business days from each period's raw start for the fixing
+    /// T-minus business days from each period's adjusted start for the fixing
     /// date, or `None` for no fixing series.
     pub fixing_lag_business_days: Option<i32>,
 }
@@ -117,7 +116,7 @@ impl ScheduleSpec {
         if self.start >= self.end {
             return Err(crate::InputError::InvalidDateRange.into());
         }
-        BuilderInternal::from(self).check_grid_anchor()?;
+        self.check_grid_anchor()?;
         for lag in [self.payment_lag_days]
             .into_iter()
             .chain(self.fixing_lag_business_days)

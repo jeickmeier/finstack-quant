@@ -3,6 +3,7 @@
 use super::copula::PyCopulaSpec;
 use super::recovery::PyRecoverySpec;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::matrix_input::extract_flat_or_square_matrix;
 use crate::bindings::pydoc::pydoc;
@@ -113,16 +114,16 @@ impl PyCreditExposure {
         default_probability: f64,
         lgd: f64,
         factor_loadings: Vec<f64>,
-    ) -> Self {
-        Self {
-            inner: CreditExposure {
-                id,
-                notional,
-                default_probability,
-                lgd,
-                factor_loadings,
-            },
-        }
+    ) -> PyResult<Self> {
+        let inner = CreditExposure {
+            id,
+            notional,
+            default_probability,
+            lgd,
+            factor_loadings,
+        };
+        inner.validate_finite().map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 
@@ -162,21 +163,21 @@ impl PyPortfolioLossConfig {
     #[pyo3(signature = (num_paths, seed, confidence, copula, recovery_factor_index=None))]
     #[pyo3(text_signature = "(num_paths, seed, confidence, copula, recovery_factor_index=None)")]
     fn new(
-        num_paths: usize,
-        seed: u64,
+        #[pyo3(from_py_with = integer)] num_paths: usize,
+        #[pyo3(from_py_with = integer)] seed: u64,
         confidence: f64,
         copula: PyCopulaSpec,
-        recovery_factor_index: Option<usize>,
-    ) -> Self {
-        Self {
-            inner: PortfolioLossConfig {
-                num_paths,
-                seed,
-                confidence,
-                copula: copula.inner,
-                recovery_factor_index,
-            },
-        }
+        #[pyo3(from_py_with = integer)] recovery_factor_index: Option<usize>,
+    ) -> PyResult<Self> {
+        let inner = PortfolioLossConfig {
+            num_paths,
+            seed,
+            confidence,
+            copula: copula.inner,
+            recovery_factor_index,
+        };
+        inner.validate_finite().map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 }
 

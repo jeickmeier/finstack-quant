@@ -38,7 +38,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LevelsAtDate",
             "PeriodDecomposition",
             "FactorCovarianceForecast",
-            "VolHorizon",
             "decompose_levels",
             "decompose_period",
         ],
@@ -55,7 +54,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let risk_all = PyList::new(
         py,
         [
-            "DEFAULT_UTILIZATION_THRESHOLD",
             "FactorContribution",
             "PositionBudgetEntry",
             "PositionEsContribution",

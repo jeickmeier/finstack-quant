@@ -1,438 +1,441 @@
-//! LSMC configuration, exercise policy, and path-matrix storage types.
+use crate::monte_carlo::engine::MAX_NUM_PATHS;
+use crate::monte_carlo::results::{MoneyEstimate, Sampling};
+use crate::monte_carlo::simulate::{MAX_STORED_VALUES, TimeGridSpec};
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::{Error, Result};
 
-use super::super::super::results::MoneyEstimate;
-use crate::monte_carlo::pricer::basis::BasisFunctions;
-use crate::monte_carlo::process::gbm::GbmProcess;
-use crate::types::OptionType;
-use finstack_quant_core::Result;
-use finstack_quant_core::math::solver::BrentSolver;
+/// Explicit numerical controls for a held-out GBM exercise policy.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LsmcSettings {
+    /// Exact model-year grid beginning at zero and ending at the market expiry.
+    pub time_grid: TimeGridSpec,
+    /// Whether the holder may exercise at the opening spot.
+    pub exercise_at_start: bool,
+    /// Independent Philox groups reserved for training, 2 through 10 million.
+    pub training_paths: usize,
+    /// Independent Philox groups reserved for pricing, 2 through 10 million.
+    pub num_paths: usize,
+    /// Root seed shared by disjoint training and pricing stream ranges.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+    pub seed: u64,
+    /// Pair each trajectory with the trajectory driven by the reflected normals.
+    pub antithetic: bool,
+    /// Generate path rows in parallel on native targets. WASM requires false.
+    pub use_parallel: bool,
+    /// Highest power of (spot minus strike) divided by strike, from 0 to 4.
+    pub basis_degree: usize,
+    /// Strict lower bound on the scaled singular-value ratio, in (0, 1).
+    pub rank_tolerance: f64,
+    /// Positive iteration budget for the singular value decomposition.
+    pub max_iterations: usize,
+    /// Currency of spot, strike and discounted unit payoff.
+    pub currency: Currency,
+}
 
-pub(super) const MAX_LSMC_PATH_VALUES: usize = 64_000_000;
-pub(super) const MAX_LSMC_STEPS: usize = 100_000;
-
-pub(super) fn checked_path_values(
-    num_paths: usize,
-    num_steps: usize,
-    antithetic: bool,
-) -> Result<usize> {
-    if !(2..=crate::monte_carlo::engine::MAX_NUM_PATHS).contains(&num_paths) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "LSMC num_paths must be in 2..={} independent estimators, got {num_paths}",
-            crate::monte_carlo::engine::MAX_NUM_PATHS
-        )));
+finstack_quant_core::wire_fields! {
+    /// Training diagnostics for one interior exercise date.
+    #[derive(Clone, Debug, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct ExerciseBoundaryPoint {
+        /// Exact grid index, excluding inception and expiry.
+        pub step: usize,
+        /// Model years from inception.
+        pub time: f64,
+        /// Strike-adjacent crossing within observed in-the-money training spots, when found.
+        pub critical_spot: Option<f64>,
+        /// Eligible training legs, including antithetic partners.
+        pub itm_paths: usize,
+        /// Distinct training groups contributing eligible legs.
+        pub itm_groups: usize,
+        /// Training legs selected for immediate exercise before earlier decisions.
+        pub exercised_paths: usize,
+        /// True when eligible groups could not support the requested fit.
+        pub continue_only: bool,
+        /// Coefficients on scaled strike-centered powers in ascending order, empty for continue-only.
+        pub continuation_coeffs: Vec<f64>,
+        /// Training maximum absolute column values in coefficient order.
+        pub column_scales: Vec<f64>,
+        /// Training response scale, one for the unscaled intercept and absent for sparse dates.
+        pub response_scale: Option<f64>,
+        /// Minimum to maximum singular-value ratio for a dense fit.
+        pub rank_ratio: Option<f64>,
     }
-    if num_steps == 0 || num_steps > MAX_LSMC_STEPS {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "LSMC num_steps must be in 1..={MAX_LSMC_STEPS}, got {num_steps}"
-        )));
+
+    #[serde(remote = "ExerciseBoundaryPoint", deny_unknown_fields)]
+    struct PointWire;
+}
+
+finstack_quant_core::wire_fields! {
+    /// Held-out policy price, actual training work and exercise diagnostics.
+    #[derive(Clone, Debug, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct LsmcResult {
+        /// Price with sampling error conditional on the policy. Counts cover pricing only.
+        pub estimate: MoneyEstimate,
+        /// Optional pricing paths and the aggregate opening decision under the frozen policy.
+        /// Immediate exercise has no pricing legs. A positive-step zero-volatility
+        /// policy has one deterministic trajectory. Training paths are never exposed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<crate::capture::PricingCapture>,
+        /// Training dates in chronological order, including sparse continue-only rules.
+        pub exercise_boundary: Vec<ExerciseBoundaryPoint>,
+        /// Independent groups actually used to determine the policy.
+        pub training_groups: usize,
+        /// Actual training trajectories including antithetic partners.
+        pub training_simulated_paths: usize,
+        /// Whether the frozen decision exercises at the opening spot.
+        pub exercised_at_start: bool,
+        /// Known exercise step for a deterministic path or frozen origin exercise.
+        pub deterministic_step: Option<usize>,
+        /// First held-out Philox stream, absent when pricing requires no simulation.
+        #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
+        #[schemars(!default)]
+        #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
+        pub pricing_start: Option<u64>,
+        /// Highest power requested by the holder.
+        pub basis_degree: usize,
+        /// Strict minimum scaled singular-value ratio selected for training.
+        pub rank_tolerance: f64,
     }
-    let values = num_paths
-        .checked_mul(if antithetic { 2 } else { 1 })
-        .and_then(|rows| {
-            num_steps
-                .checked_add(1)
-                .and_then(|stride| rows.checked_mul(stride))
-        })
-        .filter(|&values| values <= MAX_LSMC_PATH_VALUES)
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "LSMC retained path storage exceeds {MAX_LSMC_PATH_VALUES} values \
-             (num_paths={num_paths}, num_steps={num_steps}, antithetic={antithetic})"
-            ))
-        })?;
+
+    #[serde(remote = "LsmcResult", deny_unknown_fields)]
+    struct ResultWire;
+}
+
+impl serde::Serialize for ExerciseBoundaryPoint {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        PointWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ExerciseBoundaryPoint {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = PointWire::deserialize(deserializer)?;
+        value.validate().map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
+}
+
+impl serde::Serialize for LsmcResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        ResultWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for LsmcResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = ResultWire::deserialize(deserializer)?;
+        value.validate().map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
+}
+
+impl ExerciseBoundaryPoint {
+    pub(super) fn predictor_size(&self) -> Result<usize> {
+        let p = self.continuation_coeffs.len();
+        if self.continue_only || !(1..=5).contains(&p) || self.column_scales.len() != p {
+            return Err(Error::Validation(
+                "invalid LSMC predictor dimensions".into(),
+            ));
+        }
+        Ok(p)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if !(1..100_000).contains(&self.step)
+            || !self.time.is_finite()
+            || self.time <= 0.
+            || self
+                .critical_spot
+                .is_some_and(|s| !s.is_finite() || s <= 0.)
+            || self.itm_groups > MAX_NUM_PATHS
+            || !(self.itm_groups..=2 * self.itm_groups).contains(&self.itm_paths)
+            || self.exercised_paths > self.itm_paths
+        {
+            return Err(Error::Validation(
+                "invalid LSMC exercise date or training counts".into(),
+            ));
+        }
+        if self.continue_only {
+            // A standalone sparse point lacks the requested degree. Even a
+            // quartic must fit when five independent groups are eligible.
+            if self.itm_groups >= 5
+                || self.exercised_paths != 0
+                || self.critical_spot.is_some()
+                || !self.continuation_coeffs.is_empty()
+                || !self.column_scales.is_empty()
+                || self.response_scale.is_some()
+                || self.rank_ratio.is_some()
+            {
+                return Err(Error::Validation("invalid LSMC continue-only rule".into()));
+            }
+            return Ok(());
+        }
+        let p = self.predictor_size()?;
+        // The constant fit is the mean of nonnegative discounted holder
+        // payoffs. Higher-degree regressions can have signed intercepts.
+        if p == 1 && self.continuation_coeffs[0] < 0. {
+            return Err(Error::Validation(
+                "negative LSMC constant continuation".into(),
+            ));
+        }
+        // Every training row is strictly in the money. Zero continuation
+        // therefore selects all rows and cannot cross the immediate payoff.
+        let zero_fit = self.continuation_coeffs.iter().all(|&c| c == 0.);
+        if self.itm_groups < p.max(2)
+            || self.continuation_coeffs.iter().any(|x| !x.is_finite())
+            || self.column_scales[0].to_bits() != 1.0_f64.to_bits()
+            || self
+                .column_scales
+                .iter()
+                .any(|s| !s.is_finite() || *s <= 0.)
+            || self.response_scale.is_none_or(|s| !s.is_finite() || s < 0.)
+            || (self.response_scale == Some(0.) && !zero_fit)
+            || (zero_fit
+                && (self.exercised_paths != self.itm_paths || self.critical_spot.is_some()))
+        {
+            return Err(Error::Validation(
+                "invalid LSMC fit coverage, weights or scales".into(),
+            ));
+        }
+        let valid_rank = if p == 1 {
+            self.rank_ratio.is_none() && self.response_scale == Some(1.)
+        } else {
+            self.rank_ratio.is_some_and(|r| r > 0. && r <= 1.)
+        };
+        if !valid_rank {
+            return Err(Error::Validation(
+                "invalid LSMC fit rank diagnostics".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl LsmcResult {
+    fn validate_origin(&self, events: &[crate::capture::PricingEvent]) -> bool {
+        let [decision] = events else {
+            return !self.exercised_at_start && events.is_empty();
+        };
+        let Some(immediate) = decision.exercise else {
+            return false;
+        };
+        if decision.step != 0 || decision.time != 0. || immediate < 0. {
+            return false;
+        }
+        if self.exercised_at_start {
+            decision.kind == "exercise"
+                && decision.value == Some(immediate)
+                && decision
+                    .continuation
+                    .is_some_and(|value| value >= 0. && value < immediate)
+                && finstack_quant_core::money::Money::from_model_value(
+                    immediate,
+                    self.estimate.mean.currency(),
+                )
+                .is_ok_and(|amount| amount == self.estimate.mean)
+        } else {
+            decision.kind == "continue"
+                && decision.value == decision.continuation
+                && decision
+                    .continuation
+                    .map_or(immediate == 0., |value| value >= immediate)
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        let p = validated_columns(self.basis_degree, self.rank_tolerance)?;
+        let groups = self.training_groups;
+        if groups == 1
+            || groups > MAX_NUM_PATHS
+            || (groups == 0 && !self.exercise_boundary.is_empty())
+            || (self.training_simulated_paths != groups
+                && self.training_simulated_paths != 2 * groups)
+        {
+            return Err(Error::Validation("invalid LSMC training counts".into()));
+        }
+        let legs = if self.training_simulated_paths == groups {
+            1
+        } else {
+            2
+        };
+        let deterministic = self.estimate.sampling == Sampling::Deterministic;
+        if let Some(capture) = &self.capture {
+            capture.validate()?;
+            let population = if deterministic && !self.exercised_at_start {
+                1
+            } else {
+                self.estimate.num_simulated_paths
+            };
+            if capture.tree.is_some()
+                || (capture.error.is_none()
+                    && (!self.validate_origin(&capture.events)
+                        || (population > 0
+                            && capture.paths.is_none()
+                            && capture.streamed_paths == 0)))
+                || (capture.streamed_paths > 0 && capture.streamed_paths != population)
+                || capture.paths.as_ref().is_some_and(|paths| {
+                    paths.currency != self.estimate.mean.currency()
+                        || paths.num_paths_total != population
+                        || paths.paths.iter().any(|path| {
+                            path.antithetic.is_some()
+                                != (self.estimate.sampling == Sampling::Antithetic)
+                        })
+                })
+            {
+                return Err(Error::Validation(
+                    "LSMC capture is inconsistent with the pricing sample".into(),
+                ));
+            }
+        }
+        if self.estimate.mean.amount() < 0.
+            || self.exercised_at_start != (self.deterministic_step == Some(0))
+            || self.deterministic_step.is_some() != deterministic
+            || self
+                .deterministic_step
+                .is_some_and(|step| step > 100_000 || (step > 0 && groups != 0))
+            || self.pricing_start.is_some() == deterministic
+            || self.pricing_start.is_some_and(|start| {
+                start < groups as u64
+                    || start
+                        .checked_add(self.estimate.num_paths.saturating_sub(1) as u64)
+                        .is_none()
+            })
+            || matches!(self.estimate.sampling, Sampling::Sobol { .. })
+            || (!deterministic
+                && groups > 0
+                && (self.estimate.sampling == Sampling::Antithetic) != (legs == 2))
+        {
+            return Err(Error::Validation(
+                "inconsistent LSMC pricing sample or exercise decision".into(),
+            ));
+        }
+        let mut previous = (0, 0.);
+        for point in &self.exercise_boundary {
+            if point.step <= previous.0
+                || point.time <= previous.1
+                || point.itm_groups > groups
+                || point.itm_paths > point.itm_groups * legs
+                || point.continue_only != (point.itm_groups < p.max(2))
+                || (!point.continue_only && point.continuation_coeffs.len() != p)
+                || point.rank_ratio.is_some_and(|r| r <= self.rank_tolerance)
+            {
+                return Err(Error::Validation(
+                    "LSMC exercise dates, coverage or fit disagree with the result".into(),
+                ));
+            }
+            previous = (point.step, point.time);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn validated_columns(degree: usize, tolerance: f64) -> Result<usize> {
+    if degree > 4 {
+        return Err(Error::Validation(
+            "LSMC basis_degree must be in 0..=4".into(),
+        ));
+    }
+    if !(tolerance > 0. && tolerance < 1.) {
+        return Err(Error::Validation(
+            "LSMC rank_tolerance must be in (0,1)".into(),
+        ));
+    }
+    Ok(degree + 1)
+}
+
+pub(super) fn reserve<T>(len: usize) -> Result<Vec<T>> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|_| Error::Validation("LSMC workspace allocation failed".into()))?;
     Ok(values)
 }
 
-/// A frozen LSMC exercise policy fit on one path set, applicable to another.
-///
-/// Captures the per-exercise-date least-squares regression coefficients used to
-/// approximate continuation values. Apply it via [`LsmcEngine::price_with_policy`](super::LsmcEngine::price_with_policy)
-/// to a fresh, independent path set to recover an *out-of-sample* American option
-/// price free of the in-sample regression bias.
-///
-/// Build one with [`LsmcEngine::fit_exercise_policy`](super::LsmcEngine::fit_exercise_policy).
-#[derive(Debug, Clone)]
-pub struct ExercisePolicy {
-    /// Whether the training paths selected immediate exercise at time zero.
-    /// Pricing paths replay this decision without comparing their sample mean
-    /// with intrinsic value, preserving independence from policy fitting.
-    pub exercise_at_start: bool,
-    /// Per-exercise-step regression coefficients in (step, coefficients) pairs,
-    /// sorted by ascending step for forward replay. Only dates strictly inside
-    /// `(0, num_steps)` are stored; terminal exercise is always applied.
-    pub coefficients_by_date: Vec<(usize, Vec<f64>)>,
-    /// Number of basis functions used during fitting; the same basis must be
-    /// passed to [`LsmcEngine::price_with_policy`](super::LsmcEngine::price_with_policy).
-    pub num_basis: usize,
-    /// Number of simulation steps in the training run; the pricing run must
-    /// agree.
-    pub num_steps: usize,
-}
-
-/// Continuation-regression diagnostics for one interior exercise date.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ExerciseBoundaryPoint {
-    /// Index on the uniform simulation grid, excluding inception and expiry.
-    pub step: usize,
-    /// Years from simulation inception.
-    pub time: f64,
-    /// Strike-adjacent exercise boundary within the observed in-the-money spots.
-    /// Absent if a crossing cannot be established or the fit was skipped.
-    pub critical_spot: Option<f64>,
-    /// Number of training paths in the money before this regression.
-    pub itm_paths: usize,
-    /// Number of those paths selected for immediate exercise at this step by
-    /// the backward regression, before any decision at an earlier step.
-    pub exercised_paths: usize,
-    /// Fitted weights in basis order, empty when the regression was skipped.
-    pub continuation_coeffs: Vec<f64>,
-}
-
-/// Option price estimate and interior exercise-boundary diagnostics.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LsmcResult {
-    /// Price in the specified currency, with sampling error and confidence interval.
-    pub estimate: MoneyEstimate,
-    /// Diagnostics from the training paths, ordered by ascending step.
-    pub exercise_boundary: Vec<ExerciseBoundaryPoint>,
-}
-
-pub(super) struct TrainingResult {
-    pub(super) values: Vec<f64>,
-    pub(super) policy: ExercisePolicy,
-    pub(super) exercise_boundary: Vec<ExerciseBoundaryPoint>,
-}
-
-pub(super) fn critical_spot<B: BasisFunctions + ?Sized>(
-    spots: &mut [f64],
-    exercise: &AmericanExercise,
-    basis: &B,
-    coefficients: &[f64],
-    basis_vals: &mut [f64],
-) -> Option<f64> {
-    spots.sort_unstable_by(f64::total_cmp);
-    let mut gap = |spot| {
-        basis.evaluate(spot, basis_vals);
-        let continuation: f64 = coefficients
-            .iter()
-            .zip(basis_vals.iter())
-            .map(|(a, b)| a * b)
-            .sum();
-        exercise.exercise_value(spot) - continuation
-    };
-    // The in-the-money region is one-sided. Traverse from the strike so
-    // the first bracket is the strike-adjacent one even with multiple roots.
-    let ordered = (0..spots.len()).map(|i| match exercise.option_type {
-        OptionType::Call => spots[i],
-        OptionType::Put => spots[spots.len() - 1 - i],
-    });
-    let mut previous: Option<(f64, f64)> = None;
-    for spot in ordered {
-        let value = gap(spot);
-        if !value.is_finite() {
-            previous = None;
-            continue;
-        }
-        if value == 0.0 {
-            return Some(spot);
-        }
-        if let Some((prior_spot, prior_value)) = previous
-            && value.is_sign_positive() != prior_value.is_sign_positive()
-        {
-            let tolerance = (exercise.strike * 1e-10).max(f64::EPSILON);
-            return BrentSolver::new(tolerance, 100)
-                .ok()?
-                .solve_in_bracket(|x| Ok(gap(x)), prior_spot, spot)
-                .ok();
-        }
-        previous = Some((spot, value));
-    }
-    None
-}
-
-/// Simulation and exercise inputs of one GBM LSMC run.
-///
-/// Shared by [`LsmcEngine::price`](super::LsmcEngine::price), [`LsmcEngine::fit_exercise_policy`](super::LsmcEngine::fit_exercise_policy),
-/// [`LsmcEngine::price_with_policy`](super::LsmcEngine::price_with_policy) and [`LsmcEngine::price_unbiased`](super::LsmcEngine::price_unbiased); the
-/// two passes of the unbiased workflow reuse one value.
-pub struct LsmcInputs<'a, B: ?Sized> {
-    /// GBM process driving the simulated spot paths.
-    pub process: &'a GbmProcess,
-    /// Positive, finite initial spot level in payoff price units.
-    pub initial_spot: f64,
-    /// Remaining maturity in years on the model time axis; the paths use a
-    /// uniform grid of `num_steps` intervals over it.
-    pub time_to_maturity: f64,
-    /// Positive number of uniform time steps; also the last exercise date.
-    pub num_steps: usize,
-    /// Immediate exercise payoff (call or put intrinsic at a strike).
-    pub exercise: &'a AmericanExercise,
-    /// Regression basis used to approximate continuation values.
-    pub basis: &'a B,
-    /// Flat continuously compounded annual discount rate as a decimal,
-    /// applied as `exp(-discount_rate * t)`.
-    pub discount_rate: f64,
-}
-
-impl<B: ?Sized> Clone for LsmcInputs<'_, B> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<B: ?Sized> Copy for LsmcInputs<'_, B> {}
-
-#[derive(Clone, Copy)]
-pub(super) struct PolicyTiming {
-    pub(super) discount_rate: f64,
-    pub(super) time_to_maturity: f64,
-    pub(super) num_steps: usize,
-}
-
-/// Row-major flat storage for simulated spot paths.
-///
-/// Spot of path `i` at step `s` lives at `data[i * stride + s]`, with
-/// `stride = num_steps + 1`. Backing all paths with a single allocation (rather
-/// than a `Vec<Vec<f64>>`) removes one heap allocation per path and keeps the
-/// backward-induction reads inside one contiguous buffer instead of chasing a
-/// pointer per path.
-pub(super) struct PathMatrix {
-    pub(super) data: Vec<f64>,
-    pub(super) stride: usize,
-}
-
-impl PathMatrix {
-    /// Number of stored paths.
-    #[inline]
-    pub(super) fn num_paths(&self) -> usize {
-        self.data.len().checked_div(self.stride).unwrap_or(0)
+impl LsmcSettings {
+    pub(super) fn legs(&self) -> usize {
+        if self.antithetic { 2 } else { 1 }
     }
 
-    /// Borrow the full spot trajectory of path `path` (length `stride`).
-    #[inline]
-    pub(super) fn row(&self, path: usize) -> &[f64] {
-        let base = path * self.stride;
-        &self.data[base..base + self.stride]
-    }
-
-    /// Build a matrix from per-path row vectors (test helper).
-    #[cfg(test)]
-    pub(super) fn from_rows(rows: &[Vec<f64>]) -> Self {
-        let stride = rows.first().map_or(0, Vec::len);
-        let mut data = Vec::with_capacity(rows.len() * stride);
-        for row in rows {
-            data.extend_from_slice(row);
-        }
-        Self { data, stride }
-    }
-}
-
-/// American call or put immediate-exercise payoff.
-#[derive(Debug, Clone)]
-pub struct AmericanExercise {
-    /// Payoff direction: call pays `max(spot - strike, 0)`, put pays
-    /// `max(strike - spot, 0)`
-    pub option_type: OptionType,
-    /// Strike price
-    pub strike: f64,
-}
-
-impl AmericanExercise {
-    /// Create a validated American exercise payoff with a finite, strictly
-    /// positive strike.
-    ///
-    /// The payoff is `max(spot - strike, 0)` for a call and
-    /// `max(strike - spot, 0)` for a put, in the same scalar unit as the
-    /// simulated spot. This constructor does not attach currency, discounting,
-    /// or exercise-date conventions; the LSMC pricer supplies those context
-    /// inputs.
-    ///
-    /// # Arguments
-    ///
-    /// * `option_type` - Call or put exercise payoff.
-    /// * `strike` - Exercise price in the simulated spot's units; finite and
-    ///   strictly positive.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `strike` is non-finite or `strike <= 0`.
-    pub fn new(option_type: OptionType, strike: f64) -> finstack_quant_core::Result<Self> {
-        if !strike.is_finite() || strike <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "strike must be finite and positive".to_string(),
+    pub(super) fn validate(&self) -> Result<()> {
+        let steps = self.time_grid.num_steps();
+        if !(1..=100_000).contains(&steps) {
+            return Err(Error::Validation(
+                "LSMC num_steps must be in 1..=100000".into(),
             ));
         }
-        Ok(Self {
-            option_type,
-            strike,
-        })
+        validated_columns(self.basis_degree, self.rank_tolerance)?;
+        if self.max_iterations == 0 {
+            return Err(Error::Validation(
+                "LSMC requires positive max_iterations".into(),
+            ));
+        }
+        if cfg!(target_arch = "wasm32") && self.use_parallel {
+            return Err(Error::Validation(
+                "LSMC parallel execution is unavailable on WASM".into(),
+            ));
+        }
+        for groups in [self.training_paths, self.num_paths] {
+            crate::monte_carlo::convenience::validate_estimator_count(groups)
+                .map_err(|e| Error::Validation(format!("LSMC groups: {e}")))?;
+            if groups
+                .checked_mul(self.legs())
+                .and_then(|n| n.checked_mul(steps + 1))
+                .is_none_or(|n| n > MAX_STORED_VALUES)
+            {
+                return Err(Error::Validation(format!(
+                    "LSMC retained path storage exceeds {MAX_STORED_VALUES} values"
+                )));
+            }
+        }
+        Ok(())
     }
 
-    /// Value of exercising immediately at `spot`.
-    ///
-    /// # Arguments
-    ///
-    /// * `spot` - Simulated underlying level in the strike's units.
-    #[must_use]
-    pub fn exercise_value(&self, spot: f64) -> f64 {
-        self.option_type.intrinsic(spot, self.strike)
-    }
-}
-
-/// LSMC configuration.
-#[derive(Debug, Clone)]
-pub struct LsmcConfig {
-    /// Independent path estimators; at least two are required for sampling
-    /// uncertainty. Each estimator averages two physical paths when antithetic.
-    pub num_paths: usize,
-    /// Random seed
-    pub seed: u64,
-    /// Exercise dates as step indices; include `0` to permit valuation-date exercise.
-    pub exercise_dates: Vec<usize>,
-    /// Use parallel execution
-    pub use_parallel: bool,
-    /// Pair each path with its antithetic counterpart (`Z` and `-Z`)
-    pub antithetic: bool,
-}
-
-impl LsmcConfig {
-    /// Create a validated LSMC configuration.
-    ///
-    /// Verifies that `num_paths >= 2`, `exercise_dates` is non-empty with
-    /// non-negative step indices, `num_steps > 0`, and every date satisfies
-    /// `0 <= date <= num_steps`. Dates are sorted and de-duplicated: a
-    /// duplicate exercise date would run the same-step regression twice with
-    /// already-exercised cashflows, corrupting the second pass.
-    ///
-    /// An index of `num_steps` corresponds to the terminal exercise. Note
-    /// that the pricer **always** applies terminal exercise at `num_steps`
-    /// (American boundary condition) whether or not it is listed — a
-    /// Bermudan whose last exercise right ends strictly before maturity is
-    /// not representable; set `num_steps` to the last exercise step instead.
-    /// Immediate exercise at valuation is permitted only when `exercise_dates`
-    /// contains `0`. In-sample pricing then floors at intrinsic; two-pass
-    /// pricing freezes the time-zero decision using the training paths.
-    ///
-    /// Antithetic pairing (`Z` and `-Z` from the same draws) is taken from the
-    /// registry default unless overridden with [`Self::with_antithetic`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `num_paths` is outside `2..=10_000_000`, no exercise
-    /// date is supplied, `num_steps` is outside `1..=100_000`, any date exceeds
-    /// `num_steps`, or retained paths exceed 64 million spot values (including
-    /// time zero). Pricing revalidates this limit with the selected antithetic
-    /// partners included. Duplicate dates are
-    /// accepted but removed after sorting, and the registry supplies the
-    /// default seed, parallel-execution, and antithetic settings.
-    ///
-    /// # Arguments
-    ///
-    /// * `num_paths` - Number of independent Monte Carlo estimators; at least
-    ///   two are required to estimate sampling uncertainty.
-    /// * `exercise_dates` - Non-empty exercise step indices in `0..=num_steps`;
-    ///   include `0` to permit valuation-date exercise. Terminal payoff at
-    ///   maturity remains the boundary condition even when omitted here.
-    /// * `num_steps` - Positive number of uniform simulation intervals to maturity.
-    pub fn new(
-        num_paths: usize,
-        exercise_dates: Vec<usize>,
-        num_steps: usize,
-    ) -> finstack_quant_core::Result<Self> {
-        if num_paths < 2 {
-            return Err(finstack_quant_core::Error::Validation(
-                "num_paths must provide at least two independent estimators".to_string(),
-            ));
+    pub(super) fn check_workspace(&self, interior: usize) -> Result<()> {
+        // All factors have already passed the path and degree limits. Compute
+        // bytes in u64 so the same admission applies on 32-bit targets.
+        let nodes = self.time_grid.num_steps() as u64 + 1;
+        let p = self.basis_degree as u64 + 1;
+        let legs = self.legs() as u64;
+        let training = self.training_paths as u64 * legs;
+        let pricing = self.num_paths as u64 * legs;
+        let shared = nodes
+            * (4 * 8 + crate::monte_carlo::discretization::exact::ExactGbm::STEP_BYTES as u64);
+        // One rule per decision and a copy for published diagnostics.
+        let policy = 2 * interior as u64 * (size_of::<ExerciseBoundaryPoint>() as u64 + 2 * p * 8);
+        // Two slots per selected (step, cash) plus response storage. Interior
+        // dates also retain eligible indices and spots. Only a dense fit needs
+        // design, thin U, bidiagonalization buffers, RHS, V and solve scratch.
+        let mut train = training * 8 * (nodes + 3);
+        if interior != 0 {
+            train += training * 2 * 8;
+            if p > 1 && self.training_paths >= p as usize {
+                train += training * 8 * (6 + 3 * p) + 8 * (6 * p * p + 8 * p);
+            }
+        } else if !self.exercise_at_start {
+            train = 0;
         }
-        if exercise_dates.is_empty() {
-            return Err(finstack_quant_core::Error::Validation(
-                "exercise_dates must have at least one element".to_string(),
-            ));
-        }
-        if num_steps == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "num_steps must be positive".to_string(),
-            ));
-        }
-        if let Some(&bad) = exercise_dates.iter().find(|&&d| d > num_steps) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "exercise_dates contain {bad} which exceeds num_steps={num_steps}; each date \
-                 must satisfy 0 <= date <= num_steps"
+        let price = pricing * 8 * (nodes + 1);
+        if shared + policy + train.max(price) > MAX_WORKSPACE_BYTES as u64 {
+            return Err(Error::Validation(format!(
+                "LSMC live workspace exceeds {MAX_WORKSPACE_BYTES} bytes"
             )));
         }
-        let mut exercise_dates = exercise_dates;
-        exercise_dates.sort_unstable();
-        exercise_dates.dedup();
-
-        let defaults = &crate::monte_carlo::registry::embedded_defaults()?.rust.lsmc;
-        checked_path_values(num_paths, num_steps, false)?;
-        Ok(Self {
-            num_paths,
-            seed: defaults.seed,
-            exercise_dates,
-            use_parallel: defaults.use_parallel,
-            antithetic: defaults.antithetic,
-        })
-    }
-
-    /// American convenience schedule: exercise at every simulated step
-    /// `0..=num_steps`, including valuation and the terminal date.
-    ///
-    /// This is the exercise grid used by the host-binding `LsmcPricer` GBM
-    /// helpers; both hosts delegate here rather than building the index vector
-    /// themselves.
-    ///
-    /// # Arguments
-    ///
-    /// * `num_paths` - Independent path estimators; must be at least two.
-    /// * `num_steps` - Time-grid steps between `0` and expiry; the returned
-    ///   dates are `0..=num_steps`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for the path, step, or retained-storage limits documented
-    /// by [`Self::new`], before allocating the exercise schedule.
-    pub fn every_step(num_paths: usize, num_steps: usize) -> finstack_quant_core::Result<Self> {
-        checked_path_values(num_paths, num_steps, false)?;
-        Self::new(num_paths, (0..=num_steps).collect(), num_steps)
-    }
-
-    /// Set random seed.
-    #[must_use]
-    pub fn with_seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
-    }
-
-    /// Enable or disable parallel path generation.
-    ///
-    /// Path generation is the dominant cost for large `num_paths`; when
-    /// `enabled` is `true` the pricer uses a rayon par-iter and each path
-    /// derives its own RNG via [`crate::monte_carlo::traits::RandomStream::split`] keyed
-    /// on the path index, which keeps results bit-identical to the serial
-    /// run.
-    #[must_use]
-    pub fn with_parallel(mut self, enabled: bool) -> Self {
-        self.use_parallel = enabled;
-        self
-    }
-
-    /// Enable or disable antithetic path pairing (`Z` and `-Z`).
-    ///
-    /// When enabled, each configured path is paired with its sign-flipped
-    /// counterpart from the same Gaussian draws. The price estimator averages
-    /// each pair, so [`Estimate::num_paths`](crate::monte_carlo::estimate::Estimate::num_paths) stays `num_paths` while
-    /// [`Estimate::num_simulated_paths`](crate::monte_carlo::estimate::Estimate::num_simulated_paths) is `2 * num_paths`.
-    ///
-    /// # Arguments
-    ///
-    /// * `enabled` - `true` pairs every path with its sign-flipped counterpart
-    ///   from the same Gaussian draws; `false` leaves the path count unchanged.
-    #[must_use]
-    pub fn with_antithetic(mut self, enabled: bool) -> Self {
-        self.antithetic = enabled;
-        self
+        Ok(())
     }
 }

@@ -103,7 +103,7 @@ class RecoveryWaterfallReport(_FactoryOnly):
         -------
         ArrowTable
             Columns ``case``, ``id``, ``rank``, ``payment_class``, ``claim``,
-            ``recovered``, ``recovery_pct``, ``shortfall``, ``is_fulcrum``,
+            ``recovered``, ``recovery_fraction``, ``shortfall``, ``is_fulcrum``,
             ``attachment_multiple``, ``detachment_multiple``, and
             ``equity_cushion_before_impairment``.
 
@@ -272,7 +272,7 @@ def recovery_waterfall(
     spec : RecoveryWaterfallSpec
         Serialized ``RecoveryWaterfallSpec`` with ``summary_config``,
         ``cases`` (each naming ``valuation`` as ``enterprise_value`` or ``ebitda_multiple``),
-        optional ``admin_cost_pct`` (decimal), ``include_cash`` (bool),
+        optional ``admin_cost_fraction`` (decimal), ``include_cash`` (bool),
         ``include_accrued_interest`` (bool), ``revolver_default_draw``
         (``"drawn_only"``, ``"full_draw_cash_retained"``, or
         ``"full_draw_cash_burned"``), and optional ``market_prices_pct`` map.
@@ -286,7 +286,7 @@ def recovery_waterfall(
     Raises
     ------
     ValueError
-        If ``spec`` is invalid, ``cases`` is empty, ``admin_cost_pct`` is outside
+        If ``spec`` is invalid, ``cases`` is empty, ``admin_cost_fraction`` is outside
         ``[0, 1]``, an EBITDA-multiple case lacks positive LTM EBITDA, or the
         underlying capital structure cannot be consolidated.
 
@@ -313,7 +313,7 @@ def recovery_waterfall(
     ...     {
     ...         "summary_config": {"period": "2025", "ebitda_node": "ebitda", "cash_node": "cash"},
     ...         "cases": [{"name": "downside", "valuation": {"kind": "ebitda_multiple", "multiple": 3.0}}],
-    ...         "admin_cost_pct": 0.05,
+    ...         "admin_cost_fraction": 0.05,
     ...     },
     ... )
     >>> report.cases[0]["fulcrum_tranche_ids"]

@@ -118,6 +118,8 @@ class PositionRiskSource(_FactoryOnly):
         ------
         TypeError
             If an argument has an incompatible Python type.
+        ValueError
+            If weights or covariance entries are nonfinite.
 
         Examples
         --------
@@ -145,6 +147,8 @@ class PositionRiskSource(_FactoryOnly):
         ------
         TypeError
             If the matrix cannot be converted to nested numeric sequences.
+        ValueError
+            If any scenario P&L is nonfinite.
 
         Examples
         --------
@@ -222,22 +226,23 @@ class PositionRiskBudget:
         """
         ...
 
-    def __init__(self, targets: list[float], *, utilization_threshold: float | None = None) -> None:
-        """Store VaR contribution targets and an optional breach threshold.
+    def __init__(self, targets: list[float], *, utilization_threshold: float) -> None:
+        """Store VaR contribution targets and an explicit breach threshold.
 
         Parameters
         ----------
         targets : list[float]
             Position-ordered fractions in [0, 1] summing to one.
-        utilization_threshold : float, optional
+        utilization_threshold : float
             Actual-to-target utilization ratio above which to report a breach.
-            None uses the native default.
 
         Raises
         ------
         TypeError
-            If an argument has an incompatible Python type. The report
-            validates the financial inputs when it evaluates the budget.
+            If an argument has an incompatible Python type, including a Boolean
+            threshold. The report checks the financial inputs when evaluating the budget.
+        ValueError
+            If a target or the threshold is nonfinite.
         """
         ...
 
@@ -257,14 +262,13 @@ class PositionRiskBudget:
         ...
 
     @property
-    def utilization_threshold(self) -> float | None:
+    def utilization_threshold(self) -> float:
         """Return the actual-to-target utilization ratio breach threshold.
 
         Returns
         -------
-        float | None
-            Configured breach threshold, or ``None`` when the native default
-            applies.
+        float
+            Configured finite actual-to-target ratio.
 
         Notes
         -----
@@ -278,7 +282,7 @@ class PositionRiskRequest:
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
-    >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]))
+    >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
     >>> position_risk_report(request).decomposition.portfolio_var < 0
     True
     """
@@ -302,13 +306,13 @@ class PositionRiskRequest:
         Raises
         ------
         ValueError
-            If the JSON is malformed or violates the wire contract.
+            If the JSON is malformed or contains blank or duplicate position IDs.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskRequest
         >>> from finstack_quant.models.factor.risk import PositionRiskSource, position_risk_report
-        >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]))
+        >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
         >>> loaded = PositionRiskRequest.from_json(request.to_json())
         >>> position_risk_report(loaded).decomposition.portfolio_var < 0
         True
@@ -350,20 +354,19 @@ class PositionRiskRequest:
         position_ids: list[str],
         source: PositionRiskSource,
         *,
-        confidence: float | None = None,
+        confidence: float,
         budget: PositionRiskBudget | None = None,
     ) -> None:
-        """Store ordered positions, a source and optional tail and budget controls.
+        """Store ordered positions, a source, required confidence and an optional budget.
 
         Parameters
         ----------
         position_ids : list[str]
-            Unique identifiers ordered to match the source rows.
+            Unique nonblank identifiers ordered to match the source rows.
         source : PositionRiskSource
             Parametric covariance inputs or historical scenario P&Ls.
-        confidence : float, optional
+        confidence : float
             One-sided loss confidence as a decimal strictly between 0.5 and 1.
-            None uses the native default of 0.95.
         budget : PositionRiskBudget, optional
             Target contribution fractions by position. None skips evaluation.
 
@@ -372,6 +375,8 @@ class PositionRiskRequest:
         TypeError
             If an argument has an incompatible Python type. The report
             validates the financial inputs when it prices the loss distribution.
+        ValueError
+            If confidence is nonfinite or position IDs are blank or duplicated.
         """
         ...
 
@@ -406,14 +411,13 @@ class PositionRiskRequest:
         ...
 
     @property
-    def confidence(self) -> float | None:
-        """Return the optional one-sided loss confidence level.
+    def confidence(self) -> float:
+        """Return the one-sided loss confidence level.
 
         Returns
         -------
-        float | None
-            Decimal confidence strictly inside ``(0.5, 1)``, or ``None`` when
-            the native default (``0.95``) applies.
+        float
+            Finite decimal confidence. The report requires a value strictly inside ``(0.5, 1)``.
 
         Notes
         -----
@@ -446,7 +450,11 @@ class PositionRiskReport(_FactoryOnly):
     --------
     >>> from finstack_quant.models.factor.risk import position_risk_report
     >>> pnls = [[float(i) for i in range(-50, 50)], [2.0 * i for i in range(-50, 50)]]
-    >>> report = position_risk_report({"position_ids": ["A", "B"], "source": {"kind": "historical", "pnls": pnls}})
+    >>> report = position_risk_report({
+    ...     "confidence": 0.95,
+    ...     "position_ids": ["A", "B"],
+    ...     "source": {"kind": "historical", "pnls": pnls},
+    ... })
     >>> report.stress is not None and report.budget is None
     True
     """
@@ -533,13 +541,13 @@ class PositionRiskReport(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field is missing or malformed.
+            If a field is malformed or position IDs disagree across the decomposition, budget and stress.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskReport, position_risk_report
         >>> source = {"kind": "parametric", "weights": [1.0], "covariance": [[0.04]]}
-        >>> report = position_risk_report({"position_ids": ["A"], "source": source})
+        >>> report = position_risk_report({"confidence": 0.95, "position_ids": ["A"], "source": source})
         >>> PositionRiskReport.from_json(
         ...     report.to_json()
         ... ).decomposition.portfolio_var == report.decomposition.portfolio_var
@@ -572,16 +580,14 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     ----------
     request : PositionRiskRequest | dict[str, Any]
         ``PositionRiskRequest`` as a dict with ``position_ids``,
-        an optional ``confidence`` (decimal strictly inside ``(0.5, 1)``,
-        default ``0.95``), a ``source`` tagged by ``kind`` and an optional
+        a required ``confidence`` (decimal strictly inside ``(0.5, 1)``), a ``source`` tagged by ``kind`` and an optional
         ``budget``. ``{"kind": "parametric", "weights", "covariance",
         "compute_incremental"}`` takes exposures in portfolio currency, an
         ``n x n`` covariance in position order and an incremental-VaR flag
         (default ``False``); ``{"kind": "historical", "pnls"}`` takes one row of
         scenario P&L per position, losses negative. ``budget`` is
         ``{"targets", "utilization_threshold"}``: target VaR shares in position
-        order summing to ~1 and an optional breach ratio (default
-        ``DEFAULT_UTILIZATION_THRESHOLD``).
+        order summing to ~1 and a positive finite breach ratio.
 
     Returns
     -------
@@ -593,7 +599,7 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     ------
     ValueError
         If the request is malformed or has an unknown field or kind, the
-        source's dimensions disagree with the position ids, the covariance is
+        position IDs are blank or repeat, the source dimensions disagree, the covariance is
         invalid, too few scenarios resolve the tail, the confidence is outside
         ``(0.5, 1)``, or the budget is malformed.
 
@@ -601,7 +607,7 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     --------
     >>> from finstack_quant.models.factor.risk import position_risk_report
     >>> source = {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.0], [0.0, 0.01]]}
-    >>> report = position_risk_report({"position_ids": ["A", "B"], "source": source})
+    >>> report = position_risk_report({"confidence": 0.95, "position_ids": ["A", "B"], "source": source})
     >>> round(report.decomposition.portfolio_var, 6)
     -0.465235
     """

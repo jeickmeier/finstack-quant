@@ -155,7 +155,7 @@ pub fn pl_summary_report(
 ///
 /// Free-function twin of Python `CompanyMetrics.get` (Rust
 /// `CompanyMetrics::get`): a canonical named field first, then a custom metric.
-/// @param companyMetrics - `CompanyMetrics` (object or JSON).
+/// @param companyMetrics - `CompanyMetrics` (object or JSON). Use percent for `yield_pct` (`5` means 5%) and basis points for `oas_bp`.
 /// @param name - Canonical snake_case field (e.g. `"ebitda"`, `"leverage"`) or a key of `custom`.
 /// @returns The metric value in its own units, or `undefined` when it is absent.
 ///
@@ -378,7 +378,7 @@ pub fn explanation_to_text(
 ///
 /// Free-function twin of Python `ForecastMetrics.summary` (Rust
 /// `ForecastMetrics::summary`).
-/// @param metrics - `ForecastMetrics` returned by `backtestForecast`. Pass the JSON form (non-finite values as `"nan"`) when MAPE is undefined; a plain object holding `NaN` is rejected at the boundary.
+/// @param metrics - `ForecastMetrics` returned by `backtestForecast`. MAPE and sMAPE are percentages (`5` means 5%) or `null` when unavailable.
 /// @returns Text such as `"MAE: 2.00, MAPE: 1.91% (eff_n=2), sMAPE: 1.91%, RMSE: 2.00 (n=2)"`.
 ///
 /// # Errors
@@ -640,10 +640,10 @@ pub fn evaluate_dcf_monte_carlo(
 
 /// Reconstruct a dated leveraged acquisition and calculate qualified exit returns.
 /// @param model - Identified statement model containing admitted actuals and projected exit observations.
-/// @param request - Closing uses, cash sources, exit assumptions and elected check suite.
+/// @param request - Closing uses, cash sources, exit assumptions and elected check suite. The entry date is `cut.as_of`; the entry earnings come from an actual period that closed on or before it and was published by `cut.observed_through`, with no limit on the gap. The exit earnings come from the projected period closing on the exit date.
 /// @param market - Market data for any instruments linked to statement observations.
 /// @returns Reconciled sources and uses, signed exit bridge and any supportable sponsor returns.
-/// @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid.
+/// @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid: among them an entry period that is not an actual period closed on or before the entry date, entry figures published after the observation cutoff, an exit period that does not close on the exit date, a model with no `total_debt` or `cash` at the exit period, waterfall distributions with an entry date that is not a period's last day, and an LBO check suite whose two policies state different `config` values.
 #[wasm_bindgen(js_name = evaluateLbo, unchecked_return_type = "generated.statements_analytics.LboResult")]
 pub fn evaluate_lbo(
     #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]
@@ -677,9 +677,15 @@ pub fn evaluate_credit_context(
 }
 
 /// Calculate the elected credit score from admitted annual monetary statement observations.
+///
+/// The inputs are standard taxonomy items read from the results by id. Every
+/// model reads `total_assets` and `total_liabilities`. The Altman models add
+/// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
+/// and Z-prime add `revenue`; every Altman model but the original Z-score
+/// adds `total_equity` as book equity. Zmijewski adds `net_income`,
+/// `current_assets` and `current_liabilities`.
 /// @param results - Evaluated statements and reporting periods.
 /// @param period - Exact full-year period label with matched stocks and flows.
-/// @param mapping - Monetary node IDs required by the selected statistical model.
 /// @param model - Scoring model, including dated market equity where required.
 /// @returns Canonical score, classification zone and model-implied PD when present.
 /// @throws If observations, units, dates, model inputs or resulting ratios are inadmissible.
@@ -687,10 +693,6 @@ pub fn evaluate_credit_context(
 pub fn score_statement(
     #[wasm_bindgen(unchecked_param_type = "StatementResult | string")] results: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.StatementScoringMapping | string"
-    )]
-    mapping: JsValue,
     #[wasm_bindgen(
         unchecked_param_type = "generated.statements_analytics.CreditScoringModel | string"
     )]
@@ -700,15 +702,16 @@ pub fn score_statement(
     let period = crate::utils::input::js_string(&period, "period")?
         .parse()
         .map_err(to_js_err)?;
-    let mapping = from_js_json(&mapping, "mapping")?;
     let model = from_js_json(&model, "model")?;
-    to_js_value(&fa::score_statement(&results, &period, &mapping, &model).map_err(to_js_err)?)
+    to_js_value(&fa::score_statement(&results, &period, &model).map_err(to_js_err)?)
 }
 
 /// Calculate one credit score for each explicitly elected annual reporting period.
+///
+/// Each score reads the standard taxonomy items of its model from the
+/// results by id, as `scoreStatement` does.
 /// @param results - Evaluated statements and their authoritative period plan.
 /// @param rows - Distinct full-year labels and the selected score model for each.
-/// @param mapping - Names of monetary statement inputs shared by the requested periods.
 /// @returns Canonical score results in request order.
 /// @throws If any selected year repeats or lacks an admissible scoring observation.
 #[wasm_bindgen(js_name = scoreStatementSeries, unchecked_return_type = "generated.models.ScoringResult[]")]
@@ -718,15 +721,10 @@ pub fn score_statement_series(
         unchecked_param_type = "readonly [string, generated.statements_analytics.CreditScoringModel][] | string"
     )]
     rows: JsValue,
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.StatementScoringMapping | string"
-    )]
-    mapping: JsValue,
 ) -> Result<JsValue, JsValue> {
     let results: StatementResult = from_js_json(&results, "results")?;
     let rows = from_js_json::<Vec<(PeriodId, fa::CreditScoringModel)>>(&rows, "rows")?;
-    let mapping = from_js_json(&mapping, "mapping")?;
-    to_js_value(&fa::score_statement_series(&results, &rows, &mapping).map_err(to_js_err)?)
+    to_js_value(&fa::score_statement_series(&results, &rows).map_err(to_js_err)?)
 }
 
 /// Export the LboResult using the Rust table contract.
@@ -863,10 +861,10 @@ pub fn sensitivity_config_parameter_count(
 ///
 /// @param nodeId - Exact statement node identifier whose input is shocked.
 /// @param period - Forecast period identifier such as `"2025Q2"`.
-/// @param baseValue - Finite reference value in the node's units (for example a monetary amount or decimal rate).
-/// @param pctRange - Finite percentage shocks, where `10` means a 10% increase and `-10` a 10% decrease.
-/// @returns `ParameterSpec` with resolved absolute `perturbations` ready for `runSensitivity`.
-/// @throws Error with kind `invalid_type` when an argument has the wrong JS type, or `validation` when `period` does not parse, `baseValue` or any shock is non-finite, or a converted shock overflows.
+/// @param baseValue - Finite, nonzero value in node units. Each run checks it against the evaluated forecast cell.
+/// @param pctRange - Nonempty relative percentage shocks. A move of `10` takes `100` to `110` and a decimal rate of `0.05` to `0.055`.
+/// @returns Single-cell `ParameterSpec` retaining `pct_range` for `runSensitivity`.
+/// @throws Error with kind `invalid_type` for a wrong JS type, or `validation` for an invalid period, zero base, empty range, non-finite input or overflow.
 #[wasm_bindgen(
     js_name = parameterSpecWithPercentages,
     unchecked_return_type = "generated.statements_analytics.ParameterSpec"
@@ -891,7 +889,7 @@ pub fn parameter_spec_with_percentages(
 /// Twin of Python `ParameterSpec.forecast_path` (Rust `ParameterSpec::forecast_path`).
 /// @param nodeId - Statement node identifier whose forecast path is shocked.
 /// @param mode - Shock mode: `"absolute"`, `"additive"`, or `"multiplicative_pct"`.
-/// @param perturbations - Ordered shock values applied one scenario at a time.
+/// @param perturbations - Direct shocks in node units for absolute and additive modes (`0.01` adds one percentage point to a decimal rate in additive mode). In multiplicative mode `10` scales each level by `1.10`.
 /// @returns `ParameterSpec` ready for `runSensitivity`.
 /// @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
 #[wasm_bindgen(
@@ -918,7 +916,7 @@ pub fn parameter_spec_forecast_path(
 /// Twin of Python `ParameterSpec.curve_parallel_bp` (Rust `ParameterSpec::curve_parallel_bp`).
 /// @param curveId - Forward or discount curve identifier in `MarketContext`.
 /// @param curveKind - Curve target kind: `"forward"` or `"discount"`.
-/// @param perturbations - Ordered parallel shifts in basis points (e.g. `[-100, 0, 200]`).
+/// @param perturbations - Parallel shifts in basis points. A shift of `100` adds one percentage point (`0.01` in decimal rates).
 /// @returns `ParameterSpec` ready for `runSensitivity` with a `market` context.
 /// @throws Error with kind `invalid_type` or `validation` when arguments are invalid.
 #[wasm_bindgen(
@@ -953,22 +951,6 @@ pub fn parameter_spec_parameter_key(
 ) -> Result<String, JsValue> {
     let spec: fa::ParameterSpec = from_js_json(&spec, "spec")?;
     Ok(spec.parameter_key())
-}
-
-/// Collect the statement nodes used by the three-statement reconciliation.
-///
-/// @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).
-/// @returns Identifiers in Rust mapping order, including duplicates when a node is mapped more than once.
-/// @throws If `mapping` cannot be decoded as `ThreeStatementMapping`.
-#[wasm_bindgen(js_name = threeStatementMappingAllNodes, unchecked_return_type = "string[]")]
-pub fn three_statement_mapping_all_nodes(
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.ThreeStatementMapping | string"
-    )]
-    mapping: JsValue,
-) -> Result<JsValue, JsValue> {
-    let mapping: fa::ThreeStatementMapping = from_js_json(&mapping, "mapping")?;
-    to_js_value(&mapping.all_nodes())
 }
 
 /// Calculate the signed swing of a sensitivity tornado entry.

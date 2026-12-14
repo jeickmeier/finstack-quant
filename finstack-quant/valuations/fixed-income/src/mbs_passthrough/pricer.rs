@@ -302,8 +302,7 @@ fn schedule_from_projection(
             if !cash.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(cf.payment_date, None, cash, kind, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(cf.payment_date)
+                        .with_principal(cash.checked_neg(), cf.payment_date)
                         .build()?,
                 );
             }

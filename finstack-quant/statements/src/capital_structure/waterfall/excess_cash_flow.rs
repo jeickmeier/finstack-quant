@@ -45,8 +45,8 @@ impl PaidAhead {
 ///
 /// `ECF = cash_measure - Σ deductions + Σ credits`, every term elected by the
 /// specification and summed in exact money; the request is the effective sweep
-/// percentage (resolved via `step_down` if configured, otherwise
-/// `spec.sweep_percentage`, and floored by `covenant_sweep_floor`) of a
+/// fraction (resolved via `step_down` if configured, otherwise
+/// `spec.sweep_fraction`, and floored by `covenant_sweep_floor`) of a
 /// positive ECF and zero otherwise. A paid-debt-service term is the amount the
 /// earlier priorities actually allocated this period.
 pub(super) fn calculate_ecf_sweep(
@@ -79,12 +79,12 @@ pub(super) fn calculate_ecf_sweep(
     if ecf.amount_decimal() <= rust_decimal::Decimal::ZERO {
         return Ok(Money::from((0_i64, currency)));
     }
-    let base_pct = match &spec.step_down {
+    let base_fraction = match &spec.step_down {
         Some(step_down) => {
             if let Some(psl) = &step_down.pre_sweep_leverage {
                 let denom = eval_money(context, &psl.denominator, currency, warnings)?;
                 if denom.amount_decimal() <= rust_decimal::Decimal::ZERO {
-                    spec.sweep_percentage
+                    spec.sweep_fraction
                 } else {
                     let mut pre_sweep_debt = Money::from((0_i64, currency));
                     for s in staged {
@@ -94,18 +94,18 @@ pub(super) fn calculate_ecf_sweep(
                         }
                     }
                     let ratio = pre_sweep_debt.amount() / denom.amount();
-                    step_down.resolve_percentage(ratio, spec.sweep_percentage)
+                    step_down.resolve_fraction(ratio, spec.sweep_fraction)
                 }
             } else {
                 let metric_val = eval_number(context, &step_down.metric, warnings)?;
-                step_down.resolve_percentage(metric_val, spec.sweep_percentage)
+                step_down.resolve_fraction(metric_val, spec.sweep_fraction)
             }
         }
-        None => spec.sweep_percentage,
+        None => spec.sweep_fraction,
     };
-    let sweep_pct = base_pct.max(covenant_sweep_floor).clamp(0.0, 1.0);
+    let sweep_fraction = base_fraction.max(covenant_sweep_floor).clamp(0.0, 1.0);
     // The request is the swept fraction rounded to the currency's minor unit.
-    Ok(ecf.checked_mul_f64(sweep_pct)?.round(
+    Ok(ecf.checked_mul_f64(sweep_fraction)?.round(
         u32::from(currency.decimals()),
         finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
     )?)

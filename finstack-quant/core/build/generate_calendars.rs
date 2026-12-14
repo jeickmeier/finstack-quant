@@ -701,7 +701,6 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
     output.push_str("use time::{Month, Weekday};\n");
     output.push_str("use crate::dates::calendar::rule::{Rule, Observed, Direction};\n");
     output.push_str("use crate::dates::calendar::types::Calendar;\n");
-    output.push_str("use crate::dates::calendar::business_days::HolidayCalendar;\n\n");
 
     // Generate constants for each calendar
     let mut calendar_names = Vec::new();
@@ -800,8 +799,8 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
     // falls back to an ASCII-lowercased copy in a stack buffer for mixed-case
     // input. All built-in ids are short ASCII, so the 32-byte buffer never
     // truncates a known id.
-    output.push_str("    /// Resolve a calendar by its identifier (ASCII case-insensitive).\n    ///\n    /// # Arguments\n    ///\n    /// * `id` - Built-in calendar identifier. Matching is ASCII case-insensitive;\n    ///   unknown or non-ASCII identifiers return `None`.\n    pub fn calendar_by_id(id: &str) -> Option<&'static dyn HolidayCalendar> {\n");
-    output.push_str("        fn lookup(id: &str) -> Option<&'static dyn HolidayCalendar> {\n");
+    output.push_str("    /// Resolve a calendar by its identifier (ASCII case-insensitive).\n    ///\n    /// # Arguments\n    ///\n    /// * `id` - Built-in calendar identifier. Matching is ASCII case-insensitive;\n    ///   unknown or non-ASCII identifiers return `None`.\n    pub fn calendar_by_id(id: &str) -> Option<&'static Calendar> {\n");
+    output.push_str("        fn lookup(id: &str) -> Option<&'static Calendar> {\n");
     output.push_str("            match id {\n");
     for (id, const_name) in &calendar_names {
         output.push_str(&format!(

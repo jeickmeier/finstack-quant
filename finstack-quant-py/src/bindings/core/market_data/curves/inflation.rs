@@ -1,5 +1,6 @@
 //! Inflation curve bindings.
 
+use crate::bindings::dataframe_utils::real;
 use std::sync::Arc;
 
 use finstack_quant_core::market_data::term_structures::InflationCurve;
@@ -102,7 +103,11 @@ impl PyInflationCurve {
     }
 
     #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.inflation_rate")]
-    fn inflation_rate(&self, t1: f64, t2: f64) -> PyResult<f64> {
+    fn inflation_rate(
+        &self,
+        #[pyo3(from_py_with = real)] t1: f64,
+        #[pyo3(from_py_with = real)] t2: f64,
+    ) -> PyResult<f64> {
         self.inner.inflation_rate(t1, t2).map_err(core_to_py)
     }
 }

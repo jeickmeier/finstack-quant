@@ -831,6 +831,27 @@ fn joint_probabilities_realize_configured_correlation_when_unclamped() {
 
 struct DummyValuator;
 
+#[test]
+fn remediation_joint_invalid_oas_is_rejected() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 4,
+        ..Default::default()
+    });
+    calibrate_for_test(
+        &mut tree,
+        &sloped_discount_curve(),
+        &test_hazard_curve(),
+        2.0,
+    )
+    .unwrap();
+    for bp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+        assert!(
+            tree.price_with_node_coupons(bp, &DummyValuator, &[])
+                .is_err()
+        );
+    }
+}
+
 impl TreeValuator for DummyValuator {
     fn value_at_maturity(&self, _state: &NodeState) -> Result<f64> {
         Ok(1.0)
@@ -1666,7 +1687,6 @@ impl TreeValuator for NodeProbeValuator {
             + state.interest_rate.unwrap_or(0.0)
             + state.hazard_rate.unwrap_or(0.0)
             + oas_bp / 10_000.0
-            + state.spot.unwrap_or(0.0)
             + state.df.unwrap_or(0.0))
     }
     fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
@@ -1676,9 +1696,66 @@ impl TreeValuator for NodeProbeValuator {
             + 1e-3 * state.interest_rate.unwrap_or(0.0)
             + 1e-3 * state.df.unwrap_or(0.0)
             + 1e-6 * oas_bp
-            + 1e-9 * state.step as f64
-            + state.spot.unwrap_or(0.0))
+            + 1e-9 * state.step as f64)
     }
+}
+
+#[test]
+fn captured_joint_topology_and_rollback_share_the_calibrated_states() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 8,
+        rate_vol: 0.015,
+        hazard_vol: 0.01,
+        correlation: 0.5,
+        rate_mean_reversion: 0.05,
+        hazard_mean_reversion: 0.03,
+    });
+    calibrate_for_test(
+        &mut tree,
+        &sloped_discount_curve(),
+        &test_hazard_curve(),
+        1.0,
+    )?;
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 7,
+            levels: 2,
+            ..Default::default()
+        }),
+    };
+    let ((), topology) = with_capture(Some(&request), || tree.capture_topology())?;
+    let topology = topology.expect("captured").tree.expect("topology");
+    let price = || tree.price_with_node_coupons(125.0, &NodeProbeValuator, &[]);
+    let expected = price()?;
+    let (actual, rollback) = with_capture(Some(&request), price)?;
+    let rollback = rollback.expect("captured").tree.expect("rollback");
+    assert_eq!(actual.to_bits(), expected.to_bits());
+    assert_eq!(rollback.root_value, Some(expected));
+    assert_eq!(topology.root_value, None);
+    assert_eq!(rollback.nodes.len(), 64 + 81);
+    assert_eq!(topology.nodes.len(), rollback.nodes.len());
+    assert_eq!(topology.edges.len(), 4 * 64);
+    for (state, node) in topology.nodes.iter().zip(&rollback.nodes) {
+        assert_eq!(state.value, None);
+        assert!(node.value.is_some());
+        assert_eq!(state.short_rate, node.short_rate);
+        assert_eq!(state.hazard_rate, node.hazard_rate);
+        assert_eq!(state.survival_probability, node.survival_probability);
+    }
+    for edge in topology.edges.chunks_exact(4) {
+        let i = edge[0].parent / 8;
+        let j = edge[0].parent % 8;
+        let law = tree.transition_probabilities(7, i, j)?;
+        for (branch, probability) in
+            edge.iter()
+                .zip([law.down_down, law.down_up, law.up_down, law.up_up])
+        {
+            assert_eq!(branch.probability.to_bits(), probability.to_bits());
+        }
+    }
+    Ok(())
 }
 
 /// Forward state prices independently value the signed node coupons, terminal

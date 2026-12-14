@@ -86,6 +86,7 @@ pub mod builder;
 /// DSCR / target-coverage debt sculpting solver.
 pub mod sculpting;
 
+mod scaled;
 mod traits;
 
 pub mod accrual;

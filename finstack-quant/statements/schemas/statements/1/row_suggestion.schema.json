@@ -1,0 +1,138 @@
+{
+  "$defs": {
+    "SuggestedItem": {
+      "additionalProperties": false,
+      "description": "One item a label could be.",
+      "properties": {
+        "alias": {
+          "description": "The alias, name or id of the item that scored, as the taxonomy\nwrites it.",
+          "type": "string"
+        },
+        "item": {
+          "description": "Taxonomy item id.",
+          "type": "string"
+        },
+        "score": {
+          "description": "Share of the distinct words of the label and of the item's closest\nalias that both have, from [`CANDIDATE_THRESHOLD`] to `1`. `1` means\nthe two are the same words.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "item",
+        "score",
+        "alias"
+      ],
+      "type": "object"
+    },
+    "SuggestionStatus": {
+      "description": "How sure a [`RowSuggestion`] is.",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "The label is an alias, the name or the id of exactly one item, as\nwritten or as the same words, and no earlier row of the table is.\n`to` is that item.",
+          "type": "string"
+        },
+        {
+          "const": "repeated",
+          "description": "The label names exactly one item, and an earlier row of the table\nalready does (net income on the cash flow statement after the income\nstatement). Mapping both rows to the item would add them together,\nso nothing is proposed; the item is the first candidate.",
+          "type": "string"
+        },
+        {
+          "const": "ranked",
+          "description": "The label shares words with one or more items and names none of them\nexactly, or names more than one. Nothing is proposed.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No item shares enough words with the label.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The standard item proposed for one reported row, or the ranked candidates when none is certain.",
+  "examples": [
+    {
+      "candidates": [
+        {
+          "alias": "total net sales",
+          "item": "revenue",
+          "score": 1.0
+        }
+      ],
+      "occurrence": 1,
+      "row": 1,
+      "section": "Consolidated Statements of Operations",
+      "source": "Total net sales",
+      "status": "exact",
+      "to": "revenue"
+    },
+    {
+      "candidates": [
+        {
+          "alias": "ebitda",
+          "item": "ebitda",
+          "score": 0.5
+        }
+      ],
+      "occurrence": 1,
+      "row": 1,
+      "section": "Key metrics",
+      "source": "Adjusted EBITDA",
+      "status": "ranked"
+    }
+  ],
+  "properties": {
+    "candidates": {
+      "description": "Items the label could be, best first, at most\n[`MAX_CANDIDATES`] with a score of [`CANDIDATE_THRESHOLD`] or more.\nAn item with the label as an alias as written comes first; equal\nscores are in taxonomy order.",
+      "items": {
+        "$ref": "#/$defs/SuggestedItem"
+      },
+      "type": "array"
+    },
+    "occurrence": {
+      "description": "Which row of that label within the section, counted from 1.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "row": {
+      "description": "Position of the row in its section, counted from 1.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "section": {
+      "description": "Id of the section the row is in, as the table has it.",
+      "type": "string"
+    },
+    "source": {
+      "description": "The row's label as reported.",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/SuggestionStatus",
+      "description": "How sure the proposal is."
+    },
+    "to": {
+      "description": "The proposed item. Present only when `status` is `exact`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "source",
+    "section",
+    "occurrence",
+    "row",
+    "status"
+  ],
+  "title": "RowSuggestion",
+  "type": "object"
+}

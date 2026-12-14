@@ -77,7 +77,7 @@ fn test_build_cds_upfront() {
         convention: key.clone(),
         pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
         coupon_bp: 100.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
     };
@@ -105,7 +105,7 @@ fn test_build_cds_upfront() {
         convention: key,
         pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
         coupon_bp: 100.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
         recovery_rate: 0.40,
     };
@@ -144,7 +144,7 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
                 convention: convention.clone(),
                 pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
                 coupon_bp: 100.0,
-                upfront_pct: 0.02,
+                upfront_fraction: 0.02,
                 upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
                 recovery_rate: 0.40,
             };
@@ -166,7 +166,7 @@ fn credit_coupon_anchors_follow_trade_date_across_all_quarterly_rolls() {
                 attachment: 0.03,
                 detachment: 0.07,
                 maturity: Date::from_calendar_date(2031, December, 20).unwrap(),
-                upfront_pct: 0.02,
+                upfront_fraction: 0.02,
                 coupon_bp: 100.0,
                 convention,
             };
@@ -211,7 +211,7 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
         },
         pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
         coupon_bp: 100.0,
-        upfront_pct: 0.02,
+        upfront_fraction: 0.02,
         upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
         recovery_rate: 0.40,
     };

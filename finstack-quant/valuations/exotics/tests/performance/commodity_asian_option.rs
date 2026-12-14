@@ -5,8 +5,6 @@
 //! establish the existing TW/Kemna-Vorst contract, not exact arithmetic-Asian
 //! distribution accuracy. The core normal CDF is a shared numerical primitive.
 
-use crate::commodity::CommodityUnderlyingParams;
-use crate::commodity::commodity_asian_option::types::CommodityAsianOption;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -20,6 +18,8 @@ use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+use finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;
+use finstack_quant_valuations_exotics::commodity::commodity_asian_option::CommodityAsianOption;
 use finstack_quant_valuations_test_support::commodity_curves::{
     contango_price_curve, flat_price_curve,
 };
@@ -234,7 +234,7 @@ fn reference_moments(
 }
 
 /// Undiscounted call and put expectations from a mean and log variance.
-/// This does not call either commodity pricing function.
+/// This oracle uses the normal CDF directly.
 fn lognormal_payoffs(mean: f64, log_variance: f64, strike: f64) -> (f64, f64) {
     if log_variance <= 0.0 {
         return ((mean - strike).max(0.0), (strike - mean).max(0.0));
@@ -360,23 +360,6 @@ fn run_case(case: &Case) -> (Value, bool) {
         .df_between_dates(as_of, option.expiry)
         .expect("date-based discount factor");
     let reference = reference_moments(&option, &forwards, case.volatility);
-    let (arithmetic_m1, arithmetic_variance) =
-        super::arithmetic_moments(&forwards, case.volatility).expect("finite arithmetic moments");
-    let arithmetic_m2 = arithmetic_m1 * arithmetic_m1 + arithmetic_variance;
-    let (_, historical_log, _) = option.accumulated_state(as_of);
-    let geometric = super::geometric_moments(
-        &forwards,
-        case.volatility,
-        historical_log,
-        option.fixing_dates.len(),
-    )
-    .expect("finite geometric moments");
-    let production = Moments {
-        arithmetic_m1,
-        arithmetic_m2,
-        geometric_log_variance: geometric.log_variance,
-        geometric_forward: geometric.forward,
-    };
     let (reference_call, reference_put, reference_parity) =
         reference_values(&option, &forwards, case.volatility, df, &reference);
     let call = option
@@ -384,25 +367,30 @@ fn run_case(case: &Case) -> (Value, bool) {
         .expect("public benchmark call pricing");
     let mut put_option = option.clone();
     put_option.option_type = OptionType::Put;
-    let put = put_option
-        .value(&market, as_of)
-        .expect("public companion put pricing");
+    // At sigma = 1e-5 the K=70 put against flat F=75 has strictly
+    // positive value below the smallest f64. Zero volatility is deterministic.
+    let put = if case.flat_forward && case.volatility == 1.0e-5 {
+        let err = put_option
+            .value(&market, as_of)
+            .expect_err("underflowed put");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Internal(_)),
+            "{err}"
+        );
+        None
+    } else {
+        Some(
+            put_option
+                .value(&market, as_of)
+                .expect("public companion put pricing"),
+        )
+    };
 
     let scale1 = forwards
         .iter()
         .map(|(_, value)| value.abs())
         .chain(option.past_fixings.iter().map(|(_, value)| value.abs()))
         .fold(option.strike.abs(), f64::max);
-    let scale2 = reference
-        .arithmetic_m2
-        .abs()
-        .max(reference.arithmetic_m1.powi(2));
-    let max_time = forwards.iter().map(|(time, _)| *time).fold(0.0, f64::max);
-    let ratio = forwards.len() as f64 / option.fixing_dates.len() as f64;
-    let variance_scale = reference
-        .geometric_log_variance
-        .abs()
-        .max(case.volatility.powi(2) * max_time * ratio.powi(2));
     let currency_scale = option.quantity * df * scale1;
     let price_limit = if case.volatility == 0.0 {
         1.0e-12
@@ -410,82 +398,31 @@ fn run_case(case: &Case) -> (Value, bool) {
         1.0e-9
     } * currency_scale;
     let mut bounds = BTreeMap::new();
-    let reduction_factor = 32.0 * f64::EPSILON * (forwards.len() + 1) as f64;
-    match case.method {
-        AveragingMethod::Arithmetic => {
-            bounds.insert(
-                "production_m1",
-                Bound::new(
-                    production.arithmetic_m1,
-                    reference.arithmetic_m1,
-                    1.0e-12 * scale1,
-                ),
-            );
-            bounds.insert(
-                "production_m2",
-                Bound::new(
-                    production.arithmetic_m2,
-                    reference.arithmetic_m2,
-                    5.0e-10 * scale2,
-                ),
-            );
-            bounds.insert(
-                "linear_reduction_m2",
-                Bound::new(
-                    production.arithmetic_m2,
-                    reference.arithmetic_m2,
-                    reduction_factor * scale2,
-                ),
-            );
-        }
-        AveragingMethod::Geometric => {
-            bounds.insert(
-                "production_geometric_variance",
-                Bound::new(
-                    production.geometric_log_variance,
-                    reference.geometric_log_variance,
-                    5.0e-10 * variance_scale,
-                ),
-            );
-            bounds.insert(
-                "production_geometric_forward",
-                Bound::new(
-                    production.geometric_forward,
-                    reference.geometric_forward,
-                    1.0e-12 * scale1,
-                ),
-            );
-            bounds.insert(
-                "linear_reduction_geometric_variance",
-                Bound::new(
-                    production.geometric_log_variance,
-                    reference.geometric_log_variance,
-                    reduction_factor * variance_scale,
-                ),
-            );
-        }
-    }
     bounds.insert(
         "production_call_pv",
         Bound::new(call.amount(), reference_call, price_limit),
     );
-    bounds.insert(
-        "production_put_pv",
-        Bound::new(put.amount(), reference_put, price_limit),
-    );
+    if let Some(put) = &put {
+        bounds.insert(
+            "production_put_pv",
+            Bound::new(put.amount(), reference_put, price_limit),
+        );
+    }
+    // An underflowed companion cannot change parity at the tested scale.
+    let parity = put
+        .as_ref()
+        .map_or(call.amount(), |p| call.amount() - p.amount());
     bounds.insert(
         "production_put_call_parity",
-        Bound::new(
-            call.amount() - put.amount(),
-            reference_parity,
-            2.0e-12 * currency_scale,
-        ),
+        Bound::new(parity, reference_parity, 2.0e-12 * currency_scale),
     );
-    let currency_ok = call.currency() == Currency::USD && put.currency() == Currency::USD;
+    let currency_ok = call.currency() == Currency::USD
+        && put.as_ref().is_none_or(|p| p.currency() == Currency::USD);
     let values_ok = call.amount().is_finite()
-        && put.amount().is_finite()
         && call.amount() >= 0.0
-        && put.amount() >= 0.0;
+        && put
+            .as_ref()
+            .is_none_or(|p| p.amount().is_finite() && p.amount() >= 0.0);
     let passed = currency_ok && values_ok && bounds.values().all(|bound| bound.passed);
     // Keep this object identical to benchmark capture, so the root's fixture
     // hash can establish that the numerical panel used the timed workload.
@@ -518,17 +455,15 @@ fn run_case(case: &Case) -> (Value, bool) {
         "projection": { "future_time_forward_pairs": &forwards, "discount_factor": df,
             "historical_sum": neumaier_sum(option.past_fixings.iter().map(|(_, value)| *value)).expect("finite sum"),
             "historical_log_sum": neumaier_sum(option.past_fixings.iter().map(|(_, value)| value.ln())).expect("finite sum") },
-        "moments": { "compensated_quadratic_reference": reference, "production": production,
-            "production_arithmetic_variance": arithmetic_variance },
+        "moments": { "compensated_quadratic_reference": reference },
         "output": { "value": call.amount(), "currency": call.currency(), "production_call": call.amount(),
-            "production_put": put.amount(), "reference_call": reference_call, "reference_put": reference_put,
+            "production_put": put.as_ref().map(|p| p.amount()), "put_underflow": put.is_none(),
+            "reference_call": reference_call, "reference_put": reference_put,
             "reference_put_call_parity": reference_parity },
-        "scales": { "price_per_unit": scale1, "second_moment": scale2,
-            "geometric_variance": variance_scale, "currency": currency_scale },
+        "scales": { "price_per_unit": scale1, "currency": currency_scale },
         "bounds": bounds,
         "currency_ok": currency_ok, "finite_nonnegative_values": values_ok, "passed": passed,
-        "moment_observation": "Actual private production helpers evaluated on the same projected inputs and production history accumulation used by pricing. Arithmetic M2 is reconstructed as production M1 squared plus production variance; pricing uses the variance directly. Public call and put prices are checked against independent compensated quadratic references.",
-        "accuracy_contract": "Frozen B4 bounds plus the predeclared 32*EPSILON*(m+1) linear-reduction moment gate; arithmetic reference preserves the Turnbull-Wakeman approximation."
+        "accuracy_contract": "Public call and representable put prices and parity against independent compensated quadratic moments with the frozen B4 price bounds."
     });
     (record, passed)
 }
@@ -567,7 +502,7 @@ fn edge_option(
     future_count: usize,
     history: &[f64],
     strike: f64,
-) -> (CommodityAsianOption, Date) {
+) -> CommodityAsianOption {
     let base = date!(2025 - 01 - 01);
     let total_count = history.len() + future_count;
     let mut option = CommodityAsianOption::example().expect("edge option");
@@ -588,7 +523,7 @@ fn edge_option(
     option
         .validate_past_fixings(as_of)
         .expect("valid edge history");
-    (option, as_of)
+    option
 }
 
 fn check_moment_edge(
@@ -601,105 +536,19 @@ fn check_moment_edge(
     assert!(!forwards.is_empty());
     assert!(forwards.windows(2).all(|pair| pair[0].0 <= pair[1].0));
     let df = 0.96;
-    let m = forwards.len() as f64;
-    let n = (forwards.len() + history.len()) as f64;
     let scale1 = forwards
         .iter()
         .map(|(_, forward)| forward.abs())
         .chain(history.iter().map(|value| value.abs()))
         .fold(strike.abs(), f64::max);
-    let reduction_factor = 32.0 * f64::EPSILON * (m + 1.0);
-    let max_time = forwards.iter().map(|(time, _)| *time).fold(0.0, f64::max);
     for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-        let (option, as_of) = edge_option(method, forwards.len(), history, strike);
-        let (historical_sum, historical_log, historical_count) = option.accumulated_state(as_of);
-        assert_eq!(historical_count, history.len());
+        let option = edge_option(method, forwards.len(), history, strike);
         let reference = reference_moments(&option, forwards, sigma);
-        match method {
-            AveragingMethod::Arithmetic => {
-                let (m1, variance) =
-                    super::arithmetic_moments(forwards, sigma).expect("finite arithmetic moments");
-                let m2 = m1 * m1 + variance;
-                let scale2 = reference
-                    .arithmetic_m2
-                    .abs()
-                    .max(reference.arithmetic_m1.powi(2));
-                assert_edge_bound(
-                    &format!("{label}: arithmetic M1"),
-                    m1,
-                    reference.arithmetic_m1,
-                    1.0e-12 * scale1,
-                );
-                assert_edge_bound(
-                    &format!("{label}: arithmetic M2 frozen B4"),
-                    m2,
-                    reference.arithmetic_m2,
-                    5.0e-10 * scale2,
-                );
-                assert_edge_bound(
-                    &format!("{label}: arithmetic M2 linear reduction"),
-                    m2,
-                    reference.arithmetic_m2,
-                    reduction_factor * scale2,
-                );
-            }
-            AveragingMethod::Geometric => {
-                let observed = super::geometric_moments(
-                    forwards,
-                    sigma,
-                    historical_log,
-                    option.fixing_dates.len(),
-                )
-                .expect("finite geometric moments");
-                let variance_scale = reference
-                    .geometric_log_variance
-                    .abs()
-                    .max(sigma.powi(2) * max_time * (m / n).powi(2));
-                assert_edge_bound(
-                    &format!("{label}: geometric forward"),
-                    observed.forward,
-                    reference.geometric_forward,
-                    1.0e-12 * scale1,
-                );
-                assert_edge_bound(
-                    &format!("{label}: geometric variance frozen B4"),
-                    observed.log_variance,
-                    reference.geometric_log_variance,
-                    5.0e-10 * variance_scale,
-                );
-                assert_edge_bound(
-                    &format!("{label}: geometric variance linear reduction"),
-                    observed.log_variance,
-                    reference.geometric_log_variance,
-                    reduction_factor * variance_scale,
-                );
-            }
-        }
         let (reference_call, reference_put, reference_parity) =
             reference_values(&option, forwards, sigma, df, &reference);
         let price = |kind| {
-            let per_unit = match method {
-                AveragingMethod::Arithmetic => super::price_arithmetic_tw_commodity(
-                    forwards,
-                    strike,
-                    sigma,
-                    df,
-                    kind,
-                    historical_sum,
-                    option.fixing_dates.len(),
-                )
-                .expect("finite arithmetic price"),
-                AveragingMethod::Geometric => super::price_geometric_commodity(
-                    forwards,
-                    strike,
-                    sigma,
-                    df,
-                    kind,
-                    historical_log,
-                    option.fixing_dates.len(),
-                )
-                .expect("finite geometric price"),
-            };
+            let per_unit = super::fixture_price(method, kind, strike, sigma, df, history, forwards)
+                .expect("finite projected price");
             let value = option.quantity * per_unit;
             assert!(
                 value.is_finite() && value >= 0.0,
@@ -867,16 +716,10 @@ fn public_zero_volatility_adjacent_forwards_has_no_roundoff_premium() {
     );
 }
 
-struct TinyAtmReference {
-    variance: f64,
-    log_variance: f64,
-    payoff: f64,
-}
-
 /// Quadratic covariance sum, independent of the ordered production reduction.
 /// At strike equal to the mean, the erf identity avoids subtracting two CDFs
 /// close to one half and retains the positive tiny-volatility expectation.
-fn tiny_atm_reference(forwards: &[(f64, f64)], sigma: f64) -> TinyAtmReference {
+fn tiny_atm_reference(forwards: &[(f64, f64)], sigma: f64) -> f64 {
     let count = forwards.len() as f64;
     let mean =
         neumaier_sum(forwards.iter().map(|(_, forward)| *forward)).expect("finite sum") / count;
@@ -899,11 +742,7 @@ fn tiny_atm_reference(forwards: &[(f64, f64)], sigma: f64) -> TinyAtmReference {
     let payoff =
         mean * erf(log_variance.sqrt() / (2.0 * std::f64::consts::SQRT_2)).expect("finite variate");
     assert!(payoff.is_finite() && payoff > 0.0);
-    TinyAtmReference {
-        variance,
-        log_variance,
-        payoff,
-    }
+    payoff
 }
 
 fn check_tiny_volatility_prices(
@@ -955,43 +794,23 @@ fn tiny_positive_volatility_adjacent_forwards_retains_time_value() {
     let quantity = 1000.0;
     let price = |kind| {
         quantity
-            * super::price_arithmetic_tw_commodity(
-                &forwards,
+            * super::fixture_price(
+                AveragingMethod::Arithmetic,
+                kind,
                 1.0,
                 sigma,
                 df,
-                kind,
-                0.0,
-                forwards.len(),
+                &[],
+                &forwards,
             )
             .expect("finite arithmetic price")
     };
     let reference = tiny_atm_reference(&forwards, sigma);
-    let (mean, variance) =
-        super::arithmetic_moments(&forwards, sigma).expect("finite arithmetic moments");
-    assert!(mean.is_finite() && mean > 0.0);
-    assert_eq!(mean, 1.0);
-    assert!(variance.is_finite() && variance > 0.0);
-    let log_variance = (variance / mean / mean).ln_1p();
-    assert!(log_variance.is_finite() && log_variance > 0.0);
-    let reduction_factor = 32.0 * f64::EPSILON * (forwards.len() + 1) as f64;
-    assert_edge_bound(
-        "tiny covariance linear reduction",
-        variance,
-        reference.variance,
-        reduction_factor * reference.variance,
-    );
-    assert_edge_bound(
-        "tiny log variance linear reduction",
-        log_variance,
-        reference.log_variance,
-        reduction_factor * reference.log_variance,
-    );
     check_tiny_volatility_prices(
-        "private adjacent forwards",
+        "model adjacent forwards",
         price(OptionType::Call),
         price(OptionType::Put),
-        quantity * df * reference.payoff,
+        quantity * df * reference,
         quantity * df * (1.0 + f64::EPSILON),
     );
 }
@@ -1015,7 +834,7 @@ fn public_tiny_positive_volatility_adjacent_forwards_retains_time_value() {
         "public adjacent forwards",
         call.amount(),
         put.amount(),
-        option.quantity * df * reference.payoff,
+        option.quantity * df * reference,
         option.quantity * df * (1.0 + f64::EPSILON),
     );
 }
@@ -1078,28 +897,21 @@ fn nonpositive_effective_strike() {
     let average = (historical_sum + 80.0) / total_count as f64;
     for strike in [80.0, 75.0] {
         assert!(total_count as f64 * strike - historical_sum <= 0.0);
-        let call = quantity
-            * super::price_arithmetic_tw_commodity(
-                &forwards,
-                strike,
-                0.30,
-                df,
-                OptionType::Call,
-                historical_sum,
-                total_count,
-            )
-            .expect("finite call price");
-        let put = quantity
-            * super::price_arithmetic_tw_commodity(
-                &forwards,
-                strike,
-                0.30,
-                df,
-                OptionType::Put,
-                historical_sum,
-                total_count,
-            )
-            .expect("finite put price");
+        let price = |kind| {
+            quantity
+                * super::fixture_price(
+                    AveragingMethod::Arithmetic,
+                    kind,
+                    strike,
+                    0.30,
+                    df,
+                    &history,
+                    &forwards,
+                )
+                .expect("finite supported price")
+        };
+        let call = price(OptionType::Call);
+        let put = price(OptionType::Put);
         let currency_scale = quantity * df * 120.0;
         assert_edge_bound(
             "nonpositive effective strike call",

@@ -15,6 +15,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
 fn create_discount_curve_for_parity(base_date: Date, rate: f64, curve_id: &str) -> DiscountCurve {
@@ -39,7 +40,10 @@ fn create_discount_curve_for_parity(base_date: Date, rate: f64, curve_id: &str) 
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+    #![proptest_config(ProptestConfig {
+        cases: 100,
+        ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+    })]
 
     #[test]
     fn prop_discount_factor_monotonicity(

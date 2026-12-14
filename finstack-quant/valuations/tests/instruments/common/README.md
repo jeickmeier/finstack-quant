@@ -4,10 +4,8 @@ Tests for the cross-instrument machinery that has no single owning instrument
 directory (the pricer registry, market conventions, the `Discounting`
 contract, the rates-credit lattice baselines).
 
-This directory is not a standalone test target. It is pulled into
-[`tests/instruments.rs`](../../instruments.rs) as `mod common` via
-`#[path = "instruments/common/mod.rs"]`. The fixtures, tolerance tiers and
-parity helpers that used to live here are in the dev-only crate
+[tests/instruments/mod.rs](../mod.rs) loads this directory as `mod common;`.
+The fixtures, tolerance tiers and parity helpers live in the dev-only crate
 [`finstack-quant-valuations-test-support`](../../../test-support/README.md).
 
 ## Layout

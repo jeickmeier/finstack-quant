@@ -61,6 +61,8 @@ def sifma_settlement_date(month: int, year: int, settlement_class: SifmaSettleme
 
     Raises
     ------
+    TypeError
+        If *month* or *year* is boolean or lacks a valid integer index.
     KeyError
         If the maintained SIFMA data has no published date for that month,
         year and class.

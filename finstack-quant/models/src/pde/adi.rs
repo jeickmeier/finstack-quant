@@ -319,9 +319,15 @@ impl McsStepper {
     ///
     /// # Arguments
     ///
-    /// * `maturity` - Terminal time in years, divided into this stepper's equal time intervals.
-    pub fn time_levels(&self, maturity: f64) -> Vec<f64> {
-        super::stepper::backward_time_levels(maturity, self.n_steps)
+    /// * `maturity` - Finite positive terminal time in years, divided into
+    ///   this stepper's equal time intervals.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid maturity, zero steps, indistinguishable levels or a
+    /// grid exceeding 512,000,000 bytes. Allocation failure returns an error.
+    pub fn time_levels(&self, maturity: f64) -> Result<Vec<f64>> {
+        super::stepper::backward_time_levels(maturity, self.n_steps, false)
     }
 
     /// Execute one Modified Craig-Sneyd ADI step from `t_from` to `t_to`
@@ -727,7 +733,7 @@ mod tests {
         }
 
         let stepper = McsStepper::new(n_time);
-        let levels = stepper.time_levels(t_mat);
+        let levels = stepper.time_levels(t_mat).expect("valid time levels");
         let mut buffers = AdiWorkBuffers::for_problem(&problem, &grid);
 
         for step in 0..n_time {

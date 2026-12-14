@@ -269,7 +269,7 @@ impl EquityFuture {
             &equity_surface,
             t,
             domestic_forward,
-        );
+        )?;
         let fx_spot =
             finstack_quant_valuations_core::instruments::pricing::market_inputs::get_unitless_scalar_strict(
                 market,
@@ -297,7 +297,7 @@ impl EquityFuture {
         fx_surface.require_quote_type(VolQuoteType::BlackLognormal)?;
         fx_surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
         let fx_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&fx_surface, t, fx_forward);
+            finstack_quant_models::volatility::get_surface_vol_clamped(&fx_surface, t, fx_forward)?;
         if !equity_vol.is_finite() || equity_vol < 0.0 || !fx_vol.is_finite() || fx_vol < 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "EquityFuture quanto volatilities must be finite and non-negative".to_string(),

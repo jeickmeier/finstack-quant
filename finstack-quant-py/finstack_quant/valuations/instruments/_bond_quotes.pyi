@@ -412,7 +412,7 @@ def compute_quotes(
     Parameters
     ----------
     bond : Bond
-        Bond to convert. A bond with exercise rights needs HW1F parameters on the bond
+        Bond with positive quote face. A bond with exercise rights needs HW1F parameters on the bond
         or in the market, because its ``oas`` is part of the set.
     market : MarketContext
         ``MarketContext`` holding the bond's

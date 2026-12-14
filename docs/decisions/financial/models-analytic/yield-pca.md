@@ -314,7 +314,7 @@ Correlation-matrix PCA or exponentially weighted covariance would change factor 
 
 ### Implementation and validation evidence
 
-[pca.rs](../../../../finstack-quant/models/src/rates/dtsm/pca.rs) and [types.rs](../../../../finstack-quant/models/src/rates/dtsm/types.rs). Inline synthetic-factor, reconstruction, raw-change/panel equivalence and scenario checks are algebraic evidence; [dtsm_serde.rs](../../../../finstack-quant/models/tests/dtsm_serde.rs) checks wire state. Reference: [Litterman–Scheinkman](../../../REFERENCES.md#litterman-scheinkman-1991).
+[pca.rs](../../../../finstack-quant/models/src/rates/dtsm/pca.rs) and [types.rs](../../../../finstack-quant/models/src/rates/dtsm/types.rs). Inline synthetic-factor, reconstruction, raw-change/panel equivalence and scenario checks are algebraic evidence; [dtsm_serde.rs](../../../../finstack-quant/models/tests/models/dtsm_serde.rs) checks wire state. Reference: [Litterman–Scheinkman](../../../REFERENCES.md#litterman-scheinkman-1991).
 
 The [Python wrapper](../../../../finstack-quant-py/src/bindings/models/rates/dtsm.rs)
 publishes typed PCA and view results, with positional scores

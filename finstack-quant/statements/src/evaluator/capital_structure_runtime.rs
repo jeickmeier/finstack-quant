@@ -731,8 +731,8 @@ fn evaluate_and_enforce_covenants(
                         })?;
                         desired_penalty_bp += bp;
                     }
-                    CovenantConsequence::CashSweep { sweep_percentage } => {
-                        sweep_floor = sweep_floor.max(*sweep_percentage);
+                    CovenantConsequence::CashSweep { sweep_fraction } => {
+                        sweep_floor = sweep_floor.max(*sweep_fraction);
                     }
                     CovenantConsequence::BlockDistributions => {
                         block_distributions = true;
@@ -742,10 +742,10 @@ fn evaluate_and_enforce_covenants(
                     }
                     CovenantConsequence::CashTrap {
                         reserve_id,
-                        trap_percentage,
+                        trap_fraction,
                     } => {
                         let entry = trapped_reserves.entry(reserve_id.clone()).or_insert(0.0);
-                        *entry = entry.max(*trap_percentage);
+                        *entry = entry.max(*trap_fraction);
                     }
                     CovenantConsequence::AccelerateMaturity { new_maturity } => {
                         let candidate = (*new_maturity).max(period.end);
@@ -1192,10 +1192,10 @@ mod opening_tests {
                     {
                         let cash = Money::from((-1_000_000_i64, Currency::USD));
                         CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                            .with_principal_delta(finstack_quant_core::money::Money::zero(
-                                cash.currency(),
-                            ))
-                            .with_principal_date(issue)
+                            .with_principal(
+                                finstack_quant_core::money::Money::zero(cash.currency()),
+                                issue,
+                            )
                             .build()
                             .expect("valid cashflow")
                     },
@@ -1229,8 +1229,7 @@ mod opening_tests {
                             0.0,
                             None,
                         )
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(coupon_date)
+                        .with_principal(cash.checked_neg(), coupon_date)
                         .build()
                         .expect("valid cashflow")
                     },
@@ -1277,8 +1276,7 @@ mod opening_tests {
                     vec![{
                         let cash = Money::from((100_i64, Currency::USD));
                         CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                            .with_principal_delta(cash.checked_neg())
-                            .with_principal_date(maturity)
+                            .with_principal(cash.checked_neg(), maturity)
                             .build()
                             .expect("valid cashflow")
                     }],
@@ -1310,8 +1308,7 @@ mod opening_tests {
                 vec![{
                     let cash = Money::from((20_i64, Currency::USD));
                     CashFlowParams::new(period_start, None, cash, CFKind::Amortization, 0.0, None)
-                        .with_principal_delta(cash.checked_neg())
-                        .with_principal_date(period_start)
+                        .with_principal(cash.checked_neg(), period_start)
                         .build()
                         .expect("valid cashflow")
                 }],

@@ -94,7 +94,7 @@ Inspected row conversion code and located roundtrip tests for all FRTB adders/DR
 
 Implementation and data: [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs), [src/schema.rs](../../../../finstack-quant/margin/src/schema.rs), [src/calculators/traits.rs](../../../../finstack-quant/margin/src/calculators/traits.rs), [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [src/types/serde_validation.rs](../../../../finstack-quant/margin/src/types/serde_validation.rs).
 
-Existing evidence: [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs), [tests/schema_parity.rs](../../../../finstack-quant/margin/tests/schema_parity.rs), [tests/simplification_contracts.rs](../../../../finstack-quant/margin/tests/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs), [tests/margin/schema_parity.rs](../../../../finstack-quant/margin/tests/margin/schema_parity.rs), [tests/margin/simplification_contracts.rs](../../../../finstack-quant/margin/tests/margin/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

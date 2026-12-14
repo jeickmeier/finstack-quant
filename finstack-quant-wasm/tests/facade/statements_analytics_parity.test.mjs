@@ -730,28 +730,21 @@ test('statement credit scores use annual monetary sources and a string period', 
     builder.periods('2025..2025');
     builder.currency('USD');
     for (const [node, amount] of Object.entries({
-      assets: '1000',
-      liabilities: '500',
-      income: '75',
-      liquid_assets: '200',
-      short_debt: '125',
+      total_assets: '1000',
+      total_liabilities: '500',
+      net_income: '75',
+      current_assets: '200',
+      current_liabilities: '125',
     })) {
       builder.valueMoney(node, { 2025: { amount, currency: 'USD' } });
     }
     const results = evaluator.evaluate(builder.build());
-    const mapping = {
-      total_assets: 'assets',
-      total_liabilities: 'liabilities',
-      net_income: 'income',
-      current_assets: 'liquid_assets',
-      current_liabilities: 'short_debt',
-    };
     const model = { model: 'zmijewski' };
-    const score = sa.scoreStatement(results, '2025', mapping, model);
+    const score = sa.scoreStatement(results, '2025', model);
     assert.ok(Math.abs(score.score - (-4.336 - 4.513 * 0.075 + 5.679 * 0.5 + 0.004 * 1.6)) < 1e-12);
-    assert.throws(() => sa.scoreStatement(results, 2025, mapping, model), /period/);
+    assert.throws(() => sa.scoreStatement(results, 2025, model), /period/);
     assert.throws(
-      () => sa.scoreStatement(results, '2025Q4', mapping, model),
+      () => sa.scoreStatement(results, '2025Q4', model),
       /not present in the statement period plan/
     );
   } finally {
@@ -897,34 +890,17 @@ test('computed statement analytics properties use the canonical Rust operations'
   assert.equal(pctSpec.target.node_id, 'revenue');
   assert.equal(pctSpec.target.period_id, '2025Q2');
   assert.equal(pctSpec.base_value, 110);
-  assert.equal(pctSpec.perturbations.length, 2);
-  assert.ok(Math.abs(pctSpec.perturbations[0] - 99) < 1e-9);
-  assert.ok(Math.abs(pctSpec.perturbations[1] - 121) < 1e-9);
+  assert.deepEqual(pctSpec.pct_range, [-10, 10]);
+  assert.equal(pctSpec.perturbations, undefined);
+  assert.throws(() => sa.parameterSpecWithPercentages('revenue', '2025Q2', 0, [10]));
   assert.throws(() => sa.parameterSpecWithPercentages('revenue', '2025Q2', Number.NaN, [-10]));
-  assert.deepEqual(
-    sa.threeStatementMappingAllNodes({
-      assets_nodes: ['assets', 'cash'],
-      liabilities_nodes: ['liabilities'],
-      equity_nodes: ['equity'],
-      cash_node: 'cash',
-      retained_earnings_node: 'retained',
-      net_income_node: 'net_income',
-      cfo_node: 'operations',
-      debt_balance_nodes: [['debt', 'rate']],
-    }),
-    [
-      'assets',
-      'cash',
-      'liabilities',
-      'equity',
-      'cash',
-      'retained',
-      'net_income',
-      'operations',
-      'debt',
-      'rate',
-    ]
-  );
+  const path = sa.parameterSpecForecastPath('revenue', 'multiplicative_pct', [10]);
+  const curve = sa.parameterSpecCurveParallelBp('USD-OIS', 'discount', [100]);
+  assert.deepEqual(path.perturbations, [10]);
+  assert.deepEqual(curve.perturbations, [100]);
+  for (const { target } of [path, curve]) {
+    assert.throws(() => sa.parameterSpecParameterKey({ target, base_value: 100, pct_range: [10] }));
+  }
   assert.equal(sa.tornadoEntrySwing({ parameter_id: 'wacc', downside: 8, upside: -5 }), -13);
 });
 

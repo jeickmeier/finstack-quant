@@ -179,10 +179,16 @@
    extrapolation beyond the finite sample or generator resolution.
    [Rockafellar and Uryasev](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
 
-9. **Compute static tranche summaries from the same path sample.** Require
-   explicitly supplied same-unit `P>0` and finite fractions
-   `0<=A<D<=1`. Reject any sample loss outside `[0,P]` for this
-   operation. Let `N_tr=P(D−A)` be the original tranche notional. The
+9. **Compute static tranche summaries from the same path sample.**
+   **Amended 2026-12-12.** Supply a finite same-unit pool amount `P>0`
+   and finite percentage points `0<=attach_pct<detach_pct<=100` in Rust,
+   Python and WASM. A 0–3% equity tranche takes `(0.0, 3.0)` and returns
+   fraction fields `attachment=0.0` and `detachment=0.03`. A literal
+   `0.03` input means 0.03%. Define `A=attach_pct/100` and
+   `D=detach_pct/100` before rounding. Reject any sample loss outside
+   `[0,P]` for this operation and any interval whose reported fractions
+   cannot preserve distinct boundaries or a positive strike and width.
+   Let `N_tr=P(detach_pct−attach_pct)/100` be the original tranche notional. The
    path amount is `min(max(L−PA,0),N_tr)`, and the path fraction is
    that amount divided by `N_tr`. Compare the represented loss against
    the exact products `PA` and `PD` for the clipping cases and
@@ -194,8 +200,8 @@
    tranche notional and required positive outputs. Aggregate amounts
    and fractions from the same underlying payoff at the portfolio
    result's confidence and divide each event count by `N`. No implicit
-   rescaling of the pool, fallback notional, product settlement rule
-   or percentage-point interpretation.
+   unit inference, rescaling of the pool, fallback notional or product
+   settlement rule.
 
 10. **Keep one Rust authority and the existing host routes.** Retain one
     checked simulator, one checked constructor for supplied losses,
@@ -232,14 +238,14 @@ Independent path streams simulate correlated obligor defaults and optional logis
 
 ### Scope and input domain
 
-Nonnegative finite exposure notional, probability/LGD in [0,1], unique trimmed IDs, equal nonempty factor-loading dimensions and squared norm≤1 (with epsilon tolerance). Positive bounded path count and confidence strictly between zero and one. RFL is rejected; MultiFactor requires two loadings.
+Nonnegative finite exposure notional, probability/LGD in [0,1], unique already-trimmed literal UTF-8 IDs, equal nonempty factor-loading dimensions and squared norm≤1 (with epsilon tolerance). Positive bounded path count and confidence strictly between zero and one. Only the Gaussian and Student-t portfolio laws are supported.
 
 ### Algorithm
 
-1. Each path uses Philox(seed,path index), one shared Student-t mixing draw where selected and independent standard-normal systematic factors. For name i form normalized loading dot product, rho=loading squared norm, add idiosyncratic copula shock, and default when latent≤marginal threshold.
-2. Loss sums notional×LGD for defaulted names. Without a recovery model use exposure LGD; with it sample recovery using normalized systematic projection (or first factor for zero loading) and an independent recovery normal when needed. Recovery shocks are drawn consistently for every name before checking default.
+1. Philox uses the literal seed as key and path index as block. Mixing, each systematic coordinate and each exposure’s default and recovery shocks have distinct FNV-1a stream addresses. Admission reserves every role and rejects collisions.
+2. Defaults use the signed Gaussian loading projection and an independent residual, with one shared Student-t mixing draw when selected. The selected raw Gaussian coordinate drives systematic recovery. For each default, compute a checked fixed or complementary logistic-normal loss amount and accumulate it with compensation in ascending UTF-8 ID order.
 3. Correlated recovery is sigmoid(logit(m)+[vol/(m(1−m))]×[corr×Z+√(1−corr²)ε]). Endpoints/zero volatility are deterministic. The supplied mean parameter is the zero-shock center; actual expectation is numerically integrated and cached. Conditional expectation integrates residual normal risk. Adaptive Simpson uses tolerance 1e−12/depth24 with a normal correction on [0,10] for small scaled variance and a logistic-density transformation on [0,36] for large variance.
-4. Loss mean uses scaled compensated summation. VaR uses the ascending order statistic ceil(confidence×N)−1 after rounded multiplication. ES uses a separately rounded (1−confidence)×N upper-tail mass, including fractional weight on the boundary observation, and caps its normalized result at one. Tranche losses clip `(loss/poolNotional−A)` to [0,D−A] and divide by width; attachment breach uses >A and full writedown ≥D after the initial pool-fraction division.
+4. Mean and weighted tails use exact sums of the represented losses. Compute `r=N×confidence` exactly from binary64 confidence. VaR takes order statistic `ceil(r)−1` and ES gives that observation weight `ceil(r)−r` in total mass `N−r`. Static tranche allocation compares losses against exact percentage-derived amounts. It aggregates partial losses and full writedowns before rounding the reported amounts and fractions.
 5. Native parallel paths preserve deterministic indexed streams and report the lowest-index failure; WASM fills serially. Recovery draws are interleaved with name default draws. Deserialization rebuilds and exactly compares carried aggregate statistics, while Rust result fields are public.
 
 ### Selection and controls
@@ -248,11 +254,11 @@ Caller supplies copula, path count, seed, confidence, factor loadings and option
 
 ### Conventions
 
-Exposure losses are money amounts in a common external unit; portfolio tranche A/D are fractions, unlike CDS tranche percent inputs. Positive recovery correlation lowers recovery in adverse negative systematic states; logistic-normal volatility parameter is a local scale, not exact output standard deviation.
+Exposure losses are money amounts in a common external unit. Portfolio tranche inputs use percentage points of the original pool and the returned boundaries use fractions. Positive recovery correlation lowers recovery in adverse negative systematic states. Logistic-normal volatility is a local scale.
 
 ### Limitations, failure and fallback
 
-No temporal default schedule, discounting, contagion or obligor-state migration is modeled. Unconditional expected recovery differs from recovery conditional on default. Copula MultiFactor in this simulator uses supplied loadings, not the observed kernel’s fixed 60/40 decomposition. Zero-loading exposures can still have common recovery-factor dependence.
+No temporal default schedule, discounting, contagion or obligor-state migration is modeled. Unconditional expected recovery differs from recovery conditional on default. Zero-loading exposures can still have common recovery-factor dependence.
 
 ### Alternatives and tradeoffs
 
@@ -260,7 +266,7 @@ Semi-analytic finite-pool convolution is supported elsewhere for tranches; impor
 
 ## Evidence
 
-Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [Recovery implementations](../../../../finstack-quant/models/src/correlation/recovery). [portfolio_loss.rs tests](../../../../finstack-quant/models/tests/portfolio_loss.rs) and inline tests locate deterministic streams, formulas/moments and fractional tail-mass checks; they are not a portfolio loss model validation. References: [QRM](../../../REFERENCES.md#mcneil-frey-embrechts-qrm), [recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery), [Student-t mixtures](../../../REFERENCES.md#demarta-mcneil-2005-t-copula) and [empirical expected shortfall](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
+Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [Recovery implementations](../../../../finstack-quant/models/src/correlation/recovery). [portfolio_loss.rs tests](../../../../finstack-quant/models/tests/models/portfolio_loss.rs) and inline tests locate deterministic streams, formulas/moments and fractional tail-mass checks; they are not a portfolio loss model validation. References: [QRM](../../../REFERENCES.md#mcneil-frey-embrechts-qrm), [recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery), [Student-t mixtures](../../../REFERENCES.md#demarta-mcneil-2005-t-copula) and [empirical expected shortfall](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
 
 Current routes: [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs),

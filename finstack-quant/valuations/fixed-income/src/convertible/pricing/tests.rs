@@ -324,6 +324,143 @@ fn test_convertible_bond_pricing() {
 }
 
 #[test]
+fn captured_convertible_lattices_retain_cash_and_exercise_values() {
+    use super::{ConvertibleModel, price_convertible_bond_with_model};
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let bond = with_tree_steps(&create_test_bond(), 50);
+    let market = create_test_market_context();
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 49,
+            levels: 2,
+            ..Default::default()
+        }),
+    };
+    for model in [
+        ConvertibleModel::DefaultableEquity,
+        ConvertibleModel::TsiveriotisFernandes,
+    ] {
+        let price = || price_convertible_bond_with_model(&bond, &market, bond.issue_date, model);
+        let expected = price().expect("base price");
+        let (actual, capture) = with_capture(Some(&request), price).expect("capture price");
+        assert_eq!(actual, expected);
+        let tree = capture.expect("capture").tree.expect("two retained levels");
+        assert_eq!(tree.total_steps, 50);
+        assert_eq!(tree.nodes.len(), 101);
+        assert_eq!(tree.edges.len(), 100);
+        assert!(tree.truncated);
+        assert!((tree.root_value.expect("root mark") - actual.amount()).abs() < 1e-9);
+        assert!(tree.nodes.iter().all(|n| n.value.is_some()
+            && n.raw_value.is_some()
+            && n.cash_value.is_some()
+            && n.spot.is_some()));
+        assert!(tree.nodes.iter().any(|n| n.step == 50
+            && n.decision.as_deref() == Some("convert")
+            && n.conversion_value.is_some()));
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|n| n.step == 50 && n.decision.as_deref() == Some("maturity"))
+        );
+    }
+}
+
+#[test]
+fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
+    use super::{ConvertibleModel, price_convertible_bond_with_model};
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let mut bond = with_tree_steps(&create_test_bond(), 50);
+    let as_of = bond.issue_date;
+    bond.credit_curve_id = Some("CREDIT".into());
+    bond.recovery_rate = Some(0.4);
+    let market = create_test_market_context()
+        .insert(HazardCurve::flat("CREDIT", as_of, 0.06, 0.4, DayCount::Act365F).unwrap())
+        .unwrap();
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 49,
+            levels: 2,
+            ..TreeWindow::default()
+        }),
+    };
+    for model in [
+        ConvertibleModel::DefaultableEquity,
+        ConvertibleModel::TsiveriotisFernandes,
+    ] {
+        let price = || price_convertible_bond_with_model(&bond, &market, as_of, model);
+        let (pv, capture) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(pv, price().unwrap());
+        let tree = capture.unwrap().tree.unwrap();
+        assert!((tree.root_value.unwrap() - pv.amount()).abs() < 1e-9);
+        let hold = tree
+            .nodes
+            .iter()
+            .find(|n| {
+                n.step == 49 && n.decision.as_deref() == Some("hold") && n.cash_value > Some(0.)
+            })
+            .expect("debt continuation");
+        let mut total = 0.;
+        let mut cash = 0.;
+        for edge in tree
+            .edges
+            .iter()
+            .filter(|e| e.step == hold.step && e.parent == hold.index)
+        {
+            let child = tree
+                .nodes
+                .iter()
+                .find(|n| n.step == 50 && n.index == edge.child)
+                .unwrap();
+            total += edge.probability * child.value.unwrap();
+            cash += edge.probability * child.cash_value.unwrap();
+        }
+        let risk_free = hold.discount_factor.unwrap();
+        let survival = hold.survival_probability.unwrap();
+        let risky = hold.cash_discount_factor.unwrap();
+        assert!(risky < risk_free);
+        let expected = match model {
+            ConvertibleModel::TsiveriotisFernandes => {
+                assert_eq!(risky, risk_free * survival.powf(0.6));
+                assert_eq!(hold.recovery, None);
+                (total - cash) * risk_free + cash * risky
+            }
+            ConvertibleModel::DefaultableEquity => {
+                assert_eq!(risky, risk_free * survival);
+                assert!(hold.recovery.unwrap() > 0.);
+                total * risky + hold.recovery.unwrap()
+            }
+        };
+        assert!((hold.continuation.unwrap() - expected).abs() < 1e-9);
+        let expected_cash = cash * risky + hold.recovery.unwrap_or(0.) + hold.cashflow.unwrap();
+        assert!((hold.cash_value.unwrap() - expected_cash).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn capture_convertible_base_excludes_greek_lattices() -> finstack_quant_core::Result<()> {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let bond = with_tree_steps(&create_test_bond(), 50);
+    let market = create_test_market_context();
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    let (value, capture) = with_capture(Some(&request), || {
+        let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of)?;
+        let value = price_convertible_bond(&bond, &market, as_of)?;
+        assert_eq!(greeks.price, value.amount());
+        Ok::<_, finstack_quant_core::Error>(value)
+    })?;
+    let tree = capture.expect("capture").tree.expect("only base valuation");
+    assert!((tree.root_value.expect("root") - value.amount()).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
 fn test_convertible_greeks_calculation() {
     let bond = create_test_bond();
     let market_context = create_test_market_context();
@@ -1346,7 +1483,9 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
         };
         bond.cashflow_spec = CashflowSpec::amortizing(
             CashflowSpec::Fixed(spec),
-            AmortizationSpec::PercentOfRemainingPerPeriod { pct: 0.5 },
+            AmortizationSpec::PercentOfRemainingPerPeriod {
+                fraction: rust_decimal::Decimal::new(5, 1),
+            },
         );
         for recovery in [0.0, 0.4] {
             let hazard = 0.07;

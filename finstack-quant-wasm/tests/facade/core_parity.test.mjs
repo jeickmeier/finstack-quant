@@ -914,30 +914,30 @@ test('dated price curves preserve signed knots and year fractions', () => {
     ['2024-01-01', -25],
     ['2025-01-01', 10],
   ];
-  const curve = core.PriceCurve.fromDates(
-    'WTI',
-    '2024-01-01',
+  const curve = core.PriceCurve.fromDates({
+    id: 'WTI',
+    baseDate: '2024-01-01',
     points,
-    'price',
-    'act_365f',
-    'linear',
-    'flat'
-  );
+    kind: 'price',
+    dayCount: 'act_365f',
+    interp: 'linear',
+    extrapolation: 'flat',
+  });
   try {
     assert.equal(curve.price('2024-01-01'), -25);
     assert.equal(curve.price('2025-01-01'), 10);
     assert.equal(curve.price(366 / 365), 10);
     assert.throws(
       () =>
-        core.PriceCurve.fromDates(
-          'WTI',
-          '2024-01-02',
+        core.PriceCurve.fromDates({
+          id: 'WTI',
+          baseDate: '2024-01-02',
           points,
-          'price',
-          'act_365f',
-          'linear',
-          'flat'
-        ),
+          kind: 'price',
+          dayCount: 'act_365f',
+          interp: 'linear',
+          extrapolation: 'flat',
+        }),
       /precedes base date/
     );
   } finally {
@@ -1020,6 +1020,17 @@ test('hazard market restoration rejects a 10Y risk quote attached to the 5Y sour
   risk.quote.pillar.date = risk.pillar_date = '2035-01-01';
   risk.pillar_time = 10;
   assert.throws(() => core.MarketContext.fromJson(JSON.stringify(state)));
+});
+
+test('mean preserves small terms after large values cancel', () => {
+  for (const residual of [1e-20, -1e-12, 4]) {
+    for (const large of [1e308, -1e308]) {
+      assert.equal(core.mean([large, -large, residual]), residual / 3);
+      assert.equal(core.mean([large, residual, -large]), residual / 3);
+      assert.equal(core.mean(new Float64Array([residual, large, -large])), residual / 3);
+    }
+  }
+  assert.equal(core.mean([1e308, 1e308]), 1e308);
 });
 
 test('expected shortfall weights the fractional boundary and leaves its sample unchanged', () => {

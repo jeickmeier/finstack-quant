@@ -9,7 +9,9 @@ use numpy::{
 };
 use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyComplex, PyDict, PyFloat, PySlice, PyString};
+use pyo3::types::{
+    PyBool, PyByteArray, PyBytes, PyComplex, PyDict, PyFloat, PyInt, PySlice, PyString,
+};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::dates_from_py;
@@ -315,6 +317,31 @@ pub(crate) fn is_bool_scalar(obj: &Bound<'_, PyAny>) -> bool {
             .is_ok_and(|name| name == "bool" || name == "bool_")
 }
 
+/// Keep PyO3's integer range and index-protocol checks, excluding Boolean counts.
+pub(crate) fn integer<'a, 'py, T: FromPyObject<'a, 'py>>(
+    obj: &'a Bound<'py, PyAny>,
+) -> PyResult<T> {
+    if is_bool_scalar(obj) {
+        return Err(type_error("expected an integer, not bool"));
+    }
+    obj.extract::<T>().map_err(Into::into)
+}
+
+/// Read an exact integer before choosing its storage width or converting to Decimal.
+/// The caller handles Boolean values before entering this path.
+pub(crate) fn index_integer<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyInt>>> {
+    static INDEX: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+    if let Ok(integer) = obj.cast::<PyInt>() {
+        return Ok(Some(integer.clone()));
+    }
+    if obj.is_instance_of::<PyFloat>() || !obj.get_type().hasattr("__index__")? {
+        return Ok(None);
+    }
+    // operator.index validates the protocol even for non-native integer scalars.
+    let index = INDEX.import(obj.py(), "operator", "index")?;
+    Ok(Some(index.call1((obj,))?.cast_into()?))
+}
+
 fn is_text_or_bytes(obj: &Bound<'_, PyAny>) -> bool {
     obj.is_instance_of::<PyString>()
         || obj.is_instance_of::<PyBytes>()
@@ -334,7 +361,7 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
         || obj.get_type().name().is_ok_and(|name| {
             matches!(
                 name.to_str(),
-                Ok("complex64" | "complex128" | "clongdouble")
+                Ok("complex64" | "complex128" | "complex256" | "clongdouble")
             )
         })
     {
@@ -349,6 +376,15 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
     })
 }
 
+/// PyO3 scalar converter. PyO3 attaches the argument name to conversion errors.
+pub(crate) fn real(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
+    extract_real_f64(obj, "value")
+}
+
+pub(crate) fn optional_real(obj: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
+    (!obj.is_none()).then(|| real(obj)).transpose()
+}
+
 /// Get a sequence iterator without silently iterating text or mapping keys.
 pub(crate) fn observation_iter<'py>(
     obj: &Bound<'py, PyAny>,
@@ -357,7 +393,13 @@ pub(crate) fn observation_iter<'py>(
     if is_text_or_bytes(obj) || is_mapping(obj)? {
         return Err(type_error(error.to_owned()));
     }
-    obj.try_iter().map_err(|_| type_error(error.to_owned()))
+    obj.try_iter().map_err(|err| {
+        if err.is_instance_of::<pyo3::exceptions::PyTypeError>(obj.py()) {
+            type_error(error.to_owned())
+        } else {
+            err
+        }
+    })
 }
 
 /// Pull a numeric pandas Series into a float vector, preserving missing values.

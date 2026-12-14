@@ -8,7 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "FX instruments of Finstack Quant valuations: spot, forwards, swaps, NDFs, listed futures and FX options (vanilla, barrier, digital, touch, variance, quanto)"
 autobenches = false
-autotests = false
 
 [dependencies]
 finstack-quant-cashflows = { path = "../../cashflows", version = "0.11.0-dev.202610210600" }
@@ -29,10 +28,6 @@ criterion = { workspace = true }
 
 [lints]
 workspace = true
-
-[[test]]
-name = "fx"
-path = "tests/main.rs"
 
 [[bench]]
 name = "fx_pricing"

@@ -2558,6 +2558,61 @@ fn overnight_basis_none_rejects_thirty360() {
 }
 
 #[test]
+fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() {
+    use finstack_quant_cashflows::builder::RateSpec;
+    use finstack_quant_cashflows::sculpting::{SculptingRequest, TargetDscrSpec, sculpt_debt};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use time::macros::date;
+
+    let issue = date!(2025 - 01 - 15);
+    let maturity = date!(2025 - 04 - 15);
+    let rate = make_float_spec(Decimal::ZERO);
+    let mut request = SculptingRequest {
+        issue_date: issue,
+        maturity,
+        currency: Currency::USD,
+        cfads: vec![(maturity, Money::from((40_000_i64, Currency::USD)))],
+        cfads_alignment: Default::default(),
+        target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
+        rate: RateSpec::Floating(rate.rate_spec),
+        schedule: rate.schedule,
+        periodic_fee_bp: dec!(35),
+        constraints: Default::default(),
+        as_of: Some(issue),
+    };
+    let history = attach_fixings(MarketContext::new(), &[(issue, 0.06)]);
+    let known = history
+        .clone()
+        .with_fixings_known_through(date!(2025 - 01 - 16));
+    let released = history
+        .with_published_fixings(issue, vec!["USD-SOFR-3M".into()])
+        .expect("same-day release");
+    let market = known
+        .clone()
+        .insert(ForwardCurve::flat("USD-SOFR-3M", issue, 0.03, DayCount::Act360).expect("curve"))
+        .expect("market");
+
+    for lag in [0, 2] {
+        request.schedule.payment_lag_days = lag;
+        for snapshot in [&market, &known, &released] {
+            let result = sculpt_debt(&request, Some(snapshot)).expect("observed reset");
+            let expected = (40_000.0 / 1.25) / (1.0 + (0.06 + 0.0035) * 90.0 / 360.0);
+            assert!((result.sized_principal.amount() - expected).abs() < 1e-8);
+            assert!((result.periods[0].effective_rate - 0.06).abs() < RATE_TOLERANCE);
+            let coupon = result.schedule.coupons().next().expect("one term coupon");
+            assert!((coupon.get_amount().amount() - expected * 0.06 * 0.25).abs() < 1e-8);
+        }
+    }
+
+    // Without an explicit cutoff, the forward base date governs publication.
+    request.as_of = None;
+    let projected = sculpt_debt(&request, Some(&market)).expect("curve-base projection");
+    let simple_forward = (0.03_f64 * 0.25).exp_m1() / 0.25;
+    assert!((projected.periods[0].effective_rate - simple_forward).abs() < RATE_TOLERANCE);
+}
+
+#[test]
 fn published_term_fixing_prices_with_no_projection_curve() {
     use finstack_quant_core::market_data::context::MarketContext;
     use time::macros::date;

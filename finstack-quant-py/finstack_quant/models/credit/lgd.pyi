@@ -1683,17 +1683,18 @@ class EadCalculator:
         Parameters
         ----------
         observed_ead : float
-            Realised exposure at default in the facility's currency.
+            Finite nonnegative observed exposure on the same currency and measurement basis.
 
         Returns
         -------
         float | None
             ``(observed_ead - drawn) / undrawn``, or ``None`` when there is
-            no undrawn amount.
+            no undrawn amount. Negative and above-one observations are retained.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the observation is invalid or the ratio is unrepresentable.
         """
         ...
 
@@ -1707,24 +1708,25 @@ class EadCalculator:
         float
             ``drawn + undrawn * ccf``.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the requested monetary amount is unrepresentable.
         """
         ...
     @property
-    def utilization(self) -> float:
+    def utilization(self) -> float | None:
         """
-        ``drawn / (drawn + undrawn)``, or ``0.0`` when there is no commitment.
+        Read the drawn share of commitment without forming the cash sum.
 
         Returns
         -------
-        float
-            ``drawn / (drawn + undrawn)``, or ``0.0`` when there is no commitment.
+        float | None
+            Decimal fraction, or None when drawn and undrawn balances are both zero.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored or derived value.
+        Reading this stored value does not raise.
         """
         ...
     @property
@@ -1737,9 +1739,10 @@ class EadCalculator:
         float
             ``drawn + undrawn``.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the requested monetary amount is unrepresentable.
         """
         ...
     @staticmethod

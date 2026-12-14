@@ -43,11 +43,10 @@ use rust_decimal::Decimal;
 use time::Month;
 
 use crate::test_support as cal_utils;
-use crate::test_support as fixtures;
-use crate::test_support as tolerances;
 
-/// FRA repricing tolerance per $1M notional.
-const FRA_TOLERANCE_DOLLARS: f64 = tolerances::FRA_REPRICE_ABS_TOL_DOLLARS;
+/// Absolute repricing tolerances per $1M notional.
+const REPRICE_PV_ABS_TOL_DOLLARS: f64 = 1.0;
+const FRA_TOLERANCE_DOLLARS: f64 = 5.0;
 const CDS_TOLERANCE_DOLLARS: f64 = 5.0;
 const INFLATION_TOLERANCE_DOLLARS: f64 = 5.0;
 
@@ -187,7 +186,7 @@ fn discount_curve_deposit_repricing() {
 
     let build_ctx = BuildCtx::new(
         base_date,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [("discount".to_string(), "USD-OIS".to_string())]
             .into_iter()
             .collect(),
@@ -197,9 +196,9 @@ fn discount_curve_deposit_repricing() {
         let inst = build_rate_instrument(q, &build_ctx).expect("build deposit instrument");
         let pv = inst.value(&ctx, base_date).unwrap();
         assert!(
-            pv.amount().abs() <= tolerances::REPRICE_PV_ABS_TOL_DOLLARS,
+            pv.amount().abs() <= REPRICE_PV_ABS_TOL_DOLLARS,
             "deposit should reprice within ${}. PV=${:.6}",
-            tolerances::REPRICE_PV_ABS_TOL_DOLLARS,
+            REPRICE_PV_ABS_TOL_DOLLARS,
             pv.amount(),
         );
     }
@@ -309,7 +308,7 @@ fn discount_curve_swap_repricing() {
     let ctx = run_plan(&envelope);
     let build_ctx = BuildCtx::new(
         base_date,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "USD-OIS".to_string()),
             ("forward".to_string(), "USD-OIS".to_string()),
@@ -322,9 +321,9 @@ fn discount_curve_swap_repricing() {
         let inst = build_rate_instrument(q, &build_ctx).expect("build swap instrument");
         let pv = inst.value(&ctx, base_date).unwrap();
         assert!(
-            pv.amount().abs() <= tolerances::REPRICE_PV_ABS_TOL_DOLLARS,
+            pv.amount().abs() <= REPRICE_PV_ABS_TOL_DOLLARS,
             "swap should reprice within ${}. PV=${:.6}",
-            tolerances::REPRICE_PV_ABS_TOL_DOLLARS,
+            REPRICE_PV_ABS_TOL_DOLLARS,
             pv.amount(),
         );
     }
@@ -452,7 +451,7 @@ fn forward_curve_fra_repricing() {
         .expect("calibrated forward curve");
     let build_ctx = BuildCtx::new(
         base_date,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "USD-OIS".to_string()),
             ("forward".to_string(), "USD-SOFR-3M".to_string()),
@@ -505,7 +504,7 @@ fn forward_curve_fra_repricing() {
             "calibrated curve should retain terminal pillar time {t_end:.12}"
         );
         assert!(
-            (implied_rate - rate).abs() <= tolerances::FWD_RATE_ABS_TOL,
+            (implied_rate - rate).abs() <= cal_utils::FWD_RATE_ABS_TOL,
             "DF-implied FRA rate should reprice quote: implied={implied_rate:.12}, quote={rate:.12}"
         );
 
@@ -563,7 +562,7 @@ fn forward_curve_future_global_solve_reprices_compounded_settlement_quote() {
     let projection_grid = curve.knots();
     let build_ctx = BuildCtx::new(
         base_date,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "USD-OIS".to_string()),
             ("forward".to_string(), "USD-SOFR".to_string()),
@@ -594,7 +593,7 @@ fn forward_curve_future_global_solve_reprices_compounded_settlement_quote() {
     let pv = instrument
         .value(&context, base_date)
         .expect("future repricing");
-    assert!(pv.amount().abs() <= tolerances::REPRICE_PV_ABS_TOL_DOLLARS);
+    assert!(pv.amount().abs() <= REPRICE_PV_ABS_TOL_DOLLARS);
 }
 
 #[test]
@@ -628,7 +627,7 @@ fn forward_curve_swap_global_solve_reprices_df_implied_periods() {
     let curve = context.get_forward("USD-LIBOR-3M").expect("forward curve");
     let build_ctx = BuildCtx::new(
         base_date,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "USD-OIS".to_string()),
             ("forward".to_string(), "USD-LIBOR-3M".to_string()),
@@ -648,7 +647,7 @@ fn forward_curve_swap_global_solve_reprices_df_implied_periods() {
     let pv = instrument
         .value(&context, base_date)
         .expect("swap repricing");
-    assert!(pv.amount().abs() <= tolerances::REPRICE_PV_ABS_TOL_DOLLARS);
+    assert!(pv.amount().abs() <= REPRICE_PV_ABS_TOL_DOLLARS);
 }
 
 #[test]
@@ -772,7 +771,7 @@ fn hazard_curve_cds_repricing() {
     let mut curve_ids = FxHashMap::default();
     curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
     curve_ids.insert("credit".to_string(), "REPRICE-ACME-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, fixtures::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
 
     for quote in &cds_quotes {
         let inst = build_cds_instrument(quote, &build_ctx).expect("build cds instrument");
@@ -909,14 +908,14 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
     let mut curve_ids = FxHashMap::default();
     curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
     curve_ids.insert("credit".to_string(), "REPRICE-DIAG-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, fixtures::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
     let inst = build_cds_instrument(&quote, &build_ctx).expect("build cds instrument");
     let pv = inst.value(&ctx, base_date).expect("cds valuation");
 
-    let report_residual_dollars = haz_report.max_residual * fixtures::STANDARD_NOTIONAL;
+    let report_residual_dollars = haz_report.max_residual * cal_utils::STANDARD_NOTIONAL;
     assert!(
         report_residual_dollars.abs() <= CDS_TOLERANCE_DOLLARS
-            && prepared_pv.abs() * fixtures::STANDARD_NOTIONAL <= CDS_TOLERANCE_DOLLARS
+            && prepared_pv.abs() * cal_utils::STANDARD_NOTIONAL <= CDS_TOLERANCE_DOLLARS
             && pv.amount().abs() <= CDS_TOLERANCE_DOLLARS,
         "hazard report residual ${:.6}, unit PV ${:.6} per-unit, and repriced PV ${:.6} should all be within ${}",
         report_residual_dollars,
@@ -953,7 +952,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
             entity: "REPRICE-UPFRONT".to_string(),
             pillar: Pillar::Date(Date::from_calendar_date(2028, Month::March, 20).unwrap()),
             coupon_bp: 100.0,
-            upfront_pct: 0.015,
+            upfront_fraction: 0.015,
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
             recovery_rate: 0.40,
             convention: CdsConventionKey {
@@ -966,7 +965,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
             entity: "REPRICE-UPFRONT".to_string(),
             pillar: Pillar::Date(Date::from_calendar_date(2030, Month::March, 20).unwrap()),
             coupon_bp: 500.0,
-            upfront_pct: 0.045,
+            upfront_fraction: 0.045,
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
             recovery_rate: 0.40,
             convention: CdsConventionKey {
@@ -1073,7 +1072,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
     let mut curve_ids = FxHashMap::default();
     curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
     curve_ids.insert("credit".to_string(), "REPRICE-UPFRONT-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, fixtures::STANDARD_NOTIONAL, curve_ids)
+    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids)
         .with_cds_valuation_convention(Some(convention));
 
     use finstack_quant_valuations_core::recalibration::{
@@ -1259,7 +1258,7 @@ fn inflation_curve_swap_repricing() {
         };
         let swap = InflationSwap::builder()
             .id(format!("INF-SWAP-{}", maturity).into())
-            .notional(Money::new(fixtures::STANDARD_NOTIONAL, currency).expect("valid notional"))
+            .notional(Money::new(cal_utils::STANDARD_NOTIONAL, currency).expect("valid notional"))
             .start_date(base_date)
             .maturity(maturity)
             .fixed_rate(Decimal::try_from(rate).expect("valid decimal"))

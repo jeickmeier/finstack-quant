@@ -126,6 +126,23 @@ impl TryFrom<RawHullWhiteParams> for HullWhiteParams {
     }
 }
 
+/// Restore an output known to be positive, retaining its scale until the
+/// requested units are available. Exact zero is handled by the caller.
+fn checked_positive(value: f64, quantity: &str) -> Result<f64> {
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(Error::Internal(format!(
+            "Hull-White {quantity} is outside numerical range"
+        )))
+    }
+}
+
+fn loaded_deviation(log2_variance: f64, log2_loading: f64) -> Result<f64> {
+    let vol = (0.5 * log2_variance + log2_loading).exp2();
+    checked_positive(vol, "loaded standard deviation")
+}
+
 impl HullWhiteParams {
     /// Construct a model from mean reversion and a validated volatility schedule.
     ///
@@ -236,9 +253,13 @@ impl HullWhiteParams {
                 "invalid HW bond option times t={t}, T={expiry}, S={maturity}"
             )));
         }
-        let b = hw_b(self.kappa, expiry, maturity);
-        let variance = self.volatility.integrate(self.kappa, expiry, t, expiry)?;
-        Ok(b * variance.sqrt())
+        let Some(log2_variance) = self.log2_state_variance_between(t, expiry)? else {
+            return Ok(0.0);
+        };
+        if maturity - expiry == 0.0 {
+            return Ok(0.0);
+        }
+        loaded_deviation(log2_variance, hw_b(self.kappa, expiry, maturity).log2())
     }
 
     /// Compute centered short-rate state variance `Var[x(t)]`.
@@ -257,7 +278,20 @@ impl HullWhiteParams {
 
     /// Exact centered-state variance contributed over an interval in years.
     pub(crate) fn state_variance_between(&self, start: f64, end: f64) -> Result<f64> {
-        self.volatility.integrate(self.kappa, end, start, end)
+        match self.log2_state_variance_between(start, end)? {
+            Some(log) => checked_positive(log.exp2(), "state variance"),
+            None => Ok(0.0),
+        }
+    }
+
+    fn log2_state_variance_between(&self, start: f64, end: f64) -> Result<Option<f64>> {
+        // The general curve kernel also accepts growth. The rate model does not.
+        if self.kappa < 0.0 {
+            return Err(Error::Validation(
+                "Hull-White kappa must be nonnegative".into(),
+            ));
+        }
+        self.volatility.integrate_log2(self.kappa, end, start, end)
     }
 
     /// Compute covariance of the centered short-rate state at two times.
@@ -269,7 +303,7 @@ impl HullWhiteParams {
     ///
     /// # Errors
     ///
-    /// Returns an error when evaluation of the earlier-time variance fails.
+    /// Returns an error for invalid times or unrepresentable covariance.
     pub fn state_covariance(&self, left_time: f64, right_time: f64) -> Result<f64> {
         if ![left_time, right_time]
             .iter()
@@ -280,8 +314,14 @@ impl HullWhiteParams {
             ));
         }
         let earlier = left_time.min(right_time);
-        let variance = self.state_variance(earlier)?;
-        Ok(variance * (-self.kappa * (left_time - right_time).abs()).exp())
+        let Some(log2_variance) = self.log2_state_variance_between(0.0, earlier)? else {
+            return Ok(0.0);
+        };
+        let decay = -self.kappa * (left_time - right_time).abs();
+        let covariance = decay
+            .mul_add(std::f64::consts::LOG2_E, log2_variance)
+            .exp2();
+        checked_positive(covariance, "state covariance")
     }
 }
 
@@ -295,7 +335,8 @@ impl TryFrom<HullWhiteCalibrationParams> for HullWhiteParams {
 
 /// Evaluate `B(t1,t2) = (1 - exp(-κ(t2-t1))) / κ`.
 ///
-/// Uses the continuous Ho-Lee limit when κ is close to zero.
+/// Use the continuous duration limit when the dimensionless decay product
+/// vanishes or is subnormal. Its relative correction is below binary64 resolution.
 ///
 /// # Arguments
 ///
@@ -305,10 +346,11 @@ impl TryFrom<HullWhiteCalibrationParams> for HullWhiteParams {
 #[must_use]
 pub fn hw_b(kappa: f64, t1: f64, t2: f64) -> f64 {
     let tau = t2 - t1;
-    if kappa * tau == 0.0 {
+    let decay = kappa * tau;
+    if decay.abs() < f64::MIN_POSITIVE {
         tau
     } else {
-        -(-kappa * tau).exp_m1() / kappa
+        -(-decay).exp_m1() / kappa
     }
 }
 
@@ -368,25 +410,22 @@ pub fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f
     0.5 * sigma * sigma * (b_se / tau) * (b_02s * b_se + b_0s * b_0s)
 }
 
-/// Compute zero-coupon bond-option volatility under constant σ.
+/// Compute total bond-option log standard deviation under constant σ.
 ///
 /// # Arguments
 ///
-/// * `kappa` - Mean-reversion speed κ in inverse years.
-/// * `sigma` - Constant short-rate volatility σ in absolute rate units per
-///   square-root year.
-/// * `t` - Current model time in years.
-/// * `expiry` - Bond-option expiry time in years.
-/// * `maturity` - Underlying bond maturity time in years.
-#[must_use]
-pub fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> f64 {
-    let b = hw_b(kappa, expiry, maturity);
-    let var_factor = if kappa.abs() < 1e-10 {
-        expiry - t
-    } else {
-        (1.0 - (-2.0 * kappa * (expiry - t)).exp()) / (2.0 * kappa)
-    };
-    b * sigma * var_factor.max(0.0).sqrt()
+/// * `kappa` - Finite nonnegative mean reversion in inverse model years.
+/// * `sigma` - Finite nonnegative absolute decimal short-rate volatility per square-root year.
+/// * `t` - Nonnegative valuation time in model years.
+/// * `expiry` - Option expiry in model years at or after `t`.
+/// * `maturity` - Bond maturity in model years at or after `expiry`.
+///
+/// # Errors
+///
+/// Rejects invalid parameters, unordered or nonfinite times, and unrepresentable
+/// bond volatility, using the same checks as [`HullWhiteParams::bond_vol`].
+pub fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> Result<f64> {
+    HullWhiteParams::constant(kappa, sigma)?.bond_vol(t, expiry, maturity)
 }
 
 /// Compute `ln A(t,T)` for the affine Hull-White zero-coupon bond price.
@@ -438,11 +477,8 @@ pub fn hw_ln_a(
             "Hull-White instantaneous forward is undefined or non-finite at t={t}"
         ))
     })?;
-    let var_term = if kappa.abs() < 1e-10 {
-        sigma * sigma * t * b * b / 2.0
-    } else {
-        sigma * sigma / (4.0 * kappa) * (1.0 - (-2.0 * kappa * t).exp()) * b * b
-    };
+    let vol = hw_bond_vol(kappa, sigma, 0.0, t, maturity)?;
+    let var_term = 0.5 * vol * vol;
     let ln_a = p0_maturity.ln() - p0t.ln() + b * f0t - var_term;
     if !ln_a.is_finite() {
         return Err(Error::Internal(format!(
@@ -503,19 +539,23 @@ pub fn hw1f_delayed_coupon_adjustment(
 ///
 /// # Arguments
 ///
-/// * `p0_expiry` - Initial discount factor to the option expiry.
-/// * `p0_maturity` - Initial discount factor to the underlying bond maturity.
-/// * `strike` - Bond-price strike paid at option expiry.
-/// * `bond_vol` - Integrated lognormal bond-price volatility through expiry.
+/// * `p0_expiry` - Positive finite initial discount factor to the option expiry.
+/// * `p0_maturity` - Positive finite initial discount factor to the underlying bond maturity.
+/// * `strike` - Positive finite bond-price strike per unit face paid at expiry.
+/// * `bond_vol` - Finite nonnegative total lognormal bond-price volatility through expiry.
 /// * `is_call` - `true` for a bond call and `false` for a bond put.
-#[must_use]
+///
+/// # Errors
+///
+/// Rejects invalid inputs and unrepresentable discounted strikes or premiums.
 pub fn hw1f_zcb_option_price(
     p0_expiry: f64,
     p0_maturity: f64,
     strike: f64,
     bond_vol: f64,
     is_call: bool,
-) -> f64 {
+) -> Result<f64> {
+    use crate::types::OptionType;
     if !p0_expiry.is_finite()
         || !p0_maturity.is_finite()
         || !strike.is_finite()
@@ -525,26 +565,32 @@ pub fn hw1f_zcb_option_price(
         || strike <= 0.0
         || bond_vol < 0.0
     {
-        return f64::NAN;
+        return Err(Error::Validation(
+            "invalid Hull-White bond option inputs".into(),
+        ));
     }
-    if bond_vol < 1e-15 {
-        return if is_call {
-            (p0_maturity - strike * p0_expiry).max(0.0)
-        } else {
-            (strike * p0_expiry - p0_maturity).max(0.0)
-        };
+    if bond_vol == 0.0 {
+        // Subtract before rounding the discounted strike. A rounded tie can
+        // conceal nonzero intrinsic on the represented legs.
+        use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+        let difference = rational(p0_maturity)? - rational(strike)? * rational(p0_expiry)?;
+        let payoff = if is_call { difference } else { -difference };
+        return rational_to_f64(&payoff.max(rational(0.0)?));
     }
     let strike_pv = strike * p0_expiry;
-    let value = if is_call {
-        crate::closed_form::black_call(p0_maturity, strike_pv, bond_vol, 1.0)
-    } else {
-        crate::closed_form::black_put(p0_maturity, strike_pv, bond_vol, 1.0)
-    };
-    if value.is_finite() {
-        value.max(0.0)
-    } else {
-        f64::NAN
+    if !strike_pv.is_finite() || strike_pv <= 0.0 {
+        return Err(Error::Internal(
+            "Hull-White discounted bond strike is out of range".into(),
+        ));
     }
+    // Homogeneity puts both bond and strike in present-value units. The
+    // supplied volatility already spans the full option life.
+    let side = if is_call {
+        OptionType::Call
+    } else {
+        OptionType::Put
+    };
+    crate::closed_form::black76_price(p0_maturity, strike_pv, bond_vol, 1.0, side)
 }
 
 /// Discount factors and model times of one term-index caplet period, priced
@@ -586,7 +632,8 @@ pub struct TermCapletPeriod {
 /// # Errors
 ///
 /// Returns [`Error::Validation`] when discount factors, times, or accrual are
-/// invalid, or when scheduled bond-volatility integration fails.
+/// invalid. Nonfinite prices and loss of positive intrinsic value fail.
+/// A pure time value below the binary64 rounding threshold returns zero.
 pub fn hw1f_term_caplet_price_from_dfs_with_model(
     params: &HullWhiteParams,
     period: &TermCapletPeriod,
@@ -625,35 +672,83 @@ pub fn hw1f_term_caplet_price_from_dfs_with_model(
     // The term rate is a martingale under its accrual-end measure. A delayed
     // payment requires the lognormal change of measure through fixing; its
     // covariance is exact for constant mean reversion and scheduled sigma.
-    let state_variance = params.state_variance(t_fix)?;
-    let ratio_loading = hw_b(params.kappa, t_fix, t_end) - hw_b(params.kappa, t_fix, t_start);
-    let payment_loading = hw_b(params.kappa, t_fix, t_pay) - hw_b(params.kappa, t_fix, t_end);
-    let ratio_forward =
-        (pf_start / pf_end) * (-state_variance * ratio_loading * payment_loading).exp();
-    let ratio_strike = 1.0 + accrual * strike;
-    if ratio_strike <= 0.0 {
-        return if is_cap {
-            Ok(pd_pay * (ratio_forward - ratio_strike))
-        } else {
-            Ok(0.0)
-        };
-    }
-    let ratio_vol =
-        (params.bond_vol(0.0, t_fix, t_end)? - params.bond_vol(0.0, t_fix, t_start)?).abs();
-    if ratio_vol < 1.0e-15 {
-        let intrinsic = if is_cap {
-            (ratio_forward - ratio_strike).max(0.0)
-        } else {
-            (ratio_strike - ratio_forward).max(0.0)
-        };
-        return Ok(pd_pay * intrinsic);
-    }
-    let option = if is_cap {
-        crate::closed_form::black_call(ratio_forward, ratio_strike, ratio_vol, 1.0)
-    } else {
-        crate::closed_form::black_put(ratio_forward, ratio_strike, ratio_vol, 1.0)
+    let Some(log2_variance) = params.log2_state_variance_between(0.0, t_fix)? else {
+        // At fixing or under a deterministic curve there is no measure
+        // correction or time value. Separate logarithms lose exact parity
+        // and a tiny accrual × strike can vanish before discounting.
+        use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+        let difference = rational(pf_start)? / rational(pf_end)?
+            - rational(1.0)?
+            - rational(accrual)? * rational(strike)?;
+        let payoff = if is_cap { difference } else { -difference };
+        return rational_to_f64(&(rational(pd_pay)? * payoff.max(rational(0.0)?)));
     };
-    Ok(pd_pay * option.max(0.0))
+    // Keep both loadings in scale: a delayed accrual can have negligible
+    // loading by itself and still have a representable standard deviation.
+    let log2_loading = |start: f64, end: f64| {
+        (-params.kappa * (start - t_fix)).mul_add(
+            std::f64::consts::LOG2_E,
+            hw_b(params.kappa, start, end).log2(),
+        )
+    };
+    let ratio_loading = log2_loading(t_start, t_end);
+    let relative = (pf_start - pf_end) / pf_end;
+    let ratio = pf_start / pf_end;
+    let log_ratio = if relative.abs() < 0.5 {
+        relative.ln_1p()
+    } else if ratio.is_normal() {
+        ratio.ln()
+    } else {
+        pf_start.ln() - pf_end.ln()
+    };
+    let vol = loaded_deviation(log2_variance, ratio_loading)?;
+    let log_forward = if t_pay - t_end == 0.0 {
+        log_ratio
+    } else {
+        let payment_loading = log2_loading(t_pay.min(t_end), t_pay.max(t_end));
+        let correction = (log2_variance + ratio_loading + payment_loading).exp2();
+        log_ratio - correction.copysign(t_pay - t_end)
+    };
+    let gross_strike = accrual.mul_add(strike, 1.0);
+    if !log_forward.is_finite() || !gross_strike.is_finite() {
+        return Err(Error::Internal(
+            "Hull-White caplet coordinates are out of range".into(),
+        ));
+    }
+    let (price, has_intrinsic) = if gross_strike <= 0.0 {
+        if !is_cap {
+            return Ok(0.0);
+        }
+        (
+            (pd_pay.ln() + log_forward).exp() - pd_pay * gross_strike,
+            true,
+        )
+    } else {
+        let log_strike = if (accrual * strike).abs() < 0.5 {
+            (accrual * strike).ln_1p()
+        } else {
+            gross_strike.ln()
+        };
+        let m = log_forward - log_strike;
+        let log_scale = pd_pay.ln() + log_forward.max(log_strike);
+        let itm = if is_cap { m > 0.0 } else { m < 0.0 };
+        let intrinsic = if itm { -(-m.abs()).exp_m1() } else { 0.0 };
+        let log_tv = crate::closed_form::black_log_time_value(m.abs(), vol)?;
+        let log_value = if itm {
+            (intrinsic + log_tv.exp()).ln()
+        } else {
+            log_tv
+        };
+        // At low calibration trial volatilities an out-of-the-money tail
+        // can round to zero, even after including the full discount scale.
+        ((log_scale + log_value).exp(), itm)
+    };
+    if !price.is_finite() || (has_intrinsic && price <= 0.0) {
+        return Err(Error::Internal(
+            "Hull-White caplet premium is outside numerical range".into(),
+        ));
+    }
+    Ok(price)
 }
 
 /// Price a cap or floor per unit notional with explicit contractual periods.
@@ -716,33 +811,32 @@ pub fn hw1f_cap_floor_price(
 ///
 /// # Arguments
 ///
-/// * `kappa` - Mean-reversion speed κ in inverse years.
-/// * `sigma` - Constant short-rate volatility σ in absolute rate units per
+/// * `kappa` - Finite nonnegative mean-reversion speed κ in inverse years.
+/// * `sigma` - Finite nonnegative short-rate volatility σ in absolute rate units per
 ///   square-root year.
-/// * `t_fix` - Caplet fixing time in years.
-/// * `accrual` - Positive coupon accrual fraction in years.
-#[must_use]
+/// * `t_fix` - Finite nonnegative fixing time in years. Zero gives zero volatility.
+/// * `accrual` - Finite positive coupon accrual fraction in years.
+///
+/// # Errors
+///
+/// Rejects values outside those domains or an unrepresentable positive result.
 pub fn hw1f_caplet_forward_rate_normal_vol(
     kappa: f64,
     sigma: f64,
     t_fix: f64,
     accrual: f64,
-) -> f64 {
-    if sigma <= 0.0 || t_fix <= 0.0 || accrual <= 0.0 {
-        return 0.0;
+) -> Result<f64> {
+    let params = HullWhiteParams::constant(kappa, sigma)?;
+    if !accrual.is_finite() || accrual <= 0.0 {
+        return Err(Error::Validation(
+            "Hull-White caplet accrual must be finite and positive".into(),
+        ));
     }
-    const SMALL_KAPPA: f64 = 1e-8;
-    let accrual_factor = if kappa.abs() < SMALL_KAPPA {
-        1.0
-    } else {
-        (1.0 - (-kappa * accrual).exp()) / (kappa * accrual)
+    let Some(log2_variance) = params.log2_state_variance_between(0.0, t_fix)? else {
+        return Ok(0.0);
     };
-    let integrated_variance_time = if kappa.abs() < SMALL_KAPPA {
-        t_fix
-    } else {
-        (1.0 - (-2.0 * kappa * t_fix).exp()) / (2.0 * kappa)
-    };
-    sigma * accrual_factor * (integrated_variance_time / t_fix).sqrt()
+    let loading = hw_b(kappa, 0.0, accrual).log2() - accrual.log2();
+    loaded_deviation(log2_variance - t_fix.log2(), loading)
 }
 
 /// Instantaneous forward `f(0,t) = -d/dt ln P(0,t)` by finite difference.
@@ -824,10 +918,175 @@ mod tests {
     }
 
     #[test]
+    fn bond_vol_preserves_scale_when_standalone_variance_cannot_fit() {
+        for sigma in [1e-200, 1e200] {
+            let scheduled =
+                HullWhiteParams::piecewise(0.0, vec![0.0, 0.5], vec![sigma; 2]).unwrap();
+            assert!(scheduled.state_variance(1.0).is_err());
+            for vol in [
+                hw_bond_vol(0.0, sigma, 0.0, 1.0, 2.0).unwrap(),
+                scheduled.bond_vol(0.0, 1.0, 2.0).unwrap(),
+            ] {
+                assert!((vol / sigma - 1.0).abs() < 1e-13);
+            }
+            assert_eq!(scheduled.bond_vol(0.0, 1.0, 1.0).unwrap(), 0.0);
+        }
+        let expected = 1e-200 / (2.0 * std::f64::consts::PI).sqrt();
+        let caplet = hw1f_cap_floor_price(
+            &HullWhiteParams::constant(0.0, 1e-200).unwrap(),
+            &|_| Ok(1.0),
+            &|_| Ok(1.0),
+            &[(1.0, 1.0, 2.0, 2.0, 1.0)],
+            0.0,
+            true,
+        )
+        .unwrap();
+        assert!((caplet / expected - 1.0).abs() < 2e-13);
+
+        // The loading exp(-800) * (1 - exp(-1)) underflows on its own.
+        // Evaluate q / sqrt(2π) at 65 decimal digits for this ATM caplet.
+        let delayed_start = hw1f_cap_floor_price(
+            &HullWhiteParams::constant(1.0, 1e150).unwrap(),
+            &|_| Ok(1.0),
+            &|_| Ok(1.0),
+            &[(1.0, 801.0, 802.0, 802.0, 1.0)],
+            0.0,
+            true,
+        )
+        .unwrap();
+        assert!((delayed_start / 6.08181673908929e-199 - 1.0).abs() < 5e-13);
+    }
+
+    #[test]
+    fn covariance_scales_before_exponential_decay() {
+        // Independently evaluated as sigma² (1 - exp(-2)) exp(-800) / 2.
+        let model = HullWhiteParams::constant(1.0, 1e150).unwrap();
+        let actual = model.state_covariance(1.0, 801.0).unwrap();
+        assert!((actual / 1.5857408692258135e-48 - 1.0).abs() < 2e-13);
+        assert_eq!(actual, model.state_covariance(801.0, 1.0).unwrap());
+        assert!(model.state_covariance(1.0, 2_000.0).is_err());
+        assert_eq!(model.state_covariance(0.0, 2_000.0).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn deterministic_bond_options_compare_original_discounted_legs() {
+        // 0.9² rounds to 0.81, but the represented legs differ.
+        let call = hw1f_zcb_option_price(0.9, 0.81, 0.9, 0.0, true).unwrap();
+        assert_eq!(call, 1.3322676295501878e-17);
+        assert_eq!(
+            hw1f_zcb_option_price(0.9, 0.81, 0.9, 0.0, false).unwrap(),
+            0.0
+        );
+        assert_eq!(
+            hw1f_zcb_option_price(f64::MAX, 1.0, 2.0, 0.0, true).unwrap(),
+            0.0
+        );
+        assert!(hw1f_zcb_option_price(f64::MAX, 1.0, 2.0, 0.0, false).is_err());
+    }
+
+    #[test]
+    fn caplet_proxy_checks_the_domain_before_zero_limits() {
+        for bad in [-0.01, f64::NAN, f64::INFINITY] {
+            assert!(hw1f_caplet_forward_rate_normal_vol(bad, 0.0, 0.0, 1.0).is_err());
+            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, bad, 0.0, 1.0).is_err());
+            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, bad, 1.0).is_err());
+            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, 1.0, bad).is_err());
+        }
+        assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, 0.0, 0.0).is_err());
+        let vol = hw1f_caplet_forward_rate_normal_vol(0.0, 1e-200, 1.0, 0.25).unwrap();
+        assert!((vol / 1e-200 - 1.0).abs() < 1e-13);
+    }
+
+    #[test]
+    fn subnormal_decay_product_preserves_the_loading_duration() {
+        // Rounding 1.5 × 2^-1074 to 2^-1073 before dividing by κ gives 2, not 1.5.
+        let vol = hw_bond_vol(f64::from_bits(1), 1.0, 0.0, 1.0, 2.5).unwrap();
+        assert_eq!(vol, 1.5);
+    }
+
+    #[test]
+    fn scalar_bond_vol_handles_small_products_and_invalid_times() {
+        for kappa in [0.0, 1e-10] {
+            let vol = hw_bond_vol(kappa, 0.01, 0.0, 1e-7, 1.0000001).unwrap();
+            assert!((vol - 0.01 * 1e-7_f64.sqrt()).abs() < 2e-16);
+            assert!(hw_bond_vol(kappa, 0.01, 1.0, 0.5, 2.0).is_err());
+        }
+    }
+
+    #[test]
+    fn caplet_and_floorlet_round_only_the_final_tail_premium_to_zero() {
+        for is_cap in [true, false] {
+            let strike = if is_cap { 0.0065 } else { -0.0065 };
+            let price = |sigma| {
+                hw1f_cap_floor_price(
+                    &HullWhiteParams::constant(0.0, sigma).unwrap(),
+                    &|_| Ok(1.0),
+                    &|_| Ok(1.0),
+                    &[(1.0, 1.0, 2.0, 2.0, 1.0)],
+                    strike,
+                    is_cap,
+                )
+                .unwrap()
+            };
+            // More than 600 standard deviations from the money at the lower
+            // trial volatility, but only about 32 at the higher one.
+            assert_eq!(price(1e-5).to_bits(), 0.0_f64.to_bits());
+            assert!(price(2e-4) > 0.0);
+        }
+    }
+
+    #[test]
+    fn zero_variance_caplet_preserves_exact_moneyness_at_extreme_scales() {
+        let params = HullWhiteParams::constant(0.0, 0.0).unwrap();
+        let mut period = TermCapletPeriod {
+            pf_start: 1e300,
+            pf_end: 5e299,
+            pd_pay: 1.0,
+            t_fix: 1.0,
+            t_start: 1.0,
+            t_end: 2.0,
+            t_pay: 2.0,
+            accrual: 1.0,
+        };
+        for side in [true, false] {
+            let at_money =
+                hw1f_term_caplet_price_from_dfs_with_model(&params, &period, 1.0, side).unwrap();
+            assert_eq!(at_money.to_bits(), 0);
+        }
+        let stochastic = HullWhiteParams::constant(0.0, 1e-20).unwrap();
+        let atm =
+            hw1f_term_caplet_price_from_dfs_with_model(&stochastic, &period, 1.0, true).unwrap();
+        let expected = 2e-20 / (2.0 * std::f64::consts::PI).sqrt();
+        assert!((atm / expected - 1.0).abs() < 1e-13);
+        period.pf_start = period.pf_end;
+        period.pd_pay = 1e200;
+        period.accrual = 1e-200;
+        let floor =
+            hw1f_term_caplet_price_from_dfs_with_model(&params, &period, 1e-200, false).unwrap();
+        assert!((floor / 1e-200 - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn delayed_floor_survives_unrepresentable_gross_forward() {
+        let params = HullWhiteParams::constant(0.0, 30.0).unwrap();
+        let price = hw1f_cap_floor_price(
+            &params,
+            &|_| Ok(1.0),
+            &|_| Ok(1.0),
+            &[(1.0, 1.0, 2.0, 3.0, 1.0)],
+            0.0,
+            false,
+        )
+        .unwrap();
+        // Payoff bounds are 1 - exp(-900) and 1, both round to one.
+        assert_eq!(price.to_bits(), 1.0_f64.to_bits());
+    }
+
+    #[test]
     fn constant_and_scheduled_bond_vol_agree() {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
-        let expected = hw_bond_vol(scalar.kappa, scalar.sigma, 0.0, 1.0, 2.0);
+        let expected = hw_bond_vol(scalar.kappa, scalar.sigma, 0.0, 1.0, 2.0).unwrap();
         let actual = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
         assert!((actual - expected).abs() < 1.0e-14);
     }
@@ -882,13 +1141,26 @@ mod tests {
     }
 
     #[test]
+    fn zcb_option_distinguishes_small_volatility_from_deterministic_payoff() {
+        let price = hw1f_zcb_option_price(1.0, 1.0, 1.0, 1e-16, true).unwrap();
+        assert!((price - 1e-16 / (2.0 * std::f64::consts::PI).sqrt()).abs() < 1e-30);
+        assert_eq!(
+            hw1f_zcb_option_price(1.0, 1.0, 1.0, 0.0, true).unwrap(),
+            0.0
+        );
+        assert!(hw1f_zcb_option_price(1.0, 1.0, 1.0, -1.0, false).is_err());
+        assert!(hw1f_zcb_option_price(-1.0, 1.0, -1.0, 0.1, false).is_err());
+        assert!(hw1f_zcb_option_price(f64::MAX, 1.0, 2.0, 0.1, true).is_err());
+    }
+
+    #[test]
     fn zcb_option_satisfies_put_call_parity() {
         let p_expiry = 0.98;
         let p_maturity = 0.94;
         let strike = 0.96;
         let vol = 0.03;
-        let call = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, true);
-        let put = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, false);
+        let call = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, true).unwrap();
+        let put = hw1f_zcb_option_price(p_expiry, p_maturity, strike, vol, false).unwrap();
         assert!((call - put - (p_maturity - strike * p_expiry)).abs() < 1.0e-14);
     }
 
@@ -1029,9 +1301,10 @@ mod tests {
                 df(1.0),
                 df(2.0),
                 1.0 / gearing,
-                hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0),
+                hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0).unwrap(),
                 false,
-            );
+            )
+            .unwrap();
         assert!((cap - bond_option).abs() < 1e-14);
         assert!((cap - floor - (df(1.0) - (1.0 + strike) * df(2.0))).abs() < 1e-14);
     }

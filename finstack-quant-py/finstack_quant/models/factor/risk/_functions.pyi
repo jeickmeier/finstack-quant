@@ -32,6 +32,8 @@ def position_component_var(
     ------
     KeyError
         If ``position_id`` is absent from ``decomp``.
+    ValueError
+        If the decomposition contains blank, duplicate or mismatched position IDs.
 
     Examples
     --------

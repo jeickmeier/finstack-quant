@@ -1,7 +1,7 @@
 //! Unified DV01 over a built-in swap.
 
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, ForwardCurve, NelsonSiegelModel, OvernightProjection, ParametricCurve,
@@ -130,7 +130,7 @@ fn swap_delta(
         let bumps = targets
             .iter()
             .cloned()
-            .map(|target| MarketBump::from_target(target, shock(bp)));
+            .map(|target| target.into_bump(shock(bp)));
         let bumped = market.bump(bumps).expect("apply typed shock");
         swap.value_raw(&bumped, as_of).expect("bumped swap PV")
     };

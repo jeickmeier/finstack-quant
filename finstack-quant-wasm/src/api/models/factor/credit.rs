@@ -3,23 +3,12 @@
 //!
 //! Exposed through the `models.factor.credit` facade namespace.
 //!
-//! `VolHorizon::Custom` is intentionally **not** exposed — closures do not
-//! cross the WASM boundary.
-//!
-//! Horizon strings accepted by the covariance forecast methods:
-//!
-//! - `"one_step"` — calibrated annualized variance unchanged (also the long-run
-//!   variance of the `Sample` and `Ewma` vol models).
-//! - JSON string `'{"n_steps": N}'` — variance scaled by `N`.
-//! - JSON string `'{"years": Y}'` — variance scaled by the fractional year `Y`.
-//! - JSON string `'{"n_steps": N, "periods_per_year": P}'` — the same as
-//!   `'{"years": N / P}'`.
+//! Forecasts use an explicit finite nonnegative fraction of a year.
 
-use crate::utils::input::{from_js_json, js_f64, js_string, js_uint, json_text, opt_from_js_json};
+use crate::utils::input::{from_js_json, js_f64, js_string, js_uint, opt_from_js_json};
 use crate::utils::wire::{js_date, label};
 use crate::utils::{to_js_err, to_js_value};
 
-use finstack_quant_factor::credit::VolHorizon;
 use wasm_bindgen::prelude::*;
 
 /// Calibrated credit factor hierarchy artifact.
@@ -416,7 +405,7 @@ pub fn decompose_period(
 
 /// Vol-forecast view over a calibrated `CreditFactorModel`.
 ///
-/// `VolHorizon::Custom` is intentionally **not** exposed.
+/// Both Sample and EWMA estimates use flat annual variance rates.
 ///
 /// @example
 /// ```typescript
@@ -426,8 +415,7 @@ pub fn decompose_period(
 /// const [example] = schema.examples as JsonInput[];
 /// const model = models.factor.credit.CreditFactorModel.fromJson(example);
 /// const forecast = new models.factor.credit.FactorCovarianceForecast(model);
-/// const oneStep = models.factor.credit.VolHorizon.oneStep().toString();
-/// console.log(forecast.covarianceAt(oneStep).factor_ids);
+/// console.log(forecast.covarianceAt(10 / 252).factor_ids);
 /// forecast.free();
 /// model.free();
 /// ```
@@ -436,21 +424,6 @@ pub struct JsFactorCovarianceForecast {
     /// Store the model by value so `FactorCovarianceForecast<'a>` lifetime
     /// requirements don't escape the WASM boundary.
     model: finstack_quant_factor::credit::hierarchy::CreditFactorModel,
-}
-
-/// A forecast horizon argument: a `VolHorizon` handle, its descriptor string,
-/// or the descriptor's JSON object form (`{"n_steps": 5}`).
-///
-/// A handle is read through its public `toString()` (the Rust descriptor),
-/// never through wasm-bindgen internals, and the handle stays usable.
-fn parse_vol_horizon(value: &JsValue, label: &str) -> Result<VolHorizon, JsValue> {
-    if let Some(object) = value.dyn_ref::<js_sys::Object>() {
-        let descriptor = String::from(object.to_string());
-        if let Ok(horizon) = VolHorizon::parse(&descriptor) {
-            return Ok(horizon);
-        }
-    }
-    VolHorizon::parse(&json_text(value, label)?).map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_class = FactorCovarianceForecast)]
@@ -464,177 +437,67 @@ impl JsFactorCovarianceForecast {
         }
     }
 
-    /// Build the factor covariance matrix `Σ(t, h) = D · ρ_static · D`.
+    /// Scale the annual covariance while preserving its ridge or shrinkage estimator.
     ///
-    /// Returns a structured `FactorCovarianceMatrix` JavaScript object.
-    ///
-    /// `horizon` accepts a `VolHorizon` handle, `"one_step"`,
-    /// `'{"n_steps": N}'`, `'{"years": Y}'`, or
-    /// `'{"n_steps": N, "periods_per_year": P}'` (years = N / P).
-    ///
-    /// # Errors
-    /// Throws if the horizon string is invalid or the model data is
-    /// inconsistent.
-    /// @returns Structured covariance matrix with ordered factor axes and row-major data.
-    /// @param horizon - Forecast horizon (`VolHorizon` handle, descriptor string, or JSON object) defining the future covariance date or period.
+    /// @param years - Finite nonnegative year fraction. Use 10 / 252 for ten business days on a 252-day basis.
+    /// @returns Horizon covariance with ordered factor axes and row-major data.
+    /// @throws If `years` is not a number (kind `invalid_type`), or if the horizon, calibration or scaled covariance is invalid (kind `validation`).
     #[wasm_bindgen(js_name = covarianceAt, unchecked_return_type = "FactorCovarianceMatrix")]
     pub fn covariance_at(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "VolHorizon | JsonInput")] horizon: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] years: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let h = parse_vol_horizon(&horizon, "horizon")?;
+        let years = js_f64(&years, "years")?;
         let forecast = finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-        let cov = forecast.covariance_at(h).map_err(to_js_err)?;
+        let cov = forecast.covariance_at(years).map_err(to_js_err)?;
         crate::utils::to_js_value(&cov)
     }
 
-    /// Idiosyncratic vol (std dev) for a specific issuer at the requested
-    /// horizon.
+    /// Scale annual issuer variance and return the square root.
     ///
-    /// # Errors
-    /// Throws if the issuer is not present in the model's vol state or the
-    /// calibrated variance is negative.
-    /// @returns Issuer idiosyncratic volatility (standard deviation) in basis points of spread, scaled to the horizon.
-    /// @param issuerId - Stable issuer identifier used to select the required domain object.
-    /// @param horizon - Forecast horizon (`VolHorizon` handle, descriptor string, or JSON object) defining the future covariance date or period.
+    /// @param issuerId - Identifier of an issuer in the calibrated residual variance state.
+    /// @param years - Finite nonnegative year fraction applied to the annual variance.
+    /// @returns Residual spread standard deviation in basis points over the requested horizon.
+    /// @throws If the arguments have the wrong type (kind `invalid_type`), or if the issuer is unknown, the horizon is invalid or the variance is invalid (kind `validation`).
     #[wasm_bindgen(js_name = idiosyncraticVol)]
     pub fn idiosyncratic_vol(
         &self,
         #[wasm_bindgen(js_name = "issuerId", unchecked_param_type = "string")] issuer_id: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "VolHorizon | JsonInput")] horizon: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] years: JsValue,
     ) -> Result<f64, JsValue> {
         let issuer_id: &str = &js_string(&issuer_id, "issuerId")?;
-        let h = parse_vol_horizon(&horizon, "horizon")?;
+        let years = js_f64(&years, "years")?;
         let id = finstack_quant_core::types::IssuerId::new(issuer_id);
         let forecast = finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-        forecast.idiosyncratic_vol(&id, h).map_err(to_js_err)
+        forecast.idiosyncratic_vol(&id, years).map_err(to_js_err)
     }
 
-    /// Build a structured portfolio-level `FactorModelConfig` using `Σ(t, h)`
-    /// at the given horizon and risk measure.
+    /// Build the checked configuration for portfolio risk at the requested horizon.
     ///
-    /// # Errors
-    /// Throws if the horizon or risk measure is invalid, or the model builder
-    /// rejects the assembled configuration.
-    /// @returns Structured factor-model configuration ready for portfolio risk workflows.
-    /// @param horizon - Forecast horizon (`VolHorizon` handle, descriptor string, or JSON object) defining the future covariance date or period.
-    /// @param riskMeasure - Optional `RiskMeasure` wire value for the horizon factor model: `"variance"`, `"volatility"`, an object such as `{ var: { confidence: 0.99 } }`, or the same value as JSON text; omitted or `null` uses the Rust `RiskMeasure::default()` (`"variance"`).
+    /// @param years - Finite nonnegative year fraction for systematic and issuer residual variances.
+    /// @param riskMeasure - Optional `RiskMeasure` wire value such as `"variance"`, `"volatility"` or `{ var: { confidence: 0.99 } }`. Omitted or `null` selects variance.
+    /// @returns Configuration with horizon covariance, annual issuer volatilities and `horizon_years` for scaling residual variance once.
+    /// @throws If `years` is not a number (kind `invalid_type`), or if the horizon, measure, annual issuer state or resulting configuration is invalid (kind `validation`).
     #[wasm_bindgen(js_name = factorModelAt, unchecked_return_type = "FactorModelConfig")]
     pub fn factor_model_at(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "VolHorizon | JsonInput")] horizon: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] years: JsValue,
         #[wasm_bindgen(
             js_name = "riskMeasure",
             unchecked_optional_param_type = "JsonInput | null"
         )]
         risk_measure: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
-        let h = parse_vol_horizon(&horizon, "horizon")?;
+        let years = js_f64(&years, "years")?;
         // `js_opt_wire`: the unit variants are bare wire strings (`"variance"`),
         // which are not JSON text.
         let measure: finstack_quant_factor::RiskMeasure =
             crate::utils::wire::js_opt_wire(risk_measure.as_ref(), "riskMeasure")?
                 .unwrap_or_default();
         let forecast = finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
-        let config = forecast.factor_model_at(h, measure).map_err(to_js_err)?;
+        let config = forecast
+            .factor_model_at(years, measure)
+            .map_err(to_js_err)?;
         crate::utils::to_js_value(&config)
-    }
-}
-
-/// Forecast horizon for the covariance and idiosyncratic-vol forecasts.
-///
-/// The forecast methods accept a `VolHorizon` handle directly or its descriptor string.
-///
-/// @example
-/// ```typescript
-/// import init, { models } from "finstack-quant-wasm";
-/// await init();
-/// const horizon = models.factor.credit.VolHorizon.years(10 / 252);
-/// console.log(horizon.kind, horizon.yearsValue, horizon.toString());
-/// horizon.free();
-/// ```
-#[wasm_bindgen(js_name = VolHorizon)]
-pub struct JsVolHorizon {
-    pub(crate) inner: VolHorizon,
-}
-
-wasm_getters!(JsVolHorizon, VolHorizon |s| {
-    /// Variant label: `"one_step"`, `"n_steps"` or `"years"`.
-    kind -> String = s.inner.kind().to_owned();
-    /// Step count when `kind` is `"n_steps"`, otherwise `undefined`.
-    n -> Option<usize> = match s.inner {
-        VolHorizon::NSteps(n) => Some(n),
-        _ => None,
-    };
-    /// Horizon in years when `kind` is `"years"`, otherwise `undefined`.
-    years_value as yearsValue -> Option<f64> = match s.inner {
-        VolHorizon::Years(years) => Some(years),
-        _ => None,
-    };
-});
-
-#[wasm_bindgen(js_class = VolHorizon)]
-impl JsVolHorizon {
-    /// One-period horizon: the calibrated annualized variance unchanged.
-    /// @returns The one-step horizon.
-    #[wasm_bindgen(js_name = oneStep)]
-    pub fn one_step() -> JsVolHorizon {
-        Self {
-            inner: VolHorizon::OneStep,
-        }
-    }
-
-    /// Horizon of `n` annualized model periods; variance scales linearly with `n`.
-    /// @param n - Number of model periods; a safe non-negative integer (`0` gives zero variance).
-    /// @returns The n-step horizon.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `n` is not a safe non-negative integer.
-    #[wasm_bindgen(js_name = nSteps)]
-    pub fn n_steps(
-        #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
-    ) -> Result<JsVolHorizon, JsValue> {
-        Ok(Self {
-            inner: VolHorizon::NSteps(js_uint(&n, "n")?),
-        })
-    }
-
-    /// Fractional-year horizon, for example `10 / 252` for ten trading days.
-    /// @param years - Horizon length in years; finite and non-negative.
-    /// @returns The fractional-year horizon.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if `years` is non-finite or negative.
-    pub fn years(
-        #[wasm_bindgen(unchecked_param_type = "number")] years: JsValue,
-    ) -> Result<JsVolHorizon, JsValue> {
-        VolHorizon::years(js_f64(&years, "years")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Parse a horizon descriptor.
-    /// @param s - `"one_step"` or a JSON object string such as `'{"n_steps": 5}'` or `'{"years": 0.25}'`.
-    /// @returns The parsed horizon.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the descriptor is not recognized.
-    pub fn parse(
-        #[wasm_bindgen(unchecked_param_type = "string")] s: JsValue,
-    ) -> Result<JsVolHorizon, JsValue> {
-        VolHorizon::parse(&js_string(&s, "s")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Canonical descriptor accepted by `parse` and by the forecast methods.
-    /// @returns `"one_step"`, `{"n_steps": N}` or `{"years": Y}`.
-    #[wasm_bindgen(js_name = toString)]
-    #[allow(clippy::inherent_to_string)]
-    pub fn to_string(&self) -> String {
-        self.inner.descriptor()
     }
 }

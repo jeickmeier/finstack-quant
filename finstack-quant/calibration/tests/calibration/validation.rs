@@ -8,7 +8,7 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::volatility::arbitrage::{
-    ArbitrageCheckConfig, ArbitrageType, CalendarProbeScope, check_surface,
+    ArbitrageCheckConfig, ArbitrageType, check_surface,
 };
 use time::Month;
 
@@ -27,13 +27,12 @@ fn sampled_checks(
         surface,
         &ArbitrageCheckConfig {
             check_butterfly: false,
-            check_calendar_spread: calendars && config.check_arbitrage,
+            total_variance_abs_tol: (calendars && config.check_arbitrage)
+                .then_some(config.tolerance),
             check_local_vol_density: false,
-            check_call_price_spreads: call_spreads && config.check_arbitrage,
-            calendar_probe_scope: CalendarProbeScope::CommonOverlap,
+            price_abs_tol: (call_spreads && config.check_arbitrage).then_some(config.tolerance),
             max_volatility: cap.then_some(config.max_volatility),
             forward_prices: forwards.map(<[f64]>::to_vec),
-            tolerance: config.tolerance,
         },
     )?;
     if report.status == finstack_quant_models::volatility::arbitrage::ArbitrageStatus::Passed {
@@ -405,12 +404,20 @@ fn test_butterfly_arbitrage_detected_and_fails() {
 
 #[test]
 fn test_call_convexity_rejects_vertical_spread_above_strike_width() {
-    use finstack_quant_models::closed_form::black_call;
+    use finstack_quant_models::closed_form::black76_price;
 
     let strikes = [90.0, 100.0, 110.0];
     let vols = [0.80, 0.01, 0.01];
-    let calls: [f64; 3] =
-        std::array::from_fn(|index| black_call(100.0, strikes[index], vols[index], 1.0));
+    let calls: [f64; 3] = std::array::from_fn(|index| {
+        black76_price(
+            100.0,
+            strikes[index],
+            vols[index],
+            1.0,
+            finstack_quant_models::types::OptionType::Call,
+        )
+        .expect("valid option inputs")
+    });
     assert!(calls[0] - calls[1] > strikes[1] - strikes[0]);
     assert!(calls[1] < (calls[0] + calls[2]) / 2.0);
 
@@ -443,6 +450,7 @@ fn test_call_convexity_rejects_vertical_spread_above_strike_width() {
         .expect_err("call spread must not cost more than its maximum payoff");
         assert!(error.to_string().contains("Vertical spread"));
         assert!(error.to_string().contains("strike width"));
+        assert!(error.to_string().contains("T=1, K=[90, 100]"));
 
         let disabled_config = ValidationConfig {
             check_arbitrage: false,
@@ -551,6 +559,7 @@ fn test_call_convexity_still_rejects_butterfly_with_valid_vertical_spreads() {
     .expect_err("a middle call above its neighbors' chord violates convexity");
     let message = error.to_string();
     assert!(message.contains("Butterfly"));
+    assert!(message.contains("T=1, K=100"));
     assert!(!message.contains("Vertical spread"));
 }
 
@@ -809,33 +818,44 @@ fn calendar_checks_fixed_forward_moneyness_and_respects_tolerance() {
 
 #[test]
 fn surface_evaluation_failure_is_an_error() {
-    let surface = VolSurface::from_grid(
-        "OVERFLOW",
-        &[1.0, 2.0],
-        &[90.0, 100.0],
-        &[1e200; 4],
-        finstack_quant_core::market_data::surfaces::VolGridOpts {
-            secondary_axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
-            quote_type: finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
-            interpolation_mode:
-                finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
-        },
-        None,
-    )
-    .expect("finite input surface");
-    let error = sampled_checks(
-        &surface,
-        &ValidationConfig::default(),
-        Some(&[100.0, 110.0]),
-        true,
-        true,
-        true,
-    )
-    .expect_err("nonfinite total variance must fail");
+    let build = |vols: &[f64]| {
+        VolSurface::from_grid(
+            "OVERFLOW",
+            &[1.0, 2.0],
+            &[90.0, 100.0],
+            vols,
+            finstack_quant_core::market_data::surfaces::VolGridOpts {
+                secondary_axis: finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+                quote_type:
+                    finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
+                interpolation_mode:
+                    finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            },
+            None,
+        )
+        .expect("finite input surface")
+    };
+    let config = ValidationConfig::default();
+    let forwards: &[f64] = &[100.0, 110.0];
+
+    // Equal volatilities imply increasing total variance. The exact comparison
+    // is possible even though the individual variance levels overflow f64.
+    let rising = build(&[1e200; 4]);
+    sampled_checks(&rising, &config, Some(forwards), true, false, false)
+        .expect("the calendar comparison is well defined");
+    let cap_error = sampled_checks(&rising, &config, Some(forwards), true, true, true)
+        .expect_err("volatility exceeds the configured cap");
     assert!(
-        matches!(error, finstack_quant_core::Error::Validation(_))
-            && error.to_string().contains("finite"),
-        "{error}"
+        matches!(cap_error, finstack_quant_core::Error::Validation(message) if message.contains("exceeds cap"))
+    );
+
+    // A falling surface needs a reported violation magnitude. Here that
+    // quantity itself cannot be represented. Isolate it from the cap check.
+    let falling = build(&[1e200, 1e200, 0.2, 0.2]);
+    let error = sampled_checks(&falling, &config, Some(forwards), true, false, false)
+        .expect_err("unrepresentable calendar spread must fail");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(message) if message.contains("variance decrease is not representable"))
     );
 }
 

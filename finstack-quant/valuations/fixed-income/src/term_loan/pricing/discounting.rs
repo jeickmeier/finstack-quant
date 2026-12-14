@@ -106,6 +106,20 @@ use crate::term_loan::cashflows::generate_cashflows;
 #[derive(Default)]
 pub struct TermLoanDiscountingPricer;
 
+/// Components of the carry from a post-settlement model price to trade-date PV.
+pub(super) struct SettlementCarry {
+    pub(super) discount_factor: f64,
+    pub(super) pre_settlement_pv: Money,
+}
+
+impl SettlementCarry {
+    pub(super) fn apply(&self, settlement_value: Money) -> finstack_quant_core::Result<Money> {
+        settlement_value
+            .checked_mul_f64(self.discount_factor)?
+            .checked_add(self.pre_settlement_pv)
+    }
+}
+
 impl TermLoanDiscountingPricer {
     /// Price a term loan using deterministic cashflows and discounting.
     ///
@@ -213,12 +227,12 @@ impl TermLoanDiscountingPricer {
     /// Carry between the valuation date and settlement: the discount factor
     /// `DF(as_of, settlement)` and the `as_of` value of the cash flows paid in
     /// `(as_of, settlement]`, which the holder on `as_of` still receives.
-    fn settlement_carry(
+    pub(super) fn settlement_carry(
         loan: &TermLoan,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
-    ) -> finstack_quant_core::Result<(f64, Money)> {
+    ) -> finstack_quant_core::Result<SettlementCarry> {
         let settlement = loan.settlement_date(as_of)?;
         let disc = market.get_discount(loan.discount_curve_id.as_str())?;
         let df_settlement = disc.df_between_dates(as_of, settlement)?;
@@ -234,7 +248,10 @@ impl TermLoanDiscountingPricer {
                 )?;
             }
         }
-        Ok((df_settlement, pre_settlement))
+        Ok(SettlementCarry {
+            discount_factor: df_settlement,
+            pre_settlement_pv: pre_settlement,
+        })
     }
 
     /// Instrument PV on `as_of` from a settlement-date model value.
@@ -265,11 +282,7 @@ impl TermLoanDiscountingPricer {
         if as_of >= loan.maturity {
             return Ok(Money::from((0_i64, loan.currency)));
         }
-        let (df_settlement, pre_settlement) =
-            Self::settlement_carry(loan, market, as_of, schedule)?;
-        settlement_value
-            .checked_mul_f64(df_settlement)?
-            .checked_add(pre_settlement)
+        Self::settlement_carry(loan, market, as_of, schedule)?.apply(settlement_value)
     }
 
     /// Settlement-date value from an instrument PV on `as_of`: the inverse of
@@ -294,8 +307,8 @@ impl TermLoanDiscountingPricer {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         value: Money,
     ) -> finstack_quant_core::Result<Money> {
-        let (df_settlement, pre_settlement) =
-            Self::settlement_carry(loan, market, as_of, schedule)?;
+        let carry = Self::settlement_carry(loan, market, as_of, schedule)?;
+        let df_settlement = carry.discount_factor;
         if !(df_settlement.is_finite() && df_settlement > 0.0) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "TermLoan '{}' settlement discount factor must be positive, got {df_settlement}",
@@ -303,7 +316,7 @@ impl TermLoanDiscountingPricer {
             )));
         }
         value
-            .checked_sub(pre_settlement)?
+            .checked_sub(carry.pre_settlement_pv)?
             .checked_div_f64(df_settlement)
     }
 

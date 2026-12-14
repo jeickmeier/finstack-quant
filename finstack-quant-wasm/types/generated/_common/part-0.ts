@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FutureContractSpecs, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFutureOption, LeveredRealEstateEquity, ListedFutureTerms, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -426,13 +426,9 @@ export type Compounding =
     }
   | "simple";
 /**
- * AssetPool-granularity policy for the structured-credit default engine.
- *
- * Selects whether each scenario realizes defaults name-by-name (finite-pool
- * copula simulation) or applies the closed-form LHP conditional default
- * probability uniformly to the pool.
+ * Explicit resolution of each name's period default.
  */
-export type PoolGranularity = "per_name" | "large_homogeneous";
+export type PoolGranularity = "per_name" | "conditional_fraction";
 /**
  * Short-rate lattice used by the rates-only bond tree.
  *
@@ -643,18 +639,19 @@ export type AmortizationSpec =
   | {
       percent_of_original_per_period: {
         /**
-         * Fraction of original notional paid per period (e.g., 0.05 = 5%).
+         * Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+         * 5% of original principal per boundary, with no annualization.
          */
-        pct: number;
+        fraction: DecimalWire;
       };
     }
   | {
       percent_of_remaining_per_period: {
         /**
-         * Fraction of the outstanding principal paid per period (e.g.,
-         * 0.025 = 2.5%), in `[0, 1]`.
+         * Exact fraction in `[0, 1]`, encoded as a decimal string. `"0.05"` repays
+         * 5% of the remaining balance per boundary, with no annualization.
          */
-        pct: number;
+        fraction: DecimalWire;
       };
     }
   | {
@@ -676,6 +673,14 @@ export type AmortizationSpec =
       custom_principal: {
         /**
          * List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
+         */
+        items: [DateWire, Money][];
+      };
+    }
+  | {
+      sculpted: {
+        /**
+         * Strictly increasing economic dates and signed amounts in the loan currency.
          */
         items: [DateWire, Money][];
       };
@@ -1813,6 +1818,53 @@ export type CashflowRepresentation = "contractual" | "projected" | "placeholder"
  */
 export type BarrierCrossing = "discrete" | "brownian_bridge";
 /**
+ * Time-varying PIK schedule for the MC engine.
+ *
+ * Controls per-coupon PIK behavior, either uniformly or as a step
+ * function over time.
+ */
+export type PikSchedule =
+  | {
+      uniform: PikMode;
+    }
+  | {
+      stepped: [number, PikMode][];
+    };
+/**
+ * Per-coupon PIK behavior for the MC engine.
+ *
+ * Determines how each coupon payment is handled: paid in cash, accreted
+ * to notional (PIK), split between cash and PIK, or decided dynamically
+ * by a [`ToggleExerciseModel`].
+ */
+export type PikMode =
+  | "cash"
+  | "pik"
+  | {
+      split: {
+        /**
+         * Fraction paid in cash (e.g. 0.5 for 50%).
+         */
+        cash_fraction: number;
+        /**
+         * Fraction accreted to notional.
+         */
+        pik_fraction: number;
+      };
+    }
+  | {
+      toggle: {
+        /**
+         * Nonnegative annual decimal rate if paid in cash.
+         */
+        cash_rate: number;
+        /**
+         * Nonnegative annual decimal rate if capitalized.
+         */
+        pik_rate: number;
+      };
+    };
+/**
  * Which structural parameter to calibrate in the MC engine.
  */
 export type CalibrationParameter = "debt_barrier" | "asset_vol";
@@ -1988,43 +2040,7 @@ export type AssetDynamics =
       };
     };
 /**
- * Time-varying PIK schedule for the MC engine.
- *
- * Controls per-coupon PIK behavior, either uniformly or as a step
- * function over time.
- */
-export type PikSchedule =
-  | {
-      uniform: PikMode;
-    }
-  | {
-      stepped: [number, PikMode][];
-    };
-/**
- * Per-coupon PIK behavior for the MC engine.
- *
- * Determines how each coupon payment is handled: paid in cash, accreted
- * to notional (PIK), split between cash and PIK, or decided dynamically
- * by a [`ToggleExerciseModel`].
- */
-export type PikMode =
-  | "cash"
-  | "pik"
-  | {
-      split: {
-        /**
-         * Fraction paid in cash (e.g. 0.5 for 50%).
-         */
-        cash_fraction: number;
-        /**
-         * Fraction accreted to notional.
-         */
-        pik_fraction: number;
-      };
-    }
-  | "toggle";
-/**
- * Toggle exercise model for PIK/cash decision.
+ * Election rule for one eligible coupon.
  */
 export type ToggleExerciseModel =
   | {
@@ -2034,14 +2050,14 @@ export type ToggleExerciseModel =
       stochastic: StochasticToggle;
     }
   | {
-      optimal_exercise: OptimalToggle;
+      equity_comparison: EquityComparison;
     };
 /**
- * Direction for threshold comparison.
+ * Strict threshold direction. Equality elects cash.
  */
 export type ThresholdDirection = "above" | "below";
 /**
- * Which credit metric drives the toggle decision.
+ * Observable feature selected by a threshold or logistic rule.
  */
 export type CreditStateVariable = "hazard_rate" | "distance_to_default" | "leverage";
 /**
@@ -2526,17 +2542,17 @@ export type StochasticDefaultSpec =
     )
   | {
       /**
-       * Base annual CDR
+       * Unconditional annual default probability in [0, 1].
        */
-      base_cdr: number;
+      base_cdr: ClosedUnitIntervalF64Wire;
       /**
        * Copula specification
        */
       copula_spec: CopulaSpec;
       /**
-       * Asset correlation
+       * Latent asset correlation in [0, 1].
        */
-      correlation: number;
+      correlation: ClosedUnitIntervalF64Wire;
       model: "copula";
     }
   | {
@@ -2578,6 +2594,10 @@ export type StochasticDefaultSpec =
       model: "factor_correlated";
     };
 /**
+ * Finite JSON number in the closed interval `[0, 1]`.
+ */
+export type ClosedUnitIntervalF64Wire = number;
+/**
  * Copula model specification for configuration and serialization.
  *
  * Allows copula selection without constructing the full model,
@@ -2596,13 +2616,17 @@ export type CopulaSpec =
     }
   | {
       /**
-       * Volatility of the factor loading (correlation vol proxy)
+       * Standard deviation of the loading before clipping.
        */
       loading_volatility: number;
       type: "random_factor_loading";
     }
   | {
-      type: "multi_factor";
+      /**
+       * Fraction of shared variance assigned to the sector, in [0, 1].
+       */
+      sector_share: number;
+      type: "two_factor_gaussian";
     };
 /**
  * Stochastic prepayment model specification.
@@ -2757,10 +2781,6 @@ export type RecoverySpec =
       recovery_volatility: number;
       type: "market_correlated";
     };
-/**
- * Finite JSON number in the closed interval `[0, 1]`.
- */
-export type ClosedUnitIntervalF64Wire = number;
 /**
  * Finite correlation coefficient in the closed interval `[-1, 1]`.
  */
@@ -4743,6 +4763,10 @@ export type CapFloorHullWhiteVolatility =
       piecewise: PiecewiseConstantCurve;
     };
 /**
+ * Physical trajectory membership policy.
+ */
+export type PathMode = "all" | "sample";
+/**
  * Which value source produced a statement cell (one node in one period).
  *
  * The evaluator resolves every unmasked cell by the precedence
@@ -4788,9 +4812,9 @@ export type CovenantConsequence =
   | {
       cash_sweep: {
         /**
-         * Percentage of cash flow to sweep
+         * Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
          */
-        sweep_percentage: number;
+        sweep_fraction: number;
       };
     }
   | "block_distributions"
@@ -4820,7 +4844,7 @@ export type CovenantConsequence =
         /**
          * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
          */
-        trap_percentage?: number;
+        trap_fraction?: number;
       };
     };
 /**
@@ -5038,7 +5062,8 @@ export type MarketMapping =
          */
         curve_ids: Id[];
         /**
-         * Units used for the bump magnitude.
+         * Rate and credit factors use additive basis points. Commodity price
+         * curves use relative percent (`5` moves a price of `80` to `84`).
          */
         units: BumpUnits;
       };
@@ -5081,7 +5106,8 @@ export type MarketMapping =
   | {
       vol_shift: {
         /**
-         * Units used for the bump magnitude.
+         * Volatility factors use `Percent` as absolute percentage points
+         * (`1` shifts decimal volatility from `0.20` to `0.21`).
          */
         units: BumpUnits;
         /**
@@ -5114,6 +5140,10 @@ export type CurveType = "discount" | "forward" | "hazard" | "inflation" | "base_
  * Classification used by dependency filters and declarative matching config.
  */
 export type DependencyType = "discount" | "forward" | "credit" | "spot" | "vol" | "fx" | "series";
+/**
+ * Finite JSON number greater than or equal to zero.
+ */
+export type NonNegativeF64Wire = number;
 /**
  * Resolved regression mode stored in the calibrated artifact.
  *
@@ -6182,22 +6212,87 @@ export type ShockBasis =
   | "option_adjusted_spread"
   | "hazard_rate";
 /**
- * Records how a captured dataset was selected from the full simulation.
+ * Quantity or reference level underlying a normalized metric.
  */
-export type PathSamplingMethod =
-  | "all"
+export type MetricDenominator =
+  | "current_face"
+  | "contract_face"
+  | "rate_index"
+  | "equity_underlying"
+  | "total_return_index"
+  | "base_currency"
+  | "commodity_unit"
+  | "pool_balance"
+  | "collateral_value"
+  | "short_rate_sigma"
+  | "market_volatility"
+  | "annualized_variance"
+  | "no_default_pv"
+  | "initial_face";
+/**
+ * Scale of the value relative to its denominator. A quote or fraction
+ * remains unchanged when a portfolio sizes the holding.
+ */
+export type MetricNormalization = "amount" | "fraction" | "per_hundred" | "per_unit" | "per_vol_point" | "index_level";
+/**
+ * Unit family of a metric value.
+ *
+ * The classification follows the unit documented on each `MetricId`
+ * constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
+ * reported as [`MetricUnit::Currency`]: the value is a currency amount and
+ * the bump is part of the metric's definition, not of its unit.
+ */
+export type MetricUnit =
+  | "currency"
+  | "decimal"
+  | "basis_points"
+  | "years"
+  | "percent"
+  | "price_points"
+  | "index_points"
+  | "fx_rate"
+  | "currency_per_unit"
+  | "dimensionless"
+  | "unknown";
+/**
+ * Statistical unit of a monetary Monte Carlo estimate.
+ */
+export type Sampling =
   | {
-      random_sample: {
-        /**
-         * Target number of paths to capture on average.
-         */
-        count: number;
-        /**
-         * Seed used by the deterministic sampling rule.
-         */
-        seed: SeedWire;
-      };
+      type: "independent";
+    }
+  | {
+      type: "antithetic";
+    }
+  | {
+      type: "deterministic";
+    }
+  | {
+      /**
+       * Complete replay profile with root seed and block shape.
+       */
+      profile: SobolProfile;
+      /**
+       * Sample standard deviation across equal block means in price units.
+       */
+      replicate_std_dev: number;
+      /**
+       * Actual grid knots in years from time zero to maturity.
+       *
+       * @minItems 2
+       * @maxItems 41
+       */
+      times: [number, number, ...number[]];
+      type: "sobol";
+      /**
+       * Whether evaluation used worker threads. Always false for Sobol.
+       */
+      use_parallel: false;
     };
+/**
+ * Assignment of a Sobol point to exact GBM increments.
+ */
+export type SobolConstruction = "chronological" | "brownian_bridge";
 /**
  * Unit of a [`SensitivityStep`] market move; the sensitivity is a currency
  * amount per one such unit.
@@ -6255,10 +6350,6 @@ export type NonFiniteF64Wire = number | NonFiniteSentinel;
  * Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
  */
 export type NonFiniteSentinel = "inf" | "-inf" | "nan";
-/**
- * Finite JSON number greater than or equal to zero.
- */
-export type NonNegativeF64Wire = number;
 /**
  * Which explicit observations an evaluation may read.
  *
@@ -7427,10 +7518,9 @@ export interface ModelConfig {
    * Optional absolute target for the Monte Carlo confidence-interval
    * half-width in instrument currency.
    *
-   * Engines that support adaptive sampling may stop before `mc_paths` after
-   * their minimum sample count when this positive finite target is reached.
-   * The rates-credit bond engine always consumes its fixed estimator budget
-   * and validates this target against the final 95% confidence interval.
+   * The Heston, piecewise GBM and rates-credit bond engines consume
+   * their full budgets. They reject the completed estimate if its
+   * 95% confidence interval exceeds this positive finite half-width.
    */
   mc_target_ci_half_width?: number | null;
   /**
@@ -7461,12 +7551,9 @@ export interface ModelConfig {
   /**
    * Pool-granularity policy for structured-credit copula default models.
    *
-   * When set, overrides the default
-   * [`PoolGranularity::PerName`]
-   * finite-pool simulation. Pass
-   * `PoolGranularity::LargeHomogeneous` to opt into the closed-form LHP
-   * fast-path for genuinely granular pools. Ignored by non-copula default
-   * models and by non-structured-credit instruments.
+   * Required for copula defaults. `PerName` realizes finite-pool indicators
+   * and `ConditionalFraction` applies each name's conditional probability.
+   * Ignored for other default models.
    */
   structured_credit_pool_granularity?: PoolGranularity | null;
   /**
@@ -8212,7 +8299,7 @@ export interface RollForwardReport {
  * | Averaging | Model | Accuracy |
  * |-----------|-------|----------|
  * | Geometric | Kemna-Vorst (1990) | Exact closed-form |
- * | Arithmetic | Turnbull-Wakeman (1991) | ~1% vs Monte Carlo |
+ * | Arithmetic | Turnbull-Wakeman two-moment lognormal fit | Approximate for distinct stochastic times |
  * | Either | Monte Carlo | Configurable accuracy |
  */
 export interface AsianOption {
@@ -9731,8 +9818,10 @@ export interface CashFlowAccrual {
   end: DateWire;
   /**
    * Consecutive nominal boundaries for a coupon spanning multiple ICMA reference periods.
+   *
+   * @minItems 3
    */
-  nominal_dates?: DateWire[];
+  nominal_dates?: [DateWire, DateWire, DateWire, ...DateWire[]];
   /**
    * Projected index rate before spread, gearing, caps, or floors.
    * Serialization rejects non-finite rates instead of encoding them as absent.
@@ -9908,6 +9997,12 @@ export interface MertonMcConfig {
    */
   barrier_crossing: BarrierCrossing;
   /**
+   * Deterministic cash or PIK elections for toggle dates in the no-default
+   * benchmark only. Fixed cash, PIK and split dates keep their contract.
+   * Without these elections a live toggle leaves loss and spread unavailable.
+   */
+  benchmark_pik_schedule?: PikSchedule | null;
+  /**
    * Optional market-calibration specification.
    *
    * When set, the pricer first calibrates a structural parameter
@@ -9920,8 +10015,8 @@ export interface MertonMcConfig {
    *
    * Each entry is `(year_fraction, discount_factor)`, sorted by time.
    * When set, cashflows are discounted using log-linear interpolation of
-   * these factors instead of the flat `discount_rate`. The flat rate is
-   * still used for the Merton risk-neutral drift.
+   * these factors instead of the flat `discount_rate`. The model's own
+   * risk-free rate drives asset drift on either discount basis.
    */
   cashflow_dfs?: [number, number][] | null;
   /**
@@ -9936,7 +10031,8 @@ export interface MertonMcConfig {
    */
   dynamic_recovery?: DynamicRecoverySpec | null;
   /**
-   * Optional endogenous (leverage-dependent) hazard rate model.
+   * Explicit annual leverage-intensity map required by a hazard toggle.
+   * This map does not drive structural default.
    */
   endogenous_hazard?: EndogenousHazardSpec | null;
   /**
@@ -9958,9 +10054,11 @@ export interface MertonMcConfig {
    */
   steps_per_year: number;
   /**
-   * Optional toggle exercise model for PIK/cash coupon decisions.
-   * Active only for coupon dates where [`PikSchedule`] resolves to
-   * [`PikMode::Toggle`].
+   * Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].
+   * Each equity comparison advances the configured PCG stream by
+   * `(path * leg_count + leg) * coupon_count + coupon`, all zero-based.
+   * Nonzero volatility requires streams disjoint from the outer simulation
+   * when seeds match. A distance trigger requires positive remaining maturity.
    */
   toggle_model?: ToggleExerciseModel | null;
 }
@@ -10111,72 +10209,54 @@ export interface MertonModel {
  * Hard threshold toggle configuration.
  */
 export interface ThresholdToggle {
-  /**
-   * Direction for comparison.
-   */
   direction: ThresholdDirection;
-  /**
-   * Credit metric to observe.
-   */
   state_variable: CreditStateVariable;
-  /**
-   * Threshold value.
-   */
   threshold: number;
-  [k: string]: unknown;
 }
 /**
- * Stochastic (sigmoid) toggle configuration.
+ * Logistic toggle configuration.
  */
 export interface StochasticToggle {
-  /**
-   * Intercept of the logistic function: `P(PIK) = 1 / (1 + exp(-(intercept + sensitivity * state)))`.
-   */
   intercept: number;
-  /**
-   * Sensitivity (slope) of the logistic function with respect to the state variable.
-   */
   sensitivity: number;
-  /**
-   * Credit metric to observe.
-   */
   state_variable: CreditStateVariable;
-  [k: string]: unknown;
 }
 /**
- * Optimal toggle configuration using nested Monte Carlo simulation.
- *
- * At each coupon date the toggle runs a small nested MC to estimate the
- * equity value (call-option payoff on the firm's assets) under two
- * scenarios:
- *
- * 1. **Cash** – the firm pays out the coupon, reducing asset value by
- *    the coupon amount while notional stays unchanged.
- * 2. **PIK** – the coupon accretes to notional (no cash outflow), so
- *    asset value is preserved but the default barrier rises.
- *
- * PIK is elected when the estimated equity value under PIK exceeds
- * that under cash.  The nested simulation uses a simple GBM forward
- * evolution of asset value with a first-passage barrier check.
+ * Validated comparison of two actions under a common discretely monitored GBM.
  */
-export interface OptimalToggle {
+export interface EquityComparison {
   /**
-   * Annualised asset volatility for the nested GBM simulation.
+   * Nonnegative annual decimal volatility of assets.
    */
   asset_vol: number;
   /**
-   * Forward-looking horizon in years for the nested simulation (e.g. 1.0).
+   * Positive horizon in model years.
    */
   horizon: number;
   /**
-   * Number of nested Monte Carlo paths for continuation value estimation.
-   * Recommended range: 100–500.
+   * Positive number of paired paths.
    */
-  nested_paths: number;
+  paths: number;
   /**
-   * Risk-free rate (continuous) used as drift in the nested simulation.
+   * Finite continuously compounded annual decimal risk-free rate.
    */
   risk_free_rate: number;
+  /**
+   * Exact PCG seed, serialized as a decimal string.
+   */
+  seed: SeedWire;
+  /**
+   * Positive number of discrete observation intervals including maturity.
+   */
+  steps: number;
+  /**
+   * Exact PCG stream, serialized as a decimal string.
+   */
+  stream: SeedWire;
+  /**
+   * Maximum admitted path-step pairs per decision, a positive safe integer.
+   */
+  work_budget: number;
 }
 /**
  * Guaranteed minimum-return call protection on a bond or loan.
@@ -11238,7 +11318,7 @@ export interface ProceedsEvent {
  * Eligible net proceeds are `(net_proceeds - reinvested_amount).max(0)`.
  * When `de_minimis_threshold` is configured, only the net excess strictly
  * above the basket is swept:
- * `sweep = (eligible - threshold).max(0) * sweep_percentage`.
+ * `sweep = (eligible - threshold).max(0) * sweep_fraction`.
  */
 export interface ProceedsSweepRule {
   /**
@@ -11267,7 +11347,7 @@ export interface ProceedsSweepRule {
    * Fraction of eligible excess net proceeds swept to mandatory prepayment,
    * as a decimal in `[0, 1]` (for example `1.0` for 100%).
    */
-  sweep_percentage: number;
+  sweep_fraction: number;
 }
 /**
  * Delayed-draw term loan (DDTL) specification.
@@ -11816,7 +11896,8 @@ export interface Autocallable {
    */
   autocall_barriers: number[];
   /**
-   * Cap level for final payoff (maximum return)
+   * Positive cap on the final spot divided by the initial spot, applied before
+   * participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
    */
   cap_level: number;
   /**
@@ -13821,104 +13902,4 @@ export interface BermudanSchedule {
    * Lockout period end (no exercise before this date)
    */
   lockout_end?: DateWire | null;
-}
-/**
- * Interest Rate Future instrument.
- *
- * Position size, multiplier, entry price and lifecycle dates live in the
- * shared [`ListedFutureTerms`]. `terms.multiplier` is the settlement-currency
- * value of one full price point per contract (`tick_value / tick_size`, e.g.
- * $2,500 for CME SR3), `terms.last_trading_date` is the last trading day and
- * `terms.settlement_date` is the date after which the position carries no
- * value (the last trading day for term-rate contracts, the reference-period
- * end for in-arrears overnight contracts).
- */
-export interface InterestRateFuture {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Reference-rate method defined by the exchange contract: `simple` (one
-   * term fixing, e.g. EURIBOR / 3M Term), `simple_average` (calendar-day
-   * weighted arithmetic average of overnight fixings, e.g. CME 1M SOFR /
-   * Fed Funds) or `compounded_in_arrears` with zero lookback (daily
-   * compounded overnight fixings, e.g. CME 3M SOFR). Other variants are
-   * rejected by validation.
-   */
-  compounding: FloatingLegCompounding;
-  /**
-   * Contract specifications
-   */
-  contract_specs: FutureContractSpecs;
-  /**
-   * Day count convention
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier
-   */
-  discount_curve_id: Id;
-  /**
-   * Optional overnight fixing calendar identifier.
-   *
-   * Required only when the contract currency has no registered standard
-   * overnight calendar. Otherwise the currency standard is used.
-   */
-  fixing_calendar_id?: Id | null;
-  /**
-   * Underlying rate fixing date.
-   *
-   * Defaults to `terms.last_trading_date` when omitted.
-   */
-  fixing_date?: DateWire | null;
-  /**
-   * Forward curve identifier
-   */
-  forward_curve_id: Id;
-  /**
-   * Unique identifier
-   */
-  id: Id;
-  /**
-   * Optional rate-index identity keying the historical fixing series.
-   *
-   * When omitted, historical fixings use `forward_curve_id`. Fixing series
-   * are looked up strictly as `FIXING:{id}` without alias fallback.
-   */
-  index_id?: Id | null;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Rate period end date.
-   *
-   * Defaults to `period_start + contract_specs.delivery_months` months when omitted.
-   */
-  period_end?: DateWire | null;
-  /**
-   * Rate period start date.
-   *
-   * Defaults to 2 calendar days after fixing date when omitted.
-   */
-  period_start?: DateWire | null;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Standard listed position, multiplier, price and lifecycle terms.
-   */
-  terms: ListedFutureTerms;
-  /**
-   * Normal-rate volatility surface for automatic term-rate convexity only.
-   * Overnight automatic convexity instead requires explicit Hull-White
-   * mean reversion and short-rate sigma in `instrument_pricing_overrides.model_config`.
-   */
-  vol_surface_id?: Id | null;
 }

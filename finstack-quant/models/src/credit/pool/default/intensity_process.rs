@@ -105,11 +105,15 @@ impl IntensityProcessDefault {
 }
 
 impl StochasticDefault for IntensityProcessDefault {
-    fn conditional_mdr(&self, _seasoning: u32, factors: &[f64]) -> f64 {
+    fn conditional_mdr(
+        &self,
+        _seasoning: u32,
+        factors: &[f64],
+    ) -> finstack_quant_core::Result<f64> {
         let z = factors.first().copied().unwrap_or(0.0);
 
         if self.base_hazard == 0.0 {
-            return 0.0;
+            return Ok(0.0);
         }
         let log_shock = self.log_shock(z);
         let integrated = if log_shock == 0.0 {
@@ -117,7 +121,7 @@ impl StochasticDefault for IntensityProcessDefault {
         } else {
             (self.base_hazard.ln() - 12.0_f64.ln() + log_shock).exp()
         };
-        -(-integrated).exp_m1()
+        Ok(-(-integrated).exp_m1())
     }
 
     fn correlation(&self) -> f64 {
@@ -142,7 +146,7 @@ mod tests {
         let expected = 1.0 - (-0.12_f64 / 12.0).exp();
         for month in [0, 1, 12, 24, 60] {
             assert!(
-                (model.conditional_mdr(month, &[0.0]) - expected).abs() < 1e-14,
+                (model.conditional_mdr(month, &[0.0]).unwrap() - expected).abs() < 1e-14,
                 "base intensity must apply at month {month}"
             );
             assert!((model.expected_mdr(month).unwrap() - expected).abs() < 1e-14);
@@ -152,7 +156,7 @@ mod tests {
     #[test]
     fn test_conditional_mdr_at_zero_factor() {
         let model = IntensityProcessDefault::new(0.02, 0.5, 0.30).expect("valid intensity");
-        let mdr = model.conditional_mdr(12, &[0.0]);
+        let mdr = model.conditional_mdr(12, &[0.0]).unwrap();
 
         // At Z=0 the compensated shock is exp(−½β²σ²), so the intensity is
         // base_hazard × exp(−½β²σ²) (the shock has unit MEAN, not unit mode).
@@ -199,9 +203,9 @@ mod tests {
     #[test]
     fn test_negative_factor_increases_mdr() {
         let model = IntensityProcessDefault::new(0.02, 0.5, 0.30).expect("valid intensity");
-        let mdr_neg = model.conditional_mdr(12, &[-2.0]);
-        let mdr_zero = model.conditional_mdr(12, &[0.0]);
-        let mdr_pos = model.conditional_mdr(12, &[2.0]);
+        let mdr_neg = model.conditional_mdr(12, &[-2.0]).unwrap();
+        let mdr_zero = model.conditional_mdr(12, &[0.0]).unwrap();
+        let mdr_pos = model.conditional_mdr(12, &[2.0]).unwrap();
 
         // Canonical convention: low latent factor = stress.
         // Negative factor increases intensity -> higher MDR
@@ -215,7 +219,7 @@ mod tests {
         let model = IntensityProcessDefault::new(0.02, 1.0, 1.0).expect("valid intensity");
 
         // At Z=0: intensity = base × exp(−½β²σ²) (compensated shock)
-        let annual_intensity = |z| -12.0 * (-model.conditional_mdr(0, &[z])).ln_1p();
+        let annual_intensity = |z| -12.0 * (-model.conditional_mdr(0, &[z]).unwrap()).ln_1p();
         let int_zero = annual_intensity(0.0);
         let int_stress = annual_intensity(-1.0);
         assert!((int_zero - 0.02 * (-0.5_f64).exp()).abs() < 1e-12);

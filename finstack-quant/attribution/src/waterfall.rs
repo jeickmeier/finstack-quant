@@ -660,19 +660,11 @@ impl<'a> WaterfallContext<'a> {
 
 #[cfg(test)]
 mod tests {
-    #[allow(dead_code, unused_imports)]
-    mod test_utils {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/attribution_test_utils.rs"
-        ));
-    }
-
     use super::*;
+    use crate::test_utils::TestInstrument;
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
-    use test_utils::TestInstrument;
     use time::macros::date;
 
     #[test]

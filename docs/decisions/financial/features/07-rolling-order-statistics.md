@@ -34,8 +34,8 @@ Rank is dimensionless in [0,1]; quantile/winsorized values retain input units. N
 The enum/source document the current-value rank and quantile clamp; no historical reason for lowest-tie ranking or Type-7 selection is recorded. Proposed rationale is deterministic signals and continuously interpolated cutoffs. Midranks, open plotting positions, discrete quantiles, and excluding current data are materially different alternatives; cross-sectional open ranks are separately available but are not selected here.
 
 - Owning [rolling dispatcher](../../../../finstack-quant/features/src/timeseries.rs), [rank helper](../../../../finstack-quant/features/src/timeseries/advanced.rs) `rolling_rank_value`, and [quantile helper](../../../../finstack-quant/features/src/types.rs).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs), `transform_timeseries_supports_advanced_rolling_signal_ops`, checks ranks, medians and a [0,.5] winsor range on small windows with 1e-12 absolute tolerance.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs), `signed_zero_never_creates_a_rank_signal` and eager probability validation, checks identity and failure policy; opposite-sign extreme median checks one interpolation boundary.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs), `transform_timeseries_supports_advanced_rolling_signal_ops`, checks ranks, medians and a [0,.5] winsor range on small windows with 1e-12 absolute tolerance.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs), `signed_zero_never_creates_a_rank_signal` and eager probability validation, checks identity and failure policy; opposite-sign extreme median checks one interpolation boundary.
 
 These are research transforms, not evidence of unbiased predictive signals.
 

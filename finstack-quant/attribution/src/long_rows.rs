@@ -197,7 +197,7 @@ pub struct PnlAttributionWideRow {
     pub market_scalars_pnl: f64,
     /// Residual P&L amount.
     pub residual: f64,
-    /// Residual as a percentage of total P&L.
+    /// Residual in percent of total P&L (5.0 for 5%).
     pub residual_pct: Option<f64>,
     /// Number of repricings performed.
     pub num_repricings: usize,

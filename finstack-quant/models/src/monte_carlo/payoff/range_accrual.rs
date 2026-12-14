@@ -25,15 +25,16 @@ use finstack_quant_core::money::Money;
 /// that were known to be in or out of range.
 #[derive(Debug, Clone)]
 pub struct RangeAccrualPayoff {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Observation dates (time in years, must be sorted, future only)
-    pub observation_dates: Vec<f64>,
+    observation_dates: Vec<f64>,
     /// Per-observation carry adjustment to the simulated common spot state.
     observation_multipliers: Vec<f64>,
     /// Lower bound of the range (effective/absolute)
     pub lower_bound: f64,
     /// Upper bound of the range (effective/absolute)
     pub upper_bound: f64,
-    /// Coupon rate (e.g., 0.08 for 8% annual)
+    /// Full-period coupon fraction, including the accrual year fraction.
     pub coupon_rate: f64,
     /// Notional amount
     pub notional: f64,
@@ -47,13 +48,13 @@ pub struct RangeAccrualPayoff {
     // State variables (tracked during path simulation)
     /// Number of future observation dates where spot was in range
     days_in_range: usize,
-    /// Total number of future observation dates checked
-    total_observations: usize,
     /// Index of next observation date to check
     next_obs_idx: usize,
 }
 
 impl RangeAccrualPayoff {
+    observation_calendar!();
+
     /// Create a new range accrual payoff.
     ///
     /// # Arguments
@@ -67,7 +68,8 @@ impl RangeAccrualPayoff {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if `lower_bound >= upper_bound`,
-    /// `coupon_rate` is negative, or `observation_dates` are not sorted.
+    /// any input is nonfinite, the coupon is negative, or the observation
+    /// schedule is empty, negative or out of order.
     pub fn new(
         observation_dates: Vec<f64>,
         lower_bound: f64,
@@ -103,7 +105,8 @@ impl RangeAccrualPayoff {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if `lower_bound >= upper_bound`,
-    /// `coupon_rate` is negative, `past_in_range > total_past_observations`, or
+    /// an amount is nonfinite, the coupon is negative, history is inconsistent,
+    /// the combined observation count is zero or overflows, or
     /// `observation_dates` are not finite, non-negative, and sorted in ascending order.
     pub fn new_with_history(
         observation_dates: Vec<f64>,
@@ -114,14 +117,22 @@ impl RangeAccrualPayoff {
         past_in_range: usize,
         total_past_observations: usize,
     ) -> finstack_quant_core::Result<Self> {
-        use std::cmp::Ordering;
-
-        if lower_bound.partial_cmp(&upper_bound) != Some(Ordering::Less) {
+        if total_past_observations
+            .checked_add(observation_dates.len())
+            .is_none_or(|n| n == 0)
+            || !lower_bound.is_finite()
+            || !upper_bound.is_finite()
+            || !notional.is_finite()
+            || !coupon_rate.is_finite()
+        {
+            return Err(finstack_quant_core::Error::Validation("range accrual needs a nonempty observation count and finite band, coupon and notional".into()));
+        }
+        if lower_bound >= upper_bound {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RangeAccrualPayoff: lower_bound ({lower_bound}) must be strictly less than upper_bound ({upper_bound})"
             )));
         }
-        if coupon_rate.partial_cmp(&0.0) == Some(Ordering::Less) || coupon_rate.is_nan() {
+        if coupon_rate < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RangeAccrualPayoff: coupon_rate ({coupon_rate}) must be non-negative"
             )));
@@ -142,9 +153,7 @@ impl RangeAccrualPayoff {
             ));
         }
         for i in 1..observation_dates.len() {
-            if observation_dates[i - 1].partial_cmp(&observation_dates[i])
-                == Some(Ordering::Greater)
-            {
+            if observation_dates[i - 1] > observation_dates[i] {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "RangeAccrualPayoff: observation_dates must be sorted ascending; \
                      found {} > {} at index {}",
@@ -157,6 +166,7 @@ impl RangeAccrualPayoff {
 
         let observation_multipliers = vec![1.0; observation_dates.len()];
         Ok(Self {
+            calendar: None,
             observation_dates,
             observation_multipliers,
             lower_bound,
@@ -166,7 +176,6 @@ impl RangeAccrualPayoff {
             past_in_range,
             total_past_observations,
             days_in_range: 0,
-            total_observations: 0,
             next_obs_idx: 0,
         })
     }
@@ -206,73 +215,110 @@ impl RangeAccrualPayoff {
     fn is_in_range(&self, spot: f64) -> bool {
         spot >= self.lower_bound && spot <= self.upper_bound
     }
+
+    fn accrued(&self) -> f64 {
+        let n = self.total_past_observations + self.observation_dates.len();
+        let in_band = self.past_in_range + self.days_in_range;
+        self.coupon_rate * (in_band as f64 / n as f64) * self.notional
+    }
+
+    fn completed(&self) -> finstack_quant_core::Result<f64> {
+        if self.next_obs_idx != self.observation_dates.len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "missing range accrual observation".into(),
+            ));
+        }
+        Ok(self.accrued())
+    }
 }
 
 impl Payoff for RangeAccrualPayoff {
-    #[inline]
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if self.observation_multipliers.len() != self.observation_dates.len() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Range accrual observation dates changed without resetting their multipliers"
-                    .to_owned(),
-            ));
-        }
-        // Use a while loop to handle multiple observations per time step
-        // This can happen when the simulation grid doesn't align exactly with observation dates
-        while self.next_obs_idx < self.observation_dates.len() {
-            let target_date = self.observation_dates[self.next_obs_idx];
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
 
-            // Check if we've reached or passed this observation date
-            if state.time >= target_date {
-                if let Some(spot) = state.spot() {
-                    let observed_spot = spot * self.observation_multipliers[self.next_obs_idx];
-                    if self.is_in_range(observed_spot) {
-                        self.days_in_range += 1;
-                    }
-                    self.total_observations += 1;
-                    self.next_obs_idx += 1;
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "range_coupon")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        let dates = &self.observation_dates[..self.next_obs_idx];
+        if dates.last() == Some(&state.time) {
+            let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            let start = dates.partition_point(|&date| date < state.time);
+            for multiplier in &self.observation_multipliers[start..self.next_obs_idx] {
+                let level = spot * multiplier;
+                let kind = if self.is_in_range(level) {
+                    "in_range"
                 } else {
-                    // No spot available, skip this observation
-                    break;
-                }
-            } else {
-                break;
+                    "out_of_range"
+                };
+                super::record_event(path, state, kind, level)?;
             }
         }
         Ok(())
     }
 
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let total_in_range = self.past_in_range + self.days_in_range;
-        let total_obs = self.total_past_observations + self.total_observations;
-
-        if total_obs == 0 {
-            return Ok(Money::from((0_i64, currency)));
-        }
-
-        let accrual_fraction = total_in_range as f64 / total_obs as f64;
-        let payoff = self.coupon_rate * accrual_fraction * self.notional;
-        Money::from_model_value(payoff, currency)
+    fn event_times(&self) -> &[f64] {
+        &self.observation_dates
     }
 
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let total_in_range = self.past_in_range + self.days_in_range;
-        let total_obs = self.total_past_observations + self.total_observations;
-
-        if total_obs == 0 {
-            return Ok(0.0);
+    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+        if !super::event_due(&self.observation_dates, self.next_obs_idx, state.time)? {
+            return Ok(());
         }
+        let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+        // Test every tied row against its own carry before committing the node.
+        let mut end = self.next_obs_idx;
+        let mut hits = 0;
+        while self.observation_dates.get(end) == Some(&state.time) {
+            let level = spot * self.observation_multipliers[end];
+            if !level.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "nonfinite range observation after carry".into(),
+                ));
+            }
+            hits += usize::from(self.is_in_range(level));
+            end += 1;
+        }
+        self.days_in_range += hits;
+        self.next_obs_idx = end;
+        Ok(())
+    }
 
-        let accrual_fraction = total_in_range as f64 / total_obs as f64;
-        let payoff = self.coupon_rate * accrual_fraction * self.notional;
-        super::model_value_amount(payoff, currency)
+    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
+        Money::from_model_value(self.completed()?, currency)
+    }
+
+    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+        super::model_value_amount(self.completed()?, currency)
+    }
+
+    // Accrued cash uses all scheduled observations in the denominator.
+    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+        if self.total_past_observations + self.next_obs_idx == 0 {
+            return Ok(None);
+        }
+        super::model_value_amount(self.accrued(), currency).map(Some)
     }
 
     fn reset(&mut self) {
         // Reset only the simulation state, not the historical data
         self.days_in_range = 0;
-        self.total_observations = 0;
         self.next_obs_idx = 0;
     }
 }
@@ -308,7 +354,7 @@ mod tests {
         let mut early = PathState::new(9, 0.25_f64.next_down());
         early.set(state_keys::SPOT, 120.0);
         accrual.on_event(&mut early).unwrap();
-        assert_eq!(accrual.total_observations, 0);
+        assert_eq!(accrual.next_obs_idx, 0);
 
         // Both observations in range
         let mut state1 = PathState::new(10, 0.25);
@@ -383,12 +429,11 @@ mod tests {
         accrual.on_event(&mut state).expect("valid payoff event");
 
         assert_eq!(accrual.days_in_range, 1);
-        assert_eq!(accrual.total_observations, 1);
+        assert_eq!(accrual.next_obs_idx, 1);
 
         accrual.reset();
 
         assert_eq!(accrual.days_in_range, 0);
-        assert_eq!(accrual.total_observations, 0);
         assert_eq!(accrual.next_obs_idx, 0);
     }
 
@@ -448,28 +493,37 @@ mod tests {
         assert_eq!(accrual.total_past_observations, 5);
         // Simulation state should be reset
         assert_eq!(accrual.days_in_range, 0);
-        assert_eq!(accrual.total_observations, 0);
+        assert_eq!(accrual.next_obs_idx, 0);
     }
 
     #[test]
-    fn test_range_accrual_multiple_observations_per_step() {
-        // Test that multiple observations are handled when time step overshoots
-        let observation_dates = vec![0.1, 0.2, 0.3]; // Close together
-        let mut accrual = RangeAccrualPayoff::new(observation_dates, 95.0, 105.0, 0.08, 100_000.0)
-            .expect("valid range accrual inputs");
-
-        // Single time step that passes all observations
-        let mut state = PathState::new(10, 0.5); // Time = 0.5, past all observations
-        state.set(state_keys::SPOT, 100.0); // In range
-        accrual.on_event(&mut state).expect("valid payoff event");
-
-        // All 3 observations should be counted
-        assert_eq!(accrual.total_observations, 3);
-        assert_eq!(accrual.days_in_range, 3);
+    fn missing_or_skipped_observation_never_enters_the_accrual() {
+        let mut payoff =
+            RangeAccrualPayoff::new(vec![0.25, 0.5], 95.0, 105.0, 0.08, 100_000.0).unwrap();
+        assert!(payoff.on_event(&mut PathState::new(1, 0.25)).is_err());
+        let mut state = PathState::new(2, 0.5);
+        state.set(state_keys::SPOT, 100.0);
+        assert!(payoff.on_event(&mut state).is_err());
+        assert!(payoff.value(Currency::USD).is_err());
+        assert_eq!(payoff.next_obs_idx, 0);
     }
 
     #[test]
     fn test_range_accrual_rejects_degenerate_inputs() {
+        assert!(RangeAccrualPayoff::new(vec![], 95.0, 105.0, 0.08, 100.0).is_err());
+        assert!(
+            RangeAccrualPayoff::new_with_history(
+                vec![0.5],
+                95.0,
+                105.0,
+                0.08,
+                100.0,
+                0,
+                usize::MAX
+            )
+            .is_err()
+        );
+
         // Inverted bounds: lower >= upper.
         assert!(RangeAccrualPayoff::new(vec![0.25, 0.5], 105.0, 95.0, 0.08, 100_000.0,).is_err());
 
@@ -496,7 +550,8 @@ mod tests {
             let mut state = PathState::new(1, 0.5);
             state.set(state_keys::SPOT, 100.0);
             payoff.on_event(&mut state).expect("observations");
-            assert_eq!(payoff.total_observations, 2);
+            assert!(payoff.on_event(&mut state).is_err());
+            assert_eq!(payoff.next_obs_idx, 2);
             assert_eq!(payoff.days_in_range, 1);
             assert_eq!(payoff.value(Currency::USD).expect("payoff").amount(), 50.0);
         }

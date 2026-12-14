@@ -1,11 +1,54 @@
 //! Metric registry and dependency-ordered computation engine.
 
+use crate::metrics::MetricConvention;
 use crate::metrics::ids::MetricId;
 use crate::metrics::traits::{MetricCalculator, MetricContext};
 
 use crate::pricer::InstrumentType;
 use finstack_quant_core::FxHashMap;
 use std::sync::Arc;
+
+struct Cs01PrefetchGuard<'a> {
+    context: &'a mut MetricContext,
+    prev_requested: (bool, bool),
+}
+
+impl<'a> Cs01PrefetchGuard<'a> {
+    fn enter(
+        context: &'a mut MetricContext,
+        metric_ids: &[MetricId],
+        instrument_type: InstrumentType,
+    ) -> Self {
+        let prev_requested = context.requested_cs01;
+        let has_cs01 = metric_ids.contains(&MetricId::Cs01);
+        let has_bucketed_cs01 = metric_ids.contains(&MetricId::BucketedCs01);
+        context.requested_cs01 = (has_cs01, has_bucketed_cs01);
+        #[cfg(not(target_arch = "wasm32"))]
+        if instrument_type == InstrumentType::Bond && (has_cs01 || has_bucketed_cs01) {
+            crate::metrics::sensitivities::cs01::try_prefetch_bond_cs01(
+                context,
+                has_cs01,
+                has_bucketed_cs01,
+            );
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = instrument_type;
+        Self {
+            context,
+            prev_requested,
+        }
+    }
+}
+
+impl Drop for Cs01PrefetchGuard<'_> {
+    fn drop(&mut self) {
+        self.context.requested_cs01 = self.prev_requested;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(batch) = self.context.prefetched_cs01.take() {
+            batch.wait_until_finished();
+        }
+    }
+}
 
 /// Error returned when a default or instrument-specific metric calculator already owns a key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -167,6 +210,7 @@ impl MetricBasis {
 struct MetricOwner {
     calculator: Arc<dyn MetricCalculator>,
     basis: Option<MetricBasis>,
+    convention: MetricConvention,
 }
 
 #[derive(Clone, Default)]
@@ -186,12 +230,18 @@ impl MetricEntry {
         self.get_for(instrument_type).is_some()
     }
 
-    fn install(&mut self, owner: MetricOwner, applicable_to: &[InstrumentType]) {
+    fn install(&mut self, id: &MetricId, owner: MetricOwner, applicable_to: &[InstrumentType]) {
         if applicable_to.is_empty() {
             self.default = Some(owner);
         } else {
             for instrument_type in applicable_to {
-                self.per_instrument.insert(*instrument_type, owner.clone());
+                self.per_instrument.insert(
+                    *instrument_type,
+                    MetricOwner {
+                        convention: id.convention_for(*instrument_type),
+                        ..owner.clone()
+                    },
+                );
             }
         }
     }
@@ -222,7 +272,8 @@ impl Default for MetricRegistry {
 impl MetricRegistry {
     /// Register a metric calculator with explicit ID and applicability.
     ///
-    /// The output takes the key's canonical declaration, [`MetricId::basis`].
+    /// The owner takes the key's sizing and shock declaration from
+    /// [`MetricId::basis`] and resolves the instrument's quote convention.
     ///
     /// Duplicate default or instrument-specific registrations return
     /// [`DuplicateMetricRegistration`] without mutation. Use
@@ -241,7 +292,16 @@ impl MetricRegistry {
         applicable_to: &[InstrumentType],
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let basis = id.basis();
-        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
+        let convention = id.convention();
+        self.register_owner(
+            id,
+            MetricOwner {
+                calculator,
+                basis,
+                convention,
+            },
+            applicable_to,
+        )
     }
 
     fn register_owner(
@@ -275,9 +335,9 @@ impl MetricRegistry {
             );
         }
         self.entries
-            .entry(id)
+            .entry(id.clone())
             .or_default()
-            .install(owner, applicable_to);
+            .install(&id, owner, applicable_to);
         Ok(())
     }
 
@@ -302,7 +362,16 @@ impl MetricRegistry {
     ) -> std::result::Result<(), DuplicateMetricRegistration> {
         let shock = id.basis().map_or(ShockBasis::None, |basis| basis.shock);
         let basis = aggregation.map(|aggregation| MetricBasis::new(aggregation, shock));
-        self.register_owner(id, MetricOwner { calculator, basis }, applicable_to)
+        let convention = id.convention();
+        self.register_owner(
+            id,
+            MetricOwner {
+                calculator,
+                basis,
+                convention,
+            },
+            applicable_to,
+        )
     }
 
     fn output_owner(&self, id: &MetricId, instrument_type: InstrumentType) -> Option<&MetricOwner> {
@@ -410,6 +479,39 @@ impl MetricRegistry {
         self.output_owner(id, instrument_type)?.basis
     }
 
+    /// Resolve the unit and quote scale from the calculator that owns the output.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Canonical measure key, including any factor coordinates.
+    /// * `instrument_type` - Producer whose registration defines this output.
+    pub fn declared_convention(
+        &self,
+        id: &MetricId,
+        instrument_type: InstrumentType,
+    ) -> Option<MetricConvention> {
+        Some(self.output_owner(id, instrument_type)?.convention)
+    }
+
+    /// Return producer-specific interpretations that differ from the generic key.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Base or qualified metric whose producer overrides are requested.
+    pub fn convention_overrides(
+        &self,
+        id: &MetricId,
+    ) -> std::collections::BTreeMap<String, MetricConvention> {
+        let standard = id.convention();
+        self.entries
+            .get(id.base_str())
+            .into_iter()
+            .flat_map(|entry| &entry.per_instrument)
+            .filter(|(_, owner)| owner.convention != standard)
+            .map(|(kind, owner)| (kind.to_string(), owner.convention))
+            .collect()
+    }
+
     /// Deliberately replace metric registrations for tests or controlled overrides.
     ///
     /// The replacement declares no sizing: the caller's calculator need not
@@ -427,8 +529,10 @@ impl MetricRegistry {
         calculator: Arc<dyn MetricCalculator>,
         applicable_to: &[InstrumentType],
     ) {
-        self.entries.entry(id).or_default().install(
+        self.entries.entry(id.clone()).or_default().install(
+            &id,
             MetricOwner {
+                convention: id.convention(),
                 calculator,
                 basis: None,
             },
@@ -686,38 +790,103 @@ impl MetricRegistry {
 
         let instrument_type = context.instrument.key();
         self.reject_unsupported(metric_ids, instrument_type, context)?;
-        let order = self.resolve_dependencies(metric_ids, instrument_type, context)?;
-
-        // Compute metrics in dependency order (consume order to avoid cloning
-        // MetricId). Requested identifiers were already accepted above; entries
-        // reached here without a calculator are dependencies pulled in by the
-        // topological sort, which are skipped rather than rejected.
-        for metric_id in order.into_iter() {
-            if let Some(&value) = context.computed.get(&metric_id) {
-                validate_measure(&metric_id, value)?;
-                continue;
+        if metric_ids.is_empty() {
+            return Ok(FxHashMap::default());
+        }
+        if metric_ids.len() == 1 {
+            let metric_id = &metric_ids[0];
+            if let Some(&value) = context.computed.get(metric_id) {
+                validate_measure(metric_id, value)?;
+                let mut results = FxHashMap::with_capacity_and_hasher(1, Default::default());
+                results.insert(metric_id.clone(), value);
+                return Ok(results);
             }
-
-            let Some(owner) = self
+            if let Some(owner) = self
                 .entries
-                .get(&metric_id)
+                .get(metric_id)
                 .and_then(|entry| entry.get_for(instrument_type))
-            else {
-                continue;
-            };
+                && owner.calculator.dynamic_dependencies(context).is_empty()
+            {
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(metric_id, value)?;
+                context.computed.insert(metric_id.clone(), value);
+                let mut results = FxHashMap::with_capacity_and_hasher(1, Default::default());
+                results.insert(metric_id.clone(), value);
+                return Ok(results);
+            }
+        }
+        let prefetch_guard = Cs01PrefetchGuard::enter(context, metric_ids, instrument_type);
+        let context = &mut *prefetch_guard.context;
+        let all_independent = metric_ids.iter().all(|id| {
+            context.computed.contains_key(id)
+                || self
+                    .entries
+                    .get(id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                    .is_none_or(|owner| owner.calculator.dynamic_dependencies(context).is_empty())
+        });
 
-            let value = owner.calculator.calculate(context).map_err(|err| {
-                finstack_quant_core::Error::MetricCalculationFailed {
-                    metric_id: metric_id.as_str().to_string(),
-                    cause: Box::new(err),
+        if all_independent {
+            for metric_id in metric_ids {
+                if let Some(&value) = context.computed.get(metric_id) {
+                    validate_measure(metric_id, value)?;
+                    continue;
                 }
-            })?;
-            validate_measure(&metric_id, value)?;
-            context.computed.insert(metric_id, value);
+                let Some(owner) = self
+                    .entries
+                    .get(metric_id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                else {
+                    continue;
+                };
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(metric_id, value)?;
+                context.computed.insert(metric_id.clone(), value);
+            }
+        } else {
+            let order = self.resolve_dependencies(metric_ids, instrument_type, context)?;
+
+            // Compute metrics in dependency order (consume order to avoid cloning
+            // MetricId). Requested identifiers were already accepted above; entries
+            // reached here without a calculator are dependencies pulled in by the
+            // topological sort, which are skipped rather than rejected.
+            for metric_id in order.into_iter() {
+                if let Some(&value) = context.computed.get(&metric_id) {
+                    validate_measure(&metric_id, value)?;
+                    continue;
+                }
+
+                let Some(owner) = self
+                    .entries
+                    .get(&metric_id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                else {
+                    continue;
+                };
+
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(&metric_id, value)?;
+                context.computed.insert(metric_id, value);
+            }
         }
 
         // Return only the requested metrics
-        let mut results = FxHashMap::default();
+        let mut results = FxHashMap::with_capacity_and_hasher(metric_ids.len(), Default::default());
         for id in metric_ids {
             if let Some(&value) = context.computed.get(id) {
                 validate_measure(id, value)?;
@@ -726,6 +895,131 @@ impl MetricRegistry {
         }
 
         Ok(results)
+    }
+
+    pub(crate) fn compute_into(
+        &self,
+        metric_ids: &[MetricId],
+        context: &mut MetricContext,
+        measures: &mut indexmap::IndexMap<MetricId, f64>,
+    ) -> finstack_quant_core::Result<()> {
+        let _span = tracing::debug_span!(
+            "metric_registry.compute_into",
+            metric_count = metric_ids.len(),
+            instrument_type = %context.instrument.key(),
+        )
+        .entered();
+
+        if metric_ids.is_empty() {
+            return Ok(());
+        }
+        let instrument_type = context.instrument.key();
+        if metric_ids.len() == 1 {
+            let metric_id = &metric_ids[0];
+            if let Some(&value) = context.computed.get(metric_id) {
+                validate_measure(metric_id, value)?;
+                measures.reserve(1);
+                measures.insert(metric_id.clone(), value);
+                return Ok(());
+            }
+            let Some(entry) = self.entries.get(metric_id) else {
+                return Err(finstack_quant_core::Error::UnknownMetric {
+                    metric_id: metric_id.as_str().to_string(),
+                    available: crate::metrics::ids::closest_metric_names(
+                        metric_id.as_str(),
+                        self.available_metrics().iter().map(MetricId::as_str),
+                        crate::metrics::ids::MAX_METRIC_SUGGESTIONS,
+                    ),
+                });
+            };
+            let Some(owner) = entry.get_for(instrument_type) else {
+                return Err(finstack_quant_core::Error::MetricNotApplicable {
+                    metric_id: metric_id.as_str().to_string(),
+                    instrument_type: instrument_type.to_string(),
+                });
+            };
+            if owner.calculator.dynamic_dependencies(context).is_empty() {
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(metric_id, value)?;
+                measures.reserve(1);
+                measures.insert(metric_id.clone(), value);
+                return Ok(());
+            }
+        } else {
+            self.reject_unsupported(metric_ids, instrument_type, context)?;
+        }
+
+        let prefetch_guard = Cs01PrefetchGuard::enter(context, metric_ids, instrument_type);
+        let context = &mut *prefetch_guard.context;
+        let all_independent = metric_ids.iter().all(|id| {
+            context.computed.contains_key(id)
+                || self
+                    .entries
+                    .get(id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                    .is_none_or(|owner| owner.calculator.dynamic_dependencies(context).is_empty())
+        });
+
+        if all_independent {
+            for metric_id in metric_ids {
+                if let Some(&value) = context.computed.get(metric_id) {
+                    validate_measure(metric_id, value)?;
+                    continue;
+                }
+                let Some(owner) = self
+                    .entries
+                    .get(metric_id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                else {
+                    continue;
+                };
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(metric_id, value)?;
+                context.computed.insert(metric_id.clone(), value);
+            }
+        } else {
+            let order = self.resolve_dependencies(metric_ids, instrument_type, context)?;
+            for metric_id in order.into_iter() {
+                if let Some(&value) = context.computed.get(&metric_id) {
+                    validate_measure(&metric_id, value)?;
+                    continue;
+                }
+                let Some(owner) = self
+                    .entries
+                    .get(&metric_id)
+                    .and_then(|entry| entry.get_for(instrument_type))
+                else {
+                    continue;
+                };
+                let value = owner.calculator.calculate(context).map_err(|err| {
+                    finstack_quant_core::Error::MetricCalculationFailed {
+                        metric_id: metric_id.as_str().to_string(),
+                        cause: Box::new(err),
+                    }
+                })?;
+                validate_measure(&metric_id, value)?;
+                context.computed.insert(metric_id, value);
+            }
+        }
+
+        measures.reserve(metric_ids.len());
+        for id in metric_ids {
+            if let Some(&value) = context.computed.get(id) {
+                validate_measure(id, value)?;
+                measures.insert(id.clone(), value);
+            }
+        }
+        Ok(())
     }
 
     /// Reject requested metrics this registry cannot produce for the

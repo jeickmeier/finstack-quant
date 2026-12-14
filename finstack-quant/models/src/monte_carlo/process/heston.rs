@@ -34,23 +34,21 @@
 //! ```
 //!
 //! When violated, variance can reach zero with positive probability.
-//! The QE scheme handles this gracefully by truncating negative variances.
+//! QE samples nonnegative variance, including an atom at zero in its
+//! high-dispersion branch.
 //!
 //! # QE Discretization Scheme (Andersen 2008)
 //!
-//! The **Quadratic Exponential (QE)** scheme provides superior accuracy and
-//! moment matching compared to simpler Euler schemes:
+//! QE-M matches the first two conditional variance moments. It samples
+//! either a squared shifted normal or an exponential mixture with mass at
+//! zero. The spot update handles leverage internally and applies a
+//! martingale correction. With zero volatility of variance, it integrates
+//! the mean-reverting variance path exactly.
 //!
-//! 1. Variance process discretized with moment matching
-//! 2. Switch between quadratic and exponential approximations based on ψ critical value
-//! 3. Asset process uses a QE-style martingale-corrected log update given the
-//!    simulated variance path
-//!
-//! **Advantages over Euler**:
-//! - Maintains positive variance naturally
-//! - Better moment matching
-//! - Reduced discretization bias
-//! - Handles high σᵥ robustly
+//! The raw state is `[spot, variance]`. The receiving payoff event also
+//! exposes [`crate::monte_carlo::traits::StateKey::HestonIntegratedVariance`]
+//! when using QE-M. This cell quantity is separate from the endpoint variance
+//! and is absent at the initial node.
 //!
 //! # References
 //!
@@ -83,13 +81,6 @@
 //!
 //! - Gatheral, J. (2006). *The Volatility Surface: A Practitioner's Guide*. Wiley.
 //!   (Practical calibration techniques) `docs/REFERENCES.md#gatheral-volatility-surface`
-//!
-//! # Implementation Details
-//!
-//! - Uses **Andersen QE scheme** by default (best accuracy/speed tradeoff)
-//! - Variance truncation at zero to prevent negative values
-//! - Correlated Brownian motions via Cholesky: W₂ = ρW₁ + √(1-ρ²)W₂'
-//! - Martingale-corrected log spot update conditional on the simulated variance path
 //!
 //! # Examples
 //!
@@ -257,7 +248,7 @@ impl HestonProcess {
     /// This constructor accepts already validated parameters and does not
     /// enforce the Feller condition (2κθ ≥ σᵥ²). [`HestonProcessParams::new`]
     /// (used before process construction) logs the one warning when it is
-    /// violated; the QE scheme truncates variance at zero either way.
+    /// violated. The QE-M transition admits attainable zero variance.
     ///
     /// # Arguments
     ///
@@ -303,6 +294,14 @@ impl HestonProcess {
 }
 
 impl StochasticProcess for HestonProcess {
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        super::validate_heston_state(initial_state, self.params.model.v0)
+    }
+
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        self.drift_schedule.as_ref().map(|_| "qe_heston")
+    }
+
     fn dim(&self) -> usize {
         2 // S and v
     }
@@ -351,6 +350,9 @@ impl ProcessMetadata for HestonProcess {
         params.add_param("vol_of_vol", self.params.model.vol_of_vol);
         params.add_param("rho", self.params.model.rho);
         params.add_param("v0", self.params.model.v0);
+        if let Some(schedule) = &self.drift_schedule {
+            schedule.append_metadata(&mut params);
+        }
 
         // Create 2x2 correlation matrix for [S, v]
         let correlation = vec![1.0, self.params.model.rho, self.params.model.rho, 1.0];

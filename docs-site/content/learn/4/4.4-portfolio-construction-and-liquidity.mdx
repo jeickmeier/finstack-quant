@@ -36,7 +36,7 @@ The shared daily panel is modeled P&L divided by fixed risk capital, not actual 
 
 A 99% one-day Gaussian VaR decomposition uses aligned covariance and currency exposures. Component VaRs must sum to portfolio VaR by Euler homogeneity; hedges can have negative contributions. Native loss values use a negative sign. Equal target risk shares are a stated comparison, not a claim that equal capital produces equal risk.
 
-Trading capacity must use the same units as position quantity. The fixture records full-contract units per day and separately gives notional per unit. OTC capacities are invented assumptions. Cash deposits have contractual treatment; the loan has no available capacity estimate. Neither is silently assigned a zero liquidation horizon. Bangia LVaR adds a stressed half-spread cost to market loss under its model assumptions. Apply its cash-price spread convention only to the two cash bonds here; OTC derivative closeout and unquoted-loan liquidity need additional data and conventions.
+Trading capacity must use the same units as position quantity. The fixture records full-contract units per day and separately gives notional per unit. OTC capacities are invented assumptions. Cash deposits have contractual treatment; the loan has no available capacity estimate. Neither is silently assigned a zero liquidation horizon. Bangia LVaR adds half the stressed full relative spread times absolute position value to the market loss. Here we widen the full spread by 50% as an explicit scenario. Apply its cash-price spread convention only to the two cash bonds here; OTC derivative closeout and unquoted-loan liquidity need additional data and conventions.
 
 Roll uses negative serial covariance as a bid-ask-spread proxy; it may be unestimable when that condition fails. Amihud relates absolute returns to dollar volume. The unsigned Kyle volume proxy multiplies the reference price by the mean of absolute return divided by traded quantity. Estimating Kyle’s signed price-impact coefficient requires signed order flow. Almgren–Chriss shows the tension between slower trading's lower temporary impact and higher exposure to price risk. All these measures depend on sampling, units and market regime.
 
@@ -247,7 +247,7 @@ contributions = decomp.to_pandas()
 print(contributions[["position_id", "component_var", "relative_var"]].to_string(index=False))
 
 # An equal budget: each of the eight positions may spend one eighth of the portfolio VaR.
-budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8)
+budget = evaluate_risk_budget_from_decomposition(decomp, [1 / 8] * 8, utilization_threshold=1.2)
 print(budget.to_pandas().to_string(index=False))
 print({"has_breach": budget.has_breach, "total_overbudget": budget.total_overbudget})
 ```
@@ -257,7 +257,7 @@ print({"has_breach": budget.has_breach, "total_overbudget": budget.total_overbud
 
 ### Session 3: quantify liquidation costs with matching units
 
-The cash-bond LVaR table retains native model loss, spread cost and adjusted loss separately. Other instrument types are explicitly outside this particular spread-cost calculation. The unsigned Kyle volume proxy uses share volume and a reference price of USD 50 per share, giving USD per share squared. Amihud uses dollar volume, calculated as share volume times that same price. In the impact example both order size and ADV are in shares; the reference price makes cost scaling explicit.
+The cash-bond LVaR table retains native model loss, spread cost and adjusted loss separately. Other instrument types are explicitly outside this particular spread-cost calculation. The unsigned Kyle volume proxy uses share volume and a reference price of USD 50 per share, giving USD per share squared. Amihud uses dollar volume, calculated as share volume times that same price. In the impact example order size is in shares and ADV in shares per trading day. We supply the arrival price separately from the quote and specify the impact coefficients directly.
 
 {/* notebook-block notebook="05_portfolio/liquidity_risk.ipynb" cell="risk-budget-and-liquidity" role="build" */}
 ```python exec id=risk-budget-and-liquidity role=build
@@ -286,7 +286,8 @@ for pid in ["USD-CORP", "EUR-GOVT"]:
     var = proxy.parametric_var(0.99)[pid] * 100_000
     spread = float(liquidity.loc[pid, "spread_fraction"])
 
-    result = lvar_bangia(var, spread, spread * 0.25, 0.99, pv)
+    # Stress the observed full spread by 50% alongside the base VaR.
+    result = lvar_bangia(var, pv, stressed_spread=1.5 * spread)
     lvar_rows.append({
         "position": pid,
         "market_var_USD": result.var,
@@ -317,18 +318,19 @@ print({
 # Execution cost of 10,000 shares over one, five and ten days.
 profile = LiquidityProfile(
     instrument_id="AC_EXAMPLE",
-    mid=50.0,
     bid=49.95,
     ask=50.05,
     avg_daily_volume=100_000.0,
-    spread_volatility=0.0,
+    observation_days=252,
+    spread_volatility=None,
 )
-calibrated = AlmgrenChrissModel.from_profile(profile, 0.02)
-model = AlmgrenChrissModel(0.1 * calibrated.gamma, 0.2 * calibrated.eta, 0.5)
+print("Quote midpoint", profile.mid, "relative spread", profile.relative_spread)
+# Illustrative gamma in USD/share² and eta in (USD/share)/sqrt(shares/day).
+model = AlmgrenChrissModel(5e-8, 0.00063, 0.5)
 
 impact_rows = []
 for horizon in [1.0, 5.0, 10.0]:
-    estimate = model.estimate_cost(TradeParams(10_000.0, horizon, 0.02, profile))
+    estimate = model.estimate_cost(TradeParams(10_000.0, horizon, 0.02, reference_price))
     impact_rows.append({
         "horizon_days": horizon,
         "temporary_impact": estimate.temporary_impact,

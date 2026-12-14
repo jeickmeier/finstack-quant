@@ -37,7 +37,7 @@ CRE sweeps are separate setter actions in caller/history order, not a maximum-of
 
 Named assembly retains the package's test structure and keeps the agreement in control of operative terms. Distinct instance keys preserve separate lockup and default outcomes and their captured consequences.
 
-Owning [template definitions/builders/tests](../../../../finstack-quant/covenants/src/templates.rs), [constructor defaults](../../../../finstack-quant/covenants/src/engine/types.rs), and [execution semantics](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs). Inspected `templates_accept_valid_thresholds`, invalid-input tests, kind-tagged strict serde tests, and [engine convention test](../../../../finstack-quant/covenants/tests/engine_conventions.rs) `project_finance_lockup_breach_blocks_distributions_without_default`.
+Owning [template definitions/builders/tests](../../../../finstack-quant/covenants/src/templates.rs), [constructor defaults](../../../../finstack-quant/covenants/src/engine/types.rs), and [execution semantics](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs). Inspected `templates_accept_valid_thresholds`, invalid-input tests, kind-tagged strict serde tests, and [engine convention test](../../../../finstack-quant/covenants/tests/covenants/engine_conventions.rs) `project_finance_lockup_breach_blocks_distributions_without_default`.
 
 The current tests passed. Qualify explicit required inputs, package expansion parity with individually assembled specs, equal and inverted DSCR tiers, and agreement rules for competing sweeps.
 

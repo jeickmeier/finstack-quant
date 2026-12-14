@@ -230,6 +230,7 @@ Tear sheets that render these analytics live in `09_reporting/`.
 |------|--------|
 | `statement_modeling.ipynb` | `ModelBuilder`, `Evaluator`, DSL formulas, DataFrame export |
 | `statement_analytics.ipynb` | Sensitivity, tornado, variance, goal-seek, dependency tracing |
+| `source_to_standard.ipynb` | A borrower's parsed report to standard line items: `SourceTable`, `Taxonomy.suggest`, `SourceMapping`, coverage, credit analysis with no node map, a buyout on the latest published accounts, next-year diff |
 
 Deep dives — `models/` (11): three-statement linked model, DCF from statement
 UFCF, debt waterfall and cash sweep, LBO sources and uses, credit ratios,
@@ -275,7 +276,10 @@ markets, portfolios, reporting, or the capstone workflow.
 
 Deep dives:
 
-- `monte_carlo/` (4): Black-Scholes benchmarks vs Monte Carlo, stochastic
+- [Pricing paths and exercise decisions](07_advanced_quant/monte_carlo/pricing_capture.ipynb)
+  charts spot, variance, discounted payoffs, early exercise, utilization, dated cashflows
+  and a three-step put lattice from live pricing runs.
+- The other four notebooks in `monte_carlo/` cover Black-Scholes benchmarks, stochastic
   processes for equity and rates, discretization schemes (Euler, Milstein,
   exact GBM), exotic payoffs (European, Asian, American via LSMC).
 - `correlation/` (4): portfolio default simulation, recovery modeling and tail

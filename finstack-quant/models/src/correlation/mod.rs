@@ -42,10 +42,12 @@ mod portfolio_loss;
 mod recovery;
 
 pub use copula::gaussian::GaussianCopula;
-pub use copula::multi_factor::MultiFactorCopula;
 pub use copula::random_factor_loading::RandomFactorLoadingCopula;
-pub use copula::spec::{Copula, CopulaSpec, FactorPairIntegrand};
+pub use copula::spec::{
+    ConditionalDefault, Copula, CopulaSpec, FactorPairIntegrand, PreparedCopula, PreparedMarginal,
+};
 pub use copula::student_t::StudentTCopula;
+pub use copula::two_factor_gaussian::TwoFactorGaussianCopula;
 pub use error::{Error, Result};
 pub use latent_factor::{
     LatentFactorKind, LatentFactorSpec, LatentMultiFactor, LatentSingleFactor, LatentTwoFactor,

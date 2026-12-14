@@ -2,7 +2,7 @@
 //! the attribution window, negative-rate regimes, discount-vs-forward basis
 //! moves, and vol smile/skew changes.
 
-use crate::attribution::attribution_support::TestInstrument;
+use crate::attribution_support::TestInstrument;
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, attribute_pnl,
     attribute_pnl_metrics_based,

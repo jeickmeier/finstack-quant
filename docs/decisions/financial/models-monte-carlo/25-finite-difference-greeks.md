@@ -1,7 +1,7 @@
 # MODELS-MONTE-CARLO-25: Paired common-random-number delta and gamma
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing paired Rust estimator and GBM European Rust/Python/WASM entry points observed. Checked stencils, coupling, uncertainty and caller reconciliation are pending.
+- Implementation status: The Rust estimator and both host bindings now use represented spot nodes, complete paired cash stencils and fixed-sample Student-t intervals. Verification remains pending.
 - Validation status: Source, selected tests, primary references and independent stencil, pairing and GBM price examples reviewed. Runtime, host and financial qualification are pending.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
@@ -151,24 +151,41 @@
     another estimator.
     [Sensitivity references](../../../REFERENCES.md#paired-monte-carlo-spot-sensitivities).
 
-## Observed behavior and limitations
+## Current implementation
 
-The [paired estimator](../../../../finstack-quant/models/src/monte_carlo/greeks/finite_diff.rs)
-uses `max(S0*b,1e-8)`, a `1e-12` minimum lower spot and the
-nominal denominators. It clones the substream for each scenario,
-checks scheme pairing but omits the prepared-scheme step-count
-check, retains all scenario payoff arrays and executes serially
-even if parallel is requested. The [engine loop](../../../../finstack-quant/models/src/monte_carlo/engine/simulation.rs)
-can query payoff uniform demand during the path.
+The [generic Rust route](../../../../finstack-quant/models/src/monte_carlo/greeks/finite_diff.rs)
+uses the caller's grid and replays each Philox group's innovations across
+the actual nodes. Delta uses two spot scenarios and gamma uses three.
+The [standalone European functions](../../../../finstack-quant/models/src/monte_carlo/greeks/gbm_european.rs)
+require the market and payoff fields plus `currency`, `bump_fraction`,
+`num_paths`, `seed`, `antithetic` and `use_parallel`. They use a single
+exact GBM step. WebAssembly requires `use_parallel: false`.
+
+`FiniteDiffEstimate` records the two sensitivity units, actual widths and
+nodes, grid, exact seed, execution mode and pairing. `num_paths` counts
+independent groups, `num_simulated_paths` counts trajectories per scenario
+and `num_valuations` counts all trajectory valuations. The `ci_95` pair
+gives the lower and upper Student-t bounds. A point interval reports a
+constant realized sample and cannot rule out an unsampled strike crossing.
+
+## Observations at the audit revision
+
+At the audit revision the [paired estimator](../../../../finstack-quant/models/src/monte_carlo/greeks/finite_diff.rs)
+used `max(S0*b,1e-8)`, a `1e-12` minimum lower spot and the
+nominal denominators. It cloned the substream for each scenario,
+checked scheme pairing but omitted the prepared-scheme step-count
+check, retained all scenario payoff arrays and executed serially
+even if parallel was requested. The [engine loop](../../../../finstack-quant/models/src/monte_carlo/engine/simulation.rs)
+could query payoff uniform demand during the path.
 
 The [GBM convenience](../../../../finstack-quant/models/src/monte_carlo/greeks/gbm_european.rs)
-uses a normal multiplier of 1.96 and reports path legs per
-scenario. Its omitted controls draw on the registry, including
+used a normal multiplier of 1.96 and reported path legs per
+scenario. Its omitted controls drew on the registry, including
 the relative bump of 1%, 10,000 base groups, 50 steps, seed 42
-and antithetic pairing. It requires positive volatility. The
+and antithetic pairing. It required positive volatility. The
 [Python](../../../../finstack-quant-py/src/bindings/models/monte_carlo/greeks.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs)
-routes call this Rust convenience.
+routes called this Rust convenience.
 
 ## Independent review evidence
 

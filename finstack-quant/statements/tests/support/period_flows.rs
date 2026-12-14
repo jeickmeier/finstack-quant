@@ -79,10 +79,7 @@ impl Instrument for ScheduleInstrument {
     fn contractual_accrual_config(
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            frequency: Some(finstack_quant_core::dates::Tenor::quarterly()),
-            ..Default::default()
-        })
+        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
     }
 }
 use finstack_quant_core::dates::{Date, Period};

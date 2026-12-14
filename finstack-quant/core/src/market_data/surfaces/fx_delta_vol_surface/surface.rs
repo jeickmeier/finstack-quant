@@ -1,11 +1,12 @@
-//! FX delta volatility surface, builder, and wire representation.
+//! FX delta volatility surface and validated inputs.
 
 use super::super::VolQuoteType;
 use super::delta_math::recover_fx_wing_vols;
 use crate::{dates::VolatilityClock, error::InputError, money::fx::CurrencyPair, types::CurveId};
 
 /// Construction parameters for [`FxDeltaVolSurface::from_params`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FxDeltaVolSurfaceParams {
     /// Unique non-empty surface identifier.
     pub id: CurveId,
@@ -24,122 +25,8 @@ pub struct FxDeltaVolSurfaceParams {
     /// Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
     pub bf_10d: Option<Vec<f64>>,
     /// Optional volatility clock translating calendar expiry dates into numeric expiry times.
+    #[serde(default)]
     pub expiry_clock: Option<VolatilityClock>,
-}
-
-/// Builder for constructing a validated [`FxDeltaVolSurface`] without positional argument sprawl.
-#[derive(Clone, Debug)]
-pub struct FxDeltaVolSurfaceBuilder {
-    id: CurveId,
-    pair: CurrencyPair,
-    expiries: Option<Vec<f64>>,
-    atm_vols: Option<Vec<f64>>,
-    rr_25d: Option<Vec<f64>>,
-    bf_25d: Option<Vec<f64>>,
-    rr_10d: Option<Vec<f64>>,
-    bf_10d: Option<Vec<f64>>,
-    expiry_clock: Option<VolatilityClock>,
-}
-
-impl FxDeltaVolSurfaceBuilder {
-    /// Set the strictly increasing positive expiry times in years.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiries` - Option expiry times in years.
-    #[must_use]
-    pub fn expiries(mut self, expiries: &[f64]) -> Self {
-        self.expiries = Some(expiries.to_vec());
-        self
-    }
-
-    /// Set the ATM delta-neutral-straddle volatilities (decimal).
-    ///
-    /// # Arguments
-    ///
-    /// * `atm_vols` - Strictly positive decimal Black volatilities per expiry.
-    #[must_use]
-    pub fn atm_vols(mut self, atm_vols: &[f64]) -> Self {
-        self.atm_vols = Some(atm_vols.to_vec());
-        self
-    }
-
-    /// Set the 25-delta risk reversals (`sigma_call - sigma_put`, decimal).
-    ///
-    /// # Arguments
-    ///
-    /// * `rr_25d` - Finite 25-delta risk reversals per expiry.
-    #[must_use]
-    pub fn rr_25d(mut self, rr_25d: &[f64]) -> Self {
-        self.rr_25d = Some(rr_25d.to_vec());
-        self
-    }
-
-    /// Set the 25-delta arithmetic smile butterflies (`0.5 * (sigma_call + sigma_put) - sigma_ATM`, decimal).
-    ///
-    /// # Arguments
-    ///
-    /// * `bf_25d` - Finite 25-delta butterflies per expiry.
-    #[must_use]
-    pub fn bf_25d(mut self, bf_25d: &[f64]) -> Self {
-        self.bf_25d = Some(bf_25d.to_vec());
-        self
-    }
-
-    /// Set the optional 10-delta risk reversals (`sigma_call - sigma_put`, decimal).
-    ///
-    /// # Arguments
-    ///
-    /// * `rr_10d` - Finite 10-delta risk reversals per expiry; requires `bf_10d`.
-    #[must_use]
-    pub fn rr_10d(mut self, rr_10d: &[f64]) -> Self {
-        self.rr_10d = Some(rr_10d.to_vec());
-        self
-    }
-
-    /// Set the optional 10-delta arithmetic smile butterflies (decimal).
-    ///
-    /// # Arguments
-    ///
-    /// * `bf_10d` - Finite 10-delta butterflies per expiry; requires `rr_10d`.
-    #[must_use]
-    pub fn bf_10d(mut self, bf_10d: &[f64]) -> Self {
-        self.bf_10d = Some(bf_10d.to_vec());
-        self
-    }
-
-    /// Attach an optional [`VolatilityClock`] recording the expiry calibration basis.
-    ///
-    /// # Arguments
-    ///
-    /// * `clock` - Validated volatility clock for dated expiry lookup.
-    #[must_use]
-    pub fn expiry_clock(mut self, clock: VolatilityClock) -> Self {
-        self.expiry_clock = Some(clock);
-        self
-    }
-
-    /// Validate all required arrays and implied wing volatilities and build [`FxDeltaVolSurface`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any required field is missing or fails structural or wing validation.
-    pub fn build(self) -> crate::Result<FxDeltaVolSurface> {
-        let missing = |field: &str| {
-            crate::Error::Validation(format!("FxDeltaVolSurface builder requires '{field}'"))
-        };
-        FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
-            id: self.id,
-            pair: self.pair,
-            expiries: self.expiries.ok_or_else(|| missing("expiries"))?,
-            atm_vols: self.atm_vols.ok_or_else(|| missing("atm_vols"))?,
-            rr_25d: self.rr_25d.ok_or_else(|| missing("rr_25d"))?,
-            bf_25d: self.bf_25d.ok_or_else(|| missing("bf_25d"))?,
-            rr_10d: self.rr_10d,
-            bf_10d: self.bf_10d,
-            expiry_clock: self.expiry_clock,
-        })
-    }
 }
 
 /// Delta-quoted FX volatility surface.
@@ -163,20 +50,25 @@ impl FxDeltaVolSurfaceBuilder {
 /// use finstack_quant_core::money::fx::CurrencyPair;
 ///
 /// let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
-/// let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
-///     .expiries(&[0.25, 0.5, 1.0])
-///     .atm_vols(&[0.08, 0.085, 0.09])
-///     .rr_25d(&[0.01, 0.012, 0.015])
-///     .bf_25d(&[0.005, 0.006, 0.007])
-///     .build()?;
+/// let surface = FxDeltaVolSurface::from_params(finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+///     id: "EURUSD-DELTA-VOL".into(),
+///     pair,
+///     expiries: vec![0.25, 0.5, 1.0],
+///     atm_vols: vec![0.08, 0.085, 0.09],
+///     rr_25d: vec![0.01, 0.012, 0.015],
+///     bf_25d: vec![0.005, 0.006, 0.007],
+///     rr_10d: None,
+///     bf_10d: None,
+///     expiry_clock: None,
+/// })?;
 ///
 /// assert_eq!(surface.expiries().len(), 3);
 /// assert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(try_from = "FxDeltaVolSurfaceWire")]
-#[schemars(try_from = "FxDeltaVolSurfaceWire")]
+#[serde(try_from = "FxDeltaVolSurfaceParams")]
+#[schemars(try_from = "FxDeltaVolSurfaceParams")]
 pub struct FxDeltaVolSurface {
     id: CurveId,
     /// Currency pair (`base/quote`) matching quoted FX forward orientation.
@@ -197,71 +89,15 @@ pub struct FxDeltaVolSurface {
     expiry_clock: Option<VolatilityClock>,
 }
 
-/// Raw deserialization state of [`FxDeltaVolSurface`].
-#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct FxDeltaVolSurfaceWire {
-    /// Surface identifier.
-    id: CurveId,
-    /// Currency pair (`base/quote`) matching quoted FX forward orientation.
-    pair: CurrencyPair,
-    /// Expiry times in years.
-    expiries: Vec<f64>,
-    /// ATM delta-neutral straddle vols per expiry.
-    atm_vols: Vec<f64>,
-    /// 25-delta risk reversal per expiry.
-    rr_25d: Vec<f64>,
-    /// 25-delta arithmetic smile butterfly per expiry.
-    bf_25d: Vec<f64>,
-    /// Optional 10-delta risk reversal per expiry.
-    rr_10d: Option<Vec<f64>>,
-    /// Optional 10-delta arithmetic smile butterfly per expiry.
-    bf_10d: Option<Vec<f64>>,
-    /// Optional volatility clock translating calendar expiry dates to `expiries`.
-    #[serde(default)]
-    expiry_clock: Option<VolatilityClock>,
-}
-
-impl TryFrom<FxDeltaVolSurfaceWire> for FxDeltaVolSurface {
+impl TryFrom<FxDeltaVolSurfaceParams> for FxDeltaVolSurface {
     type Error = crate::Error;
 
-    fn try_from(raw: FxDeltaVolSurfaceWire) -> crate::Result<Self> {
-        Self::from_params(FxDeltaVolSurfaceParams {
-            id: raw.id,
-            pair: raw.pair,
-            expiries: raw.expiries,
-            atm_vols: raw.atm_vols,
-            rr_25d: raw.rr_25d,
-            bf_25d: raw.bf_25d,
-            rr_10d: raw.rr_10d,
-            bf_10d: raw.bf_10d,
-            expiry_clock: raw.expiry_clock,
-        })
+    fn try_from(params: FxDeltaVolSurfaceParams) -> crate::Result<Self> {
+        Self::from_params(params)
     }
 }
 
 impl FxDeltaVolSurface {
-    /// Start building an [`FxDeltaVolSurface`] for `id` and `pair`.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Non-empty unique surface identifier used for lookup in a market context.
-    /// * `pair` - Ordered FX pair (`base/quote`) matching the forward rate's quote-per-base units.
-    #[must_use]
-    pub fn builder(id: impl Into<CurveId>, pair: CurrencyPair) -> FxDeltaVolSurfaceBuilder {
-        FxDeltaVolSurfaceBuilder {
-            id: id.into(),
-            pair,
-            expiries: None,
-            atm_vols: None,
-            rr_25d: None,
-            bf_25d: None,
-            rr_10d: None,
-            bf_10d: None,
-            expiry_clock: None,
-        }
-    }
-
     /// Construct and validate an [`FxDeltaVolSurface`] from explicit [`FxDeltaVolSurfaceParams`].
     ///
     /// # Arguments

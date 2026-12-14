@@ -30,6 +30,7 @@ TARGETS = [0.5, 0.5]
 def _decomposition() -> PositionRiskDecomposition:
     return position_risk_report({
         "position_ids": ["A", "B"],
+        "confidence": 0.95,
         "source": {"kind": "parametric", "weights": [0.6, 0.4], "covariance": [[0.04, 0.0], [0.0, 0.01]]},
     }).decomposition
 
@@ -58,10 +59,11 @@ def test_matches_the_join_a_caller_would_write() -> None:
         [position_component_var(decomposition, "A"), position_component_var(decomposition, "B")],
         TARGETS,
         decomposition.portfolio_var,
+        1.2,
     )
-    assert evaluate_risk_budget_from_decomposition(decomposition, TARGETS).to_json() == joined.to_json()
+    assert evaluate_risk_budget_from_decomposition(decomposition, TARGETS, 1.2).to_json() == joined.to_json()
 
 
 def test_rejects_targets_that_do_not_cover_every_position() -> None:
-    with pytest.raises(ValueError, match="target_var_pct length"):
-        evaluate_risk_budget_from_decomposition(_decomposition(), [1.0])
+    with pytest.raises(ValueError, match="target_var_share length"):
+        evaluate_risk_budget_from_decomposition(_decomposition(), [1.0], 1.2)

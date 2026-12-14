@@ -1,5 +1,8 @@
 //! Closed-form barrier option and rebate formulas.
 
+use super::super::black::{
+    deterministic_log_moneyness, deterministic_price, shifted_log_moneyness,
+};
 use crate::gaussian::{log_norm_cdf_or_nan, norm_cdf_or_nan};
 use crate::types::OptionType;
 use finstack_quant_core::math::integration::adaptive_simpson;
@@ -106,62 +109,29 @@ pub(super) fn vanilla_option_price(
     super::super::vanilla::bs_price_unchecked(spot, strike, rate, div_yield, vol, time, option_type)
 }
 
-#[inline]
-pub(super) fn deterministic_barrier_crossed(
+// Compare |r-q| T to ln(high/low) without rounding the terminal spot.
+// On a close decision, bound the logarithm with exact rational arithmetic.
+fn deterministic_barrier_crossed(
     spot: f64,
     barrier: f64,
     time: f64,
     rate: f64,
     div_yield: f64,
     is_up: bool,
-) -> bool {
-    if time <= 0.0 {
-        return if is_up {
-            spot >= barrier
-        } else {
-            spot <= barrier
-        };
+) -> Option<bool> {
+    if (is_up && spot >= barrier) || (!is_up && spot <= barrier) {
+        return Some(true);
     }
-
-    let forward = spot * ((rate - div_yield) * time).exp();
-    if is_up {
-        spot.max(forward) >= barrier
+    let drift = if is_up {
+        rate - div_yield
     } else {
-        spot.min(forward) <= barrier
+        div_yield - rate
+    };
+    if time <= 0.0 || drift <= 0.0 {
+        return Some(false);
     }
-}
-
-/// Deterministic barrier payoff when volatility is zero.
-///
-/// With zero vol, the asset follows a deterministic drift path:
-/// `S(T) = S * exp((r - q) * T)`. We check whether this path crosses
-/// the barrier and compute the vanilla intrinsic accordingly.
-pub(super) fn barrier_helper_zero_vol(
-    params: &BarrierParams,
-    eta: f64, // 1 for call, -1 for put
-    phi: f64, // 1 for up, -1 for down
-) -> f64 {
-    let intrinsic = vanilla_option_price(
-        params.spot,
-        params.strike,
-        params.time,
-        params.rate,
-        params.div_yield,
-        0.0,
-        eta,
-    );
-    let barrier_crossed = deterministic_barrier_crossed(
-        params.spot,
-        params.barrier,
-        params.time,
-        params.rate,
-        params.div_yield,
-        phi > 0.0,
-    );
-
-    // barrier_helper computes the knock-IN value. If the barrier was crossed,
-    // the knock-in option activates and pays the vanilla intrinsic; otherwise 0.
-    if barrier_crossed { intrinsic } else { 0.0 }
+    let m = deterministic_log_moneyness(spot, barrier, rate, div_yield, time)?;
+    Some(if is_up { m >= 0.0 } else { m <= 0.0 })
 }
 
 /// Validate that the price-like barrier inputs are strictly positive finite
@@ -207,10 +177,6 @@ pub(super) fn barrier_helper(
 
     if time <= 0.0 {
         return Ok(0.0);
-    }
-
-    if vol <= 0.0 {
-        return Ok(barrier_helper_zero_vol(params, eta, phi));
     }
 
     // Every in-the-money terminal path has already crossed these barriers.
@@ -315,10 +281,10 @@ pub(super) fn barrier_helper(
 
 /// Calculate probability of hitting the barrier before T (Touch Probability).
 ///
-/// Returns P(min S < H) for down barrier, or P(max S > H) for up barrier.
+/// Returns P(min S ≤ H) for a down barrier or P(max S ≥ H) for an up barrier.
 ///
 /// Returns NaN when the input is non-finite, the levels are non-positive,
-/// or the Gaussian reflection cannot be evaluated.
+/// or the deterministic crossing or Gaussian reflection cannot be resolved.
 ///
 /// # Arguments
 ///
@@ -352,19 +318,11 @@ pub fn barrier_touch_probability(
         return 1.0;
     }
 
-    if time <= 0.0 {
-        return if deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            1.0
-        } else {
-            0.0
-        };
-    }
-
-    if vol <= 0.0 {
-        return if deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            1.0
-        } else {
-            0.0
+    if time <= 0.0 || vol <= 0.0 {
+        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
+            Some(true) => 1.0,
+            Some(false) => 0.0,
+            None => f64::NAN,
         };
     }
 
@@ -428,24 +386,20 @@ pub(super) fn barrier_rebate_at_expiry(
         is_up,
     );
 
+    let probability = if barrier_type.is_knock_out() {
+        p_hit
+    } else {
+        1.0 - p_hit
+    };
+    if params.vol == 0.0 && probability == 0.0 {
+        return 0.0;
+    }
     let df = if params.time <= 0.0 {
         1.0
     } else {
         (-params.rate * params.time).exp()
     };
-
-    match barrier_type {
-        BarrierType::UpAndIn | BarrierType::DownAndIn => {
-            // Knock-In: Option activates if Hit.
-            // Rebate paid if it fails to activate (Not Hit).
-            rebate * df * (1.0 - p_hit)
-        }
-        BarrierType::UpAndOut | BarrierType::DownAndOut => {
-            // Knock-Out: Option deactivates if Hit.
-            // Rebate paid if it deactivates (Hit).
-            rebate * df * p_hit
-        }
-    }
+    rebate * df * probability
 }
 
 /// Calculate value of a barrier rebate with explicit payment timing.
@@ -463,8 +417,8 @@ pub(super) fn barrier_rebate_at_expiry(
 /// Negative rates are supported, including the region where the usual
 /// real-valued closed form has an imaginary square root. In that region,
 /// the discounted first-passage expectation is evaluated by quadrature.
-/// Returns a `NaN` sentinel if that quadrature fails to converge, or for the
-/// unsupported knock-in/`AtHit` combination.
+/// Returns a `NaN` sentinel if the quadrature fails to converge, a deterministic
+/// crossing cannot be resolved, or a knock-in rebate requests `AtHit`.
 ///
 /// # Arguments
 ///
@@ -644,14 +598,17 @@ pub(super) fn discounted_touch_value(params: &BarrierParams, is_up: bool) -> f64
     if time <= 0.0 {
         return 0.0;
     }
-    let log_hs = (barrier / spot).ln();
     if vol <= 0.0 {
-        if !deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            return 0.0;
-        }
-        let hit_time = log_hs / (rate - div_yield);
-        return (-rate * hit_time).exp();
+        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
+            Some(true) => {
+                let hit_time = shifted_log_moneyness(barrier, spot, 0.0) / (rate - div_yield);
+                (-rate * hit_time).exp()
+            }
+            Some(false) => 0.0,
+            None => f64::NAN,
+        };
     }
+    let log_hs = (barrier / spot).ln();
 
     let sigma_sqrt_t = vol * time.sqrt();
     let sigma2 = vol * vol;
@@ -717,10 +674,8 @@ pub(super) fn discounted_touch_value(params: &BarrierParams, is_up: bool) -> f64
 /// vanilla option and a knock-out is worth zero (rebates are priced
 /// separately by [`barrier_rebate`]).
 ///
-/// Returns a non-finite (`NaN`) sentinel — never a plausible finite price — if
-/// `spot`, `strike` or `barrier` is not strictly positive and finite. Such
-/// corrupt inputs cannot produce a meaningful barrier price; the `NaN` is
-/// rejected by downstream `is_finite()` guards rather than silently mispriced.
+/// Returns `NaN` if `spot`, `strike` or `barrier` is not strictly positive and
+/// finite, or if a deterministic crossing cannot be resolved.
 ///
 /// # Arguments
 ///
@@ -775,6 +730,17 @@ pub fn barrier_price(
         BarrierType::DownAndIn => (false, true),
         BarrierType::DownAndOut => (false, false),
     };
+    if vol == 0.0 {
+        // Establish the cashflow before scaling. A knocked-out path is
+        // worth zero even if the vanilla premium would overflow.
+        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
+            Some(hit) if hit == is_in => {
+                deterministic_price(spot, strike, rate, div_yield, time, option_type)
+            }
+            Some(_) => 0.0,
+            None => f64::NAN,
+        };
+    }
     let phi = if is_up { 1.0 } else { -1.0 };
     let already_hit = if is_up {
         spot >= barrier

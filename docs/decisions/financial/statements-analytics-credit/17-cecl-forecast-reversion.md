@@ -51,7 +51,7 @@ A forecast-boundary hazard fixed independently of the grid, with exact piecewise
 
 ## Evidence
 
-[cecl.rs](../../../../finstack-quant/statements-analytics/src/analysis/ecl/cecl.rs) owns the engine. Inspected local `test_cecl_immediate_reversion` and `test_cecl_linear_reversion` assert only positive ECL, so they are branch smoke evidence, not reversion-accuracy or grid-invariance oracles. Located tests cover lifetime horizon, weight errors, LGD override and comparison to IFRS Stage 2 under aligned assumptions; [analysis_ecl.rs](../../../../finstack-quant/statements-analytics/tests/analysis_ecl.rs) provides additional integration cases. [ASC 326](../../../REFERENCES.md#asc-326-cecl) names the accounting framework, without certifying the numerical policy.
+[cecl.rs](../../../../finstack-quant/statements-analytics/src/analysis/ecl/cecl.rs) owns the engine. Inspected local `test_cecl_immediate_reversion` and `test_cecl_linear_reversion` assert only positive ECL, so they are branch smoke evidence, not reversion-accuracy or grid-invariance oracles. Located tests cover lifetime horizon, weight errors, LGD override and comparison to IFRS Stage 2 under aligned assumptions; [analysis_ecl.rs](../../../../finstack-quant/statements-analytics/tests/statements_analytics/analysis_ecl.rs) provides additional integration cases. [ASC 326](../../../REFERENCES.md#asc-326-cecl) names the accounting framework, without certifying the numerical policy.
 
 ## Follow-up tracking
 

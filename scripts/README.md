@@ -108,7 +108,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 
 | Test | Pins | Task (tier) |
 | --- | --- | --- |
-| `finstack-quant/valuations/tests/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
+| `finstack-quant/valuations/tests/valuations/registry_snapshot.rs` | `tests/data/registry_snapshot.json`: the models and metrics every instrument type registers | `rust-test` (PR) |
 | `finstack-quant-wasm/tests/facade/surface.test.mjs` | `finstack-quant-wasm/facade-surface.json`: the published facade's runtime surface, checked against the declaration | `wasm-test` (PR) |
 
 ## WASM checkers
@@ -128,8 +128,8 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-wasm/scripts/check-typescript-examples.mjs` | Every documented TypeScript/JavaScript sample type-checks. | `wasm-doc` (nightly) |
 | `docs-site/gen/check_{coverage,curriculum,links}.py` | Lesson coverage, curriculum dependencies and evidence, and links in the static export. | `docs-site-build` (local) |
 
-The WASM-side Rust tests `tests/boundary_signatures.rs` (exports take `JsValue`
-arguments) and `tests/return_shapes.rs` (no serializer bypass, no JSON parsing
+The WASM-side Rust tests `tests/wasm/boundary_signatures.rs` (exports take `JsValue`
+arguments) and `tests/wasm/return_shapes.rs` (no serializer bypass, no JSON parsing
 in the facade) run under `rust-test` (PR).
 
 ## Benchmarks and regression gates
@@ -238,6 +238,7 @@ gives the scoped Rust command that checks current prices against those pins.
 
 | Script | Enforces | Task (tier) |
 | --- | --- | --- |
+| `check_percentage_units.py` | Public numeric fields named pct, percent or percentage must document their percent or per-100 scale. Decimal shares use fraction or share. | pre-commit `rust-percentage-units` (PR) |
 | `check_loc.py` | The Rust source-file size rule: no hand-written Rust file under `src/` over 2000 lines, counted without tests (`#[cfg(test)]` items, `tests.rs`, `tests/`) and generated code; files over 1000 are summarised, `--full` lists them. | pre-commit `rust-loc` (PR) |
 | `check_lint_suppressions.py` | No `#[allow]`/`#[expect]` of `too_many_arguments`, `expect_used`, `unwrap_used`, `dead_code`, `unused_imports` or `missing_docs` in production Rust, and no `*_tests.rs` under `src/`. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-lint-suppressions` (PR) |
 | `check_mod_rs_purity.py` | Domain `mod.rs` files under `finstack-quant/` stay pure imports/exports/module declarations (no logic, definitions, or inline test blocks) and no mixed `foo.rs` + `foo/` module roots exist. Shares `rust_source.py` with `check_loc.py`. | pre-commit `rust-mod-purity` (PR) |

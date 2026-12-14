@@ -238,7 +238,9 @@ impl Agreement {
                 Currency::USD,
                 100.0,
                 0.08,
-                AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.05 },
+                AmortizationSpec::PercentOfOriginalPerPeriod {
+                    fraction: Decimal::new(5, 2),
+                },
             )),
         );
         builder.add_debt(
@@ -284,7 +286,7 @@ impl Agreement {
                     EcfTerm::PaidScheduledPrincipal,
                 ],
                 credits: vec![input("asset_sale")],
-                sweep_percentage: 0.5,
+                sweep_fraction: 0.5,
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
@@ -436,7 +438,9 @@ fn native_and_consolidated_balances_reconcile_across_dated_fx() {
             Currency::EUR,
             200.0,
             0.04,
-            AmortizationSpec::PercentOfOriginalPerPeriod { pct: 0.10 },
+            AmortizationSpec::PercentOfOriginalPerPeriod {
+                fraction: Decimal::new(1, 1),
+            },
         )),
     );
     builder.add_debt(

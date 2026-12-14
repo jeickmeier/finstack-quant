@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
@@ -34,9 +35,9 @@ class AmortizationSpec(_FactoryOnly):
         Parameters
         ----------
         final_notional : Money
-            Target remaining principal at the end of the schedule; must be
-            in the same currency as, and not exceed, the leg's initial
-            notional.
+            Nonnegative target in the leg currency at the last coupon
+            boundary. Prior draws and capitalized interest can fund a
+            target above the opening balance.
 
         Returns
         -------
@@ -97,60 +98,70 @@ class AmortizationSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def percent_of_original_per_period(pct: float) -> AmortizationSpec:
+    def percent_of_original_per_period(fraction: Decimal | int | str) -> AmortizationSpec:
         """
-        Fixed percentage of original notional paid each period.
+        Repay a fixed share of original principal at each coupon accrual boundary.
 
         Parameters
         ----------
-        pct : float
-            Fraction of original notional paid per period (e.g. ``0.05``
-            for 5%); does not compound across periods.
+        fraction : decimal.Decimal | int | str
+            Exact share in ``[0, 1]``. Use ``"0.05"`` for 5% per boundary.
+            The share is independent of the length of the accrual period.
 
         Returns
         -------
         AmortizationSpec
-            A sinking-fund style amortization rule.
+            A fixed installment capped by the outstanding balance.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        TypeError
+            If the input is a float, boolean or another unsupported type.
+        ValueError
+            If the fraction is malformed, outside ``[0, 1]`` or cannot be
+            represented exactly as a Rust decimal.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import AmortizationSpec
-        >>> AmortizationSpec.percent_of_original_per_period(0.05) is not None
+        >>> rule = AmortizationSpec.percent_of_original_per_period(fraction="0.05")
+        >>> rule.fraction == Decimal("0.05")
         True
         """
         ...
 
     @staticmethod
-    def percent_of_remaining_per_period(pct: float) -> AmortizationSpec:
+    def percent_of_remaining_per_period(fraction: Decimal | int | str) -> AmortizationSpec:
         """
-        Fixed percentage of the remaining outstanding paid each period.
+        Repay a fixed share of the remaining balance at each coupon accrual boundary.
 
         Parameters
         ----------
-        pct : float
-            Fraction of the outstanding principal paid per period (e.g.
-            ``0.025`` for 2.5%), in ``[0, 1]``; the payment declines
-            geometrically (declining balance).
+        fraction : decimal.Decimal | int | str
+            Exact share in ``[0, 1]``. Use ``"0.05"`` for 5% per boundary.
+            The share is independent of the length of the accrual period.
 
         Returns
         -------
         AmortizationSpec
-            A declining-balance amortization rule.
+            A declining-balance rule whose payments decrease as principal falls.
 
-        Notes
-        -----
-        This method does not raise; the range is validated when a schedule
-        is built.
+        Raises
+        ------
+        TypeError
+            If the input is a float, boolean or another unsupported type.
+        ValueError
+            If the fraction is malformed, outside ``[0, 1]`` or cannot be
+            represented exactly as a Rust decimal.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import AmortizationSpec
-        >>> AmortizationSpec.percent_of_remaining_per_period(0.025).kind
-        'percent_of_remaining_per_period'
+        >>> rule = AmortizationSpec.percent_of_remaining_per_period(fraction="0.05")
+        >>> rule.fraction == Decimal("0.05")
+        True
         """
         ...
 
@@ -228,6 +239,45 @@ class AmortizationSpec(_FactoryOnly):
         >>> spec = AmortizationSpec.custom_principal([(datetime.date(2026, 1, 1), Money(50_000.0, "USD"))])
         >>> spec is not None
         True
+        """
+        ...
+
+    @staticmethod
+    def sculpted(
+        items: list[tuple[datetime.date, Money]],
+    ) -> AmortizationSpec:
+        """
+        Replay signed installments that can capitalize unpaid coupon interest.
+
+        Parameters
+        ----------
+        items : list[tuple[datetime.date, Money]]
+            Chronological pairs of coupon accrual end dates and signed installments
+            in the loan currency. Positive amounts repay principal. A negative
+            amount reduces cash interest and adds its magnitude to principal
+            as payment in kind (PIK). The schedule builder checks each repayment
+            against outstanding principal and each PIK amount against cash interest.
+
+        Returns
+        -------
+        AmortizationSpec
+            A sculpted schedule with the supplied dates and signed amounts.
+
+        Raises
+        ------
+        TypeError
+            If an item lacks a date-like value or a Money amount.
+        ValueError
+            If an item contains an invalid calendar date.
+
+        Examples
+        --------
+        >>> import datetime
+        >>> from finstack_quant.cashflows.builder import AmortizationSpec
+        >>> from finstack_quant.core.money import Money
+        >>> terms = AmortizationSpec.sculpted([(datetime.date(2026, 1, 1), Money(-10, "USD"))])
+        >>> terms.kind
+        'sculpted'
         """
         ...
 
@@ -327,12 +377,15 @@ class AmortizationSpec(_FactoryOnly):
     @property
     def kind(self) -> str:
         """
-        Variant label: ``"none"``, ``"linear_to"``, ``"step_remaining"``, ``"percent_of_original_per_period"``, ``"percent_of_remaining_per_period"``, ``"linear_between"``, ``"custom_principal"``, ``"level_payment"`` or ``"weighted_schedule"``.
+        Return the snake-case name of the active amortization rule.
 
         Returns
         -------
         str
-            Variant label naming the active amortization rule.
+            One of ``none``, ``linear_to``, ``step_remaining``,
+            ``percent_of_original_per_period``, ``percent_of_remaining_per_period``,
+            ``linear_between``, ``custom_principal``, ``sculpted``, ``level_payment``
+            or ``weighted_schedule``.
 
         Notes
         -----
@@ -373,14 +426,15 @@ class AmortizationSpec(_FactoryOnly):
         ...
 
     @property
-    def pct(self) -> float | None:
+    def fraction(self) -> Decimal | None:
         """
-        Per-period decimal percentage for ``percent_of_original_per_period`` and ``percent_of_remaining_per_period``, else ``None``.
+        Exact share of original or remaining principal repaid at each coupon boundary.
 
         Returns
         -------
-        float | None
-            Per-period decimal percentage for ``percent_of_original_per_period`` and ``percent_of_remaining_per_period``, else ``None``.
+        decimal.Decimal | None
+            Fraction in ``[0, 1]`` for either per-period percentage rule.
+            Other rules return ``None``.
 
         Notes
         -----
@@ -408,12 +462,13 @@ class AmortizationSpec(_FactoryOnly):
     @property
     def items(self) -> list[tuple[datetime.date, Money]] | None:
         """
-        ``(date, amount)`` pairs for ``custom_principal``, else ``None``.
+        Read dated principal installments for ``custom_principal`` or ``sculpted``.
 
         Returns
         -------
         list[tuple[datetime.date, Money]] | None
-            ``(date, amount)`` pairs for ``custom_principal``, else ``None``.
+            Pairs of economic dates and loan-currency amounts. Negative sculpted
+            installments capitalize unpaid interest. Other rules return ``None``.
 
         Notes
         -----
@@ -511,7 +566,8 @@ class AmortizationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, carries unknown fields or supplies a
+            per-period fraction other than an exact decimal string in ``[0, 1]``.
 
         Examples
         --------
@@ -559,7 +615,7 @@ class Notional:
         amort: AmortizationSpec | None = None,
     ) -> None:
         """
-        Construct a notional with an optional amortization rule.
+        Construct a notional and check its terms independently of future funding.
 
         Parameters
         ----------
@@ -571,7 +627,9 @@ class Notional:
         Raises
         ------
         ValueError
-            If *initial* has a non-finite amount.
+            If *initial* is negative or the rule contains invalid amounts,
+            currencies, weights or dates. Schedule construction checks
+            funding on each economic date.
         """
         ...
 
@@ -596,8 +654,8 @@ class Notional:
         Raises
         ------
         ValueError
-            If *currency* is not a valid ISO 4217 code or *amount* is not
-            finite.
+            If *currency* is not a valid ISO 4217 code or *amount* is
+            negative, non-finite or outside the supported decimal range.
 
         Examples
         --------
@@ -640,7 +698,7 @@ class Notional:
 
     def validate(self) -> None:
         """
-        Validate the notional and its amortization rule.
+        Validate a standalone notional assuming no extra funding for its balloon.
 
         Step targets and custom repayments are checked for finite,
         nonnegative amounts in the notional currency. Step dates must be
@@ -653,7 +711,8 @@ class Notional:
         ValueError
             If the notional or amortization parameters are invalid, including
             a currency mismatch, a negative amount, unordered step dates, or
-            a linear-to target above the initial notional.
+            a linear, level-payment or weighted balloon above the opening
+            balance. For a funded schedule use the schedule's own validation.
         """
         ...
 
@@ -708,12 +767,14 @@ class Notional:
         Returns
         -------
         Notional
-            Reconstructed value.
+            Reconstructed notional. Draws and capitalized interest are
+            checked against its targets when a schedule is built.
 
         Raises
         ------
         ValueError
-            If the JSON is malformed or carries unknown fields.
+            If the JSON is malformed, carries unknown fields, or contains
+            a negative opening balance or an invalid amortization rule.
 
         Examples
         --------

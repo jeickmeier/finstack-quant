@@ -323,7 +323,7 @@ fn bond_price_merton_mc_api() {
     let mut bond = bond;
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(500);
     let result = bond
-        .price_merton_mc(&config, 0.04, time::macros::date!(2024 - 01 - 15))
+        .price_merton_mc(&config, 0.04, time::macros::date!(2024 - 01 - 15), None)
         .expect("ok");
     assert!(
         result.clean_price_pct > 0.0 && result.clean_price_pct < 200.0,
@@ -371,7 +371,7 @@ fn bond_price_merton_mc_rejects_amortizing() {
     let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let err = bond
-        .price_merton_mc(&config, 0.04, issue)
+        .price_merton_mc(&config, 0.04, issue, None)
         .expect_err("amortizing bonds must be rejected by Merton MC");
     assert!(
         err.to_string().contains("amortizing"),
@@ -759,10 +759,10 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
     let merton = MertonModel::new(500.0, 0.05, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("valid recovery");
     let const_res = const_bond
-        .price_merton_mc(&config, 0.04, issue)
+        .price_merton_mc(&config, 0.04, issue, None)
         .expect("const merton mc");
     let step_res = stepup_bond
-        .price_merton_mc(&config, 0.04, issue)
+        .price_merton_mc(&config, 0.04, issue, None)
         .expect("stepup merton mc");
     assert!(
         step_res.clean_price_pct > const_res.clean_price_pct + 10.0,

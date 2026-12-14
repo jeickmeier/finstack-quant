@@ -13,7 +13,6 @@ from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant.valuations.instruments._revolving_credit.results import EnhancedMonteCarloResult
 from finstack_quant._wire.valuations import (
     CorporateBorrowingBaseSpec,
     DrawRepaySpec,
@@ -32,10 +31,14 @@ class RevolvingCredit(_FactoryOnly):
     Construct via :meth:`RevolvingCredit.builder`, the
     :meth:`RevolvingCredit.example` preset or :meth:`RevolvingCredit.from_json`.
     Every public Rust field is readable as a property. Stochastic
-    facilities (a ``draw_repay_spec`` of kind ``"stochastic"``) expose
-    :meth:`price_with_paths`. The :meth:`raw_cashflow_schedule` returns
-    the contractual schedule for a deterministic facility and the path-averaged
-    schedule for a stochastic facility. Instances are accepted directly by
+    facilities support path capture through ``price_instrument`` with
+    ``extras={"capture": {"paths": {"mode": "all"}}}``. Read
+    ``result.capture.paths.path(path_id)["schedule"]`` for the complete
+    contractual schedule of a retained trajectory, including fixing data.
+    The ``bank_discounts`` field holds dated pathwise discount factors.
+    :meth:`raw_cashflow_schedule` returns the contractual schedule for a
+    deterministic facility and the path-averaged schedule for a stochastic
+    facility. Instances are accepted directly by
     :func:`price_instrument` and :meth:`AssetPool.with_instruments`.
 
     Examples
@@ -186,40 +189,6 @@ class RevolvingCredit(_FactoryOnly):
         ------
         ValueError
             If serialization fails.
-        """
-        ...
-    def price_with_paths(
-        self,
-        market: MarketContext,
-        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
-    ) -> EnhancedMonteCarloResult:
-        """
-        Run the stochastic Monte Carlo valuation and keep every path.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market context with the discount curve, the index forward curve and
-            fixings for floating facilities, and the hazard curve for
-            market-anchored spread processes.
-        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
-            Valuation date; the simulation starts here with the current drawn
-            amount.
-
-        Returns
-        -------
-        EnhancedMonteCarloResult
-            Present value and draw option cost estimates plus every path.
-
-        Raises
-        ------
-        ValueError
-            If the facility has a deterministic ``draw_repay_spec`` or fails
-            validation.
-        KeyError
-            If a required curve is missing from ``market``.
-        RuntimeError
-            If the simulation fails.
         """
         ...
     def raw_cashflow_schedule(

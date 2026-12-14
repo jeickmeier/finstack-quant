@@ -167,7 +167,7 @@ py_getters!(PyVarianceRow("VarianceRow", module = "finstack_quant.statements_ana
     baseline -> f64 = s.inner.baseline;
     comparison -> f64 = s.inner.comparison;
     abs_var -> f64 = s.inner.abs_var;
-    pct_var -> Option<f64> = s.inner.pct_var;
+    variance_fraction -> Option<f64> = s.inner.variance_fraction;
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "VarianceReport")]

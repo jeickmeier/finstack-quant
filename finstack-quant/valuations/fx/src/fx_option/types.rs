@@ -358,7 +358,15 @@ impl FxOption {
             .build()
     }
 
-    /// Solve for implied volatility.
+    /// Recover the annualized decimal Black volatility from a signed cash premium.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - FX spot and domestic and foreign discount curves for this pair.
+    /// * `as_of` - Valuation date strictly before expiry, measured on the option day count.
+    /// * `target_price` - Total premium in the quote currency, including the position sign.
+    ///
+    /// Expired options have no identifiable volatility, even at intrinsic value.
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,

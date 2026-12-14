@@ -28,7 +28,7 @@
 mod engine;
 mod prepared;
 #[cfg(test)]
-pub(super) mod tests;
+mod tests;
 
 pub(crate) use engine::PriceRequest;
 

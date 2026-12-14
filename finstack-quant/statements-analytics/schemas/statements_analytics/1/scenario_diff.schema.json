@@ -31,6 +31,7 @@
       "type": "object"
     },
     "VarianceRow": {
+      "additionalProperties": false,
       "description": "One row of variance output.\n\nRepresents variance for a single `(metric, period)` pair.",
       "properties": {
         "abs_var": {
@@ -52,17 +53,17 @@
           "description": "Metric / node identifier (e.g. `\"revenue\"`).",
           "type": "string"
         },
-        "pct_var": {
-          "description": "Percentage variance (fraction): `abs_var / baseline`.\n\nWhen the baseline is effectively zero this is `None` (Options\nserialize as JSON `null`) rather than a spurious `0.0`, which\npreviously hid meaningful absolute deltas whenever the\ndenominator was small. Reporting layers should interpret a\n`None` as \"undefined / not meaningful\" and fall back to the\nabsolute variance.",
+        "period": {
+          "$ref": "#/$defs/PeriodId",
+          "description": "Period identifier (e.g. `\"2025Q1\"`)."
+        },
+        "variance_fraction": {
+          "description": "Relative variance as a decimal fraction (`abs_var / baseline`).\nWhen the baseline is effectively zero the wire field is omitted\nand the corresponding table cell is null.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
-        },
-        "period": {
-          "$ref": "#/$defs/PeriodId",
-          "description": "Period identifier (e.g. `\"2025Q1\"`)."
         }
       },
       "required": [
@@ -91,32 +92,32 @@
             "baseline": 100000.0,
             "comparison": 90000.0,
             "metric": "revenue",
-            "pct_var": -0.1,
-            "period": "2025Q1"
+            "period": "2025Q1",
+            "variance_fraction": -0.1
           },
           {
             "abs_var": 0.0,
             "baseline": 110000.0,
             "comparison": 110000.0,
             "metric": "revenue",
-            "pct_var": 0.0,
-            "period": "2025Q2"
+            "period": "2025Q2",
+            "variance_fraction": 0.0
           },
           {
             "abs_var": -6000.0,
             "baseline": 60000.0,
             "comparison": 54000.0,
             "metric": "ebitda",
-            "pct_var": -0.1,
-            "period": "2025Q1"
+            "period": "2025Q1",
+            "variance_fraction": -0.1
           },
           {
             "abs_var": 0.0,
             "baseline": 66000.0,
             "comparison": 66000.0,
             "metric": "ebitda",
-            "pct_var": 0.0,
-            "period": "2025Q2"
+            "period": "2025Q2",
+            "variance_fraction": 0.0
           }
         ]
       }

@@ -25,8 +25,7 @@ struct ScaleEstimate {
 impl CdsTranchePricer {
     pub(super) fn integrate_student_t(
         &self,
-        thresholds: &[f64],
-        probabilities: &[f64],
+        prepared: &[finstack_quant_models::correlation::PreparedMarginal],
         correlation: f64,
         payoff: &FactorPairIntegrand<'_>,
     ) -> Result<(f64, f64)> {
@@ -53,15 +52,9 @@ impl CdsTranchePricer {
             })
             .as_ref()
             .map_err(Clone::clone)?;
-        if thresholds.len() != probabilities.len() {
-            return Err(Error::Internal(
-                "each tranche threshold requires its authored marginal PD".into(),
-            ));
-        }
-        let mut marginals: Vec<_> = thresholds
+        let mut marginals: Vec<_> = prepared
             .iter()
-            .copied()
-            .zip(probabilities.iter().copied())
+            .map(|m| (m.get_threshold(), m.get_probability()))
             .collect();
         marginals.sort_unstable_by(|(a, p), (b, q)| a.total_cmp(b).then_with(|| p.total_cmp(q)));
         marginals.dedup();
@@ -234,10 +227,17 @@ mod tests {
         let pricer = CdsTranchePricer::with_copula(spec).expect("pricer");
         let rho = 0.30_f64;
         let pair = pricer
-            .integrate_student_t(&[0.0], &[0.5], rho, &|state| {
-                let p = pricer.copula().conditional_default_prob(0.0, state, rho);
-                Ok((p * p, p))
-            })
+            .integrate_student_t(
+                &[pricer.copula_spec.prepare_marginal(0.5).unwrap()],
+                rho,
+                &|state| {
+                    let p = pricer
+                        .copula()
+                        .conditional_default_prob(0.5, state, rho)
+                        .expect("valid copula inputs");
+                    Ok((p * p, p))
+                },
+            )
             .expect("zero-threshold payoffs are independent of the mixing scale");
         let joint = 0.25 + rho.asin() / (2.0 * std::f64::consts::PI);
         assert!((pair.0 - joint).abs() < 1e-10);
@@ -248,14 +248,15 @@ mod tests {
     fn low_pd_mixing_error_is_reported_on_a_nonlinear_claim() {
         let spec = CopulaSpec::student_t(4.0).expect("valid df");
         let pricer = CdsTranchePricer::with_copula(spec.clone()).expect("pricer");
-        let threshold = spec.default_threshold(0.001).expect("valid PD");
+        let threshold = spec.prepare_marginal(0.001).expect("valid PD");
         // The second-to-default loss fraction of two equal names has expectation
         // 0.00017037016940365038 from the independent bivariate-t CDF.
         let err = pricer
-            .integrate_student_t(&[threshold], &[0.001], 0.30, &|state| {
+            .integrate_student_t(&[threshold], 0.30, &|state| {
                 let p = pricer
                     .copula()
-                    .conditional_default_prob(threshold, state, 0.30);
+                    .conditional_default_prob_prepared(threshold, state, 0.30)
+                    .expect("valid copula inputs");
                 Ok((p * p, 0.0))
             })
             .expect_err("32 and 64 nodes disagree beyond the tranche budget");
@@ -264,10 +265,10 @@ mod tests {
     #[test]
     fn fixed_payoff_agreement_cannot_hide_an_unresolved_marginal() {
         let spec = CopulaSpec::student_t(4.0).expect("valid df");
-        let threshold = spec.default_threshold(1e-6).expect("PD");
+        let threshold = spec.prepare_marginal(1e-6).expect("PD");
         let pricer = CdsTranchePricer::with_copula(spec).expect("pricer");
         let err = pricer
-            .integrate_student_t(&[threshold], &[1e-6], 0.3, &|_| Ok((0.0, 0.0)))
+            .integrate_student_t(&[threshold], 0.3, &|_| Ok((0.0, 0.0)))
             .expect_err("even identical payoff estimates require a qualified marginal");
         assert!(
             err.to_string().contains("marginal quadrature unresolved"),
@@ -278,17 +279,18 @@ mod tests {
     #[test]
     fn qualified_marginals_do_not_admit_an_unresolved_joint_default() {
         let spec = CopulaSpec::student_t(14.0).expect("valid df");
-        let threshold = spec.default_threshold(0.14).expect("PD");
+        let threshold = spec.prepare_marginal(0.14).expect("PD");
         let pricer = CdsTranchePricer::with_copula(spec).expect("pricer");
         // At zero normal loading the two names still share W. The marginal
         // residual is 9.40e-11, but the joint-default order gap (9.33e-11)
         // exceeds the half budget allocated to the outer comparison.
         for swap in [false, true] {
             let err = pricer
-                .integrate_student_t(&[threshold], &[0.14], 0.0, &|state| {
+                .integrate_student_t(&[threshold], 0.0, &|state| {
                     let p = pricer
                         .copula()
-                        .conditional_default_prob(threshold, state, 0.0);
+                        .conditional_default_prob_prepared(threshold, state, 0.0)
+                        .expect("valid copula inputs");
                     Ok(if swap { (0.0, p * p) } else { (p * p, 0.0) })
                 })
                 .expect_err("both payoff components need agreement");

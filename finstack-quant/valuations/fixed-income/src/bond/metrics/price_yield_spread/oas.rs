@@ -67,38 +67,70 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         finstack_quant_valuations_core::pricer::PricingDispatch::InstrumentDefault => true,
         finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
             registry, ..
-        } => std::sync::Arc::ptr_eq(registry, &crate::FIXED_INCOME.shared_pricers()),
+        } => registry.has_canonical_kernel(
+            finstack_quant_valuations_core::pricer::InstrumentType::Bond,
+            model,
+        ),
     };
-    let tree_pricer = if standard_dispatch
+    let (prepared_tree, prepared_hazard) = if standard_dispatch
         && trial_template
             .scenario_pricing_overrides
             .scenario_spread_shock_bp
             .is_none()
     {
+        use crate::bond::pricing::hazard::PreparedHazardBond;
         use crate::bond::pricing::tree::{TreePricer, bond_tree_config};
+        use finstack_quant_valuations_core::pricer::ModelKey;
         match model {
-            finstack_quant_valuations_core::pricer::ModelKey::Tree => Some(
-                TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?),
-            ),
-            finstack_quant_valuations_core::pricer::ModelKey::RatesCredit => {
-                Some(TreePricer::rates_credit(config))
+            ModelKey::Tree => {
+                trial_template.validate_model_contract(model, context.curves.as_ref())?;
+                let pricer =
+                    TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?);
+                (
+                    Some(pricer.prepare(
+                        &trial_template,
+                        &market_at_quote,
+                        quote_context.quote_date,
+                    )?),
+                    None,
+                )
             }
-            _ => None,
+            ModelKey::RatesCredit => {
+                trial_template.validate_model_contract(model, context.curves.as_ref())?;
+                let pricer = TreePricer::rates_credit(config);
+                (
+                    Some(pricer.prepare(
+                        &trial_template,
+                        &market_at_quote,
+                        quote_context.quote_date,
+                    )?),
+                    None,
+                )
+            }
+            ModelKey::HazardRate => {
+                trial_template.validate_model_contract(model, context.curves.as_ref())?;
+                trial_template
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .validate()?;
+                let prepared = PreparedHazardBond::prepare(
+                    &trial_template,
+                    &market_at_quote,
+                    quote_context.quote_date,
+                )?;
+                (None, Some(prepared))
+            }
+            _ => (None, None),
         }
     } else {
-        None
-    };
-    let prepared = match tree_pricer {
-        Some(pricer) => {
-            trial_template.validate_model_contract(model, context.curves.as_ref())?;
-            Some(pricer.prepare(&trial_template, &market_at_quote, quote_context.quote_date)?)
-        }
-        None => None,
+        (None, None)
     };
 
     let objective = |oas_bp: f64| -> finstack_quant_core::Result<f64> {
-        let priced = if let Some(prepared) = prepared.as_ref() {
+        let priced = if let Some(prepared) = prepared_tree.as_ref() {
             prepared.price(oas_bp).map(|outcome| outcome.amount)
+        } else if let Some(prepared) = prepared_hazard.as_ref() {
+            prepared.price_with_oas(&market_at_quote, oas_bp / 10_000.0)
         } else {
             let mut trial = trial_template.clone();
             trial.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas_bp / 10_000.0);
@@ -114,14 +146,16 @@ pub(crate) fn oas_decimal_from_quote_overrides(
     };
     #[cfg(test)]
     OAS_SOLVES.with(|calls| calls.set(calls.get() + 1));
-    let oas_bp = BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
-        objective,
-        0.0,
-        -10_000.0,
-        20_000.0,
-        OAS_INITIAL_BRACKET_BP,
-        20,
-    )?;
+    let oas_bp = finstack_quant_models::capture::without_capture(|| {
+        BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
+            objective,
+            0.0,
+            -10_000.0,
+            20_000.0,
+            OAS_INITIAL_BRACKET_BP,
+            20,
+        )
+    })?;
     let oas_decimal = oas_bp / 10_000.0;
 
     if let Some(target) = final_ci_target {

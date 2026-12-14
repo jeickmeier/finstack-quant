@@ -85,8 +85,9 @@ class VolSurface:
         Raises
         ------
         ValueError
-            If the grid size does not match the axes, an axis is not strictly
-            increasing, a vol is non-finite or negative, or a label is unknown.
+            If rows are ragged, the grid shape does not match both axes,
+            an axis is not strictly increasing, a vol is non-finite or
+            negative, or a label is unknown.
         TypeError
             If ``vols`` is not a list, nested list or array-like, or a required
             convention keyword argument is missing or unknown.
@@ -160,6 +161,7 @@ class VolSurface:
             If ``id`` is blank, ``vol`` is non-finite or negative, a label is
             unknown, or ``quote_type`` is ``"shifted_black_lognormal"``.
         TypeError
+            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
             If ``secondary_axis`` or ``quote_type`` is missing or not a string.
 
         Examples

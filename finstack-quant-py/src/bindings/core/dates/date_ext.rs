@@ -3,6 +3,7 @@
 
 use crate::bindings::core::dates::calendar::extract_calendar;
 use crate::bindings::core::dates::periods::PyFiscalConfig;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::DateExt;
@@ -27,7 +28,7 @@ pub const EXPORTS: &[&str] = &[
 fn py_add_business_days<'py>(
     py: Python<'py>,
     date: &Bound<'py, PyAny>,
-    n: i32,
+    #[pyo3(from_py_with = integer)] n: i32,
     calendar: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let cal = extract_calendar(calendar)?;
@@ -43,7 +44,7 @@ fn py_add_business_days<'py>(
 fn py_add_weekdays<'py>(
     py: Python<'py>,
     date: &Bound<'py, PyAny>,
-    n: i32,
+    #[pyo3(from_py_with = integer)] n: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(py, py_to_date(date)?.add_weekdays(n).map_err(core_to_py)?)
 }
@@ -54,7 +55,7 @@ fn py_add_weekdays<'py>(
 fn py_add_months<'py>(
     py: Python<'py>,
     date: &Bound<'py, PyAny>,
-    months: i32,
+    #[pyo3(from_py_with = integer)] months: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
     date_to_py(
         py,

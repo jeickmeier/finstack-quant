@@ -33,6 +33,17 @@ test('high-intensity zero-size structural jumps preserve GBM default probability
   }
 });
 
+test('conditional LGD keeps a positive logistic tail', () => {
+  const spec = models.correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1);
+  const recovery = spec.build();
+  try {
+    assert.ok(Math.abs(recovery.conditionalLgd(40) / Math.exp(-40) - 1) < 1e-14);
+  } finally {
+    recovery.free();
+    spec.free();
+  }
+});
+
 for (const mean of [0.01, 0.99]) {
   test(`zero-volatility recovery preserves location ${mean}`, () => {
     const spec = models.correlation.RecoverySpec.marketCorrelated(mean, 0, 0);
@@ -146,4 +157,43 @@ test('canonical recovery samples use both factors and conditional means integrat
     model.free();
     spec.free();
   }
+});
+
+test('inactive jumps preserve seeded GBM paths while active drift overflow fails', () => {
+  const { credit } = models;
+  const gbm = new credit.MertonModel(100, 0.2, 80, 0.05);
+  for (const [intensity, mark] of [
+    [0, 1000],
+    [1e100, 0],
+    [1, 1000],
+  ]) {
+    const dynamics = credit.AssetDynamics.jumpDiffusion(intensity, mark, 0);
+    const jump = new credit.MertonModel(
+      100,
+      0.2,
+      80,
+      0.05,
+      0,
+      'terminal',
+      JSON.parse(dynamics.toJson())
+    );
+    if (intensity === 1) {
+      const invalid = (e) => e.kind === 'validation';
+      assert.throws(() => jump.defaultProbability(1), invalid);
+      assert.throws(() => jump.distanceToDefault(1), invalid);
+      assert.throws(() => jump.simulatePaths(4, 8, 1, 42, true), invalid);
+    } else {
+      assert.equal(jump.defaultProbability(1), gbm.defaultProbability(1));
+      for (const paired of [false, true]) {
+        const actual = jump.simulatePaths(4, 8, 1, 42, paired);
+        const expected = gbm.simulatePaths(4, 8, 1, 42, paired);
+        assert.equal(actual.toJson(), expected.toJson());
+        actual.free();
+        expected.free();
+      }
+    }
+    jump.free();
+    dynamics.free();
+  }
+  gbm.free();
 });

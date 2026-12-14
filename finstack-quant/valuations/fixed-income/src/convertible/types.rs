@@ -825,10 +825,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
     fn contractual_accrual_config(
         &self,
     ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: None,
-            frequency: Some(self.cashflow_spec.frequency()),
-        })
+        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
@@ -944,8 +941,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                         0.0,
                         None,
                     )
-                    .with_principal_delta(cash.checked_neg())
-                    .with_principal_date(claim.delivery_date)
+                    .with_principal(cash.checked_neg(), claim.delivery_date)
                     .build()?
                 }]
             } else {

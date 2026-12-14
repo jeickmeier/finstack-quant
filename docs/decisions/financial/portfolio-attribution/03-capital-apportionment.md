@@ -38,7 +38,7 @@ Independent rounding per sleeve can drift from the budget. Largest remainder con
 
 ## Evidence
 
-[Source and the beyond-f64-integer-precision test](../../../../finstack-quant/portfolio/src/allocation.rs) provide algorithm and invariant evidence. [Allocation integration fixtures](../../../../finstack-quant/portfolio/tests/weight_allocation.rs) cover representative budgets; none were executed in this audit. The package dependency, rather than a custom decimal implementation, supplies conversion and rounding semantics.
+[Source and the beyond-f64-integer-precision test](../../../../finstack-quant/portfolio/src/allocation.rs) provide algorithm and invariant evidence. [Allocation integration fixtures](../../../../finstack-quant/portfolio/tests/portfolio/weight_allocation.rs) cover representative budgets; none were executed in this audit. The package dependency, rather than a custom decimal implementation, supplies conversion and rounding semantics.
 
 ## Follow-up tracking
 

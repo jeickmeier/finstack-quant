@@ -23,7 +23,8 @@ pub(crate) fn register_irs_metrics(
 
             // PV01 per-curve: bump each rate curve individually, store as pv01::{curve}
             (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
-                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))),
+                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))
+                .with_reprice(crate::irs::pricer::reprice_irs_rate_risk)),
 
             (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
 

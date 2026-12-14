@@ -33,7 +33,7 @@ The comparison helper does not perform the strict typed-money/currency reconcili
 
 Hierarchy merges are deterministic but specific-cell dominance can be surprising when a child broad override is intended to replace all inherited values. Scenario values are forecasts, not realized history. Additive deltas, multiplicative shocks, probability-weighted expectations and covariance-calibrated shocks are unimplemented alternatives to literal replacement here.
 
-Colocated `resolve_overrides_respects_parent_chain` and [scenario integration cases](../../../../finstack-quant/statements-analytics/tests/analysis_scenario_set.rs) are located evidence for inheritance, evaluation and typed override behavior. They are not empirical scenario calibration. No numerical scenarios or tests were run during this audit.
+Colocated `resolve_overrides_respects_parent_chain` and [scenario integration cases](../../../../finstack-quant/statements-analytics/tests/statements_analytics/analysis_scenario_set.rs) are located evidence for inheritance, evaluation and typed override behavior. They are not empirical scenario calibration. No numerical scenarios or tests were run during this audit.
 
 ## Follow-up tracking
 

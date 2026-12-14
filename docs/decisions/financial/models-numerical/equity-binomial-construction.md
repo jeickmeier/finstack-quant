@@ -288,6 +288,16 @@ These Decimal checks cover the stated finite-lattice formulas and
 payoff boundaries. Production and independent complete-path
 qualification remain open.
 
+## Implementation update on 2026-12-12
+
+The Leisen–Reimer rollback now centers each row in log spot when
+the direct recurrence would lose a wing. It adds weighted payoffs in
+log space and retains the direct recurrence on ordinary grids. The live
+row and reserve storage limit is 512,000,000 bytes. Valuation owners
+still select the step count and node-evaluation budget.
+
+The original observations below refer to the 2026-11-05 audit baseline.
+
 ## Observed implementation and evidence
 
 ### Choice, scope and rationale
@@ -318,7 +328,7 @@ The [listed futures option](../../../../finstack-quant/valuations/core/src/instr
 uses distinct default grids for its official PV and risk routes.
 The [convertible credit tree](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs)
 uses fixed CRR spacing with interval-specific reweighting.
-The [independent reference fixtures](../../../../finstack-quant/models/tests/production_equity_audit.rs)
+The [independent reference fixtures](../../../../finstack-quant/models/tests/models/production_equity_audit.rs)
 include QuantLib comparisons and a test for the current LR
 even-count adjustment.
 

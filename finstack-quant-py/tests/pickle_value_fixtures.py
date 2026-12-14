@@ -38,7 +38,19 @@ def _estimate() -> Estimate:
 
 
 def _exercise_boundary_point() -> ExerciseBoundaryPoint:
-    result = LsmcPricer(128, 0, num_steps=4).price_american({
+    result = LsmcPricer({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
+        "exercise_at_start": True,
+        "training_paths": 128,
+        "num_paths": 128,
+        "seed": "0",
+        "antithetic": True,
+        "use_parallel": False,
+        "basis_degree": 2,
+        "rank_tolerance": 1e-10,
+        "max_iterations": 100,
+        "currency": "USD",
+    }).price_american({
         "spot": 100.0,
         "strike": 100.0,
         "rate": 0.05,

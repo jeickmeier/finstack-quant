@@ -4,7 +4,7 @@
 
 **Implementation status:** Reconciled (2026-11-16). `FinancialModelSpec::validate_semantics` is the one validation path for the builder, every loader and the evaluator. It requires a canonical contiguous plan (`PeriodPlan::validate_canonical`) with actuals as a prefix, checks each node kind against its permitted sources, validates node identifiers with the formula identifier rules, admits only finite observations, resolves every reference, rejects same-period cycles and requires a node or a capital-structure instrument. An absent observation evaluates as a missing cell (`CellSource::Missing`). The audited sections below describe revision `7e82fd03ad`.
 
-**Validation status:** Model-admission qualification, including the worked example, is in the [model regression tests](../../../../finstack-quant/statements/tests/finance_model_regressions.rs).
+**Validation status:** Model-admission qualification, including the worked example, is in the [model regression tests](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs).
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Scope inventory](README.md).
 
@@ -42,7 +42,7 @@ The accepted contract checks structural completeness at build or load after incr
 
 ## Evidence
 
-[Model implementation](../../../../finstack-quant/statements/src/types/model.rs), [value inference](../../../../finstack-quant/statements/src/types/value.rs), [model regressions](../../../../finstack-quant/statements/tests/finance_model_regressions.rs) and [model tests](../../../../finstack-quant/statements/tests/spec/model_spec_tests.rs) provide exact-input/type/timeline rejection evidence. Inline tests pin actual-prefix ordering and from_json validation; finance_model_regressions covers off-timeline observations, orphan availability dates, node-map identity and nonoverlapping intervals. These are contract regressions, not independent accounting validation.
+[Model implementation](../../../../finstack-quant/statements/src/types/model.rs), [value inference](../../../../finstack-quant/statements/src/types/value.rs), [model regressions](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs) and [model tests](../../../../finstack-quant/statements/tests/spec/model_spec_tests.rs) provide exact-input/type/timeline rejection evidence. Inline tests pin actual-prefix ordering and from_json validation; finance_model_regressions covers off-timeline observations, orphan availability dates, node-map identity and nonoverlapping intervals. These are contract regressions, not independent accounting validation.
 
 The invalid/missing/undefined distinctions of [ADR 0009](../conventions/0009-missing-and-invalid-data.md) remain in force; they do not independently approve this statements-specific warning policy.
 

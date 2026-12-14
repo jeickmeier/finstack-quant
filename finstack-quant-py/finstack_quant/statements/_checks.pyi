@@ -7,6 +7,102 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.statements._types.model import FinancialModelSpec
+
+def taxonomy_checks(model: FinancialModelSpec) -> CheckSuiteSpec:
+    """
+    Build the tie-outs of a model imported through a source mapping.
+
+    Every check is a residual formula check that compares a reported figure
+    with what it should equal, within the tolerance the mapping stated (one
+    reported unit by default). All are of error severity except the
+    derivation check, which is a warning:
+
+    - ``tie_out.derived.<item>``: an item that is both reported and
+      derivable, against its derivation (reported gross profit against
+      ``revenue - cogs``). A missed sign or a wrong scale is listed here. A
+      derivation is the standard definition, not an identity every filer's
+      subtotal meets (other income, FX on cash), so a difference is a
+      warning finding with the period and the amount and does not fail the
+      suite.
+    - ``tie_out.total.<row node>``: a row the mapping marks ``total_of``,
+      against the signed sum of its children; in a cumulative column every
+      child has, the check is ``tie_out.total.<row node>.ytd`` or
+      ``.ltm``. A misread digit fails here, and the finding names the row,
+      its section and position, and the period.
+    - ``tie_out.ytd.<row node>`` and ``tie_out.ltm.<row node>``: a
+      year-to-date or twelve-month column against the discrete series. A
+      flow is compared with the sum over the model's reporting year or the
+      trailing twelve months; a balance with the period-end figure. A row
+      the mapping gives ``"unit": "scalar"`` (a margin, a headcount) is not
+      compared.
+    - ``tie_out.balance_sheet`` and ``tie_out.cash_roll_forward``, when the
+      model has ``total_assets``, ``total_liabilities`` and
+      ``total_equity``, or ``cash`` and ``net_change_in_cash``. These two
+      read the items, which a forecast fills too, and run on actual periods
+      only.
+
+    A check runs in the periods that hold its reported figure, and a row
+    with no figure at all in a column has no check for it. Where the other
+    side has no value (a child with no cell, a year with a quarter missing,
+    the first period of the roll-forward), the period is incomplete: not
+    checkable, and never a pass. An item mapped from a row the mapping gives
+    ``no_tie_out`` has no ``tie_out.derived`` check; the suite's description
+    lists each exemption with its reason, and each cumulative figure it
+    could not compare. Run the suite with
+    :func:`finstack_quant.statements_analytics.run_checks`.
+
+    Parameters
+    ----------
+    model : FinancialModelSpec
+        A built model. The checks are read from what
+        :meth:`ModelBuilder.import_mapped` and the taxonomy recorded in the
+        nodes' ``meta``, so a model that was not imported through a mapping
+        gets the two identities at most.
+
+    Returns
+    -------
+    CheckSuiteSpec
+        The suite ``taxonomy_tie_outs``.
+
+    Raises
+    ------
+    ValueError
+        If a recorded row or child is no longer a node of the model, or a
+        recorded derivation is not a valid formula.
+
+    Examples
+    --------
+    >>> from finstack_quant import statements as s
+    >>> from finstack_quant.statements_analytics import run_checks
+    >>> source = s.SourceTable.from_rows(
+    ...     "balance",
+    ...     ["FY2024"],
+    ...     [("Cash", [40.0]), ("Receivables", [60.0]), ("Total current assets", [180.0])],
+    ... )
+    >>> mapping = s.SourceMapping.from_json(
+    ...     '{"taxonomy": "corporate",'
+    ...     ' "columns": [{"header": "FY2024", "period": "2024"}],'
+    ...     ' "rows": ['
+    ...     '  {"source": "Cash", "section": "balance", "to": "cash"},'
+    ...     '  {"source": "Receivables", "section": "balance", "to": "accounts_receivable"},'
+    ...     '  {"source": "Total current assets", "section": "balance", "to": "current_assets",'
+    ...     '   "total_of": ["Cash", "Receivables"]}]}'
+    ... )
+    >>> b = s.ModelBuilder("borrower")
+    >>> _ = b.periods("2024..2024", "2024")
+    >>> _ = b.taxonomy(s.Taxonomy.load("corporate"))
+    >>> _ = b.import_mapped(source, mapping)
+    >>> model = b.build()
+    >>> suite = s.taxonomy_checks(model)
+    >>> suite.formula_check_count
+    1
+    >>> finding = run_checks(model, suite).findings[0]
+    >>> (finding.check_id, finding.period)
+    ('tie_out.total.src.balance.total_current_assets', '2024')
+
+    """
+    ...
 
 class CheckSuiteSpec:
     """

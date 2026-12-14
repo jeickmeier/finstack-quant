@@ -31,6 +31,7 @@ import pytest
 
 from finstack_quant.analytics import MultiFactorResult, Performance
 from finstack_quant.core.market_data import FxMatrix, InflationIndex, ScalarTimeSeries
+from finstack_quant.core.money import Money
 from finstack_quant.models.credit import liability_management, pd as credit_pd, recovery_waterfall
 from finstack_quant.models.factor.credit import (
     CreditCalibrator,
@@ -335,34 +336,49 @@ def test_recovery_waterfall_ordering_ignores_the_input_order() -> None:
 
 
 def test_exchange_offer_analysis_to_dataframe_is_one_row() -> None:
-    analysis = liability_management.analyze_exchange_offer(
-        liability_management.ExchangeOffer(
-            old_pv=60.0, new_pv=75.0, consent_fee=2.0, equity_sweetener_value=0.0, exchange_type="par_for_par"
-        )
+    offer = liability_management.ExchangeOffer(
+        position_id="loan-42",
+        valuation_date=dt_date(2026, 3, 31),
+        exchange_type="par_for_par",
+        holdout_pv=Money(60, "USD"),
+        replacement_claims_pv=Money(75, "USD"),
+        tender_cash_pv=Money(2, "USD"),
+        equity_pv=Money(0, "USD"),
+        minimum_gain=Money(1, "USD"),
     )
+    analysis = liability_management.analyze_exchange_offer(offer)
     df = analysis.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert len(df) == 1
     assert list(df.columns) == [
+        "position_id",
+        "valuation_date",
         "exchange_type",
-        "old_npv",
-        "new_npv",
-        "consent_fee",
-        "equity_sweetener_value",
-        "tender_total",
-        "delta_npv",
-        "breakeven_recovery",
-        "tender_recommended",
+        "currency",
+        "holdout_pv",
+        "replacement_claims_pv",
+        "tender_cash_pv",
+        "equity_pv",
+        "minimum_gain",
+        "old_par",
+        "tender_pv",
+        "pv_gain",
+        "breakeven_holdout_pv",
+        "tender_pv_per_old_par",
+        "clears_hurdle",
     ]
     row = df.iloc[0]
-    assert row["exchange_type"] == analysis.exchange_type
-    # Distinct per-column values, so a shuffled schema cannot slip through.
-    assert row["old_npv"] == pytest.approx(60.0)
-    assert row["new_npv"] == pytest.approx(75.0)
-    assert row["consent_fee"] == pytest.approx(2.0)
-    assert row["tender_total"] == pytest.approx(analysis.tender_total) == pytest.approx(77.0)
-    assert row["delta_npv"] == pytest.approx(analysis.delta_npv) == pytest.approx(17.0)
-    assert bool(row["tender_recommended"]) is analysis.tender_recommended
+    assert row["position_id"] == offer.position_id
+    assert row["exchange_type"] == offer.exchange_type
+    assert row["currency"] == "USD"
+    assert row["holdout_pv"] == "60"
+    assert row["replacement_claims_pv"] == "75"
+    assert row["tender_cash_pv"] == "2"
+    assert row["tender_pv"] == row["breakeven_holdout_pv"] == "77"
+    assert row["pv_gain"] == "17"
+    assert pd.isna(row["old_par"])
+    assert pd.isna(row["tender_pv_per_old_par"])
+    assert bool(row["clears_hurdle"]) is analysis.clears_hurdle
 
 
 _LME_COLUMNS = [
@@ -370,8 +386,8 @@ _LME_COLUMNS = [
     "cost",
     "notional_reduction",
     "discount_capture",
-    "discount_capture_pct",
-    "remaining_holder_impact_pct",
+    "discount_capture_fraction",
+    "remaining_holder_impact_fraction",
     "pre_total_debt",
     "post_total_debt",
     "pre_leverage",
@@ -385,8 +401,8 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
         liability_management.LmeTerms(
             lme_type="open_market_repurchase",
             notional=100.0,
-            repurchase_price_pct=0.70,
-            opt_acceptance_pct=0.50,
+            purchase_price_fraction=0.70,
+            participation_fraction=0.50,
             ebitda=12.5,
         )
     )
@@ -404,7 +420,7 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
 def test_lme_analysis_to_dataframe_nulls_leverage_without_ebitda() -> None:
     analysis = liability_management.analyze_lme(
         liability_management.LmeTerms(
-            lme_type="open_market_repurchase", notional=100.0, repurchase_price_pct=0.70, opt_acceptance_pct=0.50
+            lme_type="open_market_repurchase", notional=100.0, purchase_price_fraction=0.70, participation_fraction=0.50
         )
     )
     df = analysis.to_pandas()

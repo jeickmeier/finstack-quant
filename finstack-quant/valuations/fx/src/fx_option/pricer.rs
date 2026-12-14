@@ -9,7 +9,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::{bs_greeks, bs_price_unchecked};
+use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 const STRIKE_ZERO_TOL: f64 = 1e-12;
@@ -124,7 +124,15 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
         return Money::from_model_value(unit_price * signed_notional, inst.quote_currency);
     }
 
-    let price = bs_price_unchecked(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type);
+    let price = bs_price(&OptionMarketParams {
+        spot,
+        strike: inst.strike,
+        rate: r_d,
+        dividend_yield: r_f,
+        volatility: sigma,
+        time_to_expiry: t,
+        option_type: inst.option_type,
+    })?;
     Money::from_model_value(price * signed_notional, inst.quote_currency)
 }
 
@@ -166,9 +174,6 @@ pub(crate) fn implied_vol(
         t,
         ..
     } = collect_fx_option_inputs_no_vol(input_request(inst, curves, as_of))?;
-    if t <= 0.0 {
-        return Ok(0.0);
-    }
     if spot <= 0.0 || inst.strike <= 0.0 || inst.notional.amount() <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Implied vol requires spot > 0, strike > 0, and notional > 0; got spot={spot}, strike={}, notional={}",
@@ -179,14 +184,20 @@ pub(crate) fn implied_vol(
 
     let target_unit = target_price / (inst.notional.amount() * inst.delivery.position_sign());
 
-    finstack_quant_models::closed_form::bs_implied_vol(
+    use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+    let model = OptionModel::BlackScholes {
         spot,
-        inst.strike,
-        r_d,
-        r_f,
-        t,
+        strike: inst.strike,
+        rate: r_d,
+        div_yield: r_f,
+        expiry: t,
+        is_call: inst.option_type == finstack_quant_models::types::OptionType::Call,
+        theta_days_per_year: None,
+    };
+    implied_vol(
+        &model,
         target_unit,
-        inst.option_type,
+        &IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?,
     )
 }
 
@@ -336,7 +347,8 @@ pub(crate) fn compute_greeks(
             "live FX option Greeks are unavailable at zero volatility or expiry".into(),
         )
     })?;
-    let (d1, d2) = finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f);
+    let (d1, d2) =
+        finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f)?;
     let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
     let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
     let exp_rd_t = (-r_d * t).exp();
@@ -352,7 +364,7 @@ pub(crate) fn compute_greeks(
     let delta_premium_adjusted_spot_unit = if premium_in_base {
         (inst.strike / spot) * exp_rd_t * signed_cdf_d2
     } else {
-        greeks_unit.delta
+        greeks_unit.get_delta()
     };
     let forward = spot * ((r_d - r_f) * t).exp();
     let delta_premium_adjusted_forward_unit = if premium_in_base {
@@ -374,17 +386,17 @@ pub(crate) fn compute_greeks(
             day_count.year_fraction(as_of, date, Default::default())?
         }
     };
-    let bridge_rho = spot_time * spot * greeks_unit.delta * scale * 0.0001;
+    let bridge_rho = spot_time * spot * greeks_unit.get_delta() * scale * 0.0001;
     Ok(FxOptionGreeks {
-        delta: greeks_unit.delta * scale * spot_conversion,
+        delta: greeks_unit.get_delta() * scale * spot_conversion,
         delta_forward: delta_forward_unit * scale,
         delta_premium_adjusted_spot: delta_premium_adjusted_spot_unit * scale,
         delta_premium_adjusted_forward: delta_premium_adjusted_forward_unit * scale,
-        gamma: greeks_unit.gamma * scale * spot_conversion * spot_conversion,
-        vega: greeks_unit.vega * scale,
-        theta: greeks_unit.theta * scale,
-        rho_domestic_bp: greeks_unit.rho_r * scale * delivery_scale / 100.0 - bridge_rho,
-        rho_foreign_bp: greeks_unit.rho_q * scale * delivery_scale / 100.0 + bridge_rho,
+        gamma: greeks_unit.get_gamma() * scale * spot_conversion * spot_conversion,
+        vega: greeks_unit.get_vega() * scale,
+        theta: greeks_unit.get_theta() * scale,
+        rho_domestic_bp: greeks_unit.get_rho_r() * scale * delivery_scale / 100.0 - bridge_rho,
+        rho_foreign_bp: greeks_unit.get_rho_q() * scale * delivery_scale / 100.0 + bridge_rho,
     })
 }
 
@@ -708,14 +720,20 @@ mod delegation_tests {
         let eurusd = CurrencyPair::new(Currency::EUR, Currency::USD).expect("eur/usd");
         let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
             .expect("clock");
-        let fx_delta = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .expiries(&[0.10, 0.25, 0.50, 1.0])
-            .atm_vols(&[0.09, 0.10, 0.11, 0.12])
-            .rr_25d(&[0.025, 0.025, 0.025, 0.025])
-            .bf_25d(&[0.008, 0.008, 0.008, 0.008])
-            .expiry_clock(clock)
-            .build()
-            .expect("fx delta surface");
+        let fx_delta = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: eurusd,
+                expiries: vec![0.10, 0.25, 0.50, 1.0],
+                atm_vols: vec![0.09, 0.10, 0.11, 0.12],
+                rr_25d: vec![0.025, 0.025, 0.025, 0.025],
+                bf_25d: vec![0.008, 0.008, 0.008, 0.008],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(clock),
+            },
+        )
+        .expect("fx delta surface");
         let source = VolSource::FxDelta(Arc::new(fx_delta.clone()));
         assert!(source.get_vol(0.25, 1.20, option.strike).is_err());
 
@@ -786,49 +804,74 @@ mod delegation_tests {
         .expect("wrong date clock");
 
         // 1. Pair mismatch errors.
-        let reversed = FxDeltaVolSurface::builder("EURUSD-DELTA", usdeur)
-            .expiries(&[0.05, 0.50, 1.0])
-            .atm_vols(&[0.20, 0.20, 0.20])
-            .rr_25d(&[0.0, 0.0, 0.0])
-            .bf_25d(&[0.0, 0.0, 0.0])
-            .expiry_clock(matching_clock.clone())
-            .build()
-            .expect("reversed");
+        let reversed = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: usdeur,
+                expiries: vec![0.05, 0.50, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(matching_clock.clone()),
+            },
+        )
+        .expect("reversed");
         let market_rev = build_market(as_of).insert_fx_delta_vol_surface(reversed);
         assert!(compute_pv(&option, &market_rev, as_of).is_err());
 
         // 2. Missing expiry_clock errors.
-        let clockless = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .expiries(&[0.05, 0.50, 1.0])
-            .atm_vols(&[0.20, 0.20, 0.20])
-            .rr_25d(&[0.0, 0.0, 0.0])
-            .bf_25d(&[0.0, 0.0, 0.0])
-            .build()
-            .expect("clockless");
+        let clockless = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: eurusd,
+                expiries: vec![0.05, 0.50, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: None,
+            },
+        )
+        .expect("clockless");
         let market_clockless = build_market(as_of).insert_fx_delta_vol_surface(clockless);
         assert!(compute_pv(&option, &market_clockless, as_of).is_err());
 
         // 3. Stale reference_date != as_of errors.
-        let stale = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .expiries(&[0.05, 0.50, 1.0])
-            .atm_vols(&[0.20, 0.20, 0.20])
-            .rr_25d(&[0.0, 0.0, 0.0])
-            .bf_25d(&[0.0, 0.0, 0.0])
-            .expiry_clock(wrong_date_clock)
-            .build()
-            .expect("stale");
+        let stale = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: eurusd,
+                expiries: vec![0.05, 0.50, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(wrong_date_clock),
+            },
+        )
+        .expect("stale");
         let market_stale = build_market(as_of).insert_fx_delta_vol_surface(stale);
         assert!(compute_pv(&option, &market_stale, as_of).is_err());
 
         // 4. Active Act/365F clock bridges variance to Act/360 option clock.
-        let bridged = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
-            .expiries(&[0.05, 0.50, 1.0])
-            .atm_vols(&[0.20, 0.20, 0.20])
-            .rr_25d(&[0.0, 0.0, 0.0])
-            .bf_25d(&[0.0, 0.0, 0.0])
-            .expiry_clock(matching_clock)
-            .build()
-            .expect("bridged");
+        let bridged = FxDeltaVolSurface::from_params(
+            finstack_quant_core::market_data::surfaces::FxDeltaVolSurfaceParams {
+                id: "EURUSD-DELTA".into(),
+                pair: eurusd,
+                expiries: vec![0.05, 0.50, 1.0],
+                atm_vols: vec![0.20, 0.20, 0.20],
+                rr_25d: vec![0.0, 0.0, 0.0],
+                bf_25d: vec![0.0, 0.0, 0.0],
+                rr_10d: None,
+                bf_10d: None,
+                expiry_clock: Some(matching_clock),
+            },
+        )
+        .expect("bridged");
         let market_ok = build_market(as_of).insert_fx_delta_vol_surface(bridged);
         let pv_bridged = compute_pv(&option, &market_ok, as_of).expect("bridged pv");
 

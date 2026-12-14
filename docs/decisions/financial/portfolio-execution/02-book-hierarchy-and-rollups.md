@@ -97,7 +97,7 @@ The recursive implementation has a bounded depth; an iterative postorder reducer
 
 ## Evidence
 
-[book.rs](../../../../finstack-quant/portfolio/src/book.rs), [builder.rs](../../../../finstack-quant/portfolio/src/builder.rs), [portfolio.rs](../../../../finstack-quant/portfolio/src/portfolio.rs) and [grouping.rs](../../../../finstack-quant/portfolio/src/grouping.rs) own the behavior. Inline native tests cover dangling/nonreciprocal references and replacement membership. [Book hierarchy tests](../../../../finstack-quant/portfolio/tests/book_hierarchy_test.rs) locate three-level, multiple-root, unassigned and insertion-order cases; [aggregation/grouping tests](../../../../finstack-quant/portfolio/tests/aggregation_grouping_and_df.rs) locate value reconciliation. These are structural and arithmetic evidence, not independent product-pricing validation.
+[book.rs](../../../../finstack-quant/portfolio/src/book.rs), [builder.rs](../../../../finstack-quant/portfolio/src/builder.rs), [portfolio.rs](../../../../finstack-quant/portfolio/src/portfolio.rs) and [grouping.rs](../../../../finstack-quant/portfolio/src/grouping.rs) own the behavior. Inline native tests cover dangling/nonreciprocal references and replacement membership. [Book hierarchy tests](../../../../finstack-quant/portfolio/tests/portfolio/book_hierarchy_test.rs) locate three-level, multiple-root, unassigned and insertion-order cases; [aggregation/grouping tests](../../../../finstack-quant/portfolio/tests/portfolio/aggregation_grouping_and_df.rs) locate value reconciliation. These are structural and arithmetic evidence, not independent product-pricing validation.
 
 ## Follow-up tracking
 

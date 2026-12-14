@@ -1,6 +1,6 @@
 //! Credit-factor hierarchy detail for waterfall and parallel attribution.
 
-use crate::attribution::attribution_support::calibrated_hazard_curve;
+use crate::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
     attribute_pnl_envelope, default_waterfall_order,

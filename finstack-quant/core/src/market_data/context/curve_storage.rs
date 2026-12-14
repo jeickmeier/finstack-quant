@@ -86,13 +86,6 @@ macro_rules! define_curve_storage {
             }
         }
 
-    };
-}
-
-for_each_context_curve!(define_curve_storage);
-
-macro_rules! impl_curve_storage_from {
-    ($( $variant:ident => $ty:ty ),* $(,)?) => {
         $(
             impl From<$ty> for CurveStorage {
                 fn from(curve: $ty) -> Self {
@@ -109,16 +102,7 @@ macro_rules! impl_curve_storage_from {
     };
 }
 
-impl_curve_storage_from!(
-    Discount => DiscountCurve,
-    Forward => ForwardCurve,
-    Hazard => HazardCurve,
-    Inflation => InflationCurve,
-    BaseCorrelation => BaseCorrelationCurve,
-    Parametric => ParametricCurve,
-    // Every PriceCurve uses the single Price variant; its kind lives on the curve.
-    Price => PriceCurve,
-);
+for_each_context_curve!(define_curve_storage);
 
 impl CurveStorage {
     /// Condition this curve storage to `reference_date`.
@@ -276,7 +260,12 @@ mod tests {
             .expect("curve builds");
         let mut storage = CurveStorage::from(curve);
         storage
-            .apply_bump_preserving_id(BumpSpec::triangular_key_rate_bp(0.0, 5.0, 10.0, 100.0))
+            .apply_bump_preserving_id(BumpSpec::triangular_key_rate_bucket_bp(
+                Some(0.0),
+                5.0,
+                Some(10.0),
+                100.0,
+            ))
             .expect("triangular bump succeeds");
         let bumped = storage.inflation().expect("inflation curve");
         let levels = bumped.cpi_levels();

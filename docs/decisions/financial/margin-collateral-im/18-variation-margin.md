@@ -47,7 +47,7 @@ Inspected assertions include raw 147k below 150k MTA giving zero despite possibl
 
 Implementation and data: [src/types/thresholds.rs](../../../../finstack-quant/margin/src/types/thresholds.rs), [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [src/types/call.rs](../../../../finstack-quant/margin/src/types/call.rs).
 
-Existing evidence: [src/types/thresholds.rs](../../../../finstack-quant/margin/src/types/thresholds.rs), [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/types/thresholds.rs](../../../../finstack-quant/margin/src/types/thresholds.rs), [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

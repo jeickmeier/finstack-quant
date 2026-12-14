@@ -8,7 +8,7 @@ use indexmap::IndexSet;
 /// Extract ALL identifiers from a formula by parsing the AST.
 ///
 /// This function parses the formula and extracts all node references and
-/// qualified references (e.g., `fin.ebitda`), regardless of whether they
+/// qualified references (e.g., `fin.net_debt`), regardless of whether they
 /// are known or not. This is useful for validation.
 ///
 /// # Arguments
@@ -18,7 +18,7 @@ use indexmap::IndexSet;
 /// # Returns
 ///
 /// Returns a set of all identifiers found in the formula. For qualified
-/// references (e.g., `fin.ebitda`), returns the qualified name.
+/// references (e.g., `fin.net_debt`), returns the qualified name.
 ///
 /// # Example
 ///

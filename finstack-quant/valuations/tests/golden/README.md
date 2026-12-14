@@ -99,10 +99,12 @@ base name before `::`, excluding `npv`); there is no separate `metrics` field.
 
 ### `kind: "sabr_smile"`
 
-Closed-form SABR smile body: `alpha`, `beta`, `nu`, `rho`, optional `shift`,
-`forward`, `time_to_expiry`, and `strikes` (`[{ "key": "...", "strike": ... }]`).
-The strike keys must match the `expected` keys exactly. SABR fixtures live under
-`data/market_data/sabr/` and run through their own entry point in `sabr.rs`.
+The SABR body contains `alpha`, `beta`, `nu`, `rho`, optional `shift`,
+`forward`, `time_to_expiry`, `quote_type` and `strikes` (`[{ "key": "...", "strike": ... }]`).
+Use `normal` for absolute volatility in forward units, or `black_lognormal`
+or `shifted_black_lognormal` for relative volatility. The shifted convention
+requires an explicit displacement. Strike keys must match `expected` exactly.
+The models crate owns `tests/data/market_data/sabr/` and `tests/models/sabr_golden.rs`.
 
 ### `expected` and `tolerances`
 

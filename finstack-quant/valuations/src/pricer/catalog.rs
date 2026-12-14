@@ -137,6 +137,15 @@ pub struct MetricMetadata {
     pub coordinates: Vec<MetricCoordinate>,
     /// Native unit family; undeclared custom and calculator-dependent units are unknown.
     pub unit: crate::metrics::MetricUnit,
+    /// Scale applied to the economic denominator, when one is declared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normalization: Option<crate::metrics::MetricNormalization>,
+    /// Reference quantity for the quote, ratio or sensitivity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denominator: Option<crate::metrics::MetricDenominator>,
+    /// Producer-specific conventions keyed by canonical instrument type.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub by_instrument: std::collections::BTreeMap<String, crate::metrics::MetricConvention>,
     /// Native display group, the same name [`metrics_for_instrument`] lists the
     /// base metric under; absent for a base metric the standard registry does
     /// not hold.
@@ -218,6 +227,7 @@ pub fn metric_metadata(keys: &[String]) -> finstack_quant_core::Result<Vec<Metri
             let bucketed = (base == MetricId::BucketedDv01 || base == MetricId::BucketedCs01)
                 && components.len() == 2
                 && components.iter().all(|component| !component.is_empty());
+            let convention = id.convention();
             Ok(MetricMetadata {
                 key: key.clone(),
                 metric: base.to_string(),
@@ -226,7 +236,12 @@ pub fn metric_metadata(keys: &[String]) -> finstack_quant_core::Result<Vec<Metri
                     .map(|label| MetricCoordinate::from_label(label))
                     .collect(),
                 components,
-                unit: id.unit(),
+                unit: convention.unit,
+                normalization: convention.normalization,
+                denominator: convention.denominator,
+                by_instrument: crate::pricer::STANDARD
+                    .metrics()
+                    .convention_overrides(&base),
                 group,
                 bucketed,
             })
@@ -393,6 +408,109 @@ mod tests {
     fn metrics_for_instrument_rejects_unknown_type() {
         let err = metrics_for_instrument("not_an_instrument").expect_err("unknown type");
         assert!(matches!(err, Error::Validation(_)), "{err:?}");
+    }
+
+    #[test]
+    fn expected_loss_sizes_only_the_cash_producers() {
+        use crate::metrics::{MetricAggregation, MetricDenominator, MetricUnit};
+        use crate::pricer::{InstrumentType, STANDARD};
+        let registry = STANDARD.metrics();
+        let loss = MetricId::ExpectedLoss;
+        let bond = registry
+            .declared_convention(&loss, InstrumentType::Bond)
+            .expect("Merton loss fraction");
+        assert_eq!(bond.unit, MetricUnit::Decimal);
+        assert_eq!(bond.denominator, Some(MetricDenominator::NoDefaultPv));
+        assert_eq!(registry.declared_basis(&loss, InstrumentType::Bond), None);
+
+        for kind in [
+            InstrumentType::Cds,
+            InstrumentType::CdsIndex,
+            InstrumentType::CdsTranche,
+            InstrumentType::RevolvingCredit,
+            InstrumentType::StructuredCredit,
+        ] {
+            let convention = registry
+                .declared_convention(&loss, kind)
+                .expect("cash loss");
+            assert_eq!(convention.unit, MetricUnit::Currency, "{kind}");
+            let basis = registry
+                .declared_basis(&loss, kind)
+                .expect("sized cash loss");
+            assert_eq!(basis.aggregation, MetricAggregation::PositionOnly, "{kind}");
+            assert!(!basis.is_additive(&loss), "{kind}");
+        }
+    }
+
+    #[test]
+    fn quote_denominators_follow_owners_and_model_vega_is_distinct() {
+        use crate::metrics::{MetricAggregation, MetricDenominator};
+        use crate::pricer::{InstrumentType, STANDARD};
+        let registry = STANDARD.metrics();
+        for (kind, face) in [
+            (InstrumentType::Bond, MetricDenominator::InitialFace),
+            (
+                InstrumentType::StructuredCredit,
+                MetricDenominator::CurrentFace,
+            ),
+            (
+                InstrumentType::StructuredCreditTranche,
+                MetricDenominator::CurrentFace,
+            ),
+        ] {
+            for quote in [MetricId::CleanPricePct, MetricId::DirtyPricePct] {
+                let convention = registry
+                    .declared_convention(&quote, kind)
+                    .expect("quote owner");
+                assert_eq!(convention.denominator, Some(face));
+                assert_eq!(registry.declared_basis(&quote, kind), None);
+            }
+            for cash in [MetricId::CleanPrice, MetricId::DirtyPrice] {
+                assert_eq!(
+                    registry
+                        .declared_basis(&cash, kind)
+                        .expect("cash basis")
+                        .aggregation,
+                    MetricAggregation::NativeMoney
+                );
+            }
+        }
+        assert!(registry.is_applicable(&MetricId::EmbeddedOptionVega, InstrumentType::Bond));
+        assert!(!registry.is_applicable(&MetricId::Vega, InstrumentType::Bond));
+    }
+
+    #[test]
+    fn futures_quotes_are_resolved_by_each_contract_and_never_sized() {
+        use crate::metrics::{MetricId, MetricUnit};
+        use crate::pricer::{InstrumentType, STANDARD};
+        let metadata = metric_metadata(&["futures_price".into()]).expect("futures metadata");
+        let quote = &metadata[0];
+        assert_eq!(quote.unit, MetricUnit::Unknown);
+        assert_eq!(quote.by_instrument.len(), 6);
+        for (kind, unit) in [
+            (InstrumentType::BondFuture, MetricUnit::PricePoints),
+            (InstrumentType::InterestRateFuture, MetricUnit::IndexPoints),
+            (InstrumentType::EquityFuture, MetricUnit::PricePoints),
+            (
+                InstrumentType::EquityTotalReturnFuture,
+                MetricUnit::IndexPoints,
+            ),
+            (InstrumentType::FxFuture, MetricUnit::FxRate),
+            (InstrumentType::CommodityFuture, MetricUnit::CurrencyPerUnit),
+        ] {
+            let registered = STANDARD
+                .metrics()
+                .declared_convention(&MetricId::FuturesPrice, kind)
+                .expect("contract mark");
+            assert_eq!(registered.unit, unit);
+            assert_eq!(quote.by_instrument[&kind.to_string()], registered);
+            assert_eq!(
+                STANDARD
+                    .metrics()
+                    .declared_basis(&MetricId::FuturesPrice, kind),
+                None
+            );
+        }
     }
 
     #[test]

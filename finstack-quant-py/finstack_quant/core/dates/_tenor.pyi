@@ -120,8 +120,8 @@ class Tenor:
             ``2**31 - 1``, years ``(2**31 - 1) // 12``); these are not
             maturity caps.
         TypeError
-            If *count* is not an ``int`` or *unit* is neither a ``TenorUnit``
-            nor a unit letter.
+            If *count* is boolean or lacks an integer index, or *unit*
+            is neither a ``TenorUnit`` nor a unit letter.
         OverflowError
             If *count* is negative or exceeds the 32-bit range.
 
@@ -358,6 +358,8 @@ class Tenor:
 
         Raises
         ------
+        TypeError
+            If *payments* is boolean or lacks a valid integer index.
         ValueError
             If *payments* does not map to a standard tenor.
 

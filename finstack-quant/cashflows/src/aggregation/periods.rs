@@ -7,8 +7,8 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
+use crate::scaled::{add_scaled_i128, scaled_money};
 use indexmap::IndexMap;
-use rust_decimal::Decimal;
 
 /// Per-period, per-currency totals produced by [`aggregate_by_period`].
 ///
@@ -59,18 +59,18 @@ impl PeriodAggregation {
     /// during construction, or `None` for an absent or malformed label.
     #[must_use]
     pub fn get_period(&self, period: &str) -> Option<&IndexMap<Currency, Money>> {
-        use core::fmt::Write as _;
+        use std::io::Write as _;
 
         if self.0.is_empty() || period.is_empty() || period.len() > 32 {
             return None;
         }
         let id = period.parse::<PeriodId>().ok()?;
         let bucket = self.0.get(&id)?;
-        let mut buf = StackBuf::<32>::new();
-        if write!(buf, "{id}").is_err() || buf.as_bytes() != period.as_bytes() {
-            return None;
-        }
-        Some(bucket)
+        // Parsing also accepts aliases. Require the exact displayed label.
+        let mut buf = [0_u8; 32];
+        let mut out = &mut buf[..period.len()];
+        write!(out, "{id}").ok()?;
+        (out.is_empty() && &buf[..period.len()] == period.as_bytes()).then_some(bucket)
     }
 
     /// Amount aggregated for one period code and currency.
@@ -144,37 +144,6 @@ impl PeriodAggregation {
     }
 }
 
-struct StackBuf<const N: usize> {
-    buf: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> StackBuf<N> {
-    fn new() -> Self {
-        Self {
-            buf: [0; N],
-            len: 0,
-        }
-    }
-
-    fn as_bytes(&self) -> &[u8] {
-        &self.buf[..self.len]
-    }
-}
-
-impl<const N: usize> core::fmt::Write for StackBuf<N> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let bytes = s.as_bytes();
-        let next_len = self.len.checked_add(bytes.len()).ok_or(core::fmt::Error)?;
-        if next_len > N {
-            return Err(core::fmt::Error);
-        }
-        self.buf[self.len..next_len].copy_from_slice(bytes);
-        self.len = next_len;
-        Ok(())
-    }
-}
-
 impl TryFrom<IndexMap<PeriodId, IndexMap<Currency, Money>>> for PeriodAggregation {
     type Error = finstack_quant_core::Error;
 
@@ -228,73 +197,6 @@ impl std::ops::Deref for PeriodAggregation {
     }
 }
 
-/// Visit each non-empty `[period.start, period.end)` slice of date-sorted items.
-pub(super) fn for_each_period_bucket<T>(
-    sorted: &[T],
-    periods: &[Period],
-    date_of: fn(&T) -> Date,
-    mut on_bucket: impl FnMut(&Period, usize, &[T]) -> finstack_quant_core::Result<()>,
-) -> finstack_quant_core::Result<()> {
-    debug_assert!(
-        sorted.windows(2).all(|w| date_of(&w[0]) <= date_of(&w[1])),
-        "period bucketing requires flows to be sorted by date"
-    );
-
-    let mut flow_idx = 0;
-    let n = sorted.len();
-
-    for p in periods {
-        while flow_idx < n && date_of(&sorted[flow_idx]) < p.start {
-            flow_idx += 1;
-        }
-        let bucket_start = flow_idx;
-        while flow_idx < n && date_of(&sorted[flow_idx]) < p.end {
-            flow_idx += 1;
-        }
-        if flow_idx > bucket_start {
-            on_bucket(p, bucket_start, &sorted[bucket_start..flow_idx])?;
-        }
-    }
-    Ok(())
-}
-
-/// Largest representable `Decimal` coefficient (`2^96 - 1`).
-const MAX_DECIMAL_COEFF: u128 = (1_u128 << 96) - 1;
-
-/// Exact signed powers `10^0 ..= 10^28` (`10^28 < 2^94 < i128::MAX`).
-const POW10_I128: [i128; 29] = {
-    let mut table = [1_i128; 29];
-    let mut i = 1;
-    while i < 29 {
-        table[i] = table[i - 1] * 10;
-        i += 1;
-    }
-    table
-};
-
-/// Exact lossless scaled `i128` addition; returns `None` only on `i128` overflow.
-#[inline]
-fn add_scaled_i128(acc_m: i128, acc_s: u32, rhs_m: i128, rhs_s: u32) -> Option<(i128, u32)> {
-    if acc_s == rhs_s {
-        return acc_m.checked_add(rhs_m).map(|m| (m, acc_s));
-    }
-    if rhs_s < acc_s {
-        let factor = *POW10_I128.get((acc_s - rhs_s) as usize)?;
-        let scaled = rhs_m.checked_mul(factor)?;
-        acc_m.checked_add(scaled).map(|m| (m, acc_s))
-    } else {
-        let factor = *POW10_I128.get((rhs_s - acc_s) as usize)?;
-        let scaled = acc_m.checked_mul(factor)?;
-        scaled.checked_add(rhs_m).map(|m| (m, rhs_s))
-    }
-}
-
-#[inline]
-fn scaled_i128_to_money(mantissa: i128, scale: u32, currency: Currency) -> Option<Money> {
-    (mantissa.unsigned_abs() <= MAX_DECIMAL_COEFF)
-        .then(|| Money::from_decimal(Decimal::from_i128_with_scale(mantissa, scale), currency))
-}
-
 const STACK_CCY_SLOTS: usize = 4;
 
 fn aggregate_bucket(
@@ -329,7 +231,7 @@ fn aggregate_bucket(
 
     let mut totals = IndexMap::with_capacity(len);
     for &(ccy, mantissa, scale) in &slots[..len] {
-        let Some(money) = scaled_i128_to_money(mantissa, scale, ccy) else {
+        let Some(money) = scaled_money(mantissa, scale, ccy) else {
             return aggregate_bucket_exact_fallback(bucket);
         };
         totals.insert(ccy, money);
@@ -364,7 +266,7 @@ fn aggregate_bucket_many_currencies(
     }
     let mut totals = IndexMap::with_capacity(accum.len());
     for (ccy, (mantissa, scale)) in accum {
-        let Some(money) = scaled_i128_to_money(mantissa, scale, ccy) else {
+        let Some(money) = scaled_money(mantissa, scale, ccy) else {
             return aggregate_bucket_exact_fallback(full_bucket);
         };
         totals.insert(ccy, money);
@@ -389,39 +291,18 @@ fn aggregate_bucket_exact_fallback(
         .collect()
 }
 
-/// Accumulate nominal [`Money`] values across non-overlapping reporting periods
-/// using exact checked `Decimal` addition per currency.
-pub(super) fn sum_by_period_money(
-    sorted: &[(Date, Money)],
-    periods: &[Period],
-) -> finstack_quant_core::Result<PeriodAggregation> {
-    let mut out: IndexMap<PeriodId, IndexMap<Currency, Money>> =
-        IndexMap::with_capacity(periods.len().min(sorted.len()));
-    for_each_period_bucket(
-        sorted,
-        periods,
-        |row| row.0,
-        |p, _, bucket| {
-            out.insert(p.id, aggregate_bucket(bucket)?);
-            Ok(())
-        },
-    )?;
-    Ok(PeriodAggregation(out))
-}
-
 /// Validate the aggregation period contract: sorted by start, non-overlapping,
 /// and free of duplicate `PeriodId`s.
 ///
-/// The flow-bucketing cursor in [`for_each_period_bucket`] never rewinds, so unsorted
-/// or overlapping periods would silently drop flows; duplicate ids would
-/// silently overwrite earlier results. Both are rejected loudly instead.
+/// The bucket cursor only moves forward. Overlaps would drop flows and
+/// duplicate identifiers would overwrite earlier results.
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] if periods are not sorted by
 /// start date, overlap (a period starts before the previous period ends), or
 /// share a `PeriodId`.
-pub(super) fn validate_periods(periods: &[Period]) -> finstack_quant_core::Result<()> {
+fn validate_periods(periods: &[Period]) -> finstack_quant_core::Result<()> {
     for p in periods {
         if p.start >= p.end {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -465,8 +346,8 @@ pub(super) fn validate_periods(periods: &[Period]) -> finstack_quant_core::Resul
 
 /// Aggregate cashflows by period with currency preservation.
 ///
-/// Public wrapper that sorts flows before aggregation. For pre-sorted inputs,
-/// this performs O(n log n) sort + O(n+m) aggregation.
+/// Sorted inputs are borrowed and scanned once. Unsorted flows are copied
+/// and sorted by date before bucketing.
 ///
 /// Flows are bucketed into half-open intervals `[period.start, period.end)`:
 /// a flow dated exactly on `period.end` belongs to the next period. Periods
@@ -482,8 +363,7 @@ pub(super) fn validate_periods(periods: &[Period]) -> finstack_quant_core::Resul
 ///
 /// Map from `PeriodId` to currency-indexed nominal cashflow sums. Periods with
 /// no cashflows are omitted from the result. Per-currency sums use exact
-/// checked `Decimal` addition via [`Money::checked_add`] (no per-flow ISO-4217
-/// rounding).
+/// checked decimal addition without per-flow currency rounding.
 ///
 /// # Errors
 ///
@@ -531,7 +411,21 @@ pub fn aggregate_by_period(
             rows.sort_by_key(|(d, _)| *d);
             std::borrow::Cow::Owned(rows)
         };
-    sum_by_period_money(&sorted, periods)
+    let mut out = IndexMap::with_capacity(periods.len().min(sorted.len()));
+    let mut cursor = 0;
+    for period in periods {
+        while cursor < sorted.len() && sorted[cursor].0 < period.start {
+            cursor += 1;
+        }
+        let start = cursor;
+        while cursor < sorted.len() && sorted[cursor].0 < period.end {
+            cursor += 1;
+        }
+        if start < cursor {
+            out.insert(period.id, aggregate_bucket(&sorted[start..cursor])?);
+        }
+    }
+    Ok(PeriodAggregation(out))
 }
 
 /// Currency-checked single-currency aggregation with explicit target currency.
@@ -602,22 +496,14 @@ pub fn aggregate_cashflows_checked(
             });
         }
         let dec = amount.amount_decimal();
-        let dec_s = dec.scale();
-        if dec_s == acc_s {
-            let Some(next_m) = acc_m.checked_add(dec.mantissa()) else {
-                return Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m));
-            };
-            acc_m = next_m;
-        } else {
-            let Some((next_m, next_s)) = add_scaled_i128(acc_m, acc_s, dec.mantissa(), dec_s)
-            else {
-                return Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m));
-            };
-            acc_m = next_m;
-            acc_s = next_s;
-        }
+        let Some((next_m, next_s)) = add_scaled_i128(acc_m, acc_s, dec.mantissa(), dec.scale())
+        else {
+            return Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m));
+        };
+        acc_m = next_m;
+        acc_s = next_s;
     }
-    if let Some(money) = scaled_i128_to_money(acc_m, acc_s, target) {
+    if let Some(money) = scaled_money(acc_m, acc_s, target) {
         return Ok(money);
     }
     Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m))

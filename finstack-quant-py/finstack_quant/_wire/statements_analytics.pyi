@@ -25,8 +25,8 @@ from finstack_quant.statements_analytics import CreditAssessment as _host_Credit
 from finstack_quant.statements_analytics import CreditAssessmentPoint as _host_CreditAssessmentPoint
 from finstack_quant.statements_analytics import CreditContextReport as _host_CreditContextReport
 from finstack_quant.statements_analytics import CreditContextSpec as _host_CreditContextSpec
-from finstack_quant.statements_analytics import CreditMapping as _host_CreditMapping
 from finstack_quant.statements_analytics import CreditMeasureRow as _host_CreditMeasureRow
+from finstack_quant.statements_analytics import CreditPolicy as _host_CreditPolicy
 from finstack_quant.statements_analytics import CreditScoringModel as _host_CreditScoringModel
 from finstack_quant.statements_analytics import DcfDistributionResult as _host_DcfDistributionResult
 from finstack_quant.statements_analytics import DcfInputs as _host_DcfInputs
@@ -54,7 +54,7 @@ from finstack_quant.statements_analytics import GoalSeekSpec as _host_GoalSeekSp
 from finstack_quant.statements_analytics import ImpairedEclResult as _host_ImpairedEclResult
 from finstack_quant.statements_analytics import ImpairedEclScenario as _host_ImpairedEclScenario
 from finstack_quant.statements_analytics import ImpairedExposure as _host_ImpairedExposure
-from finstack_quant.statements_analytics import LboCheckMappings as _host_LboCheckMappings
+from finstack_quant.statements_analytics import LboCheckPolicies as _host_LboCheckPolicies
 from finstack_quant.statements_analytics import LboDebtFunding as _host_LboDebtFunding
 from finstack_quant.statements_analytics import LboEarnings as _host_LboEarnings
 from finstack_quant.statements_analytics import LboExitBridge as _host_LboExitBridge
@@ -101,10 +101,9 @@ from finstack_quant.statements_analytics import StagingConfig as _host_StagingCo
 from finstack_quant.statements_analytics import StatementCovenantAssessment as _host_StatementCovenantAssessment
 from finstack_quant.statements_analytics import StatementCovenantForecast as _host_StatementCovenantForecast
 from finstack_quant.statements_analytics import StatementCovenantSpec as _host_StatementCovenantSpec
-from finstack_quant.statements_analytics import StatementScoringMapping as _host_StatementScoringMapping
 from finstack_quant.statements_analytics import StatementValuationCut as _host_StatementValuationCut
 from finstack_quant.statements_analytics import TerminalFcffBasis as _host_TerminalFcffBasis
-from finstack_quant.statements_analytics import ThreeStatementMapping as _host_ThreeStatementMapping
+from finstack_quant.statements_analytics import ThreeStatementPolicy as _host_ThreeStatementPolicy
 from finstack_quant.statements_analytics import TornadoEntry as _host_TornadoEntry
 from finstack_quant.statements_analytics import VarianceConfig as _host_VarianceConfig
 from finstack_quant.statements_analytics import VarianceReport as _host_VarianceReport
@@ -359,7 +358,7 @@ class CompanyMetricsDict(TypedDict):
     """
     yield_pct: NotRequired[float | None]
     """
-    Yield to worst / yield to maturity.
+    Yield to worst or yield to maturity in percent (`5.0` means 5%).
     """
 
 CompositeExclusion: TypeAlias = Literal["no_dimensions", "no_usable_dimension", "non_finite_score"]
@@ -479,7 +478,7 @@ class CovenantCushionRowDict(TypedDict):
     Signed monetary EBITDA cushion before breach (negative when in breach),
     derived from the bound component nodes in their currency.
     """
-    ebitda_cushion_pct: NotRequired[float | None]
+    ebitda_cushion_fraction: NotRequired[float | None]
     """
     Percentage drop in EBITDA before breaching as a decimal (`0.25` means
     EBITDA can fall 25% before breach; negative means EBITDA must rise to
@@ -505,45 +504,6 @@ class CovenantCushionRowDict(TypedDict):
     Effective covenant threshold after schedules and waivers (`None` if unassessed).
     """
 
-class CreditAssessmentConfig(TypedDict):
-    """
-    Explicit statement node bindings for credit assessment ratios and liquidity.
-    """
-
-    capex_node: NotRequired[str | None]
-    """
-    Optional statement node holding single-period capital expenditures (positive).
-    """
-    cash_interest_node: NotRequired[str | None]
-    """
-    Optional statement node holding single-period cash interest (excluding PIK)
-    for cash interest coverage.
-    """
-    cash_node: NotRequired[str | None]
-    """
-    Optional statement node holding period-end cash for net leverage.
-    """
-    debt_node: str
-    """
-    Statement node holding period-end gross debt (e.g., `"total_debt"`).
-    """
-    ebitda_node: str
-    """
-    Statement node holding single-period EBITDA (summed over TTM).
-    """
-    fcf_node: NotRequired[str | None]
-    """
-    Optional statement node holding single-period free cash flow.
-    """
-    interest_expense_node: str
-    """
-    Statement node holding single-period statement interest expense (summed over TTM).
-    """
-    liquidity_node: NotRequired[str | None]
-    """
-    Optional statement node holding period-end total liquidity (cash + undrawn revolver).
-    """
-
 class CreditAssessmentPointDict(TypedDict):
     """
     One period's structured credit metrics. Each metric is `None` when it
@@ -557,8 +517,8 @@ class CreditAssessmentPointDict(TypedDict):
     """
     ebitda_less_capex_coverage: NotRequired[float | None]
     """
-    `(TTM EBITDA - TTM CapEx) / TTM interest` using `cash_interest_node` when
-    configured or `interest_expense_node` otherwise.
+    `(TTM EBITDA - TTM CapEx) / TTM interest`: over `cash_interest` when
+    the model has that item, and over `interest_expense` otherwise.
     """
     fcf_to_debt: NotRequired[float | None]
     """
@@ -587,53 +547,6 @@ class CreditAssessmentPointDict(TypedDict):
     total_liquidity: NotRequired[float | None]
     """
     Total liquidity (cash plus undrawn revolver availability) at this period.
-    """
-
-class CreditMappingDict(TypedDict):
-    """
-    Maps node IDs for credit underwriting analysis.
-
-    Used by [`super::suites::credit_underwriting_checks`] to build leverage,
-    coverage, cash-flow, and trend checks. Unknown JSON keys are rejected, so
-    a misspelled optional key fails instead of silently disabling its check.
-    """
-
-    cash_burn_node: NotRequired[Id | None]
-    """
-    Monthly cash burn node (for liquidity runway).
-    """
-    cash_node: NotRequired[Id | None]
-    """
-    Cash / liquidity node.
-    """
-    config: NotRequired[CheckConfig]
-    """
-    Comparison and reporting policy of the suite. Identities are compared
-    exactly unless a tolerance is stated here.
-    """
-    coverage_min_warn: NotRequired[float | None]
-    """
-    Minimum coverage ratio that triggers a warning; defaults to `1.5`.
-    """
-    debt_node: Id
-    """
-    Total debt node.
-    """
-    ebitda_node: Id
-    """
-    EBITDA node.
-    """
-    fcf_node: NotRequired[Id | None]
-    """
-    Free cash flow node.
-    """
-    interest_expense_node: Id
-    """
-    Interest expense node.
-    """
-    leverage_warn: NotRequired[tuple[float, float] | list[float] | None]
-    """
-    `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
     """
 
 CreditMeasure: TypeAlias = Literal[
@@ -721,6 +634,29 @@ CreditMeasureValue: TypeAlias = (
 """
 Typed result for one measure and period, retaining reasons for missing or zero debt service.
 """
+
+class CreditPolicyDict(TypedDict):
+    """
+    Policy of
+    [`credit_underwriting_checks`](super::suites::credit_underwriting_checks).
+
+    The suite reads its line items from the model by taxonomy id; nothing
+    here names a node. Unknown JSON keys are rejected.
+    """
+
+    config: NotRequired[CheckConfig]
+    """
+    Comparison and reporting policy of the suite. Identities are compared
+    exactly unless a tolerance is stated here.
+    """
+    coverage_min_warn: NotRequired[float | None]
+    """
+    Minimum coverage ratio that triggers a warning; defaults to `1.5`.
+    """
+    leverage_warn: NotRequired[tuple[float, float] | list[float] | None]
+    """
+    `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
+    """
 
 class CreditReferenceValue(TypedDict):
     """
@@ -1873,7 +1809,7 @@ class LeveragedTaxNodesDict(TypedDict):
     """
     interest_deduction_cap: str
     """
-    Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_pct`).
+    Period §163(j) interest deductibility ceiling (`max(ati, 0) * interest_limit_fraction`).
     """
     nol_beg: str
     """
@@ -1890,7 +1826,7 @@ class LeveragedTaxNodesDict(TypedDict):
     nol_utilized: str
     """
     NOL carryforward utilized against positive `ebt_before_nol`, capped by
-    `nol_utilization_cap_pct`.
+    `nol_utilization_cap_fraction`.
     """
     taxable_income: str
     """
@@ -1915,12 +1851,12 @@ class LeveragedTaxSpec(TypedDict):
     """
     Statement node ID holding total tax-relevant interest expense (positive outflow).
     """
-    interest_limit_pct: NotRequired[float]
+    interest_limit_fraction: NotRequired[float]
     """
     Maximum deductible interest as a decimal share of positive ATI
     (e.g., `0.30` for 30% under US IRC §163(j); must lie in `[0.0, 1.0]`).
     """
-    nol_utilization_cap_pct: NotRequired[float]
+    nol_utilization_cap_fraction: NotRequired[float]
     """
     Maximum decimal share of positive pre-NOL taxable income offsettable by
     NOL carryforwards (e.g., `0.80` for 80% under post-TCJA US IRC §172;
@@ -2936,52 +2872,6 @@ class StatementCovenantSpecDict(TypedDict):
     Analysis scope applied to all selected contracts.
     """
 
-class StatementScoringMappingDict(TypedDict):
-    """
-    Monetary statement stock and LTM flow sources for a canonical credit score.
-    """
-
-    book_equity: NotRequired[str | None]
-    """
-    Closing book equity for the book-value Altman models.
-    """
-    current_assets: NotRequired[str | None]
-    """
-    Closing current assets for Zmijewski.
-    """
-    current_liabilities: NotRequired[str | None]
-    """
-    Closing current liabilities for Zmijewski.
-    """
-    ebit: NotRequired[str | None]
-    """
-    Full-year EBIT used by the Altman models.
-    """
-    net_income: NotRequired[str | None]
-    """
-    Full-year net income for Zmijewski.
-    """
-    retained_earnings: NotRequired[str | None]
-    """
-    Closing retained earnings used by the Altman models.
-    """
-    sales: NotRequired[str | None]
-    """
-    Full-year sales used by the manufacturing Altman models.
-    """
-    total_assets: str
-    """
-    Closing total assets, a positive same-currency monetary observation.
-    """
-    total_liabilities: str
-    """
-    Closing total liabilities in statement currency.
-    """
-    working_capital: NotRequired[str | None]
-    """
-    Closing net working capital used by the Altman models.
-    """
-
 class StatementValuationCutDict(TypedDict):
     """
     Explicit timing basis for a point-in-time corporate valuation.
@@ -3023,138 +2913,28 @@ TerminalFcffBasis: TypeAlias = _host_TerminalFcffBasis | TerminalFcffBasisAuthor
 Explicit source of normalized annual FCFF for a perpetual-growth terminal.
 """
 
-class ThreeStatementMappingDict(TypedDict):
+class ThreeStatementPolicyDict(TypedDict):
     """
-    Maps node IDs for a three-statement financial model (income statement,
-    balance sheet, cash flow statement).
+    Policy of [`three_statement_checks`](super::suites::three_statement_checks).
 
-    Required nodes must always be populated. Optional nodes (`Option<NodeId>`)
-    enable additional checks when present; the suite factory will skip the
-    corresponding check when the node is `None`. Unknown JSON keys are
-    rejected, so a misspelled optional key fails instead of silently
-    disabling its check.
+    The suite reads its line items from the model by taxonomy id; nothing
+    here names a node. Unknown JSON keys are rejected.
     """
 
-    assets_nodes: list[Id]
-    """
-    Total-assets nodes (balance sheet).
-    """
-    capex_node: NotRequired[Id | None]
-    """
-    Capital expenditures node (cash flow statement).
-    """
-    cash_node: Id
-    """
-    Cash / cash-equivalents node (balance sheet).
-    """
-    cff_node: NotRequired[Id | None]
-    """
-    Cash from financing node (cash flow statement).
-    """
-    cfi_node: NotRequired[Id | None]
-    """
-    Cash from investing node (cash flow statement).
-    """
-    cfo_node: NotRequired[Id | None]
-    """
-    Cash from operations node (cash flow statement).
-    """
     config: NotRequired[CheckConfig]
     """
     Comparison and reporting policy of the suite. Identities are compared
     exactly unless a tolerance is stated here.
     """
-    cs_interest_node: NotRequired[Id | None]
-    """
-    Capital-structure interest node; when present the interest
-    reconciliation compares against it directly instead of testing an
-    implied rate.
-    """
-    current_assets_nodes: NotRequired[list[Id]]
-    """
-    Current-asset nodes summed into net working capital.
-    """
-    current_liabilities_nodes: NotRequired[list[Id]]
-    """
-    Current-liability nodes summed into net working capital.
-    """
-    debt_balance_nodes: NotRequired[list[tuple[Id, Id | None] | list[Id | Id | None]]]
-    """
-    Debt-balance / optional-rate pairs used to test the implied interest
-    rate against `interest_expense_node`.
-    """
-    depreciation_node: NotRequired[Id | None]
-    """
-    Depreciation / amortization expense node (income statement).
-    """
-    dividends_equity_node: NotRequired[Id | None]
-    """
-    Dividends charged against equity (balance sheet / equity roll-forward);
-    enables the dividend reconciliation together with `dividends_node`.
-    """
-    dividends_node: NotRequired[Id | None]
-    """
-    Dividends paid node (cash flow statement / financing).
-    """
-    equity_nodes: list[Id]
-    """
-    Total-equity nodes (balance sheet).
-    """
-    intangible_additions_node: NotRequired[Id | None]
-    """
-    Intangible-asset additions node; enables the capex reconciliation
-    together with `capex_node`.
-    """
-    interest_expense_node: NotRequired[Id | None]
-    """
-    Interest expense node (income statement).
-    """
-    liabilities_nodes: list[Id]
-    """
-    Total-liabilities nodes (balance sheet).
-    """
-    net_income_node: Id
-    """
-    Net income node (income statement).
-    """
     opening_cash: NotRequired[DatedOpening | None]
     """
     Opening cash at the start of the model's first period. The cash
-    roll-forward runs only when it and `total_cf_node` are both given.
+    roll-forward is unevaluated without it.
     """
     opening_retained_earnings: NotRequired[DatedOpening | None]
     """
     Opening retained earnings at the start of the model's first period.
-    The retained-earnings reconciliation runs only when it is given.
-    """
-    ppe_additions_node: NotRequired[Id | None]
-    """
-    PP&E additions node; enables the capex reconciliation together with
-    `capex_node`.
-    """
-    ppe_node: NotRequired[Id | None]
-    """
-    PP&E balance node (balance sheet).
-    """
-    pretax_income_node: NotRequired[Id | None]
-    """
-    Pre-tax income node (income statement).
-    """
-    retained_earnings_node: Id
-    """
-    Retained earnings node (balance sheet).
-    """
-    tax_expense_node: NotRequired[Id | None]
-    """
-    Income tax expense node (income statement).
-    """
-    total_cf_node: NotRequired[Id | None]
-    """
-    Total cash flow node (cash flow statement).
-    """
-    wc_change_cf_node: NotRequired[Id | None]
-    """
-    Change-in-working-capital node (cash flow statement, operating).
+    The retained-earnings reconciliation is unevaluated without it.
     """
 
 class TornadoEntryDict(TypedDict):
@@ -3225,7 +3005,7 @@ class TrancheRecovery(TypedDict):
     """
     Value recovered under strict absolute priority (APR).
     """
-    recovery_pct: NotRequired[float | None]
+    recovery_fraction: NotRequired[float | None]
     """
     `recovered / claim` as a decimal in `[0, 1]` (`None` when `claim == 0`).
     """
@@ -3306,20 +3086,15 @@ class VarianceRowDict(TypedDict):
     """
     Metric / node identifier (e.g. `"revenue"`).
     """
-    pct_var: NotRequired[float | None]
-    """
-    Percentage variance (fraction): `abs_var / baseline`.
-
-    When the baseline is effectively zero this is `None` (Options
-    serialize as JSON `null`) rather than a spurious `0.0`, which
-    previously hid meaningful absolute deltas whenever the
-    denominator was small. Reporting layers should interpret a
-    `None` as "undefined / not meaningful" and fall back to the
-    absolute variance.
-    """
     period: PeriodId
     """
     Period identifier (e.g. `"2025Q1"`).
+    """
+    variance_fraction: NotRequired[float | None]
+    """
+    Relative variance as a decimal fraction (`abs_var / baseline`).
+    When the baseline is effectively zero the wire field is omitted
+    and the corresponding table cell is null.
     """
 
 class WaccInputsDict(TypedDict):
@@ -4518,35 +4293,38 @@ class ImpairedEclScenarioDict(TypedDict):
     Exact probability in [0, 1].
     """
 
-class LboCheckMappingsDict(TypedDict):
+class LboCheckPoliciesDict(TypedDict):
     """
-    Node-id mappings from which the LBO model check suite is built.
+    Policy of the LBO model check suite.
 
-    The suite runs against the same evaluated statement results used for the
-    transaction arithmetic, so the report and the returns describe one
-    evaluation.
+    The suite reads standard taxonomy items from the model by id and runs
+    against the same evaluated statement results used for the transaction
+    arithmetic, so the report and the returns describe one evaluation.
     """
 
-    credit: CreditMapping
+    credit: NotRequired[CreditPolicy]
     """
-    Credit node mapping used for the leverage and coverage checks.
+    Policy of the leverage and coverage checks. Its `config` must equal
+    the three-statement policy's.
     """
-    three_statement: ThreeStatementMapping
+    three_statement: NotRequired[ThreeStatementPolicy]
     """
-    Three-statement node mapping (balance sheet, income statement, cash flow).
+    Policy of the three-statement checks: dated openings and comparison
+    policy.
     """
 
 class LboCheckSuiteLbo(TypedDict):
     """
     The LBO model suite: the three-statement and credit-underwriting
     checks merged by [`lbo_model_checks`], which replaces the credit
-    mapping's leverage warning range with 0 to 8.
+    policy's leverage warning range with 0 to 8. Both read standard
+    taxonomy items from the model by id.
     """
 
     kind: Literal["lbo"]
-    mappings: LboCheckMappings
+    policies: NotRequired[LboCheckPolicies]
     """
-    Node mappings the two merged suites read.
+    Openings, thresholds and comparison policy of the two suites.
     """
 
 LboCheckSuite: TypeAlias = LboCheckSuiteSpec | LboCheckSuiteLbo
@@ -4573,7 +4351,11 @@ class LboEarningsDict(TypedDict):
     """
     period: PeriodId
     """
-    Existing statement period containing the closing observation.
+    Statement period the earnings are read from. At entry, an actual
+    period whose last day is on or before the entry date: the deal may
+    close any time after the accounts it is priced on, and no limit is
+    set on that gap. At exit, the projected period whose last day is the
+    exit date.
     """
 
 class LboQualification(TypedDict):
@@ -4605,23 +4387,21 @@ class LboRequestDict(TypedDict):
     """
     entry: LboEarnings
     """
-    Earnings basis and matching purchase multiple on the entry date.
+    Earnings basis and matching purchase multiple at entry. The period
+    is the latest actual accounts the deal is priced on: it closed on or
+    before the entry date (`cut.as_of`) and its figures were published
+    by `cut.observed_through`.
     """
     exit: LboEarnings
     """
     Projected earnings basis and exit multiple at the elected exit date.
-    """
-    exit_cash_node: str
-    """
-    Exact projected cash node eligible in the exit equity bridge.
+    The exit equity bridge reads the projected closing debt, measured as
+    financing face, from the standard item `total_debt` and the eligible
+    cash from `cash`, both at the exit period.
     """
     exit_claims_node: NotRequired[str | None]
     """
     Exact projected non-debt claims or selling costs payable ahead of equity.
-    """
-    exit_debt_node: str
-    """
-    Exact projected closing debt node, measured as financing face.
     """
     exit_valuation_date: DateWire
     """
@@ -4635,12 +4415,18 @@ class LboRequestDict(TypedDict):
     """
     When `true`, read dated interim sponsor equity distributions from the
     evaluated capital-structure waterfall (`cs_cashflows.equity_distribution`).
+    The entry date must then be the last day of a period, because a
+    waterfall distribution is a whole period's cash.
     Mutually exclusive with `interim_distributions_node`.
     """
     interim_distributions_node: NotRequired[str | None]
     """
     Optional statement node holding dated interim sponsor equity distributions
     (nonnegative monetary inflows between `entry_date` and `exit_valuation_date`).
+    Each period's amount is one flow dated at the period's last day; a
+    period that closes after `cut.as_of` and on or before the exit date
+    counts in full, so the node must hold only what the sponsor receives
+    after entry.
     Mutually exclusive with `include_waterfall_equity_distributions`.
     """
 
@@ -4735,24 +4521,25 @@ class ParameterSpecDict(TypedDict):
     Parameter to vary in sensitivity analysis.
 
     The wire form carries `target` plus exactly one of `perturbations` (direct
-    shock values in the target's units) or `pct_range` (percentage moves of
-    `base_value`, converted on deserialization as by [`Self::with_percentages`]);
-    it always serializes `perturbations`.
+    shock values in the target's units) or `pct_range` (relative percent moves
+    of a single cell's nonzero `base_value`). Serialization preserves the choice
+    so every run can check the base against the evaluated model.
     """
 
     base_value: NotRequired[float]
     """
-    Base value in target units (`0.0` default for relative shifts and curve bumps).
+    Cell level in node units. Required, finite, nonzero and checked against
+    the evaluated cell for `pct_range`. Defaults to zero for direct shocks.
     """
     pct_range: NotRequired[list[float] | None]
     """
-    Percentage moves of `base_value` (`10.0` is a 10% increase), each
-    converted as `base_value * (1 + pct / 100)`; give exactly one of
-    `perturbations` and `pct_range`.
+    Single-cell relative moves (`10.0` is a 10% increase), each converted
+    as `base_value * (1 + pct / 100)`. Mutually exclusive with `perturbations`.
     """
     perturbations: NotRequired[list[float] | None]
     """
-    Direct shock values applied to `target`; give exactly one of
+    Absolute cell levels, forecast shifts in the selected mode's units,
+    or parallel curve shifts in basis points. Give exactly one of
     `perturbations` and `pct_range`.
     """
     target: SensitivityTarget
@@ -4823,7 +4610,7 @@ class RecoveryCaseResult(TypedDict):
 
     admin_costs: Money
     """
-    Restructuring and professional fees deducted (`enterprise_value * admin_cost_pct`).
+    Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
     """
     case_name: str
     """
@@ -4858,7 +4645,7 @@ class RecoveryCaseResult(TypedDict):
     """
     Sum of recoveries across all tranches.
     """
-    total_recovery_pct: NotRequired[float | None]
+    total_recovery_fraction: NotRequired[float | None]
     """
     Aggregate debt recovery fraction (`total_recovered / total_claims`);
     `None` when `total_claims == 0`.
@@ -4913,7 +4700,7 @@ class RecoveryWaterfallSpec(TypedDict):
     Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.
     """
 
-    admin_cost_pct: NotRequired[float]
+    admin_cost_fraction: NotRequired[float]
     """
     Restructuring and professional fees as a decimal fraction of enterprise
     value in `[0.0, 1.0)` (default `0.0`, e.g., `0.05` = 5% admin costs).
@@ -5748,9 +5535,9 @@ CreditContextReport: TypeAlias = _host_CreditContextReport | CreditContextReport
 
 CreditContextSpec: TypeAlias = _host_CreditContextSpec | CreditContextSpecDict
 
-CreditMapping: TypeAlias = _host_CreditMapping | CreditMappingDict
-
 CreditMeasureRow: TypeAlias = _host_CreditMeasureRow | CreditMeasureRowDict
+
+CreditPolicy: TypeAlias = _host_CreditPolicy | CreditPolicyDict
 
 DcfDistributionResult: TypeAlias = _host_DcfDistributionResult | DcfDistributionResultDict
 
@@ -5802,7 +5589,7 @@ ImpairedEclScenario: TypeAlias = _host_ImpairedEclScenario | ImpairedEclScenario
 
 ImpairedExposure: TypeAlias = _host_ImpairedExposure | ImpairedExposureDict
 
-LboCheckMappings: TypeAlias = _host_LboCheckMappings | LboCheckMappingsDict
+LboCheckPolicies: TypeAlias = _host_LboCheckPolicies | LboCheckPoliciesDict
 
 LboDebtFunding: TypeAlias = _host_LboDebtFunding | LboDebtFundingDict
 
@@ -5888,11 +5675,9 @@ StatementCovenantForecast: TypeAlias = _host_StatementCovenantForecast | Stateme
 
 StatementCovenantSpec: TypeAlias = _host_StatementCovenantSpec | StatementCovenantSpecDict
 
-StatementScoringMapping: TypeAlias = _host_StatementScoringMapping | StatementScoringMappingDict
-
 StatementValuationCut: TypeAlias = _host_StatementValuationCut | StatementValuationCutDict
 
-ThreeStatementMapping: TypeAlias = _host_ThreeStatementMapping | ThreeStatementMappingDict
+ThreeStatementPolicy: TypeAlias = _host_ThreeStatementPolicy | ThreeStatementPolicyDict
 
 TornadoEntry: TypeAlias = _host_TornadoEntry | TornadoEntryDict
 
@@ -5965,15 +5750,14 @@ __all__ = [
     "CovenantStatementUnit",
     "CovenantType",
     "CreditAssessment",
-    "CreditAssessmentConfig",
     "CreditAssessmentPoint",
     "CreditContextReport",
     "CreditContextSpec",
-    "CreditMapping",
     "CreditMeasure",
     "CreditMeasureCoverage",
     "CreditMeasureRow",
     "CreditMeasureValue",
+    "CreditPolicy",
     "CreditReferenceValue",
     "CreditScoringModel",
     "Currency",
@@ -6042,7 +5826,7 @@ __all__ = [
     "ImpairedEclScenario",
     "ImpairedExposure",
     "LboAcquisition",
-    "LboCheckMappings",
+    "LboCheckPolicies",
     "LboCheckSuite",
     "LboDebtFunding",
     "LboEarnings",
@@ -6140,13 +5924,12 @@ __all__ = [
     "StatementCovenantForecast",
     "StatementCovenantPeriod",
     "StatementCovenantSpec",
-    "StatementScoringMapping",
     "StatementValuationCut",
     "Tenor",
     "TenorUnit",
     "TerminalFcffBasis",
     "TerminalValueSpec",
-    "ThreeStatementMapping",
+    "ThreeStatementPolicy",
     "ThresholdSchedule",
     "ThresholdTest",
     "TimeSeriesParams",

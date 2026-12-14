@@ -414,7 +414,9 @@ fn fa1_t2_calendar_coverage_long_closure_and_exhaustion() -> Res {
             day: 29
         }
     );
+    assert!(create_date(2024, Month::February, 30).is_err());
     is_val(date_from_epoch_days(i32::MAX));
+    is_val(date_from_epoch_days(i32::MIN));
     Ok(())
 }
 
@@ -422,6 +424,7 @@ fn fa1_t2_calendar_coverage_long_closure_and_exhaustion() -> Res {
 fn fa1_t2_daycount_missing_invalid_context_and_equal_date_validation() -> Res {
     use DayCount::*;
     use InputError::*;
+    assert!("not_a_daycount".parse::<DayCount>().is_err());
     let (d0, d1, def) = (dt(2025, 1, 1), dt(2025, 6, 1), DayCountContext::default());
     let ny = calendar_by_id_strict("nyse")?;
     err_in!(Act365F.year_fraction(d1, d0, def), InvalidDateRange);
@@ -521,7 +524,16 @@ fn fa1_t2_periods_and_ltm_boundary_and_error_cases() -> Res {
 fn fa1_t2_tenor_and_volatility_clock_rejections() -> Res {
     use InputError::{InvalidDateRange, InvalidTenor, MissingCalendarForBus252};
     err_in!(Tenor::new(0, TenorUnit::Months), InvalidTenor { .. });
-    for bad in ["", "0M", "-1Y", "ON", "3MM", "178956971Y", "2147483648M"] {
+    for bad in [
+        "",
+        "XYZ",
+        "0M",
+        "-1Y",
+        "ON",
+        "3MM",
+        "178956971Y",
+        "2147483648M",
+    ] {
         err_in!(Tenor::parse(bad), InvalidTenor { .. });
     }
     err_in!(Tenor::weekly().payments_per_year(), InvalidTenor { .. });
@@ -778,16 +790,19 @@ fn fa3_t2_money_overflow_underflow_mismatch_and_config_errors() -> Res {
 
     let m = usd(100);
     is_val(m.checked_div(Decimal::ZERO));
+    is_val(m.checked_div_f64(0.0));
     is_val(m.checked_div_f64(-0.0));
     err_in!(m.checked_mul_f64(f64::NAN), NonFiniteValue { .. });
     let eur = Money::from((100_i64, EUR));
-    assert!(matches!(
-        m.checked_add(eur),
-        Err(Error::CurrencyMismatch {
-            expected: USD,
-            actual: EUR
-        })
-    ));
+    for result in [m.checked_add(eur), m.checked_sub(eur)] {
+        assert!(matches!(
+            result,
+            Err(Error::CurrencyMismatch {
+                expected: USD,
+                actual: EUR
+            })
+        ));
+    }
     is_val(m.round(29, RoundingMode::Bankers));
     is_val(FormatOpts::new(Some(29), None, None, None));
     is_val(FormatOpts::new(None, None, Some(", "), None));
@@ -805,10 +820,14 @@ fn fa3_t2_money_overflow_underflow_mismatch_and_config_errors() -> Res {
 
 #[test]
 fn fa3_t2_currency_negative_and_ambiguous_numeric_codes() {
-    for bad in ["XXX", "XAU", "XDR", " USD ", "USD\n", "", "é€x"] {
+    for bad in [
+        "XXX", "XAU", "XDR", " USD ", "USD\n", "", "é€x", "XXXX", "Z",
+    ] {
         let e = Currency::from_str(bad).unwrap_err();
         assert!(e.kind() == ErrorKind::Validation && matches!(e, Error::Validation(_)));
     }
+    assert!(serde_json::from_str::<Currency>("not json").is_err());
+    assert!(serde_json::from_str::<Currency>("\"ZZZZZ\"").is_err());
     let amb = Currency::try_from(532_u16).unwrap_err();
     assert!(
         matches!(amb, Error::Validation(_))

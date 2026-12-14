@@ -35,12 +35,18 @@ impl StructuredCredit {
     /// - CMBS: Moderate correlation, property-type focused
     /// - ABS: Low correlation, consumer-focused
     ///
+    /// # Arguments
+    /// * `granularity` - Realize individual defaults or apply each conditional probability as a fraction.
+    ///
     /// # Errors
     ///
     /// Returns an error if an embedded deal-type correlation preset is invalid,
     /// or an ABS/auto/card deal has a nonconstant default model that cannot supply
     /// the flat annual CDR required by its Gaussian-copula preset.
-    pub fn enable_stochastic(&mut self) -> Result<&mut Self> {
+    pub fn enable_stochastic(
+        &mut self,
+        granularity: finstack_quant_models::credit::pool::PoolGranularity,
+    ) -> Result<&mut Self> {
         let (prepay, default, corr) = match self.deal_type {
             DealType::Rmbs => (
                 // Pool WAC is the coupon side of the Richard-Roll incentive;
@@ -77,6 +83,9 @@ impl StructuredCredit {
             ),
         };
 
+        self.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity = Some(granularity);
         self.credit_model.stochastic_prepay_spec = Some(prepay);
         self.credit_model.stochastic_default_spec = Some(default);
         self.credit_model.correlation_structure = Some(corr);
@@ -86,6 +95,9 @@ impl StructuredCredit {
     /// Clear prepayment, default, recovery and correlation specifications,
     /// reverting to deterministic pricing. Repeated calls have no further effect.
     pub fn disable_stochastic(&mut self) -> &mut Self {
+        self.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity = None;
         self.credit_model.stochastic_prepay_spec = None;
         self.credit_model.stochastic_default_spec = None;
         self.credit_model.stochastic_recovery_spec = None;

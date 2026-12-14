@@ -204,7 +204,7 @@ def build_amortizing_bond_analytics() -> dict[str, Any]:
         cashflow_spec={
             "amortizing": {
                 "base": _fixed_spec("0.04", "following"),
-                "schedule": {"percent_of_original_per_period": {"pct": 0.1}},
+                "schedule": {"percent_of_original_per_period": {"fraction": "0.1"}},
             }
         },
         quoted_clean=quoted,

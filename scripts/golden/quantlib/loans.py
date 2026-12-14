@@ -22,7 +22,7 @@ ISSUE_DATE = "2026-02-15"
 MATURITY = "2029-02-15"
 NOTIONAL = 10_000_000.0
 COUPON = 0.06
-AMORTIZATION = 0.025
+AMORTIZATION_FRACTION = "0.025"
 CURVE_RATE = 0.04
 
 
@@ -47,7 +47,8 @@ def build_amortizing_term_loan() -> dict[str, Any]:
         False,
     )
     periods = len(schedule) - 1
-    balances = [NOTIONAL * (1.0 - AMORTIZATION) ** period for period in range(periods)]
+    remaining = 1.0 - float(AMORTIZATION_FRACTION)
+    balances = [NOTIONAL * remaining**period for period in range(periods)]
     loan = ql.AmortizingFixedRateBond(0, balances, schedule, [COUPON], ql.Actual360(), ql.Unadjusted)
 
     def npv(rate: float) -> float:
@@ -96,7 +97,7 @@ def build_amortizing_term_loan() -> dict[str, Any]:
                     "stub": "none",
                     "discount_curve_id": "USD-OIS",
                     "credit_curve_id": None,
-                    "amortization": {"percent_of_remaining_per_period": {"pct": AMORTIZATION}},
+                    "amortization": {"percent_of_remaining_per_period": {"fraction": AMORTIZATION_FRACTION}},
                     "coupon_type": "cash",
                     "upfront_fee": None,
                     "ddtl": None,
