@@ -2421,6 +2421,7 @@
       "bsGreeksMany",
       "bsPrice",
       "bsPriceMany",
+      "capture",
       "correlation",
       "credit",
       "factor",
@@ -2444,6 +2445,67 @@
       "vgCosPrice",
       "volatility"
     ]
+  },
+  "models.capture": {
+    "kind": "namespace",
+    "keys": [
+      "path",
+      "pathCashflowsTable",
+      "pathDense",
+      "pathEventsTable",
+      "pathIsComplete",
+      "pathOutcomesTable",
+      "pathPointsTable",
+      "pathSimulationTable",
+      "pathTerminalValues",
+      "pricingCapture",
+      "treeEdgesTable",
+      "treeEventsTable",
+      "treeNodesTable",
+      "withPathChunks"
+    ]
+  },
+  "models.capture.withPathChunks": {
+    "kind": "function"
+  },
+  "models.capture.pricingCapture": {
+    "kind": "function"
+  },
+  "models.capture.pathIsComplete": {
+    "kind": "function"
+  },
+  "models.capture.path": {
+    "kind": "function"
+  },
+  "models.capture.pathTerminalValues": {
+    "kind": "function"
+  },
+  "models.capture.pathDense": {
+    "kind": "function"
+  },
+  "models.capture.pathPointsTable": {
+    "kind": "function"
+  },
+  "models.capture.pathSimulationTable": {
+    "kind": "function"
+  },
+  "models.capture.pathOutcomesTable": {
+    "kind": "function"
+  },
+  "models.capture.pathEventsTable": {
+    "kind": "function"
+  },
+  "models.capture.pathCashflowsTable": {
+    "kind": "function"
+  },
+  "models.capture.treeNodesTable": {
+    "kind": "function"
+  },
+  "models.capture.treeEdgesTable": {
+    "kind": "function"
+  },
+  "models.capture.treeEventsTable": {
+    "kind": "function"
   },
   "models.correlation": {
     "kind": "namespace",
@@ -3227,6 +3289,7 @@
       "PathDependentPricer",
       "finiteDiffDelta",
       "finiteDiffGamma",
+      "monteCarloResult",
       "priceHeston",
       "relativeStderr",
       "simulatePaths"
@@ -3252,6 +3315,9 @@
     "statics": [],
     "methods": ["free", "priceAmerican", "priceAmericanUnbiased"],
     "getters": ["antithetic", "basisDegree", "numPaths", "seed", "trainingPaths", "useParallel"]
+  },
+  "models.monteCarlo.monteCarloResult": {
+    "kind": "function"
   },
   "models.monteCarlo.priceHeston": {
     "kind": "function"
@@ -5293,7 +5359,6 @@
       "free",
       "marketDependencies",
       "price",
-      "priceWithPaths",
       "rawCashflowSchedule",
       "toBuilder",
       "toDict",

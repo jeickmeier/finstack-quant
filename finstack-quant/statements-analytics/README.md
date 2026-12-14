@@ -304,9 +304,9 @@ are in [INVARIANTS.md](../../INVARIANTS.md).
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-statements-analytics --lib --test '*'
-cargo test -p finstack-quant-statements-analytics --doc
-cargo clippy -p finstack-quant-statements-analytics --lib --bins --tests --examples -- -D warnings
+mise run rust-test-crate -- finstack-quant-statements-analytics
+DOCTEST_PACKAGES=finstack-quant-statements-analytics mise run rust-test --doctest
+mise run rust-lint-crate -- finstack-quant-statements-analytics
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-statements-analytics --no-deps
 ```
 

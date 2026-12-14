@@ -97,7 +97,7 @@ directory against each other and enforces this grammar.
 
 Add `tests/instruments/<name>/` covering construction, cashflows, pricing,
 metrics and validation (see `tests/instruments/README.md`), with a
-`#[path = ...] mod` entry in `tests/instruments.rs` when the directory is new.
+`mod <name>;` entry in `tests/instruments/mod.rs` when the directory is new.
 Every expected number needs provenance (`tests/instruments/README.md`,
 "Expected-value provenance").
 

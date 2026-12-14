@@ -20,7 +20,7 @@ use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector:
 use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::schwartz_smith::ExactSchwartzSmith;
-use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, PathCaptureConfig};
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig};
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::barrier::{
     BarrierBridge, BarrierMonitoring, BarrierOptionPayoff,
@@ -124,7 +124,10 @@ pub fn serial_engine(num_paths: usize, num_steps: usize) -> McEngine {
         time_grid: TimeGrid::uniform(1.0, num_steps).expect("valid engine grid"),
         use_parallel: false,
         chunk_size: None,
-        path_capture: PathCaptureConfig::new(),
+        seed: None,
+        settlement_date: None,
+        capture: None,
+        process_params: None,
         antithetic: false,
     })
 }
@@ -144,7 +147,9 @@ pub fn capture_engine(num_paths: usize, num_steps: usize, sample: usize) -> McEn
             .expect("valid engine")
             .parallel(false)
             .antithetic(false)
-            .path_capture(PathCaptureConfig::sample(sample, SEED)),
+            .capture(finstack_quant_models::capture::PathRequest::sample(
+                sample, SEED,
+            )),
     )
 }
 

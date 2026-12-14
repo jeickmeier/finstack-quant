@@ -114,6 +114,10 @@ import type {
   LmeAnalysis,
   LvarBangiaScalar,
   MoneyEstimate,
+  CaptureRequest,
+  DistributionSummary,
+  PathRequest,
+  TreeWindow,
   IvControls,
   OptionCalculation,
   OptionCalculationResult,
@@ -136,7 +140,6 @@ import type {
   CompositeHistoryRow,
   CompositeRebalanceResult,
   CompositeTrade,
-  EnhancedMonteCarloResult,
   CurrencyLadder,
   ListedProductCoverage,
   MetricFieldUnit,
@@ -396,6 +399,10 @@ export type {
   LmeAnalysis,
   LvarBangiaScalar,
   MoneyEstimate,
+  CaptureRequest,
+  DistributionSummary,
+  PathRequest,
+  TreeWindow,
   IvControls,
   OptionCalculation,
   OptionCalculationResult,
@@ -418,7 +425,6 @@ export type {
   CompositeHistoryRow,
   CompositeRebalanceResult,
   CompositeTrade,
-  EnhancedMonteCarloResult,
   CurrencyLadder,
   ListedProductCoverage,
   MetricFieldUnit,
@@ -678,6 +684,103 @@ export type RiskBudgetResult = WithFields<
   { positions: PositionBudgetEntry[] }
 >;
 
+
+/** State coordinates and availability in simulation order. */
+export type DensePaths = {
+  /** Flattened path by time step by factor state values. */
+  values: Float64Array;
+  /** A byte per path and time step, equal to one for an observed point. */
+  mask: Uint8Array;
+  /** Number of time steps after padding early exits. */
+  steps: number;
+};
+
+/** Live path dataset including non-enumerable table projections. */
+export type PathDataset = generated.models.PathDataset & {
+  /**
+   * Each actual state observation with its physical path ID, time and model factors.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  pointsTable(): TableEnvelope;
+  /**
+   * Model drivers on their simulation grid, separate from contractual observations.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  simulationTable(): TableEnvelope;
+  /**
+   * Per-path discounted values and product-specific outcomes in simulation order.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  outcomesTable(): TableEnvelope;
+  /**
+   * Economic decisions at their actual observation times, including exercise choices.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  eventsTable(): TableEnvelope;
+  /**
+   * Signed cashflows with distinct event times and payment dates or times.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  cashflowsTable(): TableEnvelope;
+};
+
+/** Live tree dataset including non-enumerable table projections. */
+export type TreeDataset = generated.models.TreeDataset & {
+  /**
+   * Lattice states and valuation decisions indexed by original level and node.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  nodesTable(): TableEnvelope;
+  /**
+   * Visible parent and child identities with their original branch probabilities.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  edgesTable(): TableEnvelope;
+  /**
+   * Economic actions and cashflows at visible lattice nodes.
+   * @returns The corresponding columnar table in native model units.
+   * @throws FinstackError for invalid data or a failed projection.
+   */
+  eventsTable(): TableEnvelope;
+};
+
+/** Canonical diagnostics with executable projections on retained datasets. */
+export type PricingCapture = WithFields<
+  generated.models.PricingCapture,
+  { paths: PathDataset | null; tree: TreeDataset | null }
+>;
+
+/** Full-sample inference and any requested path diagnostics. */
+export type MonteCarloResult = WithFields<
+  generated.models.MonteCarloResult,
+  { capture: PricingCapture | null }
+>;
+
+/** Held-out price with training diagnostics and optional valuation paths. */
+export type LsmcResult = WithFields<
+  generated.models.LsmcResult,
+  { capture: PricingCapture | null }
+>;
+
+/** Structural bond price with optional asset trajectories. */
+export type MertonMcResult = WithFields<
+  generated.valuations.MertonMcResult,
+  { capture: PricingCapture | null }
+>;
+
+/** Structured-credit economics with optional path-level projections. */
+export type StochasticPricingResult = WithFields<
+  generated.valuations.StochasticPricingResult,
+  { capture: PricingCapture | null }
+>;
+
 type HostValuationResult = generated.valuations.ValuationResult;
 
 /**
@@ -692,8 +795,9 @@ type HostValuationResult = generated.valuations.ValuationResult;
  */
 export type ValuationResult = Omit<
   HostValuationResult,
-  'details' | 'explanation' | 'provenance' | 'metric_failure'
+  'details' | 'explanation' | 'provenance' | 'metric_failure' | 'capture'
 > & {
+  capture?: PricingCapture;
   metric_failure?: NonNullable<HostValuationResult['metric_failure']>;
   details?: NonNullable<HostValuationResult['details']>;
   explanation?: NonNullable<HostValuationResult['explanation']>;
@@ -1405,7 +1509,7 @@ export interface FxHandle extends WasmOwned {
    * @param asOf - ISO-8601 valuation date used to select market inputs and date-dependent cashflows.
    * @param model - Optional pricing-model identifier; omit to use the instrument's default model.
    * @param metrics - Optional canonical metric IDs such as `"delta"`, `"vega"`, `"hvar"`, or `"expected_shortfall"`. Omit, `null`, or `undefined` for a valuation-only result.
-   * @param extras - Optional `PriceExtras` (plain object or JSON text); omit, `null`, or `undefined` for none. Keys, each optional: `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch applied before validation (only supplied fields replace stored overrides, `bump_config` fields merge, an explicit `null` clears a nullable field; omitted keeps the envelope configuration); `market_history` - a `MarketHistory` object required by historical risk metrics such as `"hvar"` (omitted prices without history); `explain` - boolean, default `false`; `true` attaches a step trace as `result.explanation`.
+   * @param extras - Optional `PriceExtras` (plain object or JSON text); omit, `null`, or `undefined` for none. Keys, each optional: `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch applied before validation (only supplied fields replace stored overrides, `bump_config` fields merge, an explicit `null` clears a nullable field; omitted keeps the envelope configuration); `market_history` - a `MarketHistory` object required by historical risk metrics such as `"hvar"` (omitted prices without history); `explain` - boolean, default `false`; `true` attaches a step trace as `result.explanation`. Optional `capture` retains paths or a bounded tree window from the base price.
    * @returns Structured `ValuationResult` for the selected model; a Monte Carlo seed is a decimal string.
    * @throws Error - Throws a JavaScript exception if the instrument, market or `extras` JSON is invalid (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`, or a metric identifier is invalid; required market data is missing; pricing or a metric calculation fails; or the valuation cannot be converted to JavaScript.
    */

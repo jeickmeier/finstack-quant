@@ -267,7 +267,7 @@ Original Heston complex-log forms and alternative branch tracking are not select
 
 ## Implementation and validation evidence
 
-[heston.rs](../../../../finstack-quant/models/src/volatility/heston.rs) and [params.rs](../../../../finstack-quant/models/src/closed_form/heston/params.rs). [tests.rs](../../../../finstack-quant/models/src/closed_form/heston/tests.rs) checks zero frequency, limits and corruption; [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/vol_models_quantlib_tests.rs) has independent Heston price fixtures. References: [Heston](../../../REFERENCES.md#heston-1993), [Little Heston Trap](../../../REFERENCES.md#albrecher-2007-little-heston-trap).
+[heston.rs](../../../../finstack-quant/models/src/volatility/heston.rs) and [params.rs](../../../../finstack-quant/models/src/closed_form/heston/params.rs). [tests.rs](../../../../finstack-quant/models/src/closed_form/heston/tests.rs) checks zero frequency, limits and corruption; [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) has independent Heston price fixtures. References: [Heston](../../../REFERENCES.md#heston-1993), [Little Heston Trap](../../../REFERENCES.md#albrecher-2007-little-heston-trap).
 
 The live [strip and direct Fourier code](../../../../finstack-quant/models/src/closed_form/heston/strip_pricer.rs)
 consumes the current status and zero sentinel. The

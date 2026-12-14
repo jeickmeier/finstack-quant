@@ -44,6 +44,7 @@
 //! valuations crate depends on this one, so the edge would make a factor edit
 //! rebuild the pricing stack.
 
+pub mod capture;
 pub mod closed_form;
 pub mod correlation;
 pub mod credit;

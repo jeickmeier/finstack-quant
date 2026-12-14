@@ -1,8 +1,9 @@
 //! Black–Scholes / tree pricing and cash greeks for equity options.
 
 use super::inputs::{
-    collect_inputs, early_exercise_market_params, escrowed_spot_drho, future_discrete_dividends,
-    future_dividends, resolve_lifecycle_value,
+    DetailedEquityInputs, EquityOptionInputs, collect_detailed_inputs, collect_inputs,
+    early_exercise_market_params, escrowed_spot_drho, future_discrete_dividends, future_dividends,
+    resolve_lifecycle_value,
 };
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::Result;
@@ -25,26 +26,85 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 use finstack_quant_valuations_core::results::ValuationResult;
 use std::sync::Arc;
 
+/// Cached market inputs and unit price seeded from European Black–Scholes base valuation.
+#[derive(Debug, Clone)]
+pub(crate) struct EuropeanValuation {
+    pub(crate) inputs: EquityOptionInputs,
+    pub(crate) unit_price: f64,
+    pub(crate) raw_spot: f64,
+    pub(crate) div_pv: f64,
+    pub(crate) disc_curve: Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+    pub(crate) surface: Option<Arc<finstack_quant_core::market_data::surfaces::VolSurface>>,
+    pub(crate) source_sigma: f64,
+}
+
+impl MetricSeed for EuropeanValuation {
+    fn seed(&self, context: &mut MetricContext) {
+        context.set_ext(self.clone());
+    }
+}
+
+enum ValuationSeed {
+    Tree(TreeValuation),
+    European(EuropeanValuation),
+}
+
 /// Present value using Black–Scholes; result currency is the instrument currency.
 pub(crate) fn compute_pv(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    Ok(price_with_tree(inst, curves, as_of)?.0)
+    Ok(price_with_seed(inst, curves, as_of, false)?.0)
 }
 
-fn price_with_tree(
+fn price_with_seed(
     inst: &EquityOption,
     curves: &MarketContext,
     as_of: Date,
-) -> Result<(Money, Option<TreeValuation>)> {
+    seed_european: bool,
+) -> Result<(Money, Option<ValuationSeed>)> {
     if let Some(value) = resolve_lifecycle_value(inst, curves, as_of)? {
         return Ok((value, None));
     }
     let ccy = inst.currency;
-    let (unit_price, tree) = match inst.exercise_style {
+    let (unit_price, seed) = match inst.exercise_style {
         ExerciseStyle::European => {
+            if seed_european {
+                let DetailedEquityInputs {
+                    inputs,
+                    raw_spot,
+                    div_pv,
+                    disc_curve,
+                    surface,
+                    source_sigma,
+                } = collect_detailed_inputs(inst, curves, as_of)?;
+                let unit_price = bs_price(&OptionMarketParams {
+                    spot: inputs.spot,
+                    strike: inst.strike,
+                    rate: inputs.r,
+                    dividend_yield: inputs.q,
+                    volatility: inputs.sigma,
+                    time_to_expiry: inputs.t_vol,
+                    option_type: inst.option_type,
+                })?;
+                let checked = finstack_quant_models::closed_form::checked_closed_form_value(
+                    unit_price,
+                    "equity option unit price",
+                )?;
+                return Ok((
+                    Money::from_model_value(checked * inst.quantity, ccy)?,
+                    Some(ValuationSeed::European(EuropeanValuation {
+                        inputs,
+                        unit_price: checked,
+                        raw_spot,
+                        div_pv,
+                        disc_curve,
+                        surface,
+                        source_sigma,
+                    })),
+                ));
+            }
             let super::inputs::EquityOptionInputs {
                 spot,
                 r,
@@ -68,7 +128,12 @@ fn price_with_tree(
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
             let state = TreeValuation::new(inst, curves, as_of)?;
-            (state.unit_price, Some(state))
+            finstack_quant_models::capture::update_tree(|tree| {
+                tree.quantity = Some(inst.quantity);
+                tree.currency = Some(ccy.to_string());
+                tree.basis = Some("equity_unit_premium".into());
+            });
+            (state.unit_price, Some(ValuationSeed::Tree(state)))
         }
     };
 
@@ -78,7 +143,7 @@ fn price_with_tree(
     )?;
     Ok((
         Money::from_model_value(unit_price * inst.quantity, ccy)?,
-        tree,
+        seed,
     ))
 }
 /// Cash greeks for an equity option (scaled by contract size; vega per 1% vol,
@@ -233,90 +298,475 @@ pub(crate) fn compute_greeks(
     match inst.exercise_style {
         ExerciseStyle::European => {
             let inputs = collect_inputs(inst, curves, as_of)?;
-            let (spot, r, q, sigma, t) =
-                (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
-            let greeks_unit = bs_greeks(
-                &OptionMarketParams {
-                    spot,
-                    strike: inst.strike,
-                    rate: r,
-                    volatility: sigma,
-                    time_to_expiry: t,
-                    dividend_yield: q,
-                    option_type: inst.option_type,
-                },
-                inst.metric_pricing_overrides.theta_days_per_year(),
-            )?
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "live European equity option Greeks are unavailable at zero volatility or expiry".into(),
-                )
-            })?;
-
-            // Escrowed-dividend rho correction.
-            //
-            // Under the escrowed-dividend model the BS inputs use the adjusted
-            // spot `S* = S − Σ D_i·e^{−r·t_i}`, which itself depends on `r`.
-            // `bs_greeks` computes rho holding `S*` fixed, so it misses the
-            // `∂V/∂S* · ∂S*/∂r` chain-rule term. Total rho is
-            // rho_total = rho_BS(S*) + delta(S*) · ∂S*/∂r,
-            // Convert the chain-rule term from a unit rate move to one
-            // percentage point to match rho_r, then quote total rho per bp.
-            let (rho_pct, theta) = {
-                let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-                let future_divs = future_dividends(inst, disc_curve.as_ref(), as_of)?;
-                if future_divs.is_empty() {
-                    (greeks_unit.get_rho_r(), greeks_unit.get_theta())
-                } else {
-                    // `future_divs` already contains each dividend's PV.
-                    let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-                    let rho_pct = greeks_unit.get_rho_r()
-                        + greeks_unit.get_delta() * ds_star_dr * DECIMAL_TO_PERCENT.recip();
-
-                    // Smooth calendar theta also differentiates S* = S - PV(D).
-                    // Hold each dividend's own zero yield fixed as its remaining
-                    // time shrinks: dS*/dt = -sum(z_i * PV(D_i)). This reduces to
-                    // -r * PV(D) for a flat curve, with no ex-date jump included.
-                    let mut dividend_carry = 0.0;
-                    for &(ex_date, amount) in future_discrete_dividends(inst, as_of) {
-                        let t_div = inst.day_count.year_fraction(
-                            as_of,
-                            ex_date,
-                            DayCountContext::default(),
-                        )?;
-                        if t_div > 0.0 {
-                            let df = disc_curve.df_between_dates(as_of, ex_date)?;
-                            let zero_yield = -df.ln() / t_div;
-                            dividend_carry += zero_yield * amount * df;
-                        }
-                    }
-                    let theta = greeks_unit.get_theta()
-                        - greeks_unit.get_delta() * dividend_carry
-                            / inst.metric_pricing_overrides.theta_days_per_year();
-                    (rho_pct, theta)
-                }
-            };
-
-            let scale = inst.quantity;
-            Ok(EquityOptionGreeks {
-                delta: greeks_unit.get_delta() * scale,
-                gamma: greeks_unit.get_gamma() * scale,
-                vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale,
-                theta: theta * scale,
-                rho: rho_pct * scale / 100.0,
-            })
+            compute_european_greeks_from_inputs(inst, curves, as_of, &inputs, None)
         }
         ExerciseStyle::American | ExerciseStyle::Bermudan => {
-            let state = TreeValuation::new(inst, curves, as_of)?;
-            Ok(EquityOptionGreeks {
-                delta: state.delta()? * inst.quantity,
-                gamma: state.gamma()? * inst.quantity,
-                vega: state.vega(inst, as_of)? * inst.quantity,
-                theta: state.theta(inst, as_of)? * inst.quantity,
-                rho: state.rho()? * inst.quantity / 100.0,
+            finstack_quant_models::capture::without_capture(|| {
+                let state = TreeValuation::new(inst, curves, as_of)?;
+                Ok(EquityOptionGreeks {
+                    delta: state.delta()? * inst.quantity,
+                    gamma: state.gamma()? * inst.quantity,
+                    vega: state.vega(inst, as_of)? * inst.quantity,
+                    theta: state.theta(inst, as_of)? * inst.quantity,
+                    rho: state.rho()? * inst.quantity / 100.0,
+                })
             })
         }
     }
+}
+
+/// Compute European analytical Greeks from already-collected inputs and optional discount curve.
+pub(crate) fn compute_european_greeks_from_inputs(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+    inputs: &EquityOptionInputs,
+    disc_curve: Option<&finstack_quant_core::market_data::term_structures::DiscountCurve>,
+) -> Result<EquityOptionGreeks> {
+    let (spot, r, q, sigma, t) = (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
+    let greeks_unit = bs_greeks(
+        &OptionMarketParams {
+            spot,
+            strike: inst.strike,
+            rate: r,
+            volatility: sigma,
+            time_to_expiry: t,
+            dividend_yield: q,
+            option_type: inst.option_type,
+        },
+        inst.metric_pricing_overrides.theta_days_per_year(),
+    )?
+    .ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "live European equity option Greeks are unavailable at zero volatility or expiry"
+                .into(),
+        )
+    })?;
+
+    let (rho_pct, theta) = if inst.discrete_dividends.is_empty() {
+        (greeks_unit.get_rho_r(), greeks_unit.get_theta())
+    } else {
+        let owned_curve;
+        let curve = match disc_curve {
+            Some(c) => c,
+            None => {
+                owned_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+                owned_curve.as_ref()
+            }
+        };
+        let future_divs = future_dividends(inst, curve, as_of)?;
+        if future_divs.is_empty() {
+            (greeks_unit.get_rho_r(), greeks_unit.get_theta())
+        } else {
+            let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
+            let rho_pct = greeks_unit.get_rho_r()
+                + greeks_unit.get_delta() * ds_star_dr * DECIMAL_TO_PERCENT.recip();
+            let mut dividend_carry = 0.0;
+            for &(ex_date, amount) in future_discrete_dividends(inst, as_of) {
+                let t_div =
+                    inst.day_count
+                        .year_fraction(as_of, ex_date, DayCountContext::default())?;
+                if t_div > 0.0 {
+                    let df = curve.df_between_dates(as_of, ex_date)?;
+                    let zero_yield = -df.ln() / t_div;
+                    dividend_carry += zero_yield * amount * df;
+                }
+            }
+            let theta = greeks_unit.get_theta()
+                - greeks_unit.get_delta() * dividend_carry
+                    / inst.metric_pricing_overrides.theta_days_per_year();
+            (rho_pct, theta)
+        }
+    };
+
+    let scale = inst.quantity;
+    Ok(EquityOptionGreeks {
+        delta: greeks_unit.get_delta() * scale,
+        gamma: greeks_unit.get_gamma() * scale,
+        vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale,
+        theta: theta * scale,
+        rho: rho_pct * scale / 100.0,
+    })
+}
+
+fn surface_min_vol(
+    surface: &finstack_quant_core::market_data::surfaces::VolSurface,
+) -> Option<f64> {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    if expiries.is_empty() || strikes.is_empty() {
+        return None;
+    }
+    let vols = surface.vols();
+    if vols.len() != expiries.len().saturating_mul(strikes.len()) {
+        return None;
+    }
+    let mut m = f64::INFINITY;
+    for &v in vols {
+        if !v.is_finite() || v < 0.0 {
+            return None;
+        }
+        if v < m {
+            m = v;
+        }
+    }
+    Some(m)
+}
+
+#[derive(Clone, Copy)]
+struct EuropeanFdSecondOrderCache {
+    spot_bump_bits: u64,
+    vol_bump_bits: u64,
+    vanna: Option<f64>,
+    volga: Option<f64>,
+}
+
+#[derive(Clone, Copy)]
+struct EuropeanFdInputs {
+    raw_spot: f64,
+    div_pv: f64,
+    r: f64,
+    q: f64,
+    t_vol: f64,
+    source_sigma: f64,
+    scale: f64,
+    min_vol: f64,
+    unit_base_pv: Option<f64>,
+}
+
+fn eval_european_fd_second_order(
+    inst: &EquityOption,
+    inputs: EuropeanFdInputs,
+    bumps: finstack_quant_valuations_core::instruments::GreekBumps,
+    kind: OptionGreekKind,
+) -> Result<Option<f64>> {
+    use finstack_quant_models::closed_form::checked_closed_form_value;
+    use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
+    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
+    const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
+
+    let EuropeanFdInputs {
+        raw_spot,
+        div_pv,
+        r,
+        q,
+        t_vol,
+        source_sigma,
+        scale,
+        min_vol,
+        unit_base_pv,
+    } = inputs;
+
+    if !min_vol.is_finite() || min_vol <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Central volatility Greeks require positive active volatility".into(),
+        ));
+    }
+    let k_abs = bumps.vol_bump_decimal.min(min_vol * 0.5);
+    let sigma_up = validate_sigma((source_sigma + k_abs) * scale)?;
+    let sigma_down = validate_sigma((source_sigma - k_abs) * scale)?;
+
+    let value = match kind {
+        OptionGreekKind::Vanna => {
+            let signed_relative = bumps.spot_bump_decimal.signum()
+                * (raw_spot * bumps.spot_bump_decimal)
+                    .abs()
+                    .max(MIN_ABSOLUTE_BUMP)
+                / raw_spot;
+            let h_abs = (raw_spot * signed_relative).abs();
+            let spot_up = raw_spot * (1.0 + signed_relative) - div_pv;
+            let spot_down = raw_spot * (1.0 - signed_relative) - div_pv;
+            if !spot_up.is_finite() || spot_up <= 0.0 || !spot_down.is_finite() || spot_down <= 0.0
+            {
+                return Ok(None);
+            }
+            let price_at = |s: f64, sig: f64| -> Result<f64> {
+                let unit = checked_closed_form_value(
+                    bs_price(&OptionMarketParams {
+                        spot: s,
+                        strike: inst.strike,
+                        rate: r,
+                        dividend_yield: q,
+                        volatility: sig,
+                        time_to_expiry: t_vol,
+                        option_type: inst.option_type,
+                    })?,
+                    "equity option unit price",
+                )?;
+                Ok(unit * inst.quantity)
+            };
+            let v_pp = price_at(spot_up, sigma_up)?;
+            let v_pm = price_at(spot_up, sigma_down)?;
+            let v_mp = price_at(spot_down, sigma_up)?;
+            let v_mm = price_at(spot_down, sigma_down)?;
+            (v_pp - v_pm - v_mp + v_mm) / (4.0 * h_abs * k_abs * VOL_POINTS_PER_ABSOLUTE_VOL)
+        }
+        OptionGreekKind::Volga => {
+            let spot_base = raw_spot - div_pv;
+            if !spot_base.is_finite() || spot_base <= 0.0 {
+                return Ok(None);
+            }
+            let price_at = |sig: f64| -> Result<f64> {
+                let unit = checked_closed_form_value(
+                    bs_price(&OptionMarketParams {
+                        spot: spot_base,
+                        strike: inst.strike,
+                        rate: r,
+                        dividend_yield: q,
+                        volatility: sig,
+                        time_to_expiry: t_vol,
+                        option_type: inst.option_type,
+                    })?,
+                    "equity option unit price",
+                )?;
+                Ok(unit * inst.quantity)
+            };
+            let base_pv = match unit_base_pv {
+                Some(unit) => unit * inst.quantity,
+                None => {
+                    let sigma_base = validate_sigma(source_sigma * scale)?;
+                    price_at(sigma_base)?
+                }
+            };
+            let v_up = price_at(sigma_up)?;
+            let v_down = price_at(sigma_down)?;
+            let width = k_abs * VOL_POINTS_PER_ABSOLUTE_VOL;
+            (v_up - 2.0 * base_pv + v_down) / (width * width)
+        }
+        _ => return Ok(None),
+    };
+
+    if !value.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "fd_{} produced non-finite result: {value}",
+            match kind {
+                OptionGreekKind::Vanna => "vanna",
+                OptionGreekKind::Volga => "volga",
+                _ => "greek",
+            }
+        )));
+    }
+    Ok(Some(value))
+}
+
+/// Fast direct finite-difference Vanna / Volga using `MetricContext` seeds and per-context cache.
+pub(crate) fn compute_european_fd_second_order_ctx(
+    inst: &EquityOption,
+    context: &mut MetricContext,
+    bumps: finstack_quant_valuations_core::instruments::GreekBumps,
+    kind: OptionGreekKind,
+) -> Result<Option<f64>> {
+    use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
+
+    let spot_bits = bumps.spot_bump_decimal.to_bits();
+    let vol_bits = bumps.vol_bump_decimal.to_bits();
+    let existing = context.ext::<EuropeanFdSecondOrderCache>().copied();
+    if let Some(cache) = existing
+        && cache.spot_bump_bits == spot_bits
+        && cache.vol_bump_bits == vol_bits
+    {
+        match kind {
+            OptionGreekKind::Vanna => {
+                if let Some(v) = cache.vanna {
+                    return Ok(Some(v));
+                }
+            }
+            OptionGreekKind::Volga => {
+                if let Some(v) = cache.volga {
+                    return Ok(Some(v));
+                }
+            }
+            _ => return Ok(None),
+        }
+    }
+
+    let fd_inputs = if let Some(seed) = context.ext::<EuropeanValuation>() {
+        if inst.exercise_style != ExerciseStyle::European {
+            return Ok(None);
+        }
+        if let Some(surface) = seed.surface.as_ref()
+            && !surface.is_flat()
+            && surface.interpolation_mode() != VolInterpolationMode::Vol
+        {
+            return Ok(None);
+        }
+        let min_vol = match seed.surface.as_ref() {
+            Some(surface) => surface_min_vol(surface).ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "volatility grid '{}' has no values",
+                    inst.vol_surface_id
+                ))
+            })?,
+            None => seed.source_sigma,
+        };
+        Some(EuropeanFdInputs {
+            raw_spot: seed.raw_spot,
+            div_pv: seed.div_pv,
+            r: seed.inputs.r,
+            q: seed.inputs.q,
+            t_vol: seed.inputs.t_vol,
+            source_sigma: seed.source_sigma,
+            scale: seed.inputs.quote_to_model_scale,
+            min_vol,
+            unit_base_pv: Some(seed.unit_price),
+        })
+    } else {
+        None
+    };
+
+    let val = if let Some(inputs) = fd_inputs {
+        eval_european_fd_second_order(inst, inputs, bumps, kind)?
+    } else {
+        compute_european_fd_second_order(inst, &context.curves, context.as_of, bumps, kind)?
+    };
+
+    if let Some(v) = val {
+        let mut next = existing
+            .filter(|c| c.spot_bump_bits == spot_bits && c.vol_bump_bits == vol_bits)
+            .unwrap_or(EuropeanFdSecondOrderCache {
+                spot_bump_bits: spot_bits,
+                vol_bump_bits: vol_bits,
+                vanna: None,
+                volga: None,
+            });
+        match kind {
+            OptionGreekKind::Vanna => next.vanna = Some(v),
+            OptionGreekKind::Volga => next.volga = Some(v),
+            _ => {}
+        }
+        context.set_ext(next);
+    }
+    Ok(val)
+}
+
+/// Fast direct finite-difference Vanna / Volga for live European Black–Scholes
+/// equity options when surface interpolation is additive-invariant (Vol mode,
+/// flat surface, or implied-vol quote override). Returns `Ok(None)` when the
+/// caller should fall back to generic `MarketContext` bump-and-reprice.
+pub(crate) fn compute_european_fd_second_order(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+    bumps: finstack_quant_valuations_core::instruments::GreekBumps,
+    kind: OptionGreekKind,
+) -> Result<Option<f64>> {
+    use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
+    use finstack_quant_models::volatility::VolSource;
+    use finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df;
+    use finstack_quant_valuations_core::instruments::pricing::market_inputs::{
+        resolve_optional_dividend_yield, scalar_price_amount,
+    };
+    use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
+
+    if inst.exercise_style != ExerciseStyle::European {
+        return Ok(None);
+    }
+    if !matches!(kind, OptionGreekKind::Vanna | OptionGreekKind::Volga) {
+        return Ok(None);
+    }
+    if inst
+        .exercise
+        .as_ref()
+        .is_some_and(|exercise| exercise.date <= as_of)
+        || as_of >= inst.expiry
+    {
+        return Ok(Some(0.0));
+    }
+
+    let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+    let df = disc_curve.df_between_dates(as_of, inst.expiry)?;
+    let model_clock = VolatilityClock::new(as_of, inst.day_count, DayCountContextState::default())?;
+    let t_vol = model_clock.expiry_time(inst.expiry)?;
+    if !t_vol.is_finite() || t_vol <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "live equity option requires positive model time from {as_of} to {}",
+            inst.expiry
+        )));
+    }
+    let r = zero_rate_from_df(df, t_vol, "EquityOption discount curve")?;
+
+    let spot_scalar = curves.get_price(&inst.spot_id)?;
+    let raw_spot = scalar_price_amount(spot_scalar, inst.currency)?;
+    finstack_quant_core::validation::validate_f64_positive(
+        raw_spot,
+        "spot price for equity second-order greek",
+    )?;
+
+    let future_divs = if inst.discrete_dividends.is_empty() {
+        Vec::new()
+    } else {
+        future_dividends(inst, disc_curve.as_ref(), as_of)?
+    };
+    let has_divs = !future_divs.is_empty();
+    let div_pv: f64 = if has_divs {
+        future_divs
+            .iter()
+            .filter(|(t, _)| *t > 0.0)
+            .map(|(_, d)| *d)
+            .sum()
+    } else {
+        0.0
+    };
+    let q = if has_divs {
+        0.0
+    } else {
+        resolve_optional_dividend_yield(curves, inst.div_yield_id.as_ref())?
+    };
+
+    let (source_sigma, scale, min_vol) = if let Some(sigma) = inst
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility
+    {
+        let sigma = validate_sigma(sigma)?;
+        (sigma, 1.0, sigma)
+    } else {
+        let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
+        if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
+            return Ok(None);
+        }
+        let clock = super::inputs::equity_surface_clock(&surface, inst, as_of, has_divs)?;
+        let source_time = clock.expiry_time(inst.expiry)?;
+        if source_time <= 0.0 || !source_time.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity volatility expiry_clock gives invalid time {source_time} to {}",
+                inst.expiry
+            )));
+        }
+        let min_vol = surface_min_vol(&surface).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "volatility grid '{}' has no values",
+                inst.vol_surface_id
+            ))
+        })?;
+        let source_sigma =
+            validate_sigma(VolSource::Surface(Arc::clone(&surface)).get_vol_clamped(
+                source_time,
+                0.0,
+                inst.strike,
+            )?)?;
+        let scale = source_time.sqrt() / t_vol.sqrt();
+        let _ = validate_sigma(source_sigma * scale)?;
+        (source_sigma, scale, min_vol)
+    };
+
+    eval_european_fd_second_order(
+        inst,
+        EuropeanFdInputs {
+            raw_spot,
+            div_pv,
+            r,
+            q,
+            t_vol,
+            source_sigma,
+            scale,
+            min_vol,
+            unit_base_pv: None,
+        },
+        bumps,
+        kind,
+    )
 }
 
 #[cfg(test)]
@@ -562,20 +1012,28 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackP
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-        let (pv, tree) = price_with_tree(option, market, as_of).map_err(|e| {
-            PricingError::model_failure_with_context(
-                e.to_string(),
-                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
-                    option,
+        let (pv, seed) =
+            price_with_seed(option, market, as_of, !metrics.is_empty()).map_err(|e| {
+                PricingError::model_failure_with_context(
+                    e.to_string(),
+                    finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                        option,
+                    )
+                    .model(self.key().model),
                 )
-                .model(self.key().model),
-            )
-        })?;
+            })?;
         let mut result = ValuationResult::stamped(option.id(), as_of, pv);
         if !metrics.is_empty()
-            && let Some(tree) = tree
+            && let Some(seed) = seed
         {
-            result = result.with_metric_seed(Arc::new(tree));
+            match seed {
+                ValuationSeed::Tree(tree) => {
+                    result = result.with_metric_seed(Arc::new(tree));
+                }
+                ValuationSeed::European(european) => {
+                    result = result.with_metric_seed(Arc::new(european));
+                }
+            }
         }
         Ok(result)
     }

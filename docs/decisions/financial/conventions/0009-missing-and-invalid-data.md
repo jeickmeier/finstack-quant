@@ -51,5 +51,5 @@ regressions cover the accepted distinctions. Their presence is not evidence
 that every operation or binding already has complete contract coverage.
 
 - [Performance panel and its wire representation](../../../../finstack-quant/analytics/src/performance/panel.rs).
-- [Performance correctness regressions](../../../../finstack-quant/analytics/tests/correctness_regressions.rs): edge-ragged panels, interior missing values, zero windows, and empty-overlap outputs.
+- [Performance correctness regressions](../../../../finstack-quant/analytics/tests/analytics/correctness_regressions.rs): edge-ragged panels, interior missing values, zero windows, and empty-overlap outputs.
 - [Financial defaults](0008-financial-defaults-and-cagr.md).

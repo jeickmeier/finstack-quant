@@ -225,4 +225,4 @@ outcomes.
 
 ## Implementation evidence
 
-[aggregation.rs](../../../../finstack-quant/analytics/src/aggregation.rs), [performance/aggregation.rs](../../../../finstack-quant/analytics/src/performance/aggregation.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.
+[aggregation.rs](../../../../finstack-quant/analytics/src/aggregation.rs), [performance/aggregation.rs](../../../../finstack-quant/analytics/src/performance/aggregation.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.

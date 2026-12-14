@@ -32,7 +32,7 @@ The inspected [TermLoan adapter](../../../../finstack-quant/valuations/fixed-inc
 
 The successful prefix supports action-level retries. Dated records make partial success observable after the call returns. Agreement rules govern conflicts where setter-style sweeps, rates or competing maturity dates can change the result.
 
-Owning [execution implementation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [mutator interface](../../../../finstack-quant/covenants/src/engine/helpers.rs), and [consequence/history contracts](../../../../finstack-quant/covenants/src/engine/types.rs). Inspected `consequence_retry_commits_each_action_once_and_discards_failed_mutation`, `unsupported_collateral_remains_outstanding`, and `stale_breach_snapshot_cannot_override_cure_or_invent_history` in [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs).
+Owning [execution implementation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [mutator interface](../../../../finstack-quant/covenants/src/engine/helpers.rs), and [consequence/history contracts](../../../../finstack-quant/covenants/src/engine/types.rs). Inspected `consequence_retry_commits_each_action_once_and_discards_failed_mutation`, `unsupported_collateral_remains_outstanding`, and `stale_breach_snapshot_cannot_override_cure_or_invent_history` in [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs).
 
 The focused Rust tests exercised current eligibility, partial commit and retry behavior on test instruments. Agreement-level conflict and dated application evidence remain pending.
 

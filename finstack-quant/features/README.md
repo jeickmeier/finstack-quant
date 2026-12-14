@@ -319,15 +319,15 @@ operation names to those selectors and call the same canonical functions.
 
 ## Tests
 
-[`tests/transforms.rs`](tests/transforms.rs) is the single integration suite; it
+[`tests/features/transforms.rs`](tests/features/transforms.rs) is the single integration suite; it
 covers every op in the tables above plus the validation errors. Criterion
 targets live under [`benches/`](benches).
 
 ## Verification
 
 ```bash
-cargo clippy -p finstack-quant-features --lib --bins --tests --examples --all-features -- -D warnings
-cargo nextest run -p finstack-quant-features --lib --test '*'
+mise run rust-lint-crate -- finstack-quant-features --all-features
+mise run rust-test-crate -- finstack-quant-features
 ```
 
 The WASM signatures of these transforms come from their `#[wasm_bindgen]`

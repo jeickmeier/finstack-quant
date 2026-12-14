@@ -136,6 +136,15 @@
       "type_name": "BsGreeks"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/capture_request.schema.json",
+      "bytes": 5124,
+      "kind": "input",
+      "path": "schemas/models/1/capture_request.schema.json",
+      "summary": "Optional path and lattice diagnostics for the base price.",
+      "title": "CaptureRequest",
+      "type_name": "CaptureRequest"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/cheyette_rough_vol_params.schema.json",
       "bytes": 4181,
       "kind": "input",
@@ -217,6 +226,15 @@
       "type_name": "DieboldLi"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/distribution_summary.schema.json",
+      "bytes": 21136,
+      "kind": "output",
+      "path": "schemas/models/1/distribution_summary.schema.json",
+      "summary": "Five-number summary of a named monetary population.",
+      "title": "DistributionSummary",
+      "type_name": "DistributionSummary"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/downturn_lgd.schema.json",
       "bytes": 3700,
       "kind": "component",
@@ -272,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/estimate.schema.json",
-      "bytes": 3168,
+      "bytes": 2230,
       "kind": "output",
       "path": "schemas/models/1/estimate.schema.json",
       "summary": "Numeric Monte Carlo estimate for discounted path values.",
@@ -362,7 +380,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/heston_mc_settings.schema.json",
-      "bytes": 23452,
+      "bytes": 25833,
       "kind": "input",
       "path": "schemas/models/1/heston_mc_settings.schema.json",
       "summary": "Monte Carlo run settings of the Heston European pricer.",
@@ -515,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lrm_greeks.schema.json",
-      "bytes": 34998,
+      "bytes": 34751,
       "kind": "output",
       "path": "schemas/models/1/lrm_greeks.schema.json",
       "summary": "Monte Carlo price with likelihood-ratio delta and vega from the same paths.",
@@ -524,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 35550,
+      "bytes": 158376,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -614,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 39807,
+      "bytes": 153962,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -683,6 +701,24 @@
       "summary": "Option payoff direction used by analytical and numerical model engines.",
       "title": "OptionType",
       "type_name": "OptionType"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
+      "bytes": 132792,
+      "kind": "output",
+      "path": "schemas/models/1/path_dataset.schema.json",
+      "summary": "Actual priced trajectories and associated economic data.",
+      "title": "PathDataset",
+      "type_name": "PathDataset"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/path_request.schema.json",
+      "bytes": 3068,
+      "kind": "input",
+      "path": "schemas/models/1/path_request.schema.json",
+      "summary": "Selection and payload options for priced trajectories.",
+      "title": "PathRequest",
+      "type_name": "PathRequest"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
@@ -773,6 +809,15 @@
       "summary": "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.",
       "title": "PositionRiskRequest",
       "type_name": "PositionRiskRequest"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
+      "bytes": 145877,
+      "kind": "output",
+      "path": "schemas/models/1/pricing_capture.schema.json",
+      "summary": "Complete base-price diagnostics or capture failure.",
+      "title": "PricingCapture",
+      "type_name": "PricingCapture"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
@@ -1052,6 +1097,24 @@
       "summary": "Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.",
       "title": "TransitionMatrix",
       "type_name": "TransitionMatrix"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
+      "bytes": 10632,
+      "kind": "output",
+      "path": "schemas/models/1/tree_dataset.schema.json",
+      "summary": "Pricing lattice including observed actions and edges.",
+      "title": "TreeDataset",
+      "type_name": "TreeDataset"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/tree_window.schema.json",
+      "bytes": 1025,
+      "kind": "input",
+      "path": "schemas/models/1/tree_window.schema.json",
+      "summary": "Bounded window of complete priced levels.",
+      "title": "TreeWindow",
+      "type_name": "TreeWindow"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/volatility_convention.schema.json",

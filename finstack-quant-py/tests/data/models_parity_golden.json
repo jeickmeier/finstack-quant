@@ -892,6 +892,234 @@
       "use_parallel": false
     }
   ],
+  "monte_carlo.gbm_capture": {
+    "error": null,
+    "events": [],
+    "paths": {
+      "chunk_start": null,
+      "correlation": null,
+      "currency": "USD",
+      "distribution": {
+        "count": 3,
+        "currency": "USD",
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0,
+        "percentile_25": 0.0,
+        "percentile_75": 0.0,
+        "population": "retained_paths"
+      },
+      "factors": [
+        {
+          "name": "spot",
+          "unit": "spot_quote"
+        }
+      ],
+      "model": "GBM",
+      "num_paths_total": 10,
+      "parameters": {
+        "q": 0.0,
+        "r": 0.05,
+        "settlement_discount_factor": 0.951229424500714,
+        "sigma": 0.2
+      },
+      "paths": [
+        {
+          "antithetic": null,
+          "bank_discounts": null,
+          "cashflows": [
+            {
+              "amount": {
+                "amount": 0.0,
+                "currency": "USD"
+              },
+              "component": "option",
+              "discount_factor": 0.951229424500714,
+              "payment_date": null,
+              "payment_time": null,
+              "step": 3,
+              "time": 1.0
+            }
+          ],
+          "control": null,
+          "dates": [],
+          "draw_option_cost": null,
+          "events": [
+            {
+              "continuation": null,
+              "exercise": null,
+              "kind": "expire",
+              "step": 3,
+              "time": 1.0,
+              "value": 76.10180326122504
+            }
+          ],
+          "group": 2,
+          "outcomes": {},
+          "partner": null,
+          "path_id": 2,
+          "payoffs": [
+            null,
+            null,
+            null,
+            0.0
+          ],
+          "point_index": null,
+          "pv": 0.0,
+          "replicate": null,
+          "schedule": null,
+          "settlement": 0.0,
+          "states": [
+            100.0,
+            96.07967606446458,
+            85.15408509501289,
+            76.10180326122504
+          ],
+          "times": [
+            0.0,
+            0.3333333333333333,
+            0.6666666666666666,
+            1.0
+          ]
+        },
+        {
+          "antithetic": null,
+          "bank_discounts": null,
+          "cashflows": [
+            {
+              "amount": {
+                "amount": 0.0,
+                "currency": "USD"
+              },
+              "component": "option",
+              "discount_factor": 0.951229424500714,
+              "payment_date": null,
+              "payment_time": null,
+              "step": 3,
+              "time": 1.0
+            }
+          ],
+          "control": null,
+          "dates": [],
+          "draw_option_cost": null,
+          "events": [
+            {
+              "continuation": null,
+              "exercise": null,
+              "kind": "expire",
+              "step": 3,
+              "time": 1.0,
+              "value": 86.55523332982321
+            }
+          ],
+          "group": 3,
+          "outcomes": {},
+          "partner": null,
+          "path_id": 3,
+          "payoffs": [
+            null,
+            null,
+            null,
+            0.0
+          ],
+          "point_index": null,
+          "pv": 0.0,
+          "replicate": null,
+          "schedule": null,
+          "settlement": 0.0,
+          "states": [
+            100.0,
+            91.18134149651796,
+            85.6537120675644,
+            86.55523332982321
+          ],
+          "times": [
+            0.0,
+            0.3333333333333333,
+            0.6666666666666666,
+            1.0
+          ]
+        },
+        {
+          "antithetic": null,
+          "bank_discounts": null,
+          "cashflows": [
+            {
+              "amount": {
+                "amount": 0.0,
+                "currency": "USD"
+              },
+              "component": "option",
+              "discount_factor": 0.951229424500714,
+              "payment_date": null,
+              "payment_time": null,
+              "step": 3,
+              "time": 1.0
+            }
+          ],
+          "control": null,
+          "dates": [],
+          "draw_option_cost": null,
+          "events": [
+            {
+              "continuation": null,
+              "exercise": null,
+              "kind": "expire",
+              "step": 3,
+              "time": 1.0,
+              "value": 84.82180276615642
+            }
+          ],
+          "group": 5,
+          "outcomes": {},
+          "partner": null,
+          "path_id": 5,
+          "payoffs": [
+            null,
+            null,
+            null,
+            0.0
+          ],
+          "point_index": null,
+          "pv": 0.0,
+          "replicate": null,
+          "schedule": null,
+          "settlement": 0.0,
+          "states": [
+            100.0,
+            109.68166100586822,
+            101.75007846551686,
+            84.82180276615642
+          ],
+          "times": [
+            0.0,
+            0.3333333333333333,
+            0.6666666666666666,
+            1.0
+          ]
+        }
+      ],
+      "points_per_replicate": null,
+      "request": {
+        "cashflows": true,
+        "count": 3,
+        "events": true,
+        "mode": "sample",
+        "payoffs": true,
+        "seed": "17",
+        "states": true
+      },
+      "run": {
+        "antithetic": false,
+        "chunk_size": 100,
+        "num_steps": 3,
+        "seed": "42",
+        "use_parallel": false
+      }
+    },
+    "streamed_paths": 0,
+    "tree": null
+  },
   "monte_carlo.lrm_greeks": [
     {
       "delta": {
@@ -899,14 +1127,9 @@
           0.4991193545059897,
           0.680833531874249
         ],
-        "max": null,
         "mean": 0.5899764431901193,
-        "median": null,
-        "min": null,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": null,
-        "percentile_75": null,
         "std_dev": 2.0718708861125164,
         "stderr": 0.04632844141950312
       },
@@ -921,36 +1144,36 @@
             "currency": "USD"
           }
         ],
-        "max": 44.692140806336354,
         "mean": {
           "amount": 6.09428126425094,
           "currency": "USD"
         },
-        "median": 1.7353494075305378,
-        "min": 0.0,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": 0.0,
-        "percentile_75": 9.837661690829393,
         "sampling": {
           "type": "independent"
         },
         "std_dev": 8.440883354787763,
         "stderr": 0.18874388971451916
       },
+      "price_distribution": {
+        "count": 2000,
+        "currency": "USD",
+        "max": 44.692140806336354,
+        "median": 1.7353494075305378,
+        "min": 0.0,
+        "percentile_25": 0.0,
+        "percentile_75": 9.837661690829393,
+        "population": "estimator_groups"
+      },
       "vega": {
         "ci_95": [
           0.21453665494271582,
           0.46139010621395227
         ],
-        "max": null,
         "mean": 0.337963380578334,
-        "median": null,
-        "min": null,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": null,
-        "percentile_75": null,
         "std_dev": 2.814576640262777,
         "stderr": 0.06293584695510542
       }
@@ -961,14 +1184,9 @@
           -0.42921233728965513,
           -0.313029365270882
         ],
-        "max": null,
         "mean": -0.37112085128026856,
-        "median": null,
-        "min": null,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": null,
-        "percentile_75": null,
         "std_dev": 1.3246964032965327,
         "stderr": 0.029621112073205235
       },
@@ -983,36 +1201,36 @@
             "currency": "EUR"
           }
         ],
-        "max": 28.589758826415135,
         "mean": {
           "amount": 3.5057488203174305,
           "currency": "EUR"
         },
-        "median": 0.0,
-        "min": 0.0,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": 0.0,
-        "percentile_75": 5.8911747344828465,
         "sampling": {
           "type": "independent"
         },
         "std_dev": 5.54296003478463,
         "stderr": 0.12394435434343032
       },
+      "price_distribution": {
+        "count": 2000,
+        "currency": "EUR",
+        "max": 28.589758826415135,
+        "median": 0.0,
+        "min": 0.0,
+        "percentile_25": 0.0,
+        "percentile_75": 5.8911747344828465,
+        "population": "estimator_groups"
+      },
       "vega": {
         "ci_95": [
           0.10983948654204861,
           0.27245431150163685
         ],
-        "max": null,
         "mean": 0.19114689902184273,
-        "median": null,
-        "min": null,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "percentile_25": null,
-        "percentile_75": null,
         "std_dev": 1.8541036608346912,
         "stderr": 0.04145901822957584
       }

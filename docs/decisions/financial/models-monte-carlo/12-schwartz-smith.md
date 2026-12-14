@@ -196,7 +196,7 @@ partition moments and commodity pricing. Some comparisons reuse
 production formulas. [Process and expectation](../../../../finstack-quant/models/src/monte_carlo/process/schwartz_smith.rs),
 [transition](../../../../finstack-quant/models/src/monte_carlo/discretization/schwartz_smith.rs),
 [simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
-[partition tests](../../../../finstack-quant/models/tests/lookback_commodity_regressions.rs),
+[partition tests](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs),
 [commodity option tests](../../../../finstack-quant/valuations/exotics/tests/commodity_spot_option/mc_pricing.rs).
 
 Existing production and host routes were traced.

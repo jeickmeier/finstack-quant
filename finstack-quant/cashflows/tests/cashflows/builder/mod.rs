@@ -10,11 +10,13 @@
 mod amortization;
 mod compiler_regressions;
 mod conventions;
+mod coupons;
 mod credit_models;
 mod curve_shapes;
 mod floating_rate;
 mod overnight_replay;
 mod principal_events;
+mod rate_helpers;
 mod roll_rule;
 mod schedule;
 mod sofr_calendar;

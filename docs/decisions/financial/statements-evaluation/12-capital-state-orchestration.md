@@ -39,7 +39,7 @@ The accepted orchestration uses the existing capital rules for cashflow and FX c
 
 ## Evidence
 
-[Capital runtime](../../../../finstack-quant/statements/src/evaluator/capital_structure_runtime.rs), [evaluation loop](../../../../finstack-quant/statements/src/evaluator/engine.rs), [historical context](../../../../finstack-quant/statements/src/evaluator/context.rs). Located [capital integration tests](../../../../finstack-quant/statements/tests/capital_structure_integration.rs) and [accrual audit tests](../../../../finstack-quant/statements/tests/audit_accrual.rs). Inspected [Monte Carlo capital replay](../../../../finstack-quant/statements/tests/monte_carlo_capital_structure.rs) confirms use of the same period engine; it is not an independent debt accounting oracle. No tests were executed.
+[Capital runtime](../../../../finstack-quant/statements/src/evaluator/capital_structure_runtime.rs), [evaluation loop](../../../../finstack-quant/statements/src/evaluator/engine.rs), [historical context](../../../../finstack-quant/statements/src/evaluator/context.rs). Located [capital integration tests](../../../../finstack-quant/statements/tests/statements/capital_structure_integration.rs) and [accrual audit tests](../../../../finstack-quant/statements/tests/statements/audit_accrual.rs). Inspected [Monte Carlo capital replay](../../../../finstack-quant/statements/tests/statements/monte_carlo_capital_structure.rs) confirms use of the same period engine; it is not an independent debt accounting oracle. No tests were executed.
 
 ## Follow-up tracking
 

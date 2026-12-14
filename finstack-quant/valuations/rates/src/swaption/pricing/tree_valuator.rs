@@ -140,14 +140,22 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         #[cfg(test)]
         crate::swaption::metric_reuse::TREE_PRICES.with(|n| n.set(n.get() + 1));
         let n = self.tree().num_steps();
-        self.tree()
-            .backward_induction(&self.terminal_values(n)?, |step, values| {
+        let pv = self.tree().backward_induction(
+            &self.terminal_values(n)?,
+            |step, values, observed| {
                 if self.exercise_steps.contains(&step) {
                     let exercise = self.exercise_values(step, values.len())?;
+                    super::hw_cashflows::record_exercise(observed, &exercise);
                     smoothed_max(values, &exercise);
                 }
                 Ok(())
-            })
+            },
+        )?;
+        finstack_quant_models::capture::update_tree(|data| {
+            data.currency = Some(self.swaption.notional.currency().to_string());
+            data.basis = Some("position".into());
+        });
+        Ok(pv)
     }
 
     /// Exercise values across one tree level, ordered by state.
@@ -211,15 +219,17 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         //    step before the exercise decision is applied to it.
         let mut exercise_cont_values: finstack_quant_core::FxHashMap<usize, Vec<f64>> =
             finstack_quant_core::FxHashMap::default();
-        self.tree()
-            .backward_induction(&self.terminal_values(n)?, |step, values| {
-                if self.exercise_steps.contains(&step) {
-                    exercise_cont_values.insert(step, values.to_vec());
-                    let exercise = self.exercise_values(step, values.len())?;
-                    smoothed_max(values, &exercise);
-                }
-                Ok(())
-            })?;
+        finstack_quant_models::capture::without_capture(|| {
+            self.tree()
+                .backward_induction(&self.terminal_values(n)?, |step, values, _| {
+                    if self.exercise_steps.contains(&step) {
+                        exercise_cont_values.insert(step, values.to_vec());
+                        let exercise = self.exercise_values(step, values.len())?;
+                        smoothed_max(values, &exercise);
+                    }
+                    Ok(())
+                })
+        })?;
 
         // 2. Forward pass: track survival probabilities
         let mut survival = vec![1.0]; // Start at root
@@ -354,7 +364,8 @@ mod tests {
     }
 
     #[test]
-    fn test_bermudan_price_positive() {
+    fn capture_bermudan_price_excludes_probability_rollback() {
+        use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
         let curve = test_discount_curve();
         let swaption = test_bermudan_swaption();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
@@ -373,7 +384,24 @@ mod tests {
         let valuator = BermudanSwaptionTreeValuator::new(&swaption, &model, &curve, as_of)
             .expect("Valuator creation should succeed");
 
-        let price = valuator.price().expect("pricing should succeed");
+        let request = CaptureRequest {
+            paths: None,
+            tree: Some(TreeWindow::default()),
+        };
+        let (price, capture) = with_capture(Some(&request), || {
+            let price = valuator.price()?;
+            assert!(!valuator.exercise_probabilities()?.is_empty());
+            Ok::<_, finstack_quant_core::Error>(price)
+        })
+        .expect("pricing should succeed");
+        assert_eq!(
+            capture
+                .expect("capture")
+                .tree
+                .expect("only base valuation")
+                .root_value,
+            Some(price)
+        );
 
         // Price should be non-negative (it's an option)
         assert!(

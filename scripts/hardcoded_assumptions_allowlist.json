@@ -1238,18 +1238,6 @@
       "reason": "Binding metadata, repr text, or module/export label; not a mutable financial assumption."
     },
     {
-      "path": "finstack-quant/portfolio/src/test_utils.rs",
-      "category": "market_convention",
-      "contains": "let curve = DiscountCurve::builder(\"USD\")",
-      "reason": "Test fixture or test utility value; not a production mutable assumption."
-    },
-    {
-      "path": "finstack-quant/portfolio/src/test_utils.rs",
-      "category": "market_convention",
-      "contains": "let curve = DiscountCurve::builder(\"USD-OIS\")",
-      "reason": "Test fixture or test utility value; not a production mutable assumption."
-    },
-    {
       "path": "finstack-quant/scenarios/src/adapters/curves.rs",
       "category": "credit_assumption",
       "contains": "\"Hazard curve recalibration failed; falling back to direct hazard-rate shift\"",

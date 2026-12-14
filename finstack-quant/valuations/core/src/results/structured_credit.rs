@@ -10,99 +10,164 @@
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
+use finstack_quant_models::capture::PricingCapture;
 use serde::{Deserialize, Serialize};
 
-/// Stochastic pricing result for a structured credit deal.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StochasticPricingResult {
-    /// Net present value of the deal
-    pub npv: Money,
+finstack_quant_core::wire_fields! {
+    /// Stochastic pricing result for a structured credit deal.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct StochasticPricingResult {
+        /// Net present value of the deal
+        pub npv: Money,
 
-    /// Clean price (percent of the sum of current tranche balances),
-    /// UNADJUSTED for accrued interest.
-    ///
-    /// This equals [`Self::dirty_price`]. The deal-level stochastic
-    /// result carries no per-tranche interest flows, so accrued cannot be
-    /// computed here (the same constraint documented on the accrued
-    /// calculator). It is reported unadjusted rather than fabricated: the
-    /// error is at most one period's accrued interest, in a known direction.
-    /// Use `tranche_metrics` when an accrued-adjusted clean price is
-    /// required.
-    pub clean_price: f64,
+        /// Clean price (percent of the sum of current tranche balances),
+        /// UNADJUSTED for accrued interest.
+        ///
+        /// This equals [`Self::dirty_price`]. The deal-level stochastic
+        /// result carries no per-tranche interest flows, so accrued cannot be
+        /// computed here (the same constraint documented on the accrued
+        /// calculator). It is reported unadjusted rather than fabricated: the
+        /// error is at most one period's accrued interest, in a known direction.
+        /// Use `tranche_metrics` when an accrued-adjusted clean price is
+        /// required.
+        pub clean_price: f64,
 
-    /// Dirty price (percent of the sum of current tranche balances),
-    /// including accrued interest.
-    ///
-    /// This is the authoritative price: it is the present value of all future
-    /// cashflows from the valuation date, which by definition contains the
-    /// accrued portion of the next coupon. The face is the notes' current
-    /// balance, the same basis as the deterministic `dirty_price` metric,
-    /// so a deal whose notes total less than the pool prices near par rather
-    /// than at the note-to-pool ratio.
-    pub dirty_price: f64,
+        /// Dirty price (percent of the sum of current tranche balances),
+        /// including accrued interest.
+        ///
+        /// This is the authoritative price: it is the present value of all future
+        /// cashflows from the valuation date, which by definition contains the
+        /// accrued portion of the next coupon. The face is the notes' current
+        /// balance, the same basis as the deterministic `dirty_price` metric,
+        /// so a deal whose notes total less than the pool prices near par rather
+        /// than at the note-to-pool ratio.
+        pub dirty_price: f64,
 
-    /// Expected loss (probability-weighted average loss)
-    pub expected_loss: Money,
+        /// Expected loss (probability-weighted average loss)
+        pub expected_loss: Money,
 
-    /// Unexpected loss (loss standard deviation)
-    pub unexpected_loss: Money,
+        /// Unexpected loss (loss standard deviation)
+        pub unexpected_loss: Money,
 
-    /// Expected shortfall (tail risk metric)
-    pub expected_shortfall: Money,
+        /// Expected shortfall (tail risk metric)
+        pub expected_shortfall: Money,
 
-    /// ES confidence level used
-    pub es_confidence: f64,
+        /// ES confidence level used
+        pub es_confidence: f64,
 
-    /// Sample standard error of the mean PV estimate, in the NPV currency.
-    ///
-    /// Uses Bessel-corrected variance over independent estimators; each
-    /// antithetic pair contributes one mean observation.
-    pub pv_std_error: f64,
+        /// Sample standard error of the mean PV estimate, in the NPV currency.
+        ///
+        /// Uses Bessel-corrected variance over independent estimators; each
+        /// antithetic pair contributes one mean observation.
+        pub pv_std_error: f64,
 
-    /// Two-sided 95% Student-t confidence interval for the mean PV, in the
-    /// NPV currency, using one fewer degree of freedom than the independent
-    /// estimator count. Coverage is approximate for non-Gaussian payoffs.
-    pub pv_confidence_interval: (f64, f64),
+        /// Two-sided 95% Student-t confidence interval for the mean PV, in the
+        /// NPV currency, using one fewer degree of freedom than the independent
+        /// estimator count. Coverage is approximate for non-Gaussian payoffs.
+        pub pv_confidence_interval: (f64, f64),
 
-    /// Number of simulated scenario paths (`2 × pricing_mode.num_paths` with
-    /// antithetic pairing, `pricing_mode.num_paths` without).
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
-    #[schemars(with = "u32")]
-    pub num_paths: usize,
+        /// Number of simulated scenario paths (`2 × pricing_mode.num_paths` with
+        /// antithetic pairing, `pricing_mode.num_paths` without).
+        #[schemars(with = "u32")]
+        #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+        pub num_paths: usize,
 
-    /// Pricing mode used.
-    pub pricing_mode: StructuredCreditPricingMode,
+        /// Pricing mode used.
+        pub pricing_mode: StructuredCreditPricingMode,
 
-    /// Tranche-level results
-    pub tranche_results: Vec<TranchePricingResult>,
+        /// Tranche-level results
+        pub tranche_results: Vec<TranchePricingResult>,
 
-    /// Fraction of paths on which a collateral draw could not be funded from
-    /// the reserve account and that period's principal collections (`0.0`
-    /// for pools without draws).
-    #[serde(default)]
-    pub unfunded_draw_path_fraction: f64,
+        /// Fraction of paths on which a collateral draw could not be funded from
+        /// the reserve account and that period's principal collections (`0.0`
+        /// for pools without draws).
+        #[serde(default)]
+        pub unfunded_draw_path_fraction: f64,
 
-    /// Mean over paths of the collateral draws funded through the reserve
-    /// account and principal collections (revolver utilization increases,
-    /// delayed draws and loan-equivalent draws at default).
-    pub expected_collateral_draws: Money,
+        /// Mean over paths of the collateral draws funded through the reserve
+        /// account and principal collections (revolver utilization increases,
+        /// delayed draws and loan-equivalent draws at default).
+        pub expected_collateral_draws: Money,
 
-    /// Mean over paths of the draw option cost: the value to the deal of its
-    /// revolvers' simulated draws having been made at the contractual margin
-    /// instead of each path's fair spread, obtained per path as the present
-    /// value of the actual tranche cashflows less that of a counterfactual
-    /// run where every draw accrues at its fair spread. Negative when spreads
-    /// widen; zero for pools without stochastic revolvers.
-    pub draw_option_cost: Money,
+        /// Mean over paths of the draw option cost: the value to the deal of its
+        /// revolvers' simulated draws having been made at the contractual margin
+        /// instead of each path's fair spread, obtained per path as the present
+        /// value of the actual tranche cashflows less that of a counterfactual
+        /// run where every draw accrues at its fair spread. Negative when spreads
+        /// widen; zero for pools without stochastic revolvers.
+        pub draw_option_cost: Money,
 
-    /// Per-path draw option cost in path order (same currency as `npv`),
-    /// populated only for pools with stochastic revolvers.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub draw_option_cost_paths: Vec<f64>,
+        /// Requested physical paths for direct stochastic prices. Registry
+        /// prices attach the same capture once to the outer valuation result.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<Box<PricingCapture>>,
+    }
+
+    #[serde(remote = "StochasticPricingResult", deny_unknown_fields)]
+    struct StochasticPricingResultWire;
+}
+
+impl serde::Serialize for StochasticPricingResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate_owner().map_err(serde::ser::Error::custom)?;
+        StochasticPricingResultWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StochasticPricingResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let result = StochasticPricingResultWire::deserialize(deserializer)?;
+        result.validate_owner().map_err(serde::de::Error::custom)?;
+        Ok(result)
+    }
 }
 
 impl StochasticPricingResult {
+    fn validate_owner(&self) -> Result<()> {
+        let StructuredCreditPricingMode::MonteCarlo {
+            num_paths,
+            antithetic,
+        } = self.pricing_mode;
+        if num_paths < 2
+            || num_paths.checked_mul(if antithetic { 2 } else { 1 }) != Some(self.num_paths)
+        {
+            return Err(Error::Validation(
+                "structured credit physical count conflicts with the estimator design".into(),
+            ));
+        }
+        if let Some(capture) = &self.capture {
+            self.validate_capture(capture)?;
+        }
+        Ok(())
+    }
+
+    // The direct API owns its capture. The registry puts it on ValuationResult.
+    pub(super) fn validate_capture(&self, capture: &PricingCapture) -> Result<()> {
+        let StructuredCreditPricingMode::MonteCarlo { antithetic, .. } = self.pricing_mode;
+        if capture.error.is_none()
+            && (capture.path_count() != Some(self.num_paths)
+                || capture.paths.as_ref().is_some_and(|data| {
+                    data.currency != self.npv.currency()
+                        || data.points_per_replicate.is_some()
+                        || data
+                            .paths
+                            .iter()
+                            .any(|p| p.antithetic.is_some() != antithetic)
+                }))
+        {
+            return Err(Error::Validation(
+                "captured scenarios conflict with structured credit pricing".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Create a new pricing result.
     ///
     /// # Arguments
@@ -134,7 +199,7 @@ impl StochasticPricingResult {
             unfunded_draw_path_fraction: 0.0,
             expected_collateral_draws: Money::from((0_i64, currency)),
             draw_option_cost: Money::from((0_i64, currency)),
-            draw_option_cost_paths: Vec::new(),
+            capture: None,
         }
     }
 
@@ -216,33 +281,6 @@ impl StochasticPricingResult {
             ),
             numeric("credit_duration", |row| row.credit_duration),
             numeric("draw_option_cost", |row| row.draw_option_cost.amount()),
-        ];
-        TableEnvelope::new(columns, Default::default())
-    }
-
-    /// Project the draw option cost distribution in simulated path order.
-    ///
-    /// The `path` column is zero-based and `draw_option_cost` is in the
-    /// deal NPV currency. Both columns are non-nullable and retain their
-    /// storage types when the result has no per-path observations.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a path index exceeds `i64` or the projected
-    /// columns fail table-envelope validation.
-    pub fn draw_option_cost_table(&self) -> Result<TableEnvelope> {
-        let paths = (0..self.draw_option_cost_paths.len())
-            .map(|path| {
-                i64::try_from(path)
-                    .map_err(|_| Error::Validation("path index overflows i64".into()))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let columns = vec![
-            TableColumn::new("path", TableColumnData::Int64(paths)),
-            TableColumn::new(
-                "draw_option_cost",
-                TableColumnData::Float64(self.draw_option_cost_paths.clone()),
-            ),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -530,6 +568,71 @@ mod tests {
 
         assert_eq!(result.num_paths, 1000);
         assert!(result.expected_loss.amount() > 0.0);
+    }
+
+    #[test]
+    fn structured_credit_capture_checks_the_physical_population_at_both_boundaries() {
+        use crate::results::{ValuationDetails, ValuationResult};
+        use finstack_quant_models::capture::{CapturedPath, PathRecorder, PathRequest};
+        use time::macros::date;
+
+        let value = Money::from((100_i64, Currency::USD));
+        let mut result = StochasticPricingResult::new(
+            value,
+            Money::from((1_i64, Currency::USD)),
+            8,
+            StructuredCreditPricingMode::monte_carlo(4).unwrap(),
+        );
+        let mut recorder = PathRecorder::new(
+            PathRequest::sample(1, 31),
+            8,
+            Currency::USD,
+            "structured_credit",
+            &["pool_balance"],
+        )
+        .unwrap();
+        for id in 0..8 {
+            let mut path = CapturedPath::new(id);
+            path.pair(id / 2, id % 2 == 1);
+            path.point(0., &[100.], None);
+            path.point(1., &[0.], None);
+            recorder.push(path);
+        }
+        let capture = recorder.finish();
+        assert!(capture.paths.is_some());
+        result.capture = Some(Box::new(capture));
+        let valid = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::from_value::<StochasticPricingResult>(valid.clone()).is_ok());
+        for (pointer, value) in [
+            ("/num_paths", serde_json::json!(4)),
+            ("/npv/currency", serde_json::json!("CAD")),
+            (
+                "/pricing_mode/monte_carlo/antithetic",
+                serde_json::json!(false),
+            ),
+        ] {
+            let mut raw = valid.clone();
+            *raw.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                serde_json::from_value::<StochasticPricingResult>(raw).is_err(),
+                "{pointer}"
+            );
+        }
+        result.capture = Some(Box::new(PricingCapture {
+            streamed_paths: 8,
+            ..Default::default()
+        }));
+        let mut bad = serde_json::to_value(&result).unwrap();
+        bad["capture"]["streamed_paths"] = 4.into();
+        assert!(serde_json::from_value::<StochasticPricingResult>(bad).is_err());
+        let mut outer = ValuationResult::stamped("deal", date!(2026 - 01 - 15), value);
+        outer.capture = result.capture.take().map(|capture| *capture);
+        outer.details = Some(ValuationDetails::StructuredCreditStochastic(result));
+        let mut bad = serde_json::to_value(&outer).unwrap();
+        bad["capture"]["streamed_paths"] = 4.into();
+        assert!(serde_json::from_value::<ValuationResult>(bad).is_err());
+        outer.capture.as_mut().unwrap().streamed_paths = 4;
+        assert!(serde_json::to_value(outer).is_err());
     }
 
     #[test]

@@ -114,7 +114,7 @@ Numerical model adoption remains with the instrument records.
 
 ## Evidence
 
-[materialization/mod.rs](../../../../finstack-quant/portfolio/src/materialization/mod.rs), [envelope.rs](../../../../finstack-quant/portfolio/src/materialization/envelope.rs), [schema.rs](../../../../finstack-quant/portfolio/src/schema.rs) and [schema examples](../../../../finstack-quant/portfolio/src/schema/examples.rs) were inspected. [Materialization tests](../../../../finstack-quant/portfolio/tests/materialization.rs) contain round-trip, duplicate/missing-reference, hash/dependency and resource-limit cases; [schema tests](../../../../finstack-quant/portfolio/tests/materialization_schema.rs) locate percentage wire parity. These are contract/round-trip evidence, not independent pricing validation.
+[materialization/mod.rs](../../../../finstack-quant/portfolio/src/materialization/mod.rs), [envelope.rs](../../../../finstack-quant/portfolio/src/materialization/envelope.rs), [schema.rs](../../../../finstack-quant/portfolio/src/schema.rs) and [schema examples](../../../../finstack-quant/portfolio/src/schema/examples.rs) were inspected. [Materialization tests](../../../../finstack-quant/portfolio/tests/portfolio/materialization.rs) contain round-trip, duplicate/missing-reference, hash/dependency and resource-limit cases; [schema tests](../../../../finstack-quant/portfolio/tests/portfolio/materialization_schema.rs) locate percentage wire parity. These are contract/round-trip evidence, not independent pricing validation.
 
 ## Follow-up tracking
 

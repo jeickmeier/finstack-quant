@@ -37,6 +37,16 @@ pub trait ExerciseBoundaryPayoff: Payoff {
         currency: Currency,
     ) -> finstack_quant_core::Result<Money>;
 
+    /// Contractual date of immediate settlement, absent for model-time-only payoffs.
+    ///
+    /// # Arguments
+    ///
+    /// * `exercise_idx` - Zero-based position in the eligible exercise schedule.
+    fn exercise_date(&self, exercise_idx: usize) -> Option<finstack_quant_core::dates::Date> {
+        let _ = exercise_idx;
+        None
+    }
+
     /// Regression basis used for continuation-value estimation at the
     /// specified exercise date. A canonical implementation returns
     /// the degree-2 [`ShortRateBasis::row`] (`[1, r, r²]`). A longer basis

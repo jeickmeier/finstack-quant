@@ -3,6 +3,7 @@ import type * as _common from '../_common.js';
 
 export type {
   AdderVolSource,
+  AmortizationSpec,
   AssetDynamics,
   AttributeFilter,
   AveragingMethod,
@@ -10,12 +11,23 @@ export type {
   BucketWeighting,
   BumpSizeConfig,
   BumpUnits,
+  BusinessDayConvention,
+  CFKind,
+  CaptureRequest,
+  CapturedCashflow,
+  CapturedPath,
+  CashFlow,
+  CashFlowAccrual,
+  CashFlowMeta,
+  CashFlowSchedule,
+  CashflowRepresentation,
   CheyetteRoughVolParams,
   CirParams,
   ClosedUnitIntervalF64Wire,
   CopulaSpec,
   CorrelationStructure,
   CorrelationWire,
+  CouponType,
   CreditCalibrationDiagnostics,
   CreditFactorModel,
   CreditFactorModelSchema,
@@ -26,10 +38,13 @@ export type {
   CurveType,
   DateRange,
   DateWire,
+  DayCount,
+  DayCountContextState,
   DecimalWire,
   DefaultModelSpec,
   DependencyFilter,
   DependencyType,
+  DistributionSummary,
   Dividend,
   DownturnLgd,
   DownturnMethod,
@@ -42,12 +57,16 @@ export type {
   FactorCorrelationMatrix,
   FactorCovarianceMatrix,
   FactorDefinition,
+  FactorDescriptor,
   FactorHistories,
   FactorModelConfig,
   FactorNode,
   FactorType,
   FbmSpec,
   FitQuality,
+  FloatingCouponSpec,
+  FloatingLegCompounding,
+  FloatingRateSpec,
   FoldUpRecord,
   ForwardVarianceCurve,
   GbmParams,
@@ -66,6 +85,7 @@ export type {
   IssuerBetas,
   IssuerTags,
   LevelAnchor,
+  LevelPaymentResetPolicy,
   LevelsAtAnchor,
   LeverageHazardMap,
   LocalVolGridKind,
@@ -78,45 +98,56 @@ export type {
   MertonModel,
   Money,
   MoneyEstimate,
-  MonteCarloResult,
   NonFiniteF64Wire,
   NonFiniteSentinel,
   NonNegativeF64Wire,
+  Notional,
   OptionType,
+  OvernightCoupon,
+  OvernightIndexConstraintApplication,
   PanelFrequency,
   PanelSpace,
   PathDataset,
-  PathPoint,
-  PathSamplingMethod,
+  PathMode,
+  PathRequest,
   PathSimulationSpec,
   PiecewiseConstantCurve,
   PoolGranularity,
   PositionFactorContribution,
   PositionResidualContribution,
   PrepaymentModelSpec,
-  ProcessParams,
+  PricingCapture,
+  PricingEvent,
   ProcessSpec,
+  ProjectedFixing,
   RecoverySpec,
   ResidualContributionSource,
   RiskDecomposition,
   RiskMeasure,
+  RollRule,
   RoughHestonControls,
   RunMetadata,
   SabrParameters,
   Sampling,
   SchemeSpec,
   SeedWire,
-  SimulatedPath,
   SobolConstruction,
   SobolProfile,
   StochasticDefaultSpec,
   StochasticPrepaySpec,
   StochasticToggle,
+  StubKind,
   SviParams,
+  Tenor,
+  TenorUnit,
   ThresholdDirection,
   ThresholdToggle,
   TimeGridSpec,
   ToggleExerciseModel,
+  TreeDataset,
+  TreeEdge,
+  TreeNode,
+  TreeWindow,
   UnmatchedPolicy,
   UnmodelledReason,
   UnmodelledRisk,
@@ -1623,21 +1654,9 @@ export interface Estimate {
    */
   ci_95: [number, number];
   /**
-   * Optional maximum of captured discounted path values.
-   */
-  max?: number | null;
-  /**
    * Mean of the discounted path values.
    */
   mean: number;
-  /**
-   * Optional median of captured discounted path values.
-   */
-  median?: number | null;
-  /**
-   * Optional minimum of captured discounted path values.
-   */
-  min?: number | null;
   /**
    * Number of independent path estimators contributing to the estimate.
    *
@@ -1658,14 +1677,6 @@ export interface Estimate {
    * paths.
    */
   num_simulated_paths: number;
-  /**
-   * Optional 25th percentile of captured discounted path values.
-   */
-  percentile_25?: number | null;
-  /**
-   * Optional 75th percentile of captured discounted path values.
-   */
-  percentile_75?: number | null;
   /**
    * Optional sample standard deviation of independent discounted estimates
    * (pair averages when antithetic sampling is enabled).
@@ -2044,6 +2055,10 @@ export interface RatingScale {
  */
 export interface HestonMcSettings {
   /**
+   * Optional diagnostic selection for physical spot and variance trajectories.
+   */
+  capture?: _common.PathRequest | null;
+  /**
    * Currency stamped on the result.
    */
   currency?: _common.Currency | null;
@@ -2386,6 +2401,10 @@ export interface LrmGreeks {
    */
   price: _common.MoneyEstimate;
   /**
+   * Distribution of all discounted price estimators, with one mean per antithetic pair.
+   */
+  price_distribution: _common.DistributionSummary;
+  /**
    * Vega: change in price per one volatility point (`0.01` of annualized
    * volatility).
    */
@@ -2399,6 +2418,12 @@ export interface LsmcResult {
    * Highest power requested by the holder.
    */
   basis_degree: number;
+  /**
+   * Optional pricing paths and the aggregate opening decision under the frozen policy.
+   * Immediate exercise has no pricing legs. A positive-step zero-volatility
+   * policy has one deterministic trajectory. Training paths are never exposed.
+   */
+  capture?: _common.PricingCapture | null;
   /**
    * Known exercise step for a deterministic path or frozen origin exercise.
    */
@@ -2633,6 +2658,23 @@ export interface MertonReportRequest {
 export interface MigrationSimulator {
   generator: GeneratorMatrix;
   horizon: number;
+}
+/**
+ * Monte Carlo pricing result with optional captured paths.
+ */
+export interface MonteCarloResult {
+  /**
+   * Requested diagnostics, including any capture failure independent of pricing.
+   */
+  capture?: _common.PricingCapture | null;
+  /**
+   * Discounted pricing estimate for the full simulation.
+   */
+  estimate: _common.MoneyEstimate;
+  /**
+   * Reproducibility metadata for the run (execution policy and seed).
+   */
+  run?: _common.RunMetadata | null;
 }
 /**
  * Parameters for a multi-dimensional Ornstein-Uhlenbeck process.

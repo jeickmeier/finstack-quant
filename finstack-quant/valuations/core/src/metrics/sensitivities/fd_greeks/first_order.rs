@@ -1,12 +1,12 @@
 //! First-order generic finite-difference Greek calculators (`Delta`, `Vega`).
 
 use super::bump::{
-    Axis, bumped_vol_surface_ids, central_prices, clone_with_crn_seed, current_spot,
-    effective_spot_bump, ensure_finite, eval_raw_with_scratch_bumps, seeded_base, spot_id,
+    Axis, cached_spot_and_surfaces, central_prices, current_spot, effective_spot_bump,
+    ensure_finite, eval_raw_with_scratch_bumps, seeded_base,
 };
 #[cfg(doc)]
 use crate::instruments::Instrument;
-use crate::metrics::finite_difference::{VOL_POINTS_PER_ABSOLUTE_VOL, active_minimum_vol};
+use crate::metrics::finite_difference::VOL_POINTS_PER_ABSOLUTE_VOL;
 use crate::metrics::sensitivities::bump_config;
 use crate::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_core::Result;
@@ -30,11 +30,16 @@ pub struct GenericFdDelta;
 
 impl MetricCalculator for GenericFdDelta {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let defaults = bump_config::resolve(context)?;
+        let defaults = bump_config::resolve_greek_bumps(context)?;
 
-        let dependencies = context.instrument.market_dependencies()?;
-        let spot_id = spot_id(&dependencies, "delta")?;
-        let current_spot = current_spot(&context.curves, spot_id, "delta")?;
+        let setup = cached_spot_and_surfaces(context, true, false, "delta")?;
+        let seeded_instrument = setup.seeded;
+        let spot_id = setup.spot_id.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Instrument missing spot_id for delta calculation".into(),
+            )
+        })?;
+        let current_spot = current_spot(&context.curves, &spot_id, "delta")?;
 
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
         let bump_fraction = defaults.spot_bump_decimal;
@@ -42,13 +47,10 @@ impl MetricCalculator for GenericFdDelta {
         // Use the same effective bump in the market and denominator.
         let bump = effective_spot_bump(current_spot, bump_fraction);
 
-        // Common Random Numbers: same seed for all scenarios ensures variance reduction.
-        let seeded_instrument = clone_with_crn_seed(context.instrument.as_ref())?;
-
         let (pv_up, pv_down) = central_prices(
             context,
             seeded_instrument.as_ref(),
-            Axis::Spot(spot_id),
+            Axis::Spot(&spot_id),
             bump.relative,
         )?;
 
@@ -74,31 +76,21 @@ pub struct GenericFdVega;
 impl MetricCalculator for GenericFdVega {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let as_of = context.as_of;
-        let defaults = bump_config::resolve(context)?;
+        let defaults = bump_config::resolve_greek_bumps(context)?;
 
-        let dependencies = context.instrument.market_dependencies()?;
-        let vol_surface_ids = bumped_vol_surface_ids(
-            context.instrument.as_ref(),
-            &dependencies,
-            &context.curves,
-            "vega",
-        )?;
+        let setup = cached_spot_and_surfaces(context, false, true, "vega")?;
+        let seeded_instrument = setup.seeded;
+        let vol_surface_ids = setup.vol_surface_ids.unwrap_or_default();
+        let min_vol = setup.min_vol.flatten();
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
         // Interpreted as an **absolute** implied vol bump in decimal units (e.g., 0.01 = +1 vol point).
         let bump_abs = defaults.vol_bump_decimal;
-
-        let seeded_instrument = clone_with_crn_seed(context.instrument.as_ref())?;
 
         // The additive down-bump `σ - h` is clamped at zero wherever `σ < h`
         // (VolSurface `Bumpable`). When that clamp triggers, the down-bumped
         // surface does NOT represent a uniform `-h` move, so a central
         // difference divided by the full `2h` is asymmetric and biased.
         //
-        let min_vol = active_minimum_vol(
-            context.instrument.as_ref(),
-            &context.curves,
-            &vol_surface_ids,
-        )?;
         let clamp_active = min_vol.map(|m| m <= bump_abs).unwrap_or(false);
 
         let vega = if clamp_active {

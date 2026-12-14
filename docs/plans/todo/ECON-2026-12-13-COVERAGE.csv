@@ -1,0 +1,339 @@
+id,kind,topic,items,lead,also,state,source
+D001,doc,regression/ols_wls,1,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/ols_wls.md
+D002,doc,teststat/heteroskedasticity_tests,1,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/heteroskedasticity_tests.md
+D003,doc,teststat/serial_correlation_tests,1,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/serial_correlation_tests.md
+D004,doc,teststat/normality_tests,1,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/normality_tests.md
+D005,doc,teststat/functional_form_tests,1,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/functional_form_tests.md
+D006,doc,regression/instrumental_variables,1,S8.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/instrumental_variables.md
+D007,doc,regression/equation_systems,1,S8.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/equation_systems.md
+D008,doc,regression/gmm,1,S8.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/gmm.md
+D009,doc,regression/smm,1,S8.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/smm.md
+D010,doc,regression/static_panel,1,S8.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/static_panel.md
+D011,doc,regression/panel_iv,1,S8.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/panel_iv.md
+D012,doc,teststat/panel_dependence_diagnostics,1,S8.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/panel_dependence_diagnostics.md
+D013,doc,regression/dynamic_panel_gmm,1,S8.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/dynamic_panel_gmm.md
+D014,doc,regression/pooled_mean_group,1,S8.5,S9.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/pooled_mean_group.md
+D015,doc,regression/binary_choice,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/binary_choice.md
+D016,doc,regression/ordered_choice,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/ordered_choice.md
+D017,doc,regression/multinomial_choice,1,S8.6,S12.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/multinomial_choice.md
+D018,doc,regression/panel_binary_choice,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/panel_binary_choice.md
+D019,doc,regression/censored_regression,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/censored_regression.md
+D020,doc,regression/truncated_regression,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/truncated_regression.md
+D021,doc,regression/sample_selection,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/sample_selection.md
+D022,doc,regression/count_regression,1,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/count_regression.md
+D023,doc,regression/quantile_regression,1,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/quantile_regression.md
+D024,doc,regression/penalized_regression,1,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/penalized_regression.md
+D025,doc,regression/robust_regression,1,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/robust_regression.md
+D026,doc,regression/binscatter,1,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/binscatter.md
+D027,doc,regression/kernel_density,1,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/kernel_density.md
+D028,doc,regression/local_polynomial_regression,1,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/local_polynomial_regression.md
+D029,doc,regression/spline_regression,1,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/spline_regression.md
+D030,doc,regression/regression_discontinuity,1,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/regression_discontinuity.md
+D031,doc,regression/difference_in_differences,1,S8.9,S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/difference_in_differences.md
+D032,doc,regression/event_study_lp,1,S8.9,S8.6 S9.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/regression/event_study_lp.md
+D033,doc,timeseries/bandpass_filters,1,S9.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/bandpass_filters.md
+D034,doc,timeseries/beveridge_nelson,1,S9.1,S10.1 S10.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/beveridge_nelson.md
+D035,doc,timeseries/hamilton_filter,1,S9.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/hamilton_filter.md
+D036,doc,timeseries/hp_filter,1,S9.1,S9.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/hp_filter.md
+D037,doc,timeseries/autocorrelation,1,S9.1,S8.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/autocorrelation.md
+D038,doc,timeseries/cross_spectral,1,S9.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/cross_spectral.md
+D039,doc,timeseries/spectral_density,1,S9.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/spectral_density.md
+D040,doc,teststat/classical_unit_root,1,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/classical_unit_root.md
+D041,doc,teststat/break_unit_root,1,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/break_unit_root.md
+D042,doc,teststat/explosive_bubbles,1,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/explosive_bubbles.md
+D043,doc,teststat/variance_ratio,1,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/variance_ratio.md
+D044,doc,teststat/multiple_break_dating,1,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/multiple_break_dating.md
+D045,doc,teststat/panel_unit_root,1,S9.2,S10.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/panel_unit_root.md
+D046,doc,teststat/parameter_stability,1,S9.2,S8.1 S10.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/parameter_stability.md
+D047,doc,teststat/residual_cointegration,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/residual_cointegration.md
+D048,doc,teststat/regime_shift_cointegration,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/regime_shift_cointegration.md
+D049,doc,teststat/panel_cointegration,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/panel_cointegration.md
+D050,doc,timeseries/cointegrating_regression,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/cointegrating_regression.md
+D051,doc,timeseries/ardl,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/ardl.md
+D052,doc,timeseries/nardl,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/nardl.md
+D053,doc,timeseries/midas,1,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/midas.md
+D054,doc,multivariate/var,1,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/var.md
+D055,doc,multivariate/conditional_forecasting,1,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/conditional_forecasting.md
+D056,doc,teststat/johansen_cointegration,1,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/teststat/johansen_cointegration.md
+D057,doc,multivariate/vecm,1,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/vecm.md
+D058,doc,multivariate/svec,1,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svec.md
+D059,doc,multivariate/impulse_responses,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/impulse_responses.md
+D060,doc,multivariate/variance_decomposition,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/variance_decomposition.md
+D061,doc,multivariate/historical_decomposition,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/historical_decomposition.md
+D062,doc,multivariate/svar_max_share,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_max_share.md
+D063,doc,multivariate/svar_narrative_restrictions,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_narrative_restrictions.md
+D064,doc,multivariate/svar_proxy,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_proxy.md
+D065,doc,multivariate/svar_sign_restrictions,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_sign_restrictions.md
+D066,doc,multivariate/svar_zero_restrictions,1,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_zero_restrictions.md
+D067,doc,multivariate/svar_heteroskedastic,1,S9.7,S10.4 S10.5 S10.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_heteroskedastic.md
+D068,doc,multivariate/svar_nongaussian,1,S9.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svar_nongaussian.md
+D069,doc,multivariate/svarma,1,S9.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/svarma.md
+D070,doc,multivariate/lp_iv,1,S9.8,S8.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_iv.md
+D071,doc,multivariate/lp_propensity,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_propensity.md
+D072,doc,multivariate/lp_smooth,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_smooth.md
+D073,doc,multivariate/lp_standard,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_standard.md
+D074,doc,multivariate/lp_state_dependent,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_state_dependent.md
+D075,doc,multivariate/lp_structural,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/lp_structural.md
+D076,doc,multivariate/panel_var,1,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/panel_var.md
+D077,doc,multivariate/quantile_var,1,S9.8,S8.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/quantile_var.md
+D078,doc,timeseries/forecast_accuracy,1,S9.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/forecast_accuracy.md
+D079,doc,timeseries/forecast_calibration,1,S9.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/forecast_calibration.md
+D080,doc,timeseries/forecast_combination,1,S9.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/forecast_combination.md
+D081,doc,timeseries/predictive_ability_tests,1,S9.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/predictive_ability_tests.md
+D082,doc,infrastructure/linear_kalman_kernels,1,S10.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/linear_kalman_kernels.md
+D083,doc,timeseries/unobserved_components,1,S10.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/unobserved_components.md
+D084,doc,timeseries/arima,1,S10.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/arima.md
+D085,doc,timeseries/sarima,1,S10.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/sarima.md
+D086,doc,timeseries/arfima,1,S10.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/arfima.md
+D087,doc,timeseries/seasonal_adjustment,1,S10.3,S13.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/seasonal_adjustment.md
+D088,doc,timeseries/threshold_ar,1,S10.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/threshold_ar.md
+D089,doc,timeseries/smooth_transition_ar,1,S10.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/smooth_transition_ar.md
+D090,doc,timeseries/markov_switching,1,S10.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/markov_switching.md
+D091,doc,timeseries/arch_garch,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/arch_garch.md
+D092,doc,timeseries/asymmetric_garch,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/asymmetric_garch.md
+D093,doc,timeseries/garch_midas,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/garch_midas.md
+D094,doc,timeseries/long_memory_garch,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/long_memory_garch.md
+D095,doc,multivariate/bekk_garch,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/bekk_garch.md
+D096,doc,multivariate/dcc_garch,1,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/dcc_garch.md
+D097,doc,timeseries/stochastic_volatility,1,S10.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/stochastic_volatility.md
+D098,doc,multivariate/bvar,1,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/bvar.md
+D099,doc,multivariate/tvp_var,1,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/tvp_var.md
+D100,doc,multivariate/mf_var,1,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/mf_var.md
+D101,doc,multivariate/static_factors,1,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/static_factors.md
+D102,doc,multivariate/dynamic_factors,1,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/dynamic_factors.md
+D103,doc,multivariate/generalized_dfm,1,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/generalized_dfm.md
+D104,doc,multivariate/quantile_factors,1,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/quantile_factors.md
+D105,doc,multivariate/favar,1,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/favar.md
+D106,doc,multivariate/nowcast_bridge,1,S10.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/nowcast_bridge.md
+D107,doc,multivariate/nowcast_bvar,1,S10.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/nowcast_bvar.md
+D108,doc,multivariate/nowcast_dfm,1,S10.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/nowcast_dfm.md
+D109,doc,multivariate/nowcast_news,1,S10.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/nowcast_news.md
+D110,doc,io/leontief_demand,1,S11.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/leontief_demand.md
+D111,doc,io/ghosh_price_models,1,S11.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/ghosh_price_models.md
+D112,doc,io/sectoral_linkages,1,S11.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/sectoral_linkages.md
+D113,doc,io/matrix_balancing,1,S11.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/matrix_balancing.md
+D114,doc,io/structural_decomposition,1,S11.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/structural_decomposition.md
+D115,doc,io/environmental_accounts,1,S11.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/environmental_accounts.md
+D116,doc,io/mrio_systems,1,S11.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/mrio_systems.md
+D117,doc,io/gvc_decomposition,1,S11.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/gvc_decomposition.md
+D118,doc,io/official_io_databases,1,S11.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/official_io_databases.md
+D119,doc,io/nonlinear_network_equilibrium,1,S11.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/nonlinear_network_equilibrium.md
+D120,doc,io/baqaee_farhi_aggregation,1,S11.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/baqaee_farhi_aggregation.md
+D121,doc,io/network_misallocation,1,S11.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/io/network_misallocation.md
+D122,doc,structural/dsl_overview,1,S12.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/dsl_overview.md
+D123,doc,structural/extending_blocks,1,S12.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/extending_blocks.md
+D124,doc,structural/first_order_perturbation,1,S12.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/first_order_perturbation.md
+D125,doc,structural/abcd_invertibility,1,S12.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/abcd_invertibility.md
+D126,doc,structural/higher_order_perturbation,1,S12.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/higher_order_perturbation.md
+D127,doc,structural/epstein_zin_perturbation,1,S12.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/epstein_zin_perturbation.md
+D128,doc,structural/occbin,1,S12.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/occbin.md
+D129,doc,structural/perfect_foresight,1,S12.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/perfect_foresight.md
+D130,doc,structural/discrete_dynamic_programming,1,S12.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/discrete_dynamic_programming.md
+D131,doc,structural/spectral_projection,1,S12.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/spectral_projection.md
+D132,doc,structural/sovereign_default,1,S12.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/sovereign_default.md
+D133,doc,structural/state_space_likelihood,1,S12.6,S10.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/state_space_likelihood.md
+D134,doc,structural/sequential_monte_carlo,1,S12.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/sequential_monte_carlo.md
+D135,doc,structural/impulse_response_matching,1,S12.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/impulse_response_matching.md
+D136,doc,structural/dsge_var,1,S12.6,S10.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/dsge_var.md
+D137,doc,structural/idiosyncratic_agent_blocks,1,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/idiosyncratic_agent_blocks.md
+D138,doc,structural/sequence_space_jacobian,1,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/sequence_space_jacobian.md
+D139,doc,structural/parametric_density_dynamics,1,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/parametric_density_dynamics.md
+D140,doc,structural/search_matching_labor,1,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/search_matching_labor.md
+D141,doc,structural/perpetual_youth_olg,1,S12.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/perpetual_youth_olg.md
+D142,doc,structural/lifecycle_olg,1,S12.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/lifecycle_olg.md
+D143,doc,structural/continuous_time_ha,1,S12.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/continuous_time_ha.md
+D144,doc,structural/lqg_rational_inattention,1,S12.9,S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/lqg_rational_inattention.md
+D145,doc,structural/dynamic_attention,1,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/dynamic_attention.md
+D146,doc,structural/equilibrium_attention,1,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/equilibrium_attention.md
+D147,doc,structural/dispersed_information,1,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/dispersed_information.md
+D148,doc,structural/sticky_information,1,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/sticky_information.md
+D149,doc,structural/model_bank_counterfactuals,1,S12.10,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/model_bank_counterfactuals.md
+D150,doc,structural/sequence_space_counterfactuals,1,S12.10,S12.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/sequence_space_counterfactuals.md
+D151,doc,structural/optimal_policy_perturbations,1,S12.10,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural/optimal_policy_perturbations.md
+D152,doc,data/cross_section_data,1,S13.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/cross_section_data.md
+D153,doc,data/time_series_data,1,S13.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/time_series_data.md
+D154,doc,data/panel_data,1,S13.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/panel_data.md
+D155,doc,data/tables_interoperability,1,S13.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/tables_interoperability.md
+D156,doc,data/stationarity_transforms,1,S13.1,S9.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/stationarity_transforms.md
+D157,doc,data/missing_data_imputation,1,S13.1,S10.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/missing_data_imputation.md
+D158,doc,api/data,1,S13.1,S13.4 S13.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/data.md
+D159,doc,infrastructure/error_diagnostics,1,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/error_diagnostics.md
+D160,doc,infrastructure/estimation_reporting,1,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/estimation_reporting.md
+D161,doc,infrastructure/tidy_result_tables,1,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/tidy_result_tables.md
+D162,doc,api/core,1,S13.2,S13.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/core.md
+D163,doc,api/reporting,1,S13.2,S13.5 S13.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/reporting.md
+D164,doc,infrastructure/nonlinear_optimization_quadrature,1,S13.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/nonlinear_optimization_quadrature.md
+D165,doc,api/math,1,S13.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/math.md
+D166,doc,data/dgp_cross_sectional,1,S13.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/dgp_cross_sectional.md
+D167,doc,data/dgp_multivariate,1,S13.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/dgp_multivariate.md
+D168,doc,data/dgp_time_series,1,S13.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/dgp_time_series.md
+D169,doc,data/macroeconomic_datasets,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/macroeconomic_datasets.md
+D170,doc,data/panel_datasets,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/data/panel_datasets.md
+D171,doc,infrastructure/runtime_citations,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/runtime_citations.md
+D172,doc,bibliography,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/bibliography.md
+D173,doc,citation,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/citation.md
+D174,doc,infrastructure/model_serialization,1,S13.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/model_serialization.md
+D175,doc,infrastructure/reproducibility_provenance,1,S13.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/reproducibility_provenance.md
+D176,doc,infrastructure/interactive_plotting,1,S13.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/interactive_plotting.md
+D177,doc,infrastructure/publication_figure_export,1,S13.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/infrastructure/publication_figure_export.md
+D178,doc,api/plotting,1,S13.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/plotting.md
+D179,doc,api,1,S13.8,S13.1 S13.2 S13.3 S13.4 S13.5 S13.6 S13.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api.md
+D180,doc,api/io,1,S13.8,S11.1 S11.2 S11.3 S11.4 S11.5 S11.6 S11.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/io.md
+D181,doc,api/multivariate,1,S13.8,S9.4 S9.5 S9.6 S9.7 S9.8 S10.5 S10.7 S10.8 S10.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/multivariate.md
+D182,doc,api/regression,1,S13.8,S8.1 S8.2 S8.3 S8.4 S8.5 S8.6 S8.7 S8.8 S8.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/regression.md
+D183,doc,api/structural,1,S13.8,S12.1 S12.2 S12.3 S12.4 S12.5 S12.6 S12.7 S12.8 S12.9 S12.10,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/structural.md
+D184,doc,api/teststat,1,S13.8,S8.1 S8.4 S8.5 S8.6 S9.2 S9.3 S9.4 S9.5 S9.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/teststat.md
+D185,doc,api/timeseries,1,S13.8,S9.1 S9.3 S9.9 S10.1 S10.2 S10.3 S10.4 S10.5 S10.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/api/timeseries.md
+D186,doc,changelog,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/changelog.md
+D187,doc,index,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/index.md
+D188,doc,notation,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/notation.md
+D189,doc,getting_started/choosing_a_model,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/getting_started/choosing_a_model.md
+D190,doc,getting_started/dsge_migration_v2,1,S13.8,S12.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/getting_started/dsge_migration_v2.md
+D191,doc,getting_started/first_workflow,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/getting_started/first_workflow.md
+D192,doc,getting_started/installation,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/getting_started/installation.md
+D193,doc,getting_started/migration_v2,1,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/getting_started/migration_v2.md
+E001,export,Sector tables and linear multipliers,21,S11.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L12-L16
+E002,export,Structural decomposition and balancing,7,S11.2,S11.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L17-L18
+E003,export,Price effects and network statistics,7,S11.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L19-L22
+E004,export,Accounts and trade,10,S11.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L24-L25
+E005,export,Value chains,4,S11.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L26-L27
+E006,export,Regional footprints,1,S11.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L28
+E007,export,Network equilibrium and weights,6,S11.6,S11.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L29-L31
+E008,export,Elasticities and misallocation,13,S11.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L32-L35
+E009,export,Data acquisition and parsing,10,S11.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L36-L39
+E010,export,Common model result and forecast accessors,12,S13.2,S9.4 S9.6 S10.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L42-L45
+E011,export,VAR models and forecast results,6,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L48-L49
+E012,export,Impulse and variance results,5,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L52-L55
+E013,export,Minnesota prior,1,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L58
+E014,export,Factor types,5,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L61
+E015,export,Nowcast methods and news,12,S10.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L64-L74
+E016,export,Factor-based balancing,2,S13.1,S10.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L77
+E017,export,Structural model interfaces,6,S12.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L84-L85
+E018,export,Information structures and capacity,11,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L88-L90
+E019,export,Blocks equations transforms and derivatives,82,S12.1,S12.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L93-L117
+E020,export,Stochastic steady states and asset pricing,7,S12.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L118-L120
+E021,export,Agents processes and grids,19,S12.1,S12.7 S12.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L122-L126
+E022,export,Heterogeneous agents and solution choices,20,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L127-L130
+E023,export,Sticky and dispersed information,11,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L131-L132
+E024,export,Endogenous transitions and matching,14,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L133-L137
+E025,export,Sovereign risk,17,S12.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L138-L142
+E026,export,Presets and joint steady states,4,S12.1,S12.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L143-L144
+E027,export,Priors estimation and observation equations,38,S12.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L146-L152
+E028,export,Household intermediary and firm models,14,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L155-L159
+E029,export,Linear solutions and determinacy,9,S12.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L160-L162
+E030,export,Bayesian estimation and filter diagnostics,38,S12.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L165-L180
+E031,export,Equilibrium solution and policy evaluation,24,S12.2,S12.3 S12.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L183-L189
+E032,export,Invertibility and observability,18,S12.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L192-L198
+E033,export,Occasionally binding constraints,12,S12.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L201-L206
+E034,export,Smoothing results,3,S12.6,S10.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L209
+E035,export,Grids sequence operators discrete choices and densities,63,S12.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L212-L235
+E036,export,Overlapping generations and continuous time,33,S12.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L238-L251
+E037,export,Policy paths optimal perturbations and model banks,58,S12.10,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L254-L291
+E038,export,Rational inattention,19,S12.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L294-L300
+E039,export,Projection types covariance and splines,17,S9.8,S9.1 S8.8,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L303-L307
+E040,export,Moment models,3,S8.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L310
+E041,export,Stationarity break and cointegration result types,20,S9.2,S9.3 S9.4 S9.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L317-L326
+E042,export,Specification test results,4,S8.5,S8.3 S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L327
+E043,export,Univariate root tests,5,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L330
+E044,export,Johansen test,1,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L333
+E045,export,Break and panel root tests,17,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L336-L343
+E046,export,Panel cointegration,8,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L346-L347
+E047,export,Panel causality,2,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L349
+E048,export,Distribution and group comparisons,8,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L351-L353
+E049,export,Factor shifts breaks bubbles and seasonal tests,14,S9.2,S9.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L356-L363
+E050,export,Residual and stability tests,8,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L366-L367
+E051,export,Variance ratio and summaries,5,S9.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L370-L373
+E052,export,Likelihood and score tests,4,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L376-L377
+E053,export,Granger causality,3,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L380-L381
+E054,export,VECM results and restrictions,4,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L384-L385
+E055,export,VAR estimation and lag order,2,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L391-L392
+E056,export,VECM and structural identification,12,S9.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L398-L403
+E057,export,Bayesian vector systems and posterior summaries,13,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L409-L415
+E058,export,DSGE prior for VAR,6,S12.6,S10.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L416
+E059,export,Prior calibration,4,S10.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L422-L425
+E060,export,Identification and admissible sets,75,S9.6,S10.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L431-L467
+E061,export,Responses and variance shares,3,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L473-L475
+E062,export,Historical attribution,7,S9.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L481-L484
+E063,export,Reports tables references and interval defaults,10,S13.2,S13.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L490-L493
+E064,export,Provenance and archives,14,S13.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L494-L496
+E065,export,Result access display policies tolerances and errors,17,S13.2,S13.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L497-L501
+E066,export,Static and dynamic factors,5,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L507-L513
+E067,export,Forecast and stability dispatch,3,S13.2,S9.4 S9.5 S10.2 S10.4 S10.5 S10.7 S10.8 S10.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L514-L516
+E068,export,Generalized dynamic factors and factor VAR,33,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L519-L539
+E069,export,Quantile VAR,6,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L540-L541
+E070,export,Quantile factor panels,11,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L544-L547
+E071,export,Logging,3,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L553
+E072,export,State types and manifest differences,2,S10.1,S13.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L554
+E073,export,Checked inverse and factorization policies,3,S13.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L555-L557
+E074,export,Vector design and companion matrices,3,S9.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L558-L560
+E075,export,Dimension and sample queries,4,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L563
+E076,export,Standard and structural projections,6,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L570-L572
+E077,export,Covariance estimators and customization,6,S8.1,S9.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L575-L577
+E078,export,Long-run variance,5,S9.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L580
+E079,export,Cointegrating regression,4,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L583-L584
+E080,export,Projection variants and diagnostics,22,S9.8,S8.2 S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L587-L603
+E081,export,Moment estimation and parameter constraints,21,S8.3,S9.8 S13.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L609-L615
+E082,export,Panel VAR and selection,9,S9.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L622-L631
+E083,export,Fixed effects panel models and diagnostics,16,S8.4,S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L638-L646
+E084,export,Treatment effects and sensitivity,14,S8.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L653-L663
+E085,export,ARIMA families and order selection,26,S10.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L670-L688
+E086,export,State space,8,S10.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L691-L692
+E087,export,Normality and non-Gaussian interfaces,4,S8.1,S9.7,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L699-L702
+E088,export,Structural model results,10,S9.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L703-L708
+E089,export,Normality tests,5,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L711-L712
+E090,export,Non-Gaussian and changing variance identification,45,S9.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L715-L747
+E091,export,Structural VARMA and fundamentalness,9,S9.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L750-L753
+E092,export,Volatility and covariance families,40,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L760-L781
+E093,export,Latent volatility,2,S10.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L784-L785
+E094,export,ARCH order,5,S10.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L788
+E095,export,Threshold and regime models,16,S10.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L794-L802
+E096,export,Kernel density,6,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L807-L808
+E097,export,Spectra filters and dependence,30,S9.1,S8.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L815-L838
+E098,export,Trend cycle and seasonal results,12,S9.1,S10.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L845-L852
+E099,export,X13 adjustment,1,S10.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L853
+E100,export,Component queries,4,S9.1,S10.3,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L856
+E101,export,Model statistics predictions and inference,29,S13.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L862-L867
+E102,export,Samples identifiers dates transforms and conversion,53,S13.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L874-L893
+E103,export,Example data loading,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L896
+E104,export,Generators and population truths,44,S13.4,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L899-L910
+E105,export,Choice models and residuals,11,S8.6,S8.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L917-L920
+E106,export,Discrete rational inattention,6,S8.6,S12.9,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L921
+E107,export,Regression entry points and spatial covariance,5,S8.1,S8.2 S8.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L924-L925
+E108,export,Quantile fit,2,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L926
+E109,export,Regression discontinuity,2,S8.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L927
+E110,export,Wild cluster bootstrap,2,S8.1,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L928
+E111,export,Anderson-Rubin test and confidence set,4,S8.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L929
+E112,export,Regularization and selection,6,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L932-L935
+E113,export,Limited outcome selection and counts,13,S8.6,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L938-L945
+E114,export,Robust fits,2,S8.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L948
+E115,export,Systems of equations,4,S8.2,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L951
+E116,export,Marginal effects classification and specification,8,S8.6,S8.1,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L954-L955
+E117,export,Regression diagnostics and instability,14,S8.1,S9.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L958-L962
+E118,export,Mixed frequency distributed lags and asymmetry,17,S9.3,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L968-L977
+E119,export,Pooled mean group,2,S8.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L983
+E120,export,Forecast comparisons and combinations,12,S9.9,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L989-L992
+E121,export,Growth at risk,2,S10.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L995
+E122,export,Plot selection display and export,7,S13.7,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L1001
+E123,export,Licence information,2,S13.8,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L1007
+E124,export,Block and model preset,2,S12.1,S12.2,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L1011-L1012
+P001,public,X13 and serialization hooks,3,S10.3,S13.6,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/exports.jl#L1015
+X001,extension,Ipopt,1,S13.3,S12.4 S12.10,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/ext/MacroEconometricModelsIpoptExt.jl
+X002,extension,NonlinearSolve,1,S13.3,S11.6 S12.1 S12.2 S12.4,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/ext/MacroEconometricModelsNonlinearSolveExt.jl
+X003,extension,PATH,1,S13.3,S12.4 S12.10,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/ext/MacroEconometricModelsPATHExt.jl
+X004,extension,XLSX,1,S11.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/ext/MacroEconometricModelsXLSXExt.jl
+X005,extension,ZipFile,1,S11.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/ext/MacroEconometricModelsZipFileExt.jl
+M001,resource,critical_values,1,S13.5,S9.2 S9.3 S9.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/critical_values.toml
+A001,dataset,ddcg,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/ddcg.toml
+A002,dataset,denmark,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/denmark.toml
+A003,dataset,fred_md,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/fred_md.toml
+A004,dataset,fred_qd,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/fred_qd.toml
+A005,dataset,gnp_hamilton,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/gnp_hamilton.toml
+A006,dataset,grunfeld,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/grunfeld.toml
+A007,dataset,mp_shocks,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/mp_shocks.toml
+A008,dataset,mpdta,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/mpdta.toml
+A009,dataset,mroz,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/mroz.toml
+A010,dataset,nile,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/nile.toml
+A011,dataset,pwt,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/pwt.toml
+M002,resource,references,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/references.toml
+A012,dataset,stackloss,1,S13.5,,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/stackloss.toml
+A013,dataset,wiot,1,S13.5,S11.5,planned,https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/data/wiot.toml

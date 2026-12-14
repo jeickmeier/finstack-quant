@@ -95,7 +95,19 @@ def test_merton_mc_bond_price_smoke() -> None:
     assert result.clean_price_pct > 0.0
     assert result.expected_shortfall_95 is not None
     assert 0.0 <= result.path_statistics.default_rate <= 1.0
-    for value in (result, result.path_statistics):
+    assert result.capture is None
+    observed = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15), capture={"mode": "all", "payoffs": True})
+    assert observed.clean_price_pct == result.clean_price_pct
+    assert observed.path_statistics.to_json() == result.path_statistics.to_json()
+    paths = observed.capture.paths
+    assert paths.is_complete()
+    assert observed.num_simulated_paths == result.num_simulated_paths == paths.num_paths_total
+    assert observed.to_pandas().num_simulated_paths.iloc[0] == paths.num_paths_total
+    assert [factor["name"] for factor in paths.factors] == ["asset_value", "debt", "barrier"]
+    assert paths.outcomes_table().to_pandas().pv.mean() == pytest.approx(result.dirty_price_pct)
+    assert paths.path(0)["payoffs"][-1] == paths.path(0)["pv"]
+    assert paths.cashflows_table().to_pandas().payment_date.notna().all()
+    for value in (result, result.path_statistics, observed):
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
         assert type(restored) is type(value)
         assert restored.to_json() == value.to_json()

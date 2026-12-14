@@ -81,7 +81,7 @@ records and relevant post-load mutation. It must distinguish the ordinary and
 resource-limited loading contracts and cover deterministic schema generation
 and coordinated host behavior against the accepted field/failure contract.
 Existing hierarchy tests and
-[schema-contract tests](../../../finstack-quant/factor/tests/schema_contract.rs)
+[schema-contract tests](../../../finstack-quant/factor/tests/factor/schema_contract.rs)
 are evidence locations, not proof of complete enforcement. Implementation and
 coverage work is tracked in the
 [credit artifact follow-up](../FOLLOW_UPS.md#credit-artifact-validation);

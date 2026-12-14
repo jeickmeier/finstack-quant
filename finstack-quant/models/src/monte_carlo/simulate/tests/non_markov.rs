@@ -412,6 +412,7 @@ fn rough_bergomi_streams_match_the_pricer_path_function() {
             &mut [0.0],
             &mut [0.0; 3],
             &mut [0.0],
+            None,
         )
         .unwrap();
         expected.extend(payoff.spots);

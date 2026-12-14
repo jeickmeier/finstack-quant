@@ -8,6 +8,7 @@
 //! decomposition.
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
@@ -141,6 +142,43 @@ where
     calculate(context, &prepared)
 }
 
+struct RequestPreparedCds {
+    cds_ptr: usize,
+    curves_ptr: usize,
+    as_of: finstack_quant_core::dates::Date,
+    prepared: Arc<crate::cds::pricing::PreparedCds>,
+}
+
+fn get_or_build_request_prepared_cds(
+    context: &mut MetricContext,
+) -> finstack_quant_core::Result<Option<Arc<crate::cds::pricing::PreparedCds>>> {
+    let Ok(cds) = context.instrument_as::<crate::cds::CreditDefaultSwap>() else {
+        return Ok(None);
+    };
+    let cds_ptr = std::ptr::from_ref(cds) as usize;
+    let curves_ptr = Arc::as_ptr(&context.curves) as usize;
+    let as_of = context.as_of;
+    if let Some(existing) = context.ext::<RequestPreparedCds>()
+        && existing.cds_ptr == cds_ptr
+        && existing.curves_ptr == curves_ptr
+        && existing.as_of == as_of
+    {
+        return Ok(Some(Arc::clone(&existing.prepared)));
+    }
+    let prepared = Arc::new(crate::cds::pricing::PreparedCds::new(
+        cds,
+        context.curves.as_ref(),
+        as_of,
+    )?);
+    context.set_ext(RequestPreparedCds {
+        cds_ptr,
+        curves_ptr,
+        as_of,
+        prepared: Arc::clone(&prepared),
+    });
+    Ok(Some(prepared))
+}
+
 /// Credit-convention-aware parallel CS01 calculator.
 ///
 /// Behaves like
@@ -167,14 +205,35 @@ where
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         with_prepared_cds_risk_context::<I>(context, None, "CS01", |context, prepared| {
             let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
-            let reval = cs01_reval(context);
             let request = prepared.cs01_request(bump_bp);
-            let cs01 = compute_parallel_cs01_with_context_raw(
+            finstack_quant_valuations_core::metrics::sensitivities::cs01::ensure_cs01_prefetch(
                 context,
                 &prepared.hazard_id,
                 &request,
-                reval,
-            )?;
+                true,
+                false,
+            );
+            let cds_cache = get_or_build_request_prepared_cds(context)?;
+            let cs01 = if let Some(cache) = cds_cache {
+                let hazard_key = prepared.hazard_id.clone();
+                compute_parallel_cs01_with_context_raw(
+                    context,
+                    &prepared.hazard_id,
+                    &request,
+                    move |temp_ctx: &MarketContext| {
+                        let surv = temp_ctx.get_hazard(hazard_key.as_str())?;
+                        cache.price(surv.as_ref())
+                    },
+                )?
+            } else {
+                let reval = cs01_reval(context);
+                compute_parallel_cs01_with_context_raw(
+                    context,
+                    &prepared.hazard_id,
+                    &request,
+                    reval,
+                )?
+            };
             context.computed.insert(
                 MetricId::composite(&MetricId::Cs01, &[prepared.hazard_id.as_str()]),
                 cs01,
@@ -211,15 +270,15 @@ where
             let bump_bp = defaults.credit_spread_bump_bp;
             let series_id =
                 MetricId::composite(&MetricId::BucketedCs01, &[prepared.hazard_id.as_str()]);
-            let cds_cache = match context.instrument_as::<crate::cds::CreditDefaultSwap>() {
-                Ok(cds) => Some(crate::cds::pricing::PreparedCds::new(
-                    cds,
-                    context.curves.as_ref(),
-                    context.as_of,
-                )?),
-                Err(_) => None,
-            };
             let request = prepared.cs01_request(bump_bp);
+            finstack_quant_valuations_core::metrics::sensitivities::cs01::ensure_cs01_prefetch(
+                context,
+                &prepared.hazard_id,
+                &request,
+                false,
+                true,
+            );
+            let cds_cache = get_or_build_request_prepared_cds(context)?;
             if let Some(cache) = cds_cache {
                 let hazard_key = prepared.hazard_id.clone();
                 compute_key_rate_cs01_series_with_context_raw(

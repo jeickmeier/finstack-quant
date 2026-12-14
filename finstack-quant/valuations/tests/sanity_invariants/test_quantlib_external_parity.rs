@@ -21,7 +21,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::sanity_invariants::rates_support;
+use crate::instruments::test_support::rates as rates_support;
 use finstack_quant_core::Result as CoreResult;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};

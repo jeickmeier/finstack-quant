@@ -25,7 +25,6 @@ use finstack_quant_valuations_core::recalibration::QuoteBump;
 use time::Month;
 
 use crate::test_support as cal_utils;
-use crate::test_support as fixtures;
 
 fn create_test_discount_curve(base: Date) -> DiscountCurve {
     DiscountCurve::builder("TEST-DISC")
@@ -673,7 +672,7 @@ fn hazard_calibration_upfront_reprices_to_zero_dirty_pv() {
                 base_date: base,
                 discount_curve_id: "TEST-DISC".into(),
                 recovery_rate: 0.40,
-                notional: fixtures::STANDARD_NOTIONAL,
+                notional: cal_utils::STANDARD_NOTIONAL,
                 method: CalibrationMethod::Bootstrap,
 
                 doc_clause: None,
@@ -696,7 +695,7 @@ fn hazard_calibration_upfront_reprices_to_zero_dirty_pv() {
         MarketContext::try_from(calibrated.result.final_market).expect("calibrated market");
     let build = BuildCtx::new(
         base,
-        fixtures::STANDARD_NOTIONAL,
+        cal_utils::STANDARD_NOTIONAL,
         [
             ("discount".to_string(), "TEST-DISC".to_string()),
             ("credit".to_string(), "UPFRONT-SENIOR".to_string()),
@@ -1103,7 +1102,7 @@ fn hazard_calibration_reprices_par_spread() {
     let mut curve_ids = FxHashMap::default();
     curve_ids.insert("discount".to_string(), "TEST-DISC".to_string());
     curve_ids.insert("credit".to_string(), hazard_id.as_str().to_string());
-    let build_ctx = BuildCtx::new(base, fixtures::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = BuildCtx::new(base, cal_utils::STANDARD_NOTIONAL, curve_ids);
 
     let instrument = build_cds_instrument(&cds_quote, &build_ctx).expect("cds instrument build");
 

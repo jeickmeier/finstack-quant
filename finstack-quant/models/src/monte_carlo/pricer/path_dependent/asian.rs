@@ -5,17 +5,15 @@ use super::lrm::lrm_storage_bytes;
 use crate::monte_carlo::convenience::{pricing_grid, resolve_currency};
 use crate::monte_carlo::engine::McEngine;
 use crate::monte_carlo::greeks::lrm::LrmGreeks;
-use crate::monte_carlo::payoff::asian::{Asian, AveragingMethod};
+use crate::monte_carlo::payoff::asian::{Asian, AsianFixing, AveragingMethod};
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-use crate::monte_carlo::results::MoneyEstimate;
+use crate::monte_carlo::results::MonteCarloResult;
 use crate::monte_carlo::simulate::TimeGridSpec;
 use crate::types::OptionMarketParams;
 use finstack_quant_core::cashflow::flat_discount_factor;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
-
-pub use crate::monte_carlo::payoff::asian::AsianFixing;
 
 /// The simulation grid and contractual observations of a unit-notional Asian option.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -81,19 +79,25 @@ impl PathDependentPricer {
         let estimator_bytes = if score {
             lrm_storage_bytes(&self.config, steps)?
         } else {
-            let capture = self.config.path_capture.storage_bytes(
-                self.config.num_paths,
-                steps,
-                1,
-                self.config.use_parallel,
-            )?;
+            let _capture_scope = crate::capture::enter_direct_price(self.config.capture);
+            let request = self.config.capture.or_else(crate::capture::path_request);
+            let parallel = self.config.use_parallel && !crate::capture::streaming();
+            let capture = request.map_or(Ok(0), |request| {
+                request.storage_bytes_for_run(
+                    self.config.num_paths * (1 + usize::from(self.config.antithetic)),
+                    steps,
+                    1,
+                    parallel,
+                    self.config.antithetic,
+                )
+            })?;
             if self.config.sobol.is_some() {
                 capture
             } else {
                 McEngine::pricing_storage_bytes(
                     self.config.num_paths,
                     self.config.chunk_size,
-                    self.config.use_parallel,
+                    parallel,
                     capture,
                 )?
             }
@@ -149,7 +153,7 @@ impl PathDependentPricer {
         params: &OptionMarketParams,
         settings: &AsianMcSettings,
         currency: Option<Currency>,
-    ) -> Result<MoneyEstimate> {
+    ) -> Result<MonteCarloResult> {
         let run = self.asian_run(params, settings, currency, false)?;
         self.price(
             &run.process,

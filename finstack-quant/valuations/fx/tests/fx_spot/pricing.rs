@@ -1,6 +1,7 @@
 //! FX Spot pricing tests.
 
 use super::common::*;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{
     currency::Currency, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
@@ -255,4 +256,103 @@ fn test_multiple_currencies_independence() {
 
     approx_eq(pv_eur.amount(), 1_200_000.0, EPSILON, "EUR/USD PV");
     approx_eq(pv_gbp.amount(), 700_000.0, EPSILON, "GBP/USD PV");
+}
+
+#[test]
+fn test_fx_spot_with_explicit_rate() {
+    let spot = eurusd_builder()
+        .quoted_spot(1.10)
+        .build()
+        .expect("valid FX spot");
+
+    let market = MarketContext::new();
+    let as_of = test_date();
+    let pv = spot
+        .value(&market, as_of)
+        .expect("should price with explicit rate");
+
+    // 1 EUR * 1.10 = 1.10 USD
+    assert!((pv.amount() - 1.10).abs() < 1e-10);
+    assert_eq!(pv.currency(), Currency::USD);
+}
+
+#[test]
+fn test_fx_spot_returns_zero_when_settled() {
+    let settle_date = d(2025, 1, 10);
+    let spot = eurusd_builder()
+        .settlement_date(settle_date)
+        .quoted_spot(1.10)
+        .build()
+        .expect("valid FX spot");
+
+    let market = MarketContext::new();
+    let as_of = test_date(); // After settlement
+    let pv = spot.value(&market, as_of).expect("should price");
+
+    assert_eq!(pv.amount(), 0.0, "Should return zero when settled");
+}
+
+#[test]
+fn test_fx_spot_with_notional() {
+    let spot = eurusd_builder()
+        .notional(Money::from((1_000_000_i64, Currency::EUR)))
+        .quoted_spot(1.10)
+        .build()
+        .expect("valid FX spot");
+
+    let market = MarketContext::new();
+    let as_of = test_date();
+    let pv = spot.value(&market, as_of).expect("should price");
+
+    // 1,000,000 EUR * 1.10 = 1,100,000 USD
+    assert!((pv.amount() - 1_100_000.0).abs() < 1e-6);
+}
+
+#[test]
+fn settlement_cashflow_is_discounted_when_curve_configured() {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+    let as_of = test_date();
+    let settle = d(2026, 1, 15); // 1y out: visible discount
+    let rate = 0.05_f64;
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (2.0, (-rate * 2.0_f64).exp())])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new()
+        .insert(curve)
+        .expect("insert market curve");
+
+    let undiscounted = eurusd_builder()
+        .quoted_spot(1.10)
+        .settlement_date(settle)
+        .build()
+        .expect("valid FX spot");
+    let mut discounted = undiscounted.clone();
+    discounted.domestic_discount_curve_id =
+        Some(finstack_quant_core::types::CurveId::new("USD-OIS"));
+
+    let pv_undisc = undiscounted.value(&market, as_of).expect("pv");
+    let pv_disc = discounted.value(&market, as_of).expect("pv");
+
+    let df = market
+        .get_discount("USD-OIS")
+        .expect("curve")
+        .df_between_dates(as_of, settle)
+        .expect("df");
+    assert!(
+        df < 0.96,
+        "1y DF at 5% must be materially below 1, got {df}"
+    );
+    assert!((pv_undisc.amount() - 1.10).abs() < 1e-10);
+    assert!(
+        (pv_disc.amount() - 1.10 * df).abs() < 1e-10,
+        "settlement cashflow must be discounted: got {}, expected {}",
+        pv_disc.amount(),
+        1.10 * df
+    );
 }

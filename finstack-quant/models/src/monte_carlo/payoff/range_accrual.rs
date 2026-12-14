@@ -25,6 +25,7 @@ use finstack_quant_core::money::Money;
 /// that were known to be in or out of range.
 #[derive(Debug, Clone)]
 pub struct RangeAccrualPayoff {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Observation dates (time in years, must be sorted, future only)
     observation_dates: Vec<f64>,
     /// Per-observation carry adjustment to the simulated common spot state.
@@ -52,6 +53,8 @@ pub struct RangeAccrualPayoff {
 }
 
 impl RangeAccrualPayoff {
+    observation_calendar!();
+
     /// Create a new range accrual payoff.
     ///
     /// # Arguments
@@ -163,6 +166,7 @@ impl RangeAccrualPayoff {
 
         let observation_multipliers = vec![1.0; observation_dates.len()];
         Ok(Self {
+            calendar: None,
             observation_dates,
             observation_multipliers,
             lower_bound,
@@ -229,6 +233,46 @@ impl RangeAccrualPayoff {
 }
 
 impl Payoff for RangeAccrualPayoff {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "range_coupon")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        let dates = &self.observation_dates[..self.next_obs_idx];
+        if dates.last() == Some(&state.time) {
+            let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
+            let start = dates.partition_point(|&date| date < state.time);
+            for multiplier in &self.observation_multipliers[start..self.next_obs_idx] {
+                let level = spot * multiplier;
+                let kind = if self.is_in_range(level) {
+                    "in_range"
+                } else {
+                    "out_of_range"
+                };
+                super::record_event(path, state, kind, level)?;
+            }
+        }
+        Ok(())
+    }
+
     fn event_times(&self) -> &[f64] {
         &self.observation_dates
     }

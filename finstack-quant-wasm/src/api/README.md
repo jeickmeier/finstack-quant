@@ -216,7 +216,7 @@ marked `skip_typescript` so it is not declared.
   `String`, `bool`, integer or `Vec<String>` parameters: wasm-bindgen's glue for
   those traps on a wrong type or coerces it silently (`ToInt32`, truthiness).
   Declare `JsValue` (`Option<JsValue>` when optional, so the generated d.ts keeps
-  `?`) and convert with `utils::input`; `tests/boundary_signatures.rs` enforces
+  `?`) and convert with `utils::input`; `tests/wasm/boundary_signatures.rs` enforces
   this. Structured inputs go through `json_text`/`from_js_json`, never
   `serde_wasm_bindgen::from_value`, whose struct visitor ignores
   `deny_unknown_fields` and turns `NaN` into `null`. `from_js_json` parses a
@@ -264,7 +264,7 @@ marked `skip_typescript` so it is not declared.
 3. Add it to the matching `../../exports/*.js` namespace.
 4. Run `mise run gen-write`: it regenerates `../../index.d.ts` and
    `../../facade-surface.json`.
-5. Extend the matching `../../tests/wasm_*.rs` suite — the names track subject
+5. Extend the matching `../../tests/wasm/wasm_*.rs` suite — the names track subject
    area, not domain (`wasm_math.rs`, `wasm_core_market_data.rs`,
    `wasm_credit_factor_hierarchy.rs`), so pick by content — and, where the JS
    shape matters, the Node facade tests under `../../tests/facade/`.

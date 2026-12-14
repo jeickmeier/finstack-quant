@@ -88,14 +88,7 @@ impl VarResult {
     ) -> Result<Self> {
         VarConfig::new(confidence_level).validate()?;
 
-        if pnl_distribution.iter().any(|v| !v.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(
-                "VaR P&L distribution contains non-finite values (NaN or inf)".to_string(),
-            ));
-        }
-
-        // Sort P&L distribution (ascending = worst losses first)
-        pnl_distribution.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        pnl_distribution.sort_unstable_by(f64::total_cmp);
 
         let num_scenarios = pnl_distribution.len();
 
@@ -107,6 +100,13 @@ impl VarResult {
                 num_scenarios,
                 confidence_level,
             });
+        }
+
+        // `f64::total_cmp` places -NaN/-Inf at index 0 and +Inf/+NaN at index len-1.
+        if !pnl_distribution[0].is_finite() || !pnl_distribution[num_scenarios - 1].is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "VaR P&L distribution contains non-finite values (NaN or inf)".to_string(),
+            ));
         }
 
         let p = 1.0 - confidence_level;
@@ -402,10 +402,38 @@ pub(super) fn convert_amount_to_reporting(
 /// dependency discovery.
 pub(super) struct TaylorInstrumentDeps {
     deps: crate::instruments::MarketDependencies,
+    single_discount_curve: Option<CurveId>,
+    has_vol_deps: bool,
     fx_directions: Vec<(Currency, Currency)>,
 }
 
 impl TaylorInstrumentDeps {
+    fn resolve_single(
+        instrument: &dyn Instrument,
+        currency: Currency,
+        reporting_currency: Currency,
+        history: &MarketHistory,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Self> {
+        let deps = instrument.market_dependencies_at(market, as_of)?;
+        let has_fx_shift = (currency != reporting_currency || !deps.fx_pairs.is_empty())
+            && history.iter().any(|scenario| {
+                scenario
+                    .shifts
+                    .iter()
+                    .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }))
+            });
+        Self::from_deps(
+            deps,
+            currency,
+            reporting_currency,
+            has_fx_shift,
+            market,
+            as_of,
+        )
+    }
+
     fn resolve(
         instrument: &dyn Instrument,
         currency: Currency,
@@ -415,6 +443,30 @@ impl TaylorInstrumentDeps {
         as_of: Date,
     ) -> Result<Self> {
         let deps = instrument.market_dependencies_at(market, as_of)?;
+        Self::from_deps(
+            deps,
+            currency,
+            reporting_currency,
+            has_fx_shift,
+            market,
+            as_of,
+        )
+    }
+
+    fn from_deps(
+        deps: crate::instruments::MarketDependencies,
+        currency: Currency,
+        reporting_currency: Currency,
+        has_fx_shift: bool,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Self> {
+        let single_discount_curve = if deps.curves.discount_curves.len() == 1 {
+            deps.curves.discount_curves.iter().next().cloned()
+        } else {
+            None
+        };
+        let has_vol_deps = !deps.volatility_dependencies.is_empty();
         let mut fx_directions = Vec::new();
         if has_fx_shift {
             let queries = deps
@@ -440,14 +492,21 @@ impl TaylorInstrumentDeps {
         }
         Ok(Self {
             deps,
+            single_discount_curve,
+            has_vol_deps,
             fx_directions,
         })
     }
 
+    #[inline]
     fn is_relevant(&self, factor: &RiskFactorType) -> bool {
         match factor {
             RiskFactorType::DiscountRate { curve_id, .. } => {
-                self.deps.curves.discount_curves.contains(curve_id)
+                if let Some(single) = &self.single_discount_curve {
+                    single == curve_id
+                } else {
+                    self.deps.curves.discount_curves.contains(curve_id)
+                }
             }
             RiskFactorType::ForwardRate { curve_id, .. } => {
                 self.deps.curves.forward_curves.contains(curve_id)
@@ -734,6 +793,472 @@ pub(super) fn compute_factor_sensitivity(
     }
 }
 
+struct FastRateFactorEntry<'a> {
+    tenor_bits: u64,
+    is_discount: bool,
+    policies_empty: bool,
+    curve_id: &'a CurveId,
+    grid: &'a [f64],
+    policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
+    sensitivity: (f64, f64),
+}
+
+#[inline]
+fn canonical_grid_eq(left: &[f64], right: &[f64]) -> bool {
+    left == right
+}
+
+struct FixedBondDiscountCache {
+    discount_curve_id: CurveId,
+    base_curve: Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+    cashflows: Vec<(Date, f64)>,
+    base_cashflows: Option<Vec<(f64, f64)>>,
+    can_fast_key_rate: bool,
+}
+
+impl FixedBondDiscountCache {
+    fn try_prepare_with_base(
+        instrument: &dyn Instrument,
+        base_market: &MarketContext,
+        as_of: Date,
+        dispatch: &PricingDispatch,
+        reporting_currency: Option<Currency>,
+        expected_base_value: Option<f64>,
+    ) -> Option<(f64, Currency, Self)> {
+        use crate::instruments::fixed_income::bond::{Bond, CashflowSpec};
+        use crate::pricer::ModelKey;
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::traits::Discounting;
+        use finstack_quant_core::math::interp::ExtrapolationPolicy;
+
+        if dispatch.model().is_some_and(|m| m != ModelKey::Discounting) {
+            return None;
+        }
+        let bond = instrument.as_any().downcast_ref::<Bond>()?;
+        let currency = bond.notional.currency();
+        if reporting_currency.is_some_and(|rc| rc != currency) {
+            return None;
+        }
+        if bond.call_put.is_some()
+            || bond.return_floor.is_some()
+            || bond.credit_curve_id.is_some()
+            || bond.custom_cashflows.is_some()
+            || !matches!(bond.cashflow_spec, CashflowSpec::Fixed(_))
+            || bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .has_price_driver()
+            || bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .quoted_oas
+                .is_some()
+            || bond
+                .scenario_pricing_overrides
+                .scenario_spread_shock_bp
+                .is_some()
+            || bond
+                .scenario_pricing_overrides
+                .scenario_price_shock_decimal
+                .is_some()
+            || bond
+                .settlement_convention
+                .as_ref()
+                .is_some_and(|s| s.ex_coupon_days > 0)
+            || bond
+                .instrument_pricing_overrides
+                .model_config
+                .hazard_sigma
+                .is_some()
+            || bond
+                .instrument_pricing_overrides
+                .model_config
+                .hazard_mean_reversion
+                .is_some()
+            || bond
+                .instrument_pricing_overrides
+                .model_config
+                .rate_credit_correlation
+                .is_some()
+            || bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .validate()
+                .is_err()
+        {
+            return None;
+        }
+        let schedule = bond.cashflow_schedule(base_market, as_of).ok()?;
+        let mut cashflows = Vec::with_capacity(schedule.get_flows().len());
+        for cf in schedule.get_flows() {
+            if cf.get_date() > as_of
+                && cf.get_kind().is_cash_settlement()
+                && !(cf.get_kind() == CFKind::Notional && cf.get_amount().amount() < 0.0)
+            {
+                let amt = cf.get_amount();
+                if amt.currency() != currency {
+                    return None;
+                }
+                cashflows.push((cf.get_date(), amt.amount()));
+            }
+        }
+        let base_curve = base_market
+            .get_discount(bond.discount_curve_id.as_str())
+            .ok()?;
+        let same_origin = as_of == base_curve.base_date()
+            && base_curve.source_base_date() == base_curve.base_date()
+            && base_curve.day_count_context().calendar.is_none();
+
+        let mut acc = NeumaierAccumulator::new();
+        let (base_cashflows, can_fast_key_rate) = if same_origin {
+            let day_count = base_curve.day_count();
+            let ctx = base_curve.day_count_context();
+            let mut flows = Vec::with_capacity(cashflows.len());
+            for &(date, amt) in &cashflows {
+                let t = day_count.year_fraction(as_of, date, ctx).ok()?;
+                let base_df = base_curve.df(t).ok()?;
+                let base_pv = amt * base_df;
+                acc.add(base_pv).ok()?;
+                flows.push((t, base_pv));
+            }
+            let fast_kr = base_curve.extrapolation() != ExtrapolationPolicy::Error;
+            (Some(flows), fast_kr)
+        } else {
+            for &(date, amt) in &cashflows {
+                acc.add(amt * base_curve.df_between_dates(as_of, date).ok()?)
+                    .ok()?;
+            }
+            (None, false)
+        };
+        let check_pv = acc.get_total().ok()?;
+        if let Some(base_value) = expected_base_value
+            && (check_pv - base_value).abs() > 1e-12 * base_value.abs().max(1.0)
+        {
+            return None;
+        }
+        // Validate Money::from_model_value succeeds just like BondPricer.
+        let base_money = Money::from_model_value(check_pv, currency).ok()?;
+        Some((
+            base_money.amount(),
+            currency,
+            Self {
+                discount_curve_id: bond.discount_curve_id.clone(),
+                base_curve,
+                cashflows,
+                base_cashflows,
+                can_fast_key_rate,
+            },
+        ))
+    }
+
+    fn try_prepare(
+        instrument: &dyn Instrument,
+        base_market: &MarketContext,
+        as_of: Date,
+        dispatch: &PricingDispatch,
+        currency: Currency,
+        reporting_currency: Currency,
+        base_value: f64,
+    ) -> Option<Self> {
+        if currency != reporting_currency {
+            return None;
+        }
+        let (_, _, cache) = Self::try_prepare_with_base(
+            instrument,
+            base_market,
+            as_of,
+            dispatch,
+            Some(reporting_currency),
+            Some(base_value),
+        )?;
+        Some(cache)
+    }
+
+    fn price_bumped_curve(
+        &self,
+        curve_bump: finstack_quant_core::market_data::bumps::BumpSpec,
+        as_of: Date,
+    ) -> Result<f64> {
+        use finstack_quant_core::market_data::bumps::Bumpable;
+        use finstack_quant_core::market_data::traits::Discounting;
+
+        let bumped = self.base_curve.apply_bump(curve_bump)?;
+        let mut acc = NeumaierAccumulator::new();
+        for &(date, amt) in &self.cashflows {
+            acc.add(amt * bumped.df_between_dates(as_of, date)?)?;
+        }
+        acc.get_total()
+    }
+
+    fn fast_key_rate_sensitivity(
+        &self,
+        curve_id: &CurveId,
+        tenor_years: f64,
+        grid_years: &[f64],
+        base_value: f64,
+    ) -> Result<Option<(f64, f64)>> {
+        if !self.can_fast_key_rate {
+            return Ok(None);
+        }
+        let Some(base_cashflows) = self.base_cashflows.as_deref() else {
+            return Ok(None);
+        };
+        if grid_years.iter().any(|&t| !t.is_finite() || t <= 0.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "historical rate grid for '{curve_id}' requires finite positive coordinates"
+            )));
+        }
+        crate::metrics::validate_buckets_strictly_increasing(grid_years)?;
+        let index = grid_years
+            .iter()
+            .position(|&t| same_grid_coordinate(t, tenor_years))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "historical rate tenor {tenor_years} must be an exact grid coordinate for '{curve_id}'"
+                ))
+            })?;
+        let prev = grid_years[..index].last().copied();
+        let next = grid_years.get(index + 1).copied();
+        let h = 1e-4_f64;
+
+        let mut up_delta_acc = NeumaierAccumulator::new();
+        let mut dn_delta_acc = NeumaierAccumulator::new();
+        for &(t_i, base_pv_i) in base_cashflows {
+            if prev.is_some_and(|p| t_i <= p) || next.is_some_and(|n| t_i >= n) {
+                continue;
+            }
+            let w = if t_i < tenor_years {
+                match prev {
+                    Some(p) => (t_i - p) / (tenor_years - p),
+                    None => 1.0,
+                }
+            } else {
+                match next {
+                    Some(n) => (n - t_i) / (n - tenor_years),
+                    None => 1.0,
+                }
+            };
+            let arg = -h * w * t_i;
+            up_delta_acc.add(base_pv_i * arg.exp_m1())?;
+            dn_delta_acc.add(base_pv_i * (-arg).exp_m1())?;
+        }
+        let _ = base_value;
+        let up_delta = up_delta_acc.get_total()?;
+        let dn_delta = dn_delta_acc.get_total()?;
+        let delta = (up_delta - dn_delta) / (2.0 * h);
+        let gamma = (up_delta + dn_delta) / (h * h);
+        Ok(Some((delta, gamma)))
+    }
+}
+
+struct TaylorProcessCtx<'a, 'b> {
+    instrument: &'b dyn Instrument,
+    base_market: &'a MarketContext,
+    as_of: Date,
+    dispatch: &'b PricingDispatch,
+    provider: Option<&'b dyn crate::recalibration::RecalibrationProvider>,
+    currency: Currency,
+    reporting_currency: Currency,
+    base_value: f64,
+    has_calibrated_hazards: bool,
+    fixed_bond: Option<FixedBondDiscountCache>,
+    fast_rate_cache: Vec<FastRateFactorEntry<'a>>,
+    sensitivities: FxHashMap<TaylorFactorKey<'a>, (f64, f64)>,
+}
+
+#[inline(always)]
+fn entry_matches<'a>(
+    entry: &FastRateFactorEntry<'a>,
+    is_discount: bool,
+    curve_id: &CurveId,
+    tenor_bits: u64,
+    grid: &[f64],
+    policies: &BTreeMap<CurveId, UnshiftedHazardPolicy>,
+) -> bool {
+    entry.tenor_bits == tenor_bits
+        && entry.is_discount == is_discount
+        && ((entry.policies_empty && policies.is_empty()) || entry.policies == policies)
+        && entry.curve_id == curve_id
+        && canonical_grid_eq(entry.grid, grid)
+}
+
+#[inline]
+fn eval_taylor_factor<'a>(
+    ctx: &mut TaylorProcessCtx<'a, '_>,
+    scenario: &'a MarketScenario,
+    factor: &'a RiskFactorType,
+    dx: f64,
+    hint_idx: usize,
+) -> Result<(f64, f64)> {
+    if dx == 0.0 {
+        return Ok((0.0, 0.0));
+    }
+    if !dx.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Taylor scenario shifts must be finite".into(),
+        ));
+    }
+
+    let fast_lookup = match factor {
+        RiskFactorType::DiscountRate {
+            curve_id,
+            tenor_years,
+            grid_years,
+        } => Some((
+            true,
+            curve_id,
+            canonical_f64_bits(*tenor_years),
+            grid_years.as_slice(),
+        )),
+        RiskFactorType::ForwardRate {
+            curve_id,
+            tenor_years,
+            grid_years,
+        } => Some((
+            false,
+            curve_id,
+            canonical_f64_bits(*tenor_years),
+            grid_years.as_slice(),
+        )),
+        _ => None,
+    };
+
+    if let Some((is_discount, curve_id, tenor_bits, grid)) = fast_lookup {
+        if let Some(entry) = ctx.fast_rate_cache.get(hint_idx)
+            && entry_matches(
+                entry,
+                is_discount,
+                curve_id,
+                tenor_bits,
+                grid,
+                &scenario.unshifted_hazard_policies,
+            )
+        {
+            return Ok(entry.sensitivity);
+        }
+        if let Some(entry) = ctx.fast_rate_cache.iter().find(|entry| {
+            entry_matches(
+                entry,
+                is_discount,
+                curve_id,
+                tenor_bits,
+                grid,
+                &scenario.unshifted_hazard_policies,
+            )
+        }) {
+            return Ok(entry.sensitivity);
+        }
+    }
+
+    eval_taylor_factor_cold(ctx, scenario, factor, dx, fast_lookup)
+}
+
+#[cold]
+#[inline(never)]
+fn eval_taylor_factor_cold<'a>(
+    ctx: &mut TaylorProcessCtx<'a, '_>,
+    scenario: &'a MarketScenario,
+    factor: &'a RiskFactorType,
+    dx: f64,
+    fast_lookup: Option<(bool, &'a CurveId, u64, &'a [f64])>,
+) -> Result<(f64, f64)> {
+    let symmetric_limit = validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
+    let key = TaylorFactorKey::from_factor(factor, &scenario.unshifted_hazard_policies);
+    if let Some(&cached) = ctx.sensitivities.get(&key) {
+        return Ok(cached);
+    }
+
+    let computed = if let Some(bond_cache) = ctx.fixed_bond.as_ref()
+        && !ctx.has_calibrated_hazards
+        && let RiskFactorType::DiscountRate {
+            curve_id,
+            tenor_years,
+            grid_years,
+        } = factor
+        && *curve_id == bond_cache.discount_curve_id
+    {
+        if let Some(sens) = bond_cache.fast_key_rate_sensitivity(
+            curve_id,
+            *tenor_years,
+            grid_years,
+            ctx.base_value,
+        )? {
+            sens
+        } else {
+            compute_factor_sensitivity(factor, symmetric_limit, ctx.base_value, |bump_size| {
+                let (_, spec) = super::super::market_history::key_rate_bp_bump(
+                    curve_id,
+                    *tenor_years,
+                    grid_years,
+                    bump_size,
+                )?;
+                bond_cache.price_bumped_curve(spec, ctx.as_of)
+            })?
+        }
+    } else {
+        compute_factor_sensitivity(factor, symmetric_limit, ctx.base_value, |bump_size| {
+            let mut single_factor_scenario = MarketScenario::new(
+                ctx.as_of,
+                vec![RiskFactorShift {
+                    factor: factor.clone(),
+                    shift: bump_size,
+                }],
+            );
+            if matches!(factor, RiskFactorType::DiscountRate { .. }) {
+                single_factor_scenario.unshifted_hazard_policies =
+                    scenario.unshifted_hazard_policies.clone();
+            }
+            let bumped_market =
+                apply_market_scenario(&single_factor_scenario, ctx.base_market, ctx.provider)?;
+            let raw = ctx
+                .dispatch
+                .price_raw(ctx.instrument, &bumped_market, ctx.as_of)?;
+            convert_amount_to_reporting(
+                raw,
+                ctx.currency,
+                ctx.reporting_currency,
+                &bumped_market,
+                ctx.as_of,
+                "Historical VaR",
+            )
+        })?
+    };
+
+    if let Some((is_discount, curve_id, tenor_bits, grid)) = fast_lookup
+        && ctx.fast_rate_cache.len() < 32
+    {
+        ctx.fast_rate_cache.push(FastRateFactorEntry {
+            tenor_bits,
+            is_discount,
+            policies_empty: scenario.unshifted_hazard_policies.is_empty(),
+            curve_id,
+            grid,
+            policies: &scenario.unshifted_hazard_policies,
+            sensitivity: computed,
+        });
+    } else {
+        ctx.sensitivities.insert(key, computed);
+    }
+    Ok(computed)
+}
+
+#[inline]
+fn process_taylor_factor<'a>(
+    ctx: &mut TaylorProcessCtx<'a, '_>,
+    scenario: &'a MarketScenario,
+    factor: &'a RiskFactorType,
+    dx: f64,
+    hint_idx: usize,
+    total: &mut NeumaierAccumulator,
+) -> Result<()> {
+    if dx == 0.0 {
+        return Ok(());
+    }
+    let (delta, gamma) = eval_taylor_factor(ctx, scenario, factor, dx, hint_idx)?;
+    total.add(delta.mul_add(dx, 0.5 * gamma * dx * dx))
+}
+
 pub(super) fn calculate_var_taylor(
     instruments: &[&dyn Instrument],
     base_market: &MarketContext,
@@ -743,119 +1268,235 @@ pub(super) fn calculate_var_taylor(
     dispatch: &PricingDispatch,
     provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 ) -> Result<VarResult> {
-    for scenario in history.iter() {
-        for shift in &scenario.shifts {
-            if !shift.shift.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Taylor scenario shifts must be finite".into(),
-                ));
-            }
-        }
-    }
-
-    let base_values_money: Vec<Money> = instruments
-        .iter()
-        .map(|instrument| reprice_with_dispatch(*instrument, base_market, as_of, dispatch))
-        .collect::<Result<_>>()?;
-    let reporting_currency = resolve_reporting_currency_from_values(
-        &base_values_money,
-        config.reporting_currency,
-        "Historical VaR",
-    )?;
-    let base_values: Vec<f64> = base_values_money
-        .iter()
-        .map(|value| {
-            convert_amount_to_reporting(
-                value.amount(),
-                value.currency(),
-                reporting_currency,
-                base_market,
-                as_of,
-                "Historical VaR",
-            )
-        })
-        .collect::<Result<_>>()?;
-
-    let has_fx_shift = history.scenarios.iter().any(|scenario| {
-        scenario
-            .shifts
-            .iter()
-            .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }))
+    let has_calibrated_hazards = base_market.iter_curves().any(|(_, storage)| {
+        storage
+            .hazard()
+            .is_some_and(|h| h.hazard_calibration().is_some())
     });
 
-    let mut scenario_totals: Vec<NeumaierAccumulator> = (0..history.len())
-        .map(|_| NeumaierAccumulator::new())
-        .collect();
+    let pnls: Vec<f64> = if instruments.len() == 1 {
+        let instrument = instruments[0];
+        let (base_value, currency, reporting_currency, fixed_bond) =
+            if matches!(dispatch, PricingDispatch::InstrumentDefault)
+                && let Some((bv, ccy, cache)) = FixedBondDiscountCache::try_prepare_with_base(
+                    instrument,
+                    base_market,
+                    as_of,
+                    dispatch,
+                    config.reporting_currency,
+                    None,
+                )
+            {
+                (bv, ccy, ccy, Some(cache))
+            } else {
+                let base_money = reprice_with_dispatch(instrument, base_market, as_of, dispatch)?;
+                let currency = base_money.currency();
+                let reporting_currency = config.reporting_currency.unwrap_or(currency);
+                let base_value = convert_amount_to_reporting(
+                    base_money.amount(),
+                    currency,
+                    reporting_currency,
+                    base_market,
+                    as_of,
+                    "Historical VaR",
+                )?;
+                let fixed_bond = FixedBondDiscountCache::try_prepare(
+                    instrument,
+                    base_market,
+                    as_of,
+                    dispatch,
+                    currency,
+                    reporting_currency,
+                    base_value,
+                );
+                (base_value, currency, reporting_currency, fixed_bond)
+            };
 
-    for ((instrument, base_money), &base_value) in
-        instruments.iter().zip(&base_values_money).zip(&base_values)
-    {
-        let currency = base_money.currency();
-        let deps = TaylorInstrumentDeps::resolve(
-            *instrument,
+        let deps = TaylorInstrumentDeps::resolve_single(
+            instrument,
             currency,
             reporting_currency,
-            has_fx_shift,
+            history,
             base_market,
             as_of,
         )?;
 
-        let mut sensitivities = FxHashMap::default();
+        let mut ctx = TaylorProcessCtx {
+            instrument,
+            base_market,
+            as_of,
+            dispatch,
+            provider: provider.as_deref(),
+            currency,
+            reporting_currency,
+            base_value,
+            has_calibrated_hazards,
+            fixed_bond,
+            fast_rate_cache: Vec::with_capacity(16),
+            sensitivities: FxHashMap::default(),
+        };
         let mut net_shifts = Vec::new();
-        for (total, scenario) in scenario_totals.iter_mut().zip(history.iter()) {
-            deps.net_relevant_shifts(scenario, &mut net_shifts);
-            for &(factor, dx) in &net_shifts {
-                if dx == 0.0 {
+        let mut pnls = Vec::with_capacity(history.len());
+        for scenario in history.iter() {
+            if !deps.has_vol_deps {
+                if scenario.shifts.len() == 1 {
+                    let shift = &scenario.shifts[0];
+                    if !shift.shift.is_finite() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Taylor scenario shifts must be finite".into(),
+                        ));
+                    }
+                    if deps.is_relevant(&shift.factor) && shift.shift != 0.0 {
+                        let (delta, gamma) =
+                            eval_taylor_factor(&mut ctx, scenario, &shift.factor, shift.shift, 0)?;
+                        pnls.push(
+                            delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
+                        );
+                    } else {
+                        pnls.push(0.0);
+                    }
                     continue;
                 }
-                let symmetric_limit = validate_taylor_shift_and_limit(factor, dx, base_market)?;
-                let key = TaylorFactorKey::from_factor(factor, &scenario.unshifted_hazard_policies);
-                let (delta, gamma) = if let Some(&cached) = sensitivities.get(&key) {
-                    cached
-                } else {
-                    let computed = compute_factor_sensitivity(
-                        factor,
-                        symmetric_limit,
-                        base_value,
-                        |bump_size| {
-                            let mut single_factor_scenario = MarketScenario::new(
-                                as_of,
-                                vec![RiskFactorShift {
-                                    factor: factor.clone(),
-                                    shift: bump_size,
-                                }],
-                            );
-                            if matches!(factor, RiskFactorType::DiscountRate { .. }) {
-                                single_factor_scenario.unshifted_hazard_policies =
-                                    scenario.unshifted_hazard_policies.clone();
-                            }
-                            let bumped_market = apply_market_scenario(
-                                &single_factor_scenario,
-                                base_market,
-                                provider.as_deref(),
-                            )?;
-                            let raw = dispatch.price_raw(*instrument, &bumped_market, as_of)?;
-                            convert_amount_to_reporting(
-                                raw,
-                                currency,
-                                reporting_currency,
-                                &bumped_market,
-                                as_of,
-                                "Historical VaR",
-                            )
-                        },
-                    )?;
-                    sensitivities.insert(key, computed);
-                    computed
-                };
-                total.add(delta * dx + 0.5 * gamma * dx * dx)?;
+                let mut acc = NeumaierAccumulator::new();
+                for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
+                    if !shift.shift.is_finite() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Taylor scenario shifts must be finite".into(),
+                        ));
+                    }
+                    if deps.is_relevant(&shift.factor) {
+                        process_taylor_factor(
+                            &mut ctx,
+                            scenario,
+                            &shift.factor,
+                            shift.shift,
+                            shift_idx,
+                            &mut acc,
+                        )?;
+                    }
+                }
+                pnls.push(acc.get_total()?);
+            } else {
+                for shift in &scenario.shifts {
+                    if !shift.shift.is_finite() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Taylor scenario shifts must be finite".into(),
+                        ));
+                    }
+                }
+                let mut acc = NeumaierAccumulator::new();
+                deps.net_relevant_shifts(scenario, &mut net_shifts);
+                for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
+                    process_taylor_factor(&mut ctx, scenario, factor, dx, shift_idx, &mut acc)?;
+                }
+                pnls.push(acc.get_total()?);
             }
         }
-    }
+        pnls
+    } else {
+        let mut has_fx_shift = false;
+        for scenario in history.iter() {
+            for shift in &scenario.shifts {
+                if !shift.shift.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Taylor scenario shifts must be finite".into(),
+                    ));
+                }
+                if matches!(shift.factor, RiskFactorType::FxSpot { .. }) {
+                    has_fx_shift = true;
+                }
+            }
+        }
+        let base_values_money: Vec<Money> = instruments
+            .iter()
+            .map(|instrument| reprice_with_dispatch(*instrument, base_market, as_of, dispatch))
+            .collect::<Result<_>>()?;
+        let reporting_currency = resolve_reporting_currency_from_values(
+            &base_values_money,
+            config.reporting_currency,
+            "Historical VaR",
+        )?;
+        let base_values: Vec<f64> = base_values_money
+            .iter()
+            .map(|value| {
+                convert_amount_to_reporting(
+                    value.amount(),
+                    value.currency(),
+                    reporting_currency,
+                    base_market,
+                    as_of,
+                    "Historical VaR",
+                )
+            })
+            .collect::<Result<_>>()?;
+        let mut scenario_totals: Vec<NeumaierAccumulator> = (0..history.len())
+            .map(|_| NeumaierAccumulator::new())
+            .collect();
 
-    let pnls: Vec<f64> = scenario_totals
-        .into_iter()
-        .map(|acc| acc.get_total())
-        .collect::<Result<_>>()?;
+        for ((instrument, base_money), &base_value) in
+            instruments.iter().zip(&base_values_money).zip(&base_values)
+        {
+            let currency = base_money.currency();
+            let deps = TaylorInstrumentDeps::resolve(
+                *instrument,
+                currency,
+                reporting_currency,
+                has_fx_shift,
+                base_market,
+                as_of,
+            )?;
+            let fixed_bond = FixedBondDiscountCache::try_prepare(
+                *instrument,
+                base_market,
+                as_of,
+                dispatch,
+                currency,
+                reporting_currency,
+                base_value,
+            );
+
+            let mut ctx = TaylorProcessCtx {
+                instrument: *instrument,
+                base_market,
+                as_of,
+                dispatch,
+                provider: provider.as_deref(),
+                currency,
+                reporting_currency,
+                base_value,
+                has_calibrated_hazards,
+                fixed_bond,
+                fast_rate_cache: Vec::with_capacity(16),
+                sensitivities: FxHashMap::default(),
+            };
+            let mut net_shifts = Vec::new();
+            for (total, scenario) in scenario_totals.iter_mut().zip(history.iter()) {
+                if !deps.has_vol_deps {
+                    for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
+                        if deps.is_relevant(&shift.factor) {
+                            process_taylor_factor(
+                                &mut ctx,
+                                scenario,
+                                &shift.factor,
+                                shift.shift,
+                                shift_idx,
+                                total,
+                            )?;
+                        }
+                    }
+                } else {
+                    deps.net_relevant_shifts(scenario, &mut net_shifts);
+                    for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
+                        process_taylor_factor(&mut ctx, scenario, factor, dx, shift_idx, total)?;
+                    }
+                }
+            }
+        }
+
+        scenario_totals
+            .into_iter()
+            .map(|acc| acc.get_total())
+            .collect::<Result<_>>()?
+    };
     VarResult::from_distribution(pnls, config.confidence_level)
 }

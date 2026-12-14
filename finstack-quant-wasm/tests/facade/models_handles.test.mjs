@@ -614,22 +614,22 @@ test('GBM retains integrated variance and Asian fixing levels', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const ordinary = european.priceGbm(base, grid);
-  const short = european.priceGbm(
+  const { estimate: ordinary } = european.priceGbm(base, grid);
+  const { estimate: short } = european.priceGbm(
     { ...base, volatility: 1e155, time_to_expiry: 1e-310 },
     { ...grid, expiry: 1e-310 }
   );
   assert.ok(Math.abs(Number(ordinary.mean.amount) - Number(short.mean.amount)) < 1e-10);
   const asian = new monteCarlo.PathDependentPricer(2, 42, false, false);
   const flat = { ...base, volatility: 0, spot: 1e16, strike: 1e16 };
-  const fixed = asian.priceAsian(flat, {
+  const { estimate: fixed } = asian.priceAsian(flat, {
     time_grid: grid,
     averaging: 'geometric',
     history: [1e16],
     fixings: [{ step: 1, multiplier: 1 }],
   });
   assert.equal(Number(fixed.mean.amount), 0);
-  const observed = asian.priceAsian(
+  const { estimate: observed } = asian.priceAsian(
     { ...base, strike: 0.2 },
     {
       time_grid: grid,
@@ -659,10 +659,10 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const call = explicit.priceGbm(market, grid);
+  const { estimate: call } = explicit.priceGbm(market, grid);
   assert.equal(typeof call.mean.currency, 'string');
   assert.equal(call.num_paths, 500);
-  assert.equal(explicit.priceGbm(market, grid, 'EUR').mean.currency, 'EUR');
+  assert.equal(explicit.priceGbm(market, grid, 'EUR').estimate.mean.currency, 'EUR');
   assert.throws(() => new monteCarlo.EuropeanPricer(0), kind('validation'));
   assert.throws(() => new monteCarlo.EuropeanPricer('100'), invalidType);
   assert.throws(() => explicit.priceGbm(market, grid, 'ZZZZ'), kind('validation'));
@@ -700,12 +700,15 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     history: [],
   };
   const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings);
-  assert.deepEqual(Object.keys(greeks).sort(), ['delta', 'price', 'vega']);
-  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).mean.amount);
+  assert.deepEqual(Object.keys(greeks).sort(), ['delta', 'price', 'price_distribution', 'vega']);
+  assert.equal(greeks.price_distribution.count, greeks.price.num_paths);
+  assert.ok(greeks.price_distribution.min <= greeks.price_distribution.median);
+  assert.ok(greeks.price_distribution.max >= greeks.price_distribution.median);
+  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).estimate.mean.amount);
   assert.equal(greeks.delta.num_paths, 20000);
   const bumpDelta =
-    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, settings).mean.amount -
-      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, settings).mean.amount) /
+    (lrmPricer.priceAsian({ ...gbm, spot: 100.5 }, settings).estimate.mean.amount -
+      lrmPricer.priceAsian({ ...gbm, spot: 99.5 }, settings).estimate.mean.amount) /
     1.0;
   assert.ok(Math.abs(greeks.delta.mean - bumpDelta) < 5 * greeks.delta.stderr);
   assert.ok(greeks.vega.stderr > 0);
@@ -749,16 +752,19 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     ],
     history: [80],
   };
-  assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).mean.amount) - 10) < 1e-10);
+  assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).estimate.mean.amount) - 10) < 1e-10);
   const known = Math.cbrt(100 * 200 * 80) - 90;
-  assert.ok(Math.abs(Number(asian.priceAsian(fixed, schedule).mean.amount) - known) < 1e-10);
+  assert.ok(
+    Math.abs(Number(asian.priceAsian(fixed, schedule).estimate.mean.amount) - known) < 1e-10
+  );
   assert.throws(() => asian.priceWithLrmGreeks(fixed, schedule), kind('validation'));
   const paired = asian.priceWithLrmGreeks(gbm, schedule);
   assert.equal(paired.price.num_paths, 500);
   assert.equal(paired.price.num_simulated_paths, 1000);
   assert.ok(
     Math.abs(
-      Number(paired.price.mean.amount) - Number(asian.priceAsian(gbm, schedule).mean.amount)
+      Number(paired.price.mean.amount) -
+        Number(asian.priceAsian(gbm, schedule).estimate.mean.amount)
     ) < 1e-12
   );
 
@@ -792,12 +798,42 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(held.pricing_start, '500');
   assert.equal(held.training_groups, 500);
   assert.deepEqual(held, lsmc.priceAmericanUnbiased(gbm, '500'));
+  const request = { mode: 'sample', count: 7, seed: '44', payoffs: true };
+  const observedPolicy = lsmc.priceAmerican(gbm, request);
+  assert.deepEqual(observedPolicy, lsmc.priceAmericanUnbiased(gbm, '500', request));
+  assert.deepEqual(observedPolicy.estimate, held.estimate);
+  assert.deepEqual(observedPolicy.exercise_boundary, held.exercise_boundary);
+  assert.equal(observedPolicy.capture.paths.num_paths_total, 500);
+  assert.equal(observedPolicy.capture.paths.paths.length, 7);
+  for (const row of observedPolicy.capture.paths.paths) {
+    assert.equal(row.events.at(-1).step + 1, row.times.length);
+    assert.equal(row.payoffs.at(-1), row.settlement);
+    assert.equal(row.cashflows[0].step, row.events.at(-1).step);
+  }
   const tied = lsmc.priceAmerican(fixed);
   assert.equal(tied.deterministic_step, 10);
   assert.equal(tied.exercised_at_start, false);
   assert.equal(tied.training_groups, 0);
   assert.equal(tied.estimate.num_paths, 0);
   assert.equal(tied.estimate.stderr, null);
+  const immediate = { ...gbm, spot: 10, strike: 100, option_type: 'put' };
+  const exercised = lsmc.priceAmerican(immediate);
+  assert.equal(exercised.exercised_at_start, true);
+  assert.equal(Number(exercised.estimate.mean.amount), 90);
+  for (const selection of [{ mode: 'all' }, request]) {
+    const priced = lsmc.priceAmerican(immediate, selection);
+    assert.deepEqual(priced.estimate, exercised.estimate);
+    assert.equal(priced.estimate.num_simulated_paths, 0);
+    assert.equal(priced.capture.error, null);
+    assert.equal(priced.capture.paths, null);
+    assert.equal(priced.capture.streamed_paths, 0);
+    assert.equal(priced.capture.events.length, 1);
+    const [decision] = priced.capture.events;
+    assert.equal(decision.time, 0);
+    assert.equal(decision.kind, 'exercise');
+    assert.equal(decision.exercise, 90);
+    assert.ok(Number.isFinite(decision.continuation));
+  }
   const spec = {
     process: { type: 'gbm', r: 0.05, q: 0, sigma: 0.2 },
     initial_state: [100],
@@ -842,12 +878,12 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     kind('validation')
   );
 
-  const zero = explicit.priceGbm({ ...market, spot: 1, volatility: 0 }, grid);
+  const { estimate: zero } = explicit.priceGbm({ ...market, spot: 1, volatility: 0 }, grid);
   assert.equal(monteCarlo.relativeStderr(zero), null);
   assert.equal(zero.sampling.type, 'independent');
   assert.equal(zero.stderr, 0);
   assert.deepEqual(zero.ci_95, [zero.mean, zero.mean]);
-  const tiny = explicit.priceGbm({ ...market, spot: 1e-11, strike: 1e-11 }, grid);
+  const { estimate: tiny } = explicit.priceGbm({ ...market, spot: 1e-11, strike: 1e-11 }, grid);
   assert.equal(monteCarlo.relativeStderr(tiny), tiny.stderr / Math.abs(Number(tiny.mean.amount)));
   assert.throws(() => monteCarlo.relativeStderr({ ...tiny, std_dev: 0 }), kind('validation'));
   const profile = {
@@ -864,9 +900,31 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     profile
   );
   assert.deepEqual(qmc.sobol, profile);
-  const price = qmc.priceAsian(gbm, settings);
+  const { estimate: price } = qmc.priceAsian(gbm, settings);
   assert.equal(price.num_paths, 3);
   assert.equal(price.num_simulated_paths, 12);
+  const capturedQmc = qmc.priceAsian(gbm, settings, undefined, request);
+  assert.deepEqual(capturedQmc.estimate, price);
+  assert.equal(capturedQmc.capture.paths.num_paths_total, 12);
+  for (const row of capturedQmc.capture.paths.paths) {
+    assert.equal(row.replicate, Math.floor(row.path_id / 4));
+    assert.equal(row.group, row.replicate);
+    assert.equal(row.point_index, row.path_id % 4);
+  }
+  const all = () => qmc.priceAsian(gbm, settings, undefined, { mode: 'all' });
+  const full = all();
+  const groups = (data) => data.outcomesTable().columns.find((c) => c.name === 'group').data.values;
+  const expectedGroups = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
+  assert.deepEqual(groups(full.capture.paths), expectedGroups);
+  const exported = [];
+  const run = models.capture.withPathChunks((chunk) => exported.push(...groups(chunk)), all);
+  assert.equal(run.capture.error, null);
+  assert.equal(run.capture.streamed_paths, 12);
+  assert.deepEqual(exported, expectedGroups);
+  assert.deepEqual(run.estimate, price);
+  const invalidGroup = structuredClone(full);
+  invalidGroup.capture.paths.paths[2].group = 2;
+  assert.throws(() => monteCarlo.monteCarloResult(invalidGroup));
   assert.equal(price.sampling.type, 'sobol');
   assert.deepEqual(price.sampling.profile, profile);
   assert.ok(price.sampling.replicate_std_dev > 0);

@@ -789,15 +789,26 @@ const CASES = {
   'monte_carlo.european': () => {
     const european = new monteCarlo.EuropeanPricer(2000, 42, false);
     return [
-      money(european.priceGbm(gbmMarket('call'), gbmGrid)),
-      money(european.priceGbm(gbmMarket('put'), { ...gbmGrid, num_steps: 16 }, 'EUR')),
+      money(european.priceGbm(gbmMarket('call'), gbmGrid).estimate),
+      money(european.priceGbm(gbmMarket('put'), { ...gbmGrid, num_steps: 16 }, 'EUR').estimate),
     ];
+  },
+  'monte_carlo.gbm_capture': () => {
+    const european = new monteCarlo.EuropeanPricer(10, 42, false);
+    const result = european.priceGbm(gbmMarket('call'), { ...gbmGrid, num_steps: 3 }, 'USD', {
+      mode: 'sample',
+      count: 3,
+      seed: '17',
+      payoffs: true,
+    });
+    european.free();
+    return numericAmounts(result.capture);
   },
   'monte_carlo.asian': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
     return [
-      money(asian.priceAsian(gbmMarket('call'), asianSettings)),
-      money(asian.priceAsian(gbmMarket('put'), asianSettings)),
+      money(asian.priceAsian(gbmMarket('call'), asianSettings).estimate),
+      money(asian.priceAsian(gbmMarket('put'), asianSettings).estimate),
     ];
   },
   'monte_carlo.lrm_greeks': () => {
@@ -856,7 +867,7 @@ const CASES = {
     ),
   ],
   'monte_carlo.relative_stderr': () => {
-    const estimate = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(
+    const { estimate } = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(
       gbmMarket('call'),
       gbmGrid
     );

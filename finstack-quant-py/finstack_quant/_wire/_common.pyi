@@ -80,6 +80,9 @@ from finstack_quant.margin import NettingSetId as _host_NettingSetId
 from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
 from finstack_quant.margin import SimmCurvatureSensitivity as _host_SimmCurvatureSensitivity
+from finstack_quant.models.capture import PathDataset as _host_PathDataset
+from finstack_quant.models.capture import PricingCapture as _host_PricingCapture
+from finstack_quant.models.capture import TreeDataset as _host_TreeDataset
 from finstack_quant.models.correlation import CopulaSpec as _host_CopulaSpec
 from finstack_quant.models.correlation import RecoverySpec as _host_RecoverySpec
 from finstack_quant.models.credit import AssetDynamics as _host_AssetDynamics
@@ -2932,6 +2935,44 @@ class DiscountObligationRule(TypedDict):
     obligation carried at its purchase price (`80.0` = 80% of par).
     """
 
+class DistributionSummary(TypedDict):
+    """
+    Five-number summary of a named monetary population.
+    """
+
+    count: int
+    """
+    Number of observations contributing to the quantiles.
+    """
+    currency: Currency
+    """
+    Reporting currency for all five statistics.
+    """
+    max: float
+    """
+    Largest discounted value.
+    """
+    median: float
+    """
+    Median discounted value.
+    """
+    min: float
+    """
+    Smallest discounted value.
+    """
+    percentile_25: float
+    """
+    Lower quartile of discounted values.
+    """
+    percentile_75: float
+    """
+    Upper quartile of discounted values.
+    """
+    population: str
+    """
+    Which observations were summarized, such as retained paths or independent estimator groups.
+    """
+
 class DividendCash(TypedDict):
     """
     Cash dividend: fixed dollar amount
@@ -3309,6 +3350,20 @@ The market-standard tail for a discount-factor curve is a flat forward
 rate (`Extend` with a log-space style). For a curve that stores rates or
 spreads, holding the last rate constant is `Flat`.
 """
+
+class FactorDescriptor(TypedDict):
+    """
+    Coordinate in the exact order reported by the process.
+    """
+
+    name: str
+    """
+    Stable name used as the coordinate's column label.
+    """
+    unit: str
+    """
+    Measurement basis supplied by the engine, or model-native units.
+    """
 
 class FactorHistories(TypedDict):
     """
@@ -6113,42 +6168,10 @@ Whether the calibrator works in price-difference (return) or raw-level space.
 S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
 """
 
-class PathPoint(TypedDict):
-    """
-    A single captured point along a Monte Carlo path.
-
-    Captures the process state at a specific time step and, optionally, a
-    payoff snapshot.
-
-    # State Vector Layout
-
-    The `state` vector contains the raw state variables in process-defined order.
-    Interpret every layout using
-    [`PathDataset::process_params.factor_names`](PathDataset::process_params) or
-    [`PathDataset::state_var_keys`].
-    """
-
-    payoff_value: NotRequired[float | None]
-    """
-    Optional payoff snapshot at this point.
-
-    This is populated only when path capture requested payoff snapshots. It
-    uses the payoff's native amount units and is not additionally discounted
-    inside `PathPoint`.
-    """
-    state: list[float]
-    """
-    State variables at this point (spot, variance, rate, etc.)
-    Positions follow `PathDataset::process_params.factor_names`.
-    """
-    step: int
-    """
-    Time step index (0 = initial, N = final)
-    """
-    time: float
-    """
-    Time in years from valuation date
-    """
+PathMode: TypeAlias = Literal["all", "sample"]
+"""
+Physical trajectory membership policy.
+"""
 
 PayReceive: TypeAlias = Literal["pay", "receive"]
 """
@@ -6741,6 +6764,36 @@ class PriceTrigger(TypedDict):
     must exceed 100.
     """
 
+class PricingEvent(TypedDict):
+    """
+    Economic observation including the alternatives available at that decision.
+    """
+
+    continuation: NotRequired[float | None]
+    """
+    Estimated continuation at the decision, where evaluated.
+    """
+    exercise: NotRequired[float | None]
+    """
+    Intrinsic or immediate exercise value, where evaluated.
+    """
+    kind: str
+    """
+    Action or observation in the owning engine's vocabulary.
+    """
+    step: int
+    """
+    Index of the receiving knot, zero at origin.
+    """
+    time: float
+    """
+    Actual observation time in model years, including off-grid events.
+    """
+    value: NotRequired[float | None]
+    """
+    Observed value in the action's units, if present.
+    """
+
 ProceedsSource: TypeAlias = Literal[
     "asset_disposal",
     "equity_issuance",
@@ -6791,34 +6844,6 @@ class ProceedsSweepRule(TypedDict):
     """
     Fraction of eligible excess net proceeds swept to mandatory prepayment,
     as a decimal in `[0, 1]` (for example `1.0` for 100%).
-    """
-
-class ProcessParams(TypedDict):
-    """
-    Metadata describing the process behind a captured dataset.
-
-    This structure is typically populated by
-    [`crate::monte_carlo::traits::ProcessMetadata`] implementations and stored in a
-    [`PathDataset`]. It describes how to interpret captured state vectors rather
-    than how to price the instrument.
-    """
-
-    correlation: NotRequired[list[float] | None]
-    """
-    Optional row-major `n x n` correlation matrix.
-    """
-    factor_names: list[str]
-    """
-    Names describing the order of captured state-vector entries.
-    """
-    parameters: dict[str, float]
-    """
-    Process parameters keyed by implementation-defined names such as `r`,
-    `q`, `sigma`, `kappa`, or `theta`.
-    """
-    process_type: str
-    """
-    Process type identifier, such as `"GBM"` or `"Heston"`.
     """
 
 class ProcessSpecGbm(TypedDict):
@@ -8798,30 +8823,6 @@ SimmRiskClass: TypeAlias = Literal[
 Risk classes for SIMM categorization.
 """
 
-class SimulatedPath(TypedDict):
-    """
-    A complete captured Monte Carlo path.
-
-    Contains all captured points for a single simulated path, plus the final
-    discounted value used in summary statistics.
-    """
-
-    final_value: float
-    """
-    Final discounted payoff value for this path.
-
-    This is the path-level amount after the engine applies the run's
-    `discount_factor`.
-    """
-    path_id: int
-    """
-    Path identifier (0-indexed)
-    """
-    points: list[PathPoint]
-    """
-    Time points along the path
-    """
-
 SnowballVariant: TypeAlias = Literal["snowball", "inverse_floater"]
 """
 Snowball note variant.
@@ -10015,6 +10016,161 @@ TrancheSeniority: TypeAlias = Literal["senior", "mezzanine", "subordinated", "eq
 """
 Tranche seniority levels
 """
+
+class TreeEdge(TypedDict):
+    """
+    One directed transition on consecutive levels of the retained lattice.
+    """
+
+    child: int
+    """
+    Local node index in the following level, at `step + 1`.
+    """
+    log_probability: NotRequired[float | None]
+    """
+    Natural log of the conditional weight when rollback uses log arithmetic.
+    Use this value to price rare branches even if `probability` rounds to zero.
+    """
+    parent: int
+    """
+    Local node index in the departing level.
+    """
+    probability: float
+    """
+    Conditional transition probability in [0, 1], before discounting.
+    """
+    step: int
+    """
+    Actual model step of the departing node.
+    """
+
+class TreeNode(TypedDict):
+    """
+    One state in a pricing lattice. Missing quantities were not computed or
+    do not apply to this model. Values are in the kernel's native price units
+    before scaling by the position and applying scenario adjustments.
+    """
+
+    call_friction: NotRequired[float | None]
+    """
+    Extra amount above call proceeds required for the issuer to call,
+    in the same price units as `call_value`. This amount is never paid.
+    """
+    call_value: NotRequired[float | None]
+    """
+    Redemption value on issuer call, excluding call friction.
+    """
+    cash_discount_factor: NotRequired[float | None]
+    """
+    Full one-step factor applied to the expected cash component, including
+    the risk-free discount and any credit or survival adjustment.
+    """
+    cash_value: NotRequired[float | None]
+    """
+    Cash component of the node value in a split convertible model.
+    """
+    cashflow: NotRequired[float | None]
+    """
+    Current contractual payment separate from exercise proceeds.
+    """
+    continuation: NotRequired[float | None]
+    """
+    Value of holding the instrument before the current exercise decision.
+    """
+    conversion_value: NotRequired[float | None]
+    """
+    Value delivered on conversion at this node.
+    """
+    cum_exercise_value: NotRequired[float | None]
+    """
+    Exercise alternative immediately before a discrete dividend.
+    """
+    cum_spot: NotRequired[float | None]
+    """
+    Underlying quote immediately before a discrete dividend.
+    """
+    decision: NotRequired[str | None]
+    """
+    Pointwise action before any numerical smoothing of the boundary.
+    """
+    discount_factor: NotRequired[float | None]
+    """
+    Factor discounting the next level to this node, including any spread.
+    """
+    exercise_value: NotRequired[float | None]
+    """
+    Exercise alternative at this node, in the same units as continuation.
+    """
+    hazard_rate: NotRequired[float | None]
+    """
+    Annualized effective decimal default intensity at this state.
+    """
+    index: int
+    """
+    Zero-based storage index within this level. Along with step it uniquely
+    identifies a node. Node indices are not ordered by financial value.
+    """
+    put_value: NotRequired[float | None]
+    """
+    Redemption value on holder put.
+    """
+    raw_value: NotRequired[float | None]
+    """
+    Pointwise result including current cashflows before boundary smoothing.
+    """
+    recovery: NotRequired[float | None]
+    """
+    Discounted recovery contribution to continuation in native price units.
+    """
+    short_rate: NotRequired[float | None]
+    """
+    Annualized decimal short rate before any option-adjusted spread.
+    """
+    spot: NotRequired[float | None]
+    """
+    Underlying quote in its pricing units, ex-dividend on dividend dates.
+    """
+    state_price: NotRequired[float | None]
+    """
+    Arrow–Debreu price today of one unit payable in this state.
+    """
+    step: int
+    """
+    Zero-based actual grid level, with zero denoting the root.
+    """
+    survival_probability: NotRequired[float | None]
+    """
+    Conditional probability of surviving the next model interval.
+    """
+    time: float
+    """
+    Elapsed model years from the root on the pricing grid.
+    """
+    value: NotRequired[float | None]
+    """
+    Actual value propagated to the preceding level after any smoothing.
+    Absent for a state lattice used only to generate simulation paths.
+    """
+
+class TreeWindow(TypedDict):
+    """
+    Consecutive levels to retain, limited by both level count and node count.
+    Defaults to at most the first five complete levels and 4,096 nodes.
+    """
+
+    levels: NotRequired[int]
+    """
+    Maximum number of levels including the first, from 1 to 256.
+    """
+    max_nodes: NotRequired[int]
+    """
+    Maximum total number of nodes, from 1 to 100,000. A level that
+    does not fit and every subsequent level are excluded.
+    """
+    start_step: NotRequired[int]
+    """
+    First retained level, counted from zero at the root of the actual grid.
+    """
 
 TriggerConsequence: TypeAlias = Literal[
     "divert_cash_flow",
@@ -11522,6 +11678,40 @@ CapFloorHullWhiteVolatility: TypeAlias = CapFloorHullWhiteVolatilityScalar | Cap
 """
 Absolute short-rate volatility per square root ACT/365F model year.
 """
+
+class CapturedCashflow(TypedDict):
+    """
+    Monetary emission retaining separate observation and payment clocks.
+    """
+
+    amount: Money
+    """
+    Signed undiscounted cash and contractual currency.
+    """
+    component: str
+    """
+    Source component of this cashflow.
+    """
+    discount_factor: NotRequired[float | None]
+    """
+    Applied factor from payment back to the valuation instant, including off-grid payments.
+    """
+    payment_date: NotRequired[DateWire | None]
+    """
+    Contractual payment date, when supplied.
+    """
+    payment_time: NotRequired[float | None]
+    """
+    Actual payment in model years, when supplied.
+    """
+    step: int
+    """
+    Index of the emitting knot.
+    """
+    time: float
+    """
+    Time of emission in model years.
+    """
 
 class CardPortfolioSpec(TypedDict):
     """
@@ -15115,27 +15305,40 @@ class OvernightCouponConvention(TypedDict):
     Whether any contractual spread is compounded or added afterward.
     """
 
-class RandomSample(TypedDict):
-    count: int
+class PathRequest(TypedDict):
     """
-    Number of retained paths.
-    """
-    seed: SeedWire
-    """
-    Seed used by the deterministic sampling rule.
+    Selection and retained contents of priced paths. Outcomes are always kept.
+    Disable states, events and cashflows for a scalar-only export.
     """
 
-class PathSamplingMethodRandomSample(TypedDict):
+    cashflows: NotRequired[bool]
     """
-    Exactly the first count physical IDs ranked by seeded integer score.
+    Retain typed cash emissions, schedules and dated discount factors.
     """
-
-    random_sample: RandomSample
-
-PathSamplingMethod: TypeAlias = Literal["all"] | PathSamplingMethodRandomSample
-"""
-Records how a captured dataset was selected from the full simulation.
-"""
+    count: NotRequired[int | None]
+    """
+    Exact sample size in physical paths. Omit for all paths.
+    """
+    events: NotRequired[bool]
+    """
+    Retain observed decisions, triggers and other economic events.
+    """
+    mode: PathMode
+    """
+    All trajectories or a fixed seeded subset.
+    """
+    payoffs: NotRequired[bool]
+    """
+    Include available read-only payoff snapshots at observed knots.
+    """
+    seed: NotRequired[SeedWire | None]
+    """
+    Independent, unsigned 64-bit selection seed encoded as a decimal string.
+    """
+    states: NotRequired[bool]
+    """
+    Retain the model's named state coordinates at the actual knots.
+    """
 
 class FixedAmount(TypedDict):
     amount: Money
@@ -16653,6 +16856,71 @@ ToggleExerciseModel: TypeAlias = (
 Election rule for one eligible coupon.
 """
 
+class TreeDatasetDict(TypedDict):
+    """
+    Connected levels observed during the actual pricing run. A node is
+    identified by its original (step, index) pair even in a non-root window.
+    """
+
+    basis: NotRequired[str | None]
+    """
+    Owner's description of the kernel quote or notional convention.
+    """
+    currency: NotRequired[str | None]
+    """
+    ISO currency code of the valuation, when specified by the owner.
+    """
+    edges: list[TreeEdge]
+    """
+    Transitions ordered by (step, parent, child). No edges leave the window.
+    """
+    end_step: int
+    """
+    Last retained level in the original grid, inclusive.
+    """
+    model: str
+    """
+    Kernel that ran, which may be embedded in another registered model.
+    """
+    nodes: list[TreeNode]
+    """
+    Complete retained levels ordered by (step, index).
+    """
+    pre_settlement_pv: NotRequired[float | None]
+    """
+    Present value of payments before settlement, in valuation currency.
+    Add this to the discounted settlement-date position value.
+    """
+    quantity: NotRequired[float | None]
+    """
+    Multiplier converting the kernel's native units to position units.
+    """
+    reference_price: NotRequired[float | None]
+    """
+    Quote offset for margined positions, in the kernel's native units.
+    """
+    root_value: NotRequired[float | None]
+    """
+    Kernel result at the root, even when the selected range starts later.
+    Absent when the lattice supplies states without a valuation rollback.
+    """
+    settlement_discount_factor: NotRequired[float | None]
+    """
+    Factor discounting a settlement-date root to the valuation date.
+    """
+    start_step: int
+    """
+    First retained level in the original grid, inclusive.
+    """
+    total_steps: int
+    """
+    Number of intervals in the complete pricing grid, excluding the root.
+    """
+    truncated: bool
+    """
+    True when any levels, including those before the window, are omitted.
+    """
+
 class ValidationReport(TypedDict):
     """
     Bounded collection of diagnostics produced by a validation operation.
@@ -16977,6 +17245,20 @@ class CapFloorHullWhiteModel(TypedDict):
     volatility: CapFloorHullWhiteVolatility
     """
     Volatility fitted together with this mean reversion.
+    """
+
+class CaptureRequest(TypedDict):
+    """
+    Optional path and lattice diagnostics for the base price.
+    """
+
+    paths: NotRequired[PathRequest | None]
+    """
+    Actual physical trajectories, including retained economic observations.
+    """
+    tree: NotRequired[TreeWindow | None]
+    """
+    Consecutive complete levels of the actual pricing lattice.
     """
 
 class CashReconciliation(TypedDict):
@@ -18346,23 +18628,9 @@ class MoneyEstimateDict(TypedDict):
     """
     95% confidence interval, absent for deterministic or Sobol pricing.
     """
-    max: NotRequired[float | None]
-    """
-    Optional maximum of captured discounted path values.
-    """
     mean: Money
     """
     Discounted mean present value.
-    """
-    median: NotRequired[float | None]
-    """
-    Optional median of captured discounted path values.
-
-    This is populated only when captured-path diagnostics are available.
-    """
-    min: NotRequired[float | None]
-    """
-    Optional minimum of captured discounted path values.
     """
     num_paths: int
     """
@@ -18379,14 +18647,6 @@ class MoneyEstimateDict(TypedDict):
     See [`crate::monte_carlo::estimate::Estimate::num_simulated_paths`]. Equal to
     `num_paths` without variance reduction, or `2 * num_paths` with
     antithetic variates. Sobol counts all points. Policy training is separate.
-    """
-    percentile_25: NotRequired[float | None]
-    """
-    Optional 25th percentile of captured discounted path values.
-    """
-    percentile_75: NotRequired[float | None]
-    """
-    Optional 75th percentile of captured discounted path values.
     """
     sampling: Sampling
     """
@@ -18570,31 +18830,6 @@ class OtcMarginSpecDict(TypedDict):
 
     Required when a credit product uses `ImMethodology::Simm`; leave `None`
     for non-credit instruments and non-SIMM margin methodologies.
-    """
-
-class PathDataset(TypedDict):
-    """
-    Captured-path collection plus the metadata needed to interpret it.
-
-    The dataset may contain every path or only a deterministic sample of the
-    full simulation, depending on the value of `sampling_method`.
-    """
-
-    num_paths_total: int
-    """
-    Total number of paths simulated by the engine.
-    """
-    paths: list[SimulatedPath]
-    """
-    Captured paths in deterministic order.
-    """
-    process_params: ProcessParams
-    """
-    Metadata needed to interpret captured state vectors.
-    """
-    sampling_method: PathSamplingMethod
-    """
-    Sampling method used to retain `paths`.
     """
 
 class PathSimulationSpec(TypedDict):
@@ -27407,24 +27642,6 @@ class LookbackOptionDict(TypedDict):
     Volatility surface ID
     """
 
-class MonteCarloResult(TypedDict):
-    """
-    Monte Carlo pricing result with optional captured paths.
-    """
-
-    estimate: MoneyEstimate
-    """
-    Discounted pricing estimate for the full simulation.
-    """
-    paths: NotRequired[PathDataset | None]
-    """
-    Optional captured-path subset for diagnostics and visualization.
-    """
-    run: NotRequired[RunMetadata | None]
-    """
-    Reproducibility metadata for the run (execution policy and seed).
-    """
-
 class OvernightCoupon(TypedDict):
     """
     An original overnight coupon retained for cutoff-specific exercise claims.
@@ -27890,6 +28107,198 @@ class InstrumentJsonLookbackOption(TypedDict):
 
     spec: LookbackOption
     type: Literal["lookback_option"]
+
+class CapturedPath(TypedDict):
+    """
+    One priced trajectory. Coordinates are stored in knot-major order.
+    """
+
+    antithetic: NotRequired[bool | None]
+    """
+    False for the primary leg, true for the reflected leg, absent for unpaired draws.
+    """
+    bank_discounts: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]] | None]
+    """
+    Pathwise bank discounts from valuation to dated cash and recoveries.
+    """
+    cashflows: list[CapturedCashflow]
+    """
+    Timed emissions for paths without a product schedule.
+    """
+    control: NotRequired[float | None]
+    """
+    Discounted control value on the same innovations as the target payoff.
+    """
+    dates: list[DateWire | None]
+    """
+    Aligned observations. Numerical knots without a contractual date contain null.
+    """
+    draw_option_cost: NotRequired[float | None]
+    """
+    Signed lender draw-option cost, when applicable.
+    """
+    events: list[PricingEvent]
+    """
+    Decisions and other observations in execution order.
+    """
+    group: int
+    """
+    Independent simulation group containing this trajectory.
+    """
+    outcomes: dict[str, float]
+    """
+    Other named economic outcomes calculated by the instrument.
+    """
+    partner: NotRequired[int | None]
+    """
+    Physical ID of the other leg, even when it was not selected.
+    """
+    path_id: int
+    """
+    Original zero-based physical trajectory ID.
+    """
+    payoffs: list[float | None]
+    """
+    Optional intermediate payoff snapshots, one per observed step when requested.
+    """
+    point_index: NotRequired[int | None]
+    """
+    Point index within the Sobol replicate.
+    """
+    pv: float
+    """
+    Discounted value used in pricing, in dataset currency.
+    """
+    replicate: NotRequired[int | None]
+    """
+    Zero-based randomized Sobol replicate.
+    """
+    schedule: NotRequired[CashFlowSchedule | None]
+    """
+    Full contractual schedule including principal, fixings and day count.
+    """
+    settlement: NotRequired[float | None]
+    """
+    Final undiscounted settlement, when applicable.
+    """
+    simulation_states: NotRequired[list[float]]
+    """
+    Supplemental grid coordinates in step-major order using the simulation factors.
+    """
+    simulation_times: NotRequired[list[float]]
+    """
+    Additional simulation knots in model years since the valuation date when
+    the pricing grid differs from the contractual observation schedule.
+    """
+    states: list[float]
+    """
+    Actual factor values flattened by step then coordinate.
+    """
+    termination_step: NotRequired[int | None]
+    """
+    Final economically active knot if the payoff stopped before the simulation horizon.
+    """
+    times: list[float]
+    """
+    Exact observed knots in model years, ending at termination.
+    """
+
+class PathDatasetDict(TypedDict):
+    """
+    Sample, full population or bounded export block of actual pricing paths.
+    """
+
+    as_of: NotRequired[DateWire | None]
+    """
+    Valuation anchor for the simulation clock, when supplied by the instrument.
+    """
+    basis: NotRequired[str | None]
+    """
+    Quote convention for the recorded outcomes when they require position scaling.
+    """
+    chunk_start: NotRequired[int | None]
+    """
+    First physical path ID of a streamed block, absent for in-memory results.
+    """
+    correlation: NotRequired[list[float] | None]
+    """
+    Row-major correlation matrix in the engine's innovation order.
+    """
+    currency: Currency
+    """
+    Reporting currency of all discounted path values.
+    """
+    distribution: NotRequired[DistributionSummary | None]
+    """
+    Discounted PV distribution of these retained records.
+    """
+    factors: list[FactorDescriptor]
+    """
+    State layout at each knot.
+    """
+    model: str
+    """
+    Name of the engine responsible for the observed states.
+    """
+    num_paths_total: int
+    """
+    Entire physical population before selection.
+    """
+    parameters: dict[str, float]
+    """
+    Effective named process parameters.
+    """
+    paths: list[CapturedPath]
+    """
+    Physical trajectories in original ascending ID order.
+    """
+    points_per_replicate: NotRequired[int | None]
+    """
+    Size of each randomized Sobol replicate.
+    """
+    request: PathRequest
+    """
+    Selection policy independent of the pricing random stream.
+    """
+    run: NotRequired[RunMetadata | None]
+    """
+    Execution metadata when known to the pricing owner.
+    """
+    simulation_factors: NotRequired[list[FactorDescriptor]]
+    """
+    Coordinates on the additional simulation grid, absent for a single-grid price.
+    """
+
+class PricingCaptureDict(TypedDict):
+    """
+    Diagnostics of the base valuation. A failed capture cannot expose a partial dataset.
+    """
+
+    error: NotRequired[str | None]
+    """
+    Diagnostic failure, independent of the validity of the financial price.
+    """
+    events: NotRequired[list[PricingEvent]]
+    """
+    Decisions made on the aggregate valuation, after any individual
+    trajectories have settled, such as comparison to exercise today.
+    """
+    paths: NotRequired[PathDataset | None]
+    """
+    Selected physical trajectories and their outcomes, when retained in memory.
+    """
+    source: NotRequired[str | None]
+    """
+    Instrument ID of the contributing leg for a composite, absent for a direct price.
+    """
+    streamed_paths: int
+    """
+    Number of paths successfully delivered to the export callback instead of retained.
+    """
+    tree: NotRequired[TreeDataset | None]
+    """
+    Selected lattice levels, when the engine uses a tree.
+    """
 
 class AssetBackedFacilityDict(TypedDict):
     """
@@ -30088,6 +30497,8 @@ Notional: TypeAlias = _host_Notional | NotionalDict
 
 OtcMarginSpec: TypeAlias = _host_OtcMarginSpec | OtcMarginSpecDict
 
+PathDataset: TypeAlias = _host_PathDataset | PathDatasetDict
+
 Period: TypeAlias = _host_Period | PeriodDict
 
 PeriodPlan: TypeAlias = _host_PeriodPlan | PeriodPlanDict
@@ -30101,6 +30512,8 @@ PositionFactorContribution: TypeAlias = _host_PositionFactorContribution | Posit
 PositionResidualContribution: TypeAlias = _host_PositionResidualContribution | PositionResidualContributionDict
 
 PremiumLegSpec: TypeAlias = _host_PremiumLegSpec | PremiumLegSpecDict
+
+PricingCapture: TypeAlias = _host_PricingCapture | PricingCaptureDict
 
 PrivateMarketsFund: TypeAlias = _host_PrivateMarketsFund | PrivateMarketsFundDict
 
@@ -30163,6 +30576,8 @@ ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 Tranche: TypeAlias = _host_Tranche | TrancheDict
 
 TrancheStructure: TypeAlias = _host_TrancheStructure | TrancheStructureDict
+
+TreeDataset: TypeAlias = _host_TreeDataset | TreeDatasetDict
 
 ValuationDiscounts: TypeAlias = _host_ValuationDiscounts | ValuationDiscountsDict
 
@@ -30265,6 +30680,9 @@ __all__ = [
     "CapFloorHullWhiteModel",
     "CapFloorHullWhiteVolatility",
     "CapFloorVolType",
+    "CaptureRequest",
+    "CapturedCashflow",
+    "CapturedPath",
     "CardPortfolioSpec",
     "CarryDetail",
     "CashFlow",
@@ -30411,6 +30829,7 @@ __all__ = [
     "DiscountObligationRule",
     "DiscountedCashFlow",
     "DistributionParams",
+    "DistributionSummary",
     "Dividend",
     "DividendAdjustment",
     "DividendEvent",
@@ -30452,6 +30871,7 @@ __all__ = [
     "FactorCorrelationMatrix",
     "FactorCovarianceMatrix",
     "FactorDefinition",
+    "FactorDescriptor",
     "FactorHistories",
     "FactorModelConfig",
     "FactorNode",
@@ -30632,7 +31052,6 @@ __all__ = [
     "Money",
     "MoneyEstimate",
     "Monitoring",
-    "MonteCarloResult",
     "MoveUnit",
     "Ndf",
     "NdfFixingSource",
@@ -30666,8 +31085,8 @@ __all__ = [
     "PanelFrequency",
     "PanelSpace",
     "PathDataset",
-    "PathPoint",
-    "PathSamplingMethod",
+    "PathMode",
+    "PathRequest",
     "PathSimulationSpec",
     "PayReceive",
     "PaymentCalculation",
@@ -30701,11 +31120,12 @@ __all__ = [
     "PrepaymentPenalty",
     "PriceCurveKind",
     "PriceTrigger",
+    "PricingCapture",
+    "PricingEvent",
     "PrivateMarketsFund",
     "ProceedsEvent",
     "ProceedsSource",
     "ProceedsSweepRule",
-    "ProcessParams",
     "ProcessSpec",
     "ProjectedFixing",
     "ProtectionLegSpec",
@@ -30803,7 +31223,6 @@ __all__ = [
     "SimmCurvatureSensitivity",
     "SimmRiskClass",
     "SimmSensitivitiesJson",
-    "SimulatedPath",
     "Snowball",
     "SnowballVariant",
     "SobolConstruction",
@@ -30859,6 +31278,10 @@ __all__ = [
     "TrancheReadvance",
     "TrancheSeniority",
     "TrancheStructure",
+    "TreeDataset",
+    "TreeEdge",
+    "TreeNode",
+    "TreeWindow",
     "TriggerConsequence",
     "TrsDividendSettlement",
     "TrsScheduleSpec",

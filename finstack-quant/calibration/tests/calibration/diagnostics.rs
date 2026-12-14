@@ -1,40 +1,13 @@
 //! Tests for `EnvelopeError` and the static envelope validator.
 
+use super::envelope::{discount_step, empty_envelope};
+use finstack_quant_calibration::api::engine::{ExecuteError, calibrate};
 use finstack_quant_calibration::api::errors::EnvelopeError;
-use finstack_quant_calibration::api::schema::{
-    CalibrationEnvelope, CalibrationPlan, CalibrationStep, DiscountCurveParams, StepParams,
+use finstack_quant_calibration::api::schema::{CalibrationEnvelope, CalibrationSchema};
+use finstack_quant_calibration::api::validate::{
+    dry_run, parse_envelope, validate, validate_calibration,
 };
-use finstack_quant_calibration::api::validate::{dry_run, validate};
-
-fn empty_envelope(id: &str) -> CalibrationEnvelope {
-    CalibrationEnvelope {
-        schema_url: None,
-        schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
-        plan: CalibrationPlan {
-            id: id.to_string(),
-            description: None,
-            quote_sets: Default::default(),
-            steps: Vec::new(),
-            settings: Default::default(),
-        },
-        market_data: Vec::new(),
-        prior_market: Vec::new(),
-    }
-}
-
-fn discount_step(id: &str, quote_set: &str, curve_id: &str) -> CalibrationStep {
-    let params: DiscountCurveParams = serde_json::from_value(serde_json::json!({
-        "curve_id": curve_id,
-        "currency": "USD",
-        "base_date": "2026-05-08",
-    }))
-    .expect("default discount params");
-    CalibrationStep {
-        id: id.to_string(),
-        quote_set: quote_set.to_string(),
-        params: StepParams::Discount(params),
-    }
-}
+use finstack_quant_core::contract::LoadLimits;
 
 #[test]
 fn envelope_error_display_includes_step_id() {
@@ -168,10 +141,54 @@ fn obsolete_strict_load_error_kinds_are_rejected() {
 
 #[test]
 fn validate_empty_envelope_has_no_errors() {
-    let env = empty_envelope("empty");
+    let json = serde_json::to_string(&empty_envelope("empty")).expect("serialize");
+    let env = parse_envelope(&json).expect("parse");
+    validate_calibration(&env).expect("validate");
+    assert_eq!(env.plan.id, "empty");
     let report = validate(&env);
     assert!(report.errors.is_empty());
     assert!(report.dependency_graph.nodes.is_empty());
+}
+
+#[test]
+fn validated_envelope_preserves_schema_and_content_hash() {
+    let original = empty_envelope("empty");
+    let expected_hash = original.content_hash().expect("fixture hash");
+    let json = serde_json::to_string(&original).expect("serialize");
+    let parsed = parse_envelope(&json).expect("parse");
+    validate_calibration(&parsed).expect("validate");
+    assert_eq!(parsed.content_hash().expect("parsed hash"), expected_hash);
+    let canonical = parsed.to_json_pretty().expect("serialize envelope");
+    let (reparsed, _) =
+        CalibrationEnvelope::from_slice_strict(canonical.as_bytes(), &LoadLimits::default())
+            .expect("canonical JSON must round-trip strictly");
+    assert_eq!(reparsed.schema, CalibrationSchema::Calibration);
+    assert_eq!(
+        reparsed.content_hash().expect("round-trip hash"),
+        expected_hash
+    );
+}
+
+#[test]
+fn calibrate_empty_plan_succeeds() {
+    let json = serde_json::to_string(&empty_envelope("empty")).expect("serialize");
+    let parsed = parse_envelope(&json).expect("parse");
+    let result = calibrate(&parsed).expect("execute");
+    let value = serde_json::to_value(&result).expect("json");
+    assert!(value.get("result").is_some());
+}
+
+#[test]
+fn strict_parse_preserves_diagnostic() {
+    let error = ExecuteError::from(parse_envelope("{ not valid json").expect_err("malformed JSON"));
+    let details = error.details();
+    assert_eq!(details.stage.as_str(), "ingestion");
+    assert_eq!(details.category, "strict_load");
+    assert!(!details.cause.is_empty());
+    let json = details.to_json();
+    assert!(json.contains("\"stage\":\"ingestion\""));
+    assert!(json.contains("strict_load") && json.contains("cause"));
+    assert!(dry_run("not json").is_err());
 }
 
 #[test]
@@ -185,18 +202,29 @@ fn validate_step_with_undefined_quote_set_errors() {
         e,
         EnvelopeError::UndefinedQuoteSet { ref_name, .. } if ref_name == "nonexistent_set"
     )));
+    let json = serde_json::to_string(&env).expect("serialize");
+    let parsed = parse_envelope(&json).expect("parse");
+    for error in [
+        ExecuteError::from(validate_calibration(&parsed).expect_err("undefined quote set")),
+        calibrate(&parsed).expect_err("undefined quote set"),
+    ] {
+        let details = error.details();
+        assert_eq!(details.stage.as_str(), "ingestion");
+        assert_eq!(details.category, "undefined_quote_set");
+        assert!(details.cause.contains("nonexistent_set"));
+    }
 }
 
 #[test]
 fn dry_run_returns_json_for_minimal_envelope() {
     let env = empty_envelope("smoke");
     let json = serde_json::to_string(&env).expect("serialize");
-    let report_json = dry_run(&json)
-        .expect("dry run succeeds")
-        .to_json_pretty()
-        .expect("serialize report");
-    assert!(report_json.contains("\"errors\""));
-    assert!(report_json.contains("\"dependency_graph\""));
+    let report = dry_run(&json).expect("dry run succeeds");
+    assert!(report.errors.is_empty());
+    let report_json = report.to_json_pretty().expect("serialize report");
+    let parsed: serde_json::Value = serde_json::from_str(&report_json).expect("json");
+    assert!(parsed.get("errors").is_some());
+    assert!(parsed.get("dependency_graph").is_some());
 }
 
 #[test]

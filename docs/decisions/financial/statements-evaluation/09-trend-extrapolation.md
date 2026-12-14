@@ -30,7 +30,7 @@ The accepted contract requires aligned history and checked trend arithmetic acro
 
 ## Evidence
 
-[Time-series implementation](../../../../finstack-quant/statements/src/forecast/timeseries.rs), [dispatch](../../../../finstack-quant/statements/src/forecast/mod.rs). Located inline `test_linear_trend`, `test_exponential_smoothing`, `test_moving_average_forecast_has_no_half_window_lag`, and [time-series tests](../../../../finstack-quant/statements/tests/forecast/time_series_tests.rs). [Forecast regressions](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs) include bounded constant moving-average overflow. These are formula/regression evidence; parameter estimation, empirical backtesting and independent production reference comparisons remain unestablished. No tests were executed.
+[Time-series implementation](../../../../finstack-quant/statements/src/forecast/timeseries.rs), [dispatch](../../../../finstack-quant/statements/src/forecast/mod.rs). Located inline `test_linear_trend`, `test_exponential_smoothing`, `test_moving_average_forecast_has_no_half_window_lag`, and [time-series tests](../../../../finstack-quant/statements/tests/forecast/time_series_tests.rs). [Forecast regressions](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs) include bounded constant moving-average overflow. These are formula/regression evidence; parameter estimation, empirical backtesting and independent production reference comparisons remain unestablished. No tests were executed.
 
 ## Follow-up tracking
 

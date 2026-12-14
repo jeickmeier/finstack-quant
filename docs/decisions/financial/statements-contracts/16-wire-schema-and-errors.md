@@ -42,7 +42,7 @@ The accepted load and identity contract requires reconciliation across entry poi
 
 ## Evidence
 
-[Model loaders and instrument contract](../../../../finstack-quant/statements/src/types/model.rs), [schema registry](../../../../finstack-quant/statements/src/schema.rs), [schema generator](../../../../finstack-quant/statements/src/bin/gen_schemas.rs), [error taxonomy](../../../../finstack-quant/statements/src/error.rs), [canonical hash tests](../../../../finstack-quant/statements/tests/canonical_contract.rs) and [schema contract tests](../../../../finstack-quant/statements/tests/schema_contract.rs) provide representation, round-trip and generated-schema evidence. Inline model tests inspect unsupported instrument conversion and waterfall eligibility. These tests were not run; no schema generation was performed.
+[Model loaders and instrument contract](../../../../finstack-quant/statements/src/types/model.rs), [schema registry](../../../../finstack-quant/statements/src/schema.rs), [schema generator](../../../../finstack-quant/statements/src/bin/gen_schemas.rs), [error taxonomy](../../../../finstack-quant/statements/src/error.rs), [canonical hash tests](../../../../finstack-quant/statements/tests/statements/canonical_contract.rs) and [schema contract tests](../../../../finstack-quant/statements/tests/statements/schema_contract.rs) provide representation, round-trip and generated-schema evidence. Inline model tests inspect unsupported instrument conversion and waterfall eligibility. These tests were not run; no schema generation was performed.
 
 The period-close FX direction is already agreed; the capital-structure register owns reconciliation of the conflicting flow-date builder language.
 

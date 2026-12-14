@@ -602,7 +602,7 @@ mod tests {
             PhiloxRng::new(7),
             false,
         );
-        simulate_prepared(&resolved, market, &prepared, &mut source).expect("path run")
+        simulate_prepared(&resolved, market, &prepared, &mut source, None).expect("path run")
     }
 
     /// Cash paid to the notes above the collateral par.

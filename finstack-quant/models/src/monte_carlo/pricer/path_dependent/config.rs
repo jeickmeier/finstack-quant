@@ -1,6 +1,7 @@
 //! Configuration and validation for [`PathDependentPricer`](super::PathDependentPricer).
 
-use super::super::super::engine::{McEngineConfig, PathCaptureConfig};
+use super::super::super::engine::McEngineConfig;
+use crate::capture::PathRequest;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::random::MAX_SOBOL_DIMENSION;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -110,7 +111,7 @@ pub struct PathDependentPricerConfig {
     /// Chunk size for parallel execution
     pub chunk_size: usize,
     /// Path capture configuration
-    pub path_capture: PathCaptureConfig,
+    pub capture: Option<PathRequest>,
     /// Steps per year for time discretization (default: 252.0)
     pub steps_per_year: f64,
     /// Minimum number of steps regardless of maturity (default: 8)
@@ -129,7 +130,7 @@ impl Default for PathDependentPricerConfig {
             seed: defaults.seed,
             use_parallel: defaults.use_parallel,
             chunk_size: defaults.chunk_size,
-            path_capture: PathCaptureConfig::default(),
+            capture: None,
             steps_per_year: defaults.steps_per_year,
             min_steps: defaults.min_steps,
             sobol: None,
@@ -269,7 +270,10 @@ impl PathDependentPricerConfig {
             time_grid,
             use_parallel: self.use_parallel,
             chunk_size: Some(self.chunk_size),
-            path_capture: self.path_capture.clone(),
+            capture: self.capture,
+            process_params: None,
+            seed: Some(self.seed),
+            settlement_date: None,
             antithetic: self.antithetic,
         }
     }
@@ -316,7 +320,9 @@ impl PathDependentPricerConfig {
                 ));
             }
         }
-        self.path_capture.retained_count(self.num_paths)?;
+        if let Some(request) = &self.capture {
+            request.retained_count(self.num_paths * (1 + usize::from(self.antithetic)))?;
+        }
         Ok(())
     }
 }

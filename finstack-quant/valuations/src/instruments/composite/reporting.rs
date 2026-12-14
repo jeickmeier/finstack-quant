@@ -9,7 +9,6 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Primitive execution delta produced by initialization or rebalance.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -139,8 +138,14 @@ pub(super) fn visit_primitives<'a>(
             "composite exceeds maximum nesting depth".into(),
         ));
     }
-    let mut metric_defaults = composite.metric_pricing_overrides.clone();
-    metric_defaults.apply_defaults(inherited_metric_defaults);
+    let mut owned_defaults;
+    let metric_defaults = if inherited_metric_defaults.is_empty() {
+        &composite.metric_pricing_overrides
+    } else {
+        owned_defaults = composite.metric_pricing_overrides.clone();
+        owned_defaults.apply_defaults(inherited_metric_defaults);
+        &owned_defaults
+    };
     for (leg, state) in composite
         .spec
         .legs
@@ -151,40 +156,143 @@ pub(super) fn visit_primitives<'a>(
         let quantity = multiplier * state.quantity;
         match leg.instrument.as_ref() {
             InstrumentJson::Composite(nested) => {
-                visit_primitives(nested, quantity, &metric_defaults, path, visit)?;
+                visit_primitives(nested, quantity, metric_defaults, path, visit)?;
             }
-            primitive => visit(primitive, quantity, &metric_defaults, path)?,
+            primitive => visit(primitive, quantity, metric_defaults, path)?,
         }
         let _ = path.pop();
     }
     Ok(())
 }
 
+pub(super) fn visit_primitives_leaves_first_while<'a>(
+    composite: &'a CompositeInstrument,
+    depth: usize,
+    inherited_metric_defaults: &MetricPricingOverrides,
+    visit: &mut impl FnMut(&'a InstrumentJson, &MetricPricingOverrides) -> Result<bool>,
+) -> Result<bool> {
+    if depth >= super::MAX_COMPOSITE_DEPTH {
+        return Err(Error::Validation(
+            "composite exceeds maximum nesting depth".into(),
+        ));
+    }
+    let mut owned_defaults;
+    let metric_defaults = if inherited_metric_defaults.is_empty() {
+        &composite.metric_pricing_overrides
+    } else {
+        owned_defaults = composite.metric_pricing_overrides.clone();
+        owned_defaults.apply_defaults(inherited_metric_defaults);
+        &owned_defaults
+    };
+    let mut has_nested = false;
+    for leg in &composite.spec.legs {
+        match leg.instrument.as_ref() {
+            InstrumentJson::Composite(_) => {
+                has_nested = true;
+            }
+            primitive => {
+                if !visit(primitive, metric_defaults)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    if has_nested {
+        for leg in &composite.spec.legs {
+            if let InstrumentJson::Composite(nested) = leg.instrument.as_ref()
+                && !visit_primitives_leaves_first_while(nested, depth + 1, metric_defaults, visit)?
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn aggregate_primitive_paths(
     reporting_currency: Currency,
     paths: Vec<PrimitiveExposure>,
 ) -> finstack_quant_core::Result<CompositeExposureReport> {
-    let mut groups = BTreeMap::<&str, Vec<&PrimitiveExposure>>::new();
-    for path in &paths {
-        groups
-            .entry(path.instrument_id.as_str())
-            .or_default()
-            .push(path);
-    }
-    let aggregates = groups
-        .into_values()
-        .map(|group| {
-            let first = group[0];
-            PrimitiveAggregate::from_paths(
-                first.instrument_id.clone(),
-                first.instrument_type.clone(),
-                reporting_currency,
-                group
-                    .into_iter()
-                    .map(|path| (path.quantity, path.value, &path.measures)),
-            )
+    let single_aggregate = |path: &PrimitiveExposure| -> Result<PrimitiveAggregate> {
+        if !path.quantity.is_finite() {
+            return Err(Error::Validation("non-finite composite quantity".into()));
+        }
+        if path.value.currency() != reporting_currency {
+            return Err(Error::CurrencyMismatch {
+                expected: reporting_currency,
+                actual: path.value.currency(),
+            });
+        }
+        let (net_measures, gross_measures) = if path.measures.is_empty() {
+            (indexmap::IndexMap::new(), indexmap::IndexMap::new())
+        } else {
+            for (id, &value) in &path.measures {
+                if !value.is_finite() {
+                    return Err(Error::Validation(format!(
+                        "non-finite composite measure for '{id}'"
+                    )));
+                }
+            }
+            let net_measures = path.measures.clone();
+            let mut gross_measures = net_measures.clone();
+            for value in gross_measures.values_mut() {
+                *value = value.abs();
+            }
+            (net_measures, gross_measures)
+        };
+        Ok(PrimitiveAggregate {
+            instrument_id: path.instrument_id.clone(),
+            instrument_type: path.instrument_type.clone(),
+            net_quantity: path.quantity,
+            gross_quantity: path.quantity.abs(),
+            net_value: path.value,
+            gross_value: path.value.abs(),
+            net_measures,
+            gross_measures,
         })
-        .collect::<Result<Vec<_>>>()?;
+    };
+
+    let aggregates = if paths.is_empty() {
+        Vec::new()
+    } else if paths.len() == 1 {
+        vec![single_aggregate(&paths[0])?]
+    } else if paths
+        .windows(2)
+        .all(|w| w[0].instrument_id.as_str() < w[1].instrument_id.as_str())
+    {
+        let mut aggregates = Vec::with_capacity(paths.len());
+        for path in &paths {
+            aggregates.push(single_aggregate(path)?);
+        }
+        aggregates
+    } else {
+        let mut sorted: Vec<&PrimitiveExposure> = paths.iter().collect();
+        sorted.sort_unstable_by(|a, b| a.instrument_id.as_str().cmp(b.instrument_id.as_str()));
+        let mut aggregates = Vec::with_capacity(sorted.len());
+        let mut start = 0;
+        while start < sorted.len() {
+            let id = sorted[start].instrument_id.as_str();
+            let mut end = start + 1;
+            while end < sorted.len() && sorted[end].instrument_id.as_str() == id {
+                end += 1;
+            }
+            if end - start == 1 {
+                aggregates.push(single_aggregate(sorted[start])?);
+            } else {
+                let first = sorted[start];
+                aggregates.push(PrimitiveAggregate::from_paths(
+                    first.instrument_id.clone(),
+                    first.instrument_type.clone(),
+                    reporting_currency,
+                    sorted[start..end]
+                        .iter()
+                        .map(|path| (path.quantity, path.value, &path.measures)),
+                )?);
+            }
+            start = end;
+        }
+        aggregates
+    };
     Ok(CompositeExposureReport {
         reporting_currency,
         paths,

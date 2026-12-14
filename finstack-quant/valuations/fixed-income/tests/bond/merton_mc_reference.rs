@@ -104,6 +104,7 @@ fn merton_mc_bond_matches_closed_form_risky_bond() {
             .expect("valid recovery")
             .steps_per_year(case.steps_per_year);
         let run = MertonMcRun {
+            capture: None,
             num_paths: case.num_paths,
             seed: case.seed,
             antithetic: case.antithetic,

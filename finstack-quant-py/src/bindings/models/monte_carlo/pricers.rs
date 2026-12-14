@@ -1,6 +1,6 @@
 //! Pricer bindings — European, Path-Dependent, LSMC.
 
-use super::results::{PyLrmGreeks, PyLsmcResult, PyMoneyEstimate};
+use super::results::{PyLrmGreeks, PyLsmcResult, PyMonteCarloResult};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde, serde_to_py};
@@ -41,20 +41,23 @@ impl PyEuropeanPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.price_gbm")]
-    #[pyo3(signature = (market, time_grid, currency=None))]
+    #[pyo3(signature = (market, time_grid, currency=None, capture=None))]
     fn price_gbm(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         time_grid: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<PyMoneyEstimate> {
+        capture: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<PyMonteCarloResult> {
         let market = option_market(market)?;
         let time_grid = py_to_serde(py, time_grid, "TimeGridSpec")?;
         let ccy = currency.map(extract_currency).transpose()?;
-        let pricer = &self.inner;
+        let owned = opt_py_to_serde(py, capture, "PathRequest")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = owned.as_ref().unwrap_or(&self.inner);
         py.detach(|| pricer.price_gbm(&market, &time_grid, ccy))
-            .map(PyMoneyEstimate::from_inner)
+            .map(PyMonteCarloResult::from_inner)
             .map_err(core_to_py)
     }
 
@@ -118,20 +121,23 @@ impl PyPathDependentPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_asian")]
-    #[pyo3(signature = (market, settings, currency=None))]
+    #[pyo3(signature = (market, settings, currency=None, capture=None))]
     fn price_asian(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         settings: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<PyMoneyEstimate> {
+        capture: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<PyMonteCarloResult> {
         let market = option_market(market)?;
         let settings = py_to_serde(py, settings, "AsianMcSettings")?;
         let ccy = currency.map(extract_currency).transpose()?;
-        let pricer = &self.inner;
+        let owned = opt_py_to_serde(py, capture, "PathRequest")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = owned.as_ref().unwrap_or(&self.inner);
         py.detach(|| pricer.price_asian(&market, &settings, ccy))
-            .map(PyMoneyEstimate::from_inner)
+            .map(PyMonteCarloResult::from_inner)
             .map_err(core_to_py)
     }
 
@@ -197,22 +203,36 @@ impl PyLsmcPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american")]
-    fn price_american(&self, py: Python<'_>, market: &Bound<'_, PyAny>) -> PyResult<PyLsmcResult> {
+    #[pyo3(signature = (market, capture=None))]
+    fn price_american(
+        &self,
+        py: Python<'_>,
+        market: &Bound<'_, PyAny>,
+        capture: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        py.detach(|| self.inner.price_american(&market))
+        let owned = opt_py_to_serde(py, capture, "PathRequest")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = owned.as_ref().unwrap_or(&self.inner);
+        py.detach(|| pricer.price_american(&market))
             .map(PyLsmcResult::from_inner)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.price_american_unbiased")]
+    #[pyo3(signature = (market, pricing_start, capture=None))]
     fn price_american_unbiased(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         #[pyo3(from_py_with = integer)] pricing_start: u64,
+        capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        py.detach(|| self.inner.price_american_unbiased(&market, pricing_start))
+        let owned = opt_py_to_serde(py, capture, "PathRequest")?
+            .map(|request| self.inner.clone().with_capture(request));
+        let pricer = owned.as_ref().unwrap_or(&self.inner);
+        py.detach(|| pricer.price_american_unbiased(&market, pricing_start))
             .map(PyLsmcResult::from_inner)
             .map_err(core_to_py)
     }

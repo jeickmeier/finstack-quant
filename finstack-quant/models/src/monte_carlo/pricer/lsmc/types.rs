@@ -75,6 +75,11 @@ finstack_quant_core::wire_fields! {
     pub struct LsmcResult {
         /// Price with sampling error conditional on the policy. Counts cover pricing only.
         pub estimate: MoneyEstimate,
+        /// Optional pricing paths and the aggregate opening decision under the frozen policy.
+        /// Immediate exercise has no pricing legs. A positive-step zero-volatility
+        /// policy has one deterministic trajectory. Training paths are never exposed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<crate::capture::PricingCapture>,
         /// Training dates in chronological order, including sparse continue-only rules.
         pub exercise_boundary: Vec<ExerciseBoundaryPoint>,
         /// Independent groups actually used to determine the policy.
@@ -223,6 +228,36 @@ impl ExerciseBoundaryPoint {
 }
 
 impl LsmcResult {
+    fn validate_origin(&self, events: &[crate::capture::PricingEvent]) -> bool {
+        let [decision] = events else {
+            return !self.exercised_at_start && events.is_empty();
+        };
+        let Some(immediate) = decision.exercise else {
+            return false;
+        };
+        if decision.step != 0 || decision.time != 0. || immediate < 0. {
+            return false;
+        }
+        if self.exercised_at_start {
+            decision.kind == "exercise"
+                && decision.value == Some(immediate)
+                && decision
+                    .continuation
+                    .is_some_and(|value| value >= 0. && value < immediate)
+                && finstack_quant_core::money::Money::from_model_value(
+                    immediate,
+                    self.estimate.mean.currency(),
+                )
+                .is_ok_and(|amount| amount == self.estimate.mean)
+        } else {
+            decision.kind == "continue"
+                && decision.value == decision.continuation
+                && decision
+                    .continuation
+                    .map_or(immediate == 0., |value| value >= immediate)
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         let p = validated_columns(self.basis_degree, self.rank_tolerance)?;
         let groups = self.training_groups;
@@ -240,6 +275,34 @@ impl LsmcResult {
             2
         };
         let deterministic = self.estimate.sampling == Sampling::Deterministic;
+        if let Some(capture) = &self.capture {
+            capture.validate()?;
+            let population = if deterministic && !self.exercised_at_start {
+                1
+            } else {
+                self.estimate.num_simulated_paths
+            };
+            if capture.tree.is_some()
+                || (capture.error.is_none()
+                    && (!self.validate_origin(&capture.events)
+                        || (population > 0
+                            && capture.paths.is_none()
+                            && capture.streamed_paths == 0)))
+                || (capture.streamed_paths > 0 && capture.streamed_paths != population)
+                || capture.paths.as_ref().is_some_and(|paths| {
+                    paths.currency != self.estimate.mean.currency()
+                        || paths.num_paths_total != population
+                        || paths.paths.iter().any(|path| {
+                            path.antithetic.is_some()
+                                != (self.estimate.sampling == Sampling::Antithetic)
+                        })
+                })
+            {
+                return Err(Error::Validation(
+                    "LSMC capture is inconsistent with the pricing sample".into(),
+                ));
+            }
+        }
         if self.estimate.mean.amount() < 0.
             || self.exercised_at_start != (self.deterministic_step == Some(0))
             || self.deterministic_step.is_some() != deterministic

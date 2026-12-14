@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.models.capture import PricingCapture
+
 from collections.abc import Sequence
 import datetime
 from typing import Any
@@ -123,6 +125,23 @@ class ValuationResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def capture(self) -> PricingCapture | None:
+        """Inspect observations of the base valuation.
+
+        Returns
+        -------
+        PricingCapture | None
+            Requested path or tree diagnostics, or None when capture was disabled.
+            Check ``error`` before consuming data. Metric bumps and solver
+            iterations are excluded.
+
+        Notes
+        -----
+        This property does not raise.
         """
         ...
 
@@ -647,6 +666,12 @@ class ValuationResult(_FactoryOnly):
         pricing-path sampling uncertainty under the frozen fitted exercise
         policy and excludes regression approximation, time-grid discretization,
         and model error.
+
+        A stochastic revolving facility uses ``type="revolving_credit"``.
+        Its ``data["pv"]`` and ``data["draw_option_cost"]`` are serialized
+        MoneyEstimate values for the full simulation, including paired
+        estimator counts, standard errors and confidence intervals.
+        Individual paths belong to ``result.capture.paths`` when requested.
         ``None`` when the envelope is scalar-only.
 
         Returns

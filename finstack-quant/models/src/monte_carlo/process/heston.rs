@@ -350,6 +350,9 @@ impl ProcessMetadata for HestonProcess {
         params.add_param("vol_of_vol", self.params.model.vol_of_vol);
         params.add_param("rho", self.params.model.rho);
         params.add_param("v0", self.params.model.v0);
+        if let Some(schedule) = &self.drift_schedule {
+            schedule.append_metadata(&mut params);
+        }
 
         // Create 2x2 correlation matrix for [S, v]
         let correlation = vec![1.0, self.params.model.rho, self.params.model.rho, 1.0];

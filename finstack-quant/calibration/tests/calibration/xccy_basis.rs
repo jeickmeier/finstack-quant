@@ -1,6 +1,6 @@
 //! Public-engine coverage for foreign-curve conventions and basis extraction.
 
-use crate::calibration::calibration_support as cal_utils;
+use crate::cal_utils;
 use finstack_quant_calibration::api::schema::{StepParams, XccyBasisParams};
 use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::RateQuote;

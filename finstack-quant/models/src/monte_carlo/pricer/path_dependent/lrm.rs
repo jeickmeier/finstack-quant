@@ -1,7 +1,7 @@
 //! Stream GBM likelihood-ratio scores alongside the engine's actual Philox draws.
 
 use super::{PathDependentPricer, PathDependentPricerConfig};
-use crate::monte_carlo::captured_path_stats::apply_captured_path_statistics_from_values;
+use crate::capture::DistributionSummary;
 use crate::monte_carlo::convenience::check_pricing_work;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::engine::{
@@ -119,7 +119,7 @@ impl PathDependentPricer {
                 "LRM does not support Sobol or Brownian bridge sampling".into(),
             ));
         }
-        if self.config.path_capture.enabled {
+        if self.config.capture.is_some() {
             return Err(Error::Validation(
                 "streamed LRM does not support path capture".into(),
             ));
@@ -265,7 +265,12 @@ impl PathDependentPricer {
         };
         let price = MoneyEstimate::from_estimate(estimate(&price)?, currency)?;
         Ok(LrmGreeks {
-            price: apply_captured_path_statistics_from_values(price, &mut prices)?,
+            price,
+            price_distribution: DistributionSummary::from_buffer(
+                &mut prices,
+                currency,
+                "estimator_groups",
+            )?,
             delta: estimate(&delta)?,
             vega: estimate(&vega)?,
         })

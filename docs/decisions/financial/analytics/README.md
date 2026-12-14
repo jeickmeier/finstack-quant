@@ -48,8 +48,8 @@ failure contracts and evidence limits.
 ## Implementation evidence
 
 The [analytics source](../../../../finstack-quant/analytics/src),
-[crate integration tests](../../../../finstack-quant/analytics/tests/main.rs),
-[schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs),
+[crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs),
+[schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs),
 [Python bindings](../../../../finstack-quant-py/src/bindings/analytics) and
 [WASM bindings](../../../../finstack-quant-wasm/src/api/analytics) implement and
 exercise these contracts. Inline and integration regressions distinguish

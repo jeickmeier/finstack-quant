@@ -27,6 +27,13 @@ impl DecisionSnapshot {
     }
 
     pub(super) fn exercise_value(&self, continuation_for_decision: f64, realized_hold: f64) -> f64 {
+        self.resolve(continuation_for_decision, realized_hold)
+            .amount
+    }
+
+    /// Exercise policy is evaluated exactly once. The same branch supplies
+    /// both the realized payoff and any requested pricing observations.
+    fn resolve(&self, continuation_for_decision: f64, realized_hold: f64) -> ResolvedDecision {
         let continuation_for_decision = if self.hold_redemption > 0.0 {
             self.hold_redemption
         } else {
@@ -41,17 +48,46 @@ impl DecisionSnapshot {
         let decision_after_put = self.put.map_or(continuation_for_decision, |put| {
             continuation_for_decision.max(put)
         });
-        if let Some(call) = self.call
-            && decision_after_put > call + self.friction
+        let call = self.call.map(|price| CallComparison {
+            price,
+            threshold: price + self.friction,
+            after_put: decision_after_put,
+        });
+        let (kind, amount) = if let Some(issuer) = &call
+            && issuer.after_put > issuer.threshold
         {
-            return call;
-        }
-        if put_exercised {
-            self.put.unwrap_or(realized_hold)
+            ("call", issuer.price)
+        } else if put_exercised {
+            ("put", self.put.unwrap_or(realized_hold))
+        } else if self.hold_redemption > 0.0 {
+            ("redemption", realized_hold)
         } else {
-            realized_hold
+            ("hold", realized_hold)
+        };
+        ResolvedDecision {
+            step: self.step,
+            kind,
+            amount,
+            projected: continuation_for_decision,
+            call,
+            put: self.put,
         }
     }
+}
+
+pub(super) struct CallComparison {
+    pub(super) price: f64,
+    pub(super) threshold: f64,
+    pub(super) after_put: f64,
+}
+
+pub(super) struct ResolvedDecision {
+    pub(super) step: usize,
+    pub(super) kind: &'static str,
+    pub(super) amount: f64,
+    pub(super) projected: f64,
+    pub(super) call: Option<CallComparison>,
+    pub(super) put: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -302,6 +338,7 @@ pub(super) fn block_requires_policy(
 pub(super) fn value_with_policy(
     path: &PathRecord,
     policies: &[Option<RegressionPolicy>],
+    mut observations: Option<&mut Vec<ResolvedDecision>>,
 ) -> Result<f64> {
     if path.snapshots.len() != policies.len() || path.snapshots.is_empty() {
         return Err(Error::Internal(
@@ -310,21 +347,32 @@ pub(super) fn value_with_policy(
     }
     let last = path.snapshots.len() - 1;
     let terminal = &path.snapshots[last];
-    let mut value = terminal.current_cash
-        + terminal.exercise_value(terminal.hold_redemption, terminal.hold_redemption);
+    let resolved = terminal.resolve(terminal.hold_redemption, terminal.hold_redemption);
+    let mut value = terminal.current_cash + resolved.amount;
+    if let Some(out) = observations.as_deref_mut() {
+        out.push(resolved);
+    }
     for decision in (0..last).rev() {
         let snapshot = &path.snapshots[decision];
         let continuation = snapshot.a_to_next * value + snapshot.b_to_next;
-        if snapshot.requires_policy() {
+        let projected = if snapshot.requires_policy() {
             let policy = policies[decision].as_ref().ok_or_else(|| {
                 Error::Internal(format!(
                     "bond hazard LSMC has no fitted policy for exercise decision {decision}"
                 ))
             })?;
-            value = snapshot.current_cash
-                + snapshot.exercise_value(policy.predict(&snapshot.features)?, continuation);
+            policy.predict(&snapshot.features)?
         } else {
-            value = snapshot.current_cash + snapshot.exercise_value(continuation, continuation);
+            continuation
+        };
+        let resolved = snapshot.resolve(projected, continuation);
+        value = snapshot.current_cash + resolved.amount;
+        if let Some(out) = observations.as_deref_mut() {
+            if resolved.kind != "hold" {
+                // This earlier exercise cancels already evaluated later rights.
+                out.clear();
+            }
+            out.push(resolved);
         }
     }
     Ok(value)

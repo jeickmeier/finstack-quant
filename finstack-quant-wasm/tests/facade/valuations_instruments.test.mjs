@@ -22,7 +22,7 @@ if (!existsSync(WASM_BG)) {
 
 const facade = await import('../../index.js');
 const init = facade.default;
-const { core, valuations } = facade;
+const { core, models, valuations } = facade;
 
 await init({ module_or_path: readFileSync(WASM_BG) });
 
@@ -219,10 +219,11 @@ const FLAT_MARKET = JSON.stringify({
   hierarchy: null,
 });
 
-test('RevolvingCredit.priceWithPaths keeps every simulated path of a stochastic facility', () => {
+test('RevolvingCredit.price retains complete stochastic economics through shared capture', () => {
   const envelope = JSON.parse(valuations.instruments.RevolvingCredit.example().toJson());
   const spec = envelope.instrument.spec;
   spec.rate = { fixed: { rate: 0.06 } };
+  const fixed = valuations.instruments.RevolvingCredit.fromJson(JSON.stringify(envelope));
   spec.draw_repay_spec = {
     stochastic: {
       utilization_process: { mean_reverting: { theta: 0.6, kappa: 1.0, sigma: 0.25 } },
@@ -231,24 +232,83 @@ test('RevolvingCredit.priceWithPaths keeps every simulated path of a stochastic 
   };
   spec.instrument_pricing_overrides = { model_config: { mc_paths: 8 } };
   const facility = valuations.instruments.RevolvingCredit.fromJson(JSON.stringify(envelope));
-  const result = facility.priceWithPaths(FLAT_MARKET, '2024-01-15');
-  assert.equal(result.path_results.length, 8);
-  assert.equal(result.mc_result.estimate.num_simulated_paths, 8);
-  for (const estimate of [result.mc_result.estimate, result.draw_option_cost]) {
+  const base = facility.price(FLAT_MARKET, '2024-01-15');
+  const result = facility.price(FLAT_MARKET, '2024-01-15', null, [], {
+    capture: { paths: { mode: 'all' } },
+  });
+  assert.deepEqual(result.value, base.value);
+  assert.deepEqual(result.details, base.details);
+  assert.equal(result.details.type, 'revolving_credit');
+  const { pv, draw_option_cost: cost } = result.details.data;
+  assert.equal(result.capture.error, null);
+  const paths = result.capture.paths;
+  assert.equal(paths.paths.length, 8);
+  assert.equal(pv.num_simulated_paths, 8);
+  const inconsistent = structuredClone(result);
+  inconsistent.capture.paths = null;
+  inconsistent.capture.streamed_paths = 1;
+  assert.throws(() => valuations.valuationResultToJson(inconsistent));
+  // Frozen from the path-retaining WASM price before the shared recorder.
+  assert.ok(Math.abs(Number(pv.mean.amount) - 10697023.628424851) < 1e-7);
+  assert.ok(Math.abs(pv.stderr - 19126.108335841778) < 1e-8);
+  const referencePvs = [
+    10730374.141223092, 10732914.537359271, 10702070.086743046, 10759894.246513393,
+    10658253.473353803, 10607081.073762367, 10740119.863447748, 10645481.604996089,
+  ];
+  for (const [id, path] of paths.paths.entries()) {
+    assert.equal(path.path_id, id);
+    assert.ok(Math.abs(path.pv - referencePvs[id]) < 1e-7);
+  }
+  const first = paths.paths[0];
+  assert.deepEqual(first.dates.slice(0, 3), ['2024-01-01', '2024-04-01', '2024-07-01']);
+  assert.deepEqual(first.times.slice(0, 3), [0, 91 / 365, 182 / 365]);
+  assert.deepEqual(first.states.slice(0, 3), [0.2, 0.06, 0.025]);
+  const simulation = paths.simulationTable();
+  assert.deepEqual(models.capture.pathSimulationTable(JSON.stringify(paths)), simulation);
+  assert.equal(paths.as_of, '2024-01-15');
+  assert.equal(simulation.metadata.as_of, paths.as_of);
+  assert.equal(paths.pointsTable().metadata.as_of, paths.as_of);
+  assert.deepEqual(paths.simulation_factors, paths.factors);
+  assert.equal(first.simulation_times.length, paths.run.num_steps + 1);
+  assert.equal(first.simulation_times[0], 0);
+  assert.ok(first.simulation_times.length > first.times.length);
+  assert.deepEqual(
+    simulation.columns.find((col) => col.name === 'time').data.values,
+    paths.paths.flatMap((row) => row.simulation_times)
+  );
+  assert.deepEqual(
+    simulation.columns.find((col) => col.name === 'utilization').data.values,
+    paths.paths.flatMap((row) => row.simulation_states.filter((_, i) => i % 3 === 0))
+  );
+  assert.ok(Math.abs(first.states[3] - 0.2894526750124693) < 1e-14);
+  assert.equal(first.schedule.flows.length, 61);
+  assert.equal(first.schedule.notional.initial.amount, '10000000');
+  assert.equal(first.schedule.day_count, 'act_360');
+  assert.equal(first.schedule.flows[1].accrual.end, first.dates[1]);
+  assert.deepEqual(first.schedule.flows[1].amount, {
+    amount: '185584.13927556125585613854115',
+    currency: 'USD',
+  });
+  for (const estimate of [pv, cost]) {
     assert.equal(estimate.sampling.type, 'independent');
     assert.ok(Number.isFinite(estimate.stderr));
     assert.equal(estimate.ci_95.length, 2);
   }
-  assert.equal(result.draw_option_cost.mean.currency, 'USD');
-  assert.ok(
-    result.path_results.every((path) => Number.isFinite(Number(path.draw_option_cost.amount)))
+  assert.equal(cost.mean.currency, 'USD');
+  assert.ok(paths.paths.every((path) => Number.isFinite(path.draw_option_cost)));
+  assert.ok(paths.paths.every((path) => path.schedule && path.dates.length > 0));
+  assert.ok(paths.cashflowsTable().columns[0].data.values.length > 0);
+  assert.deepEqual(
+    paths.outcomesTable().columns.find((col) => col.name === 'draw_option_cost').data.values,
+    paths.paths.map((path) => path.draw_option_cost)
   );
-  // A deterministic draw schedule has no paths to simulate.
-  assert.throws(
-    () =>
-      valuations.instruments.RevolvingCredit.example().priceWithPaths(FLAT_MARKET, '2024-01-15'),
-    /stochastic/i
-  );
+  assert.deepEqual(JSON.parse(valuations.valuationResultToJson(result)), result);
+  assert.equal('priceWithPaths' in facility, false);
+  const deterministic = fixed.price(FLAT_MARKET, '2024-01-15', null, [], {
+    capture: { paths: { mode: 'all' } },
+  });
+  assert.equal(deterministic.capture.paths, null);
+  assert.match(deterministic.capture.error, /paths/);
 });
 
 test('metricMetadata separates cash, per-face quotes and futures marks', () => {

@@ -463,6 +463,123 @@ fn spot_currency_is_checked_at_expiry_and_in_analytic_and_mc_pricing() {
 }
 
 #[test]
+fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+
+    let mut option = CommoditySpotOption::example().unwrap();
+    option.spot_id = Some("WTI-SPOT".into());
+    option.quoted_forward = Some(84.0);
+    option.quantity = 2.0;
+    option.multiplier = 1000.0;
+    let as_of = option.expiry - time::Duration::days(365);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, option.day_count).unwrap())
+        .unwrap()
+        .insert_price("WTI-SPOT", MarketScalar::unitless(80.0).unwrap());
+    let mc = CommodityMcParams {
+        params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2).unwrap(),
+        num_paths: 64,
+        num_steps: 4,
+        seed: Some(71),
+    };
+    let price = || option.price_mc(&mc, &market, as_of);
+    let reference = price().unwrap().0;
+    let request = CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
+    };
+    let ((value, _), capture) = with_capture(Some(&request), price).unwrap();
+    assert_eq!(value, reference);
+    let data = capture.unwrap().paths.unwrap();
+    assert_eq!(data.basis.as_deref(), Some("per_unit"));
+    assert_eq!(data.as_of, Some(as_of));
+    assert_eq!(data.factors[0].unit, "log_ratio");
+    assert_eq!(data.factors[1].unit, "log_spot_quote");
+    assert_eq!(data.parameters["quantity"], option.quantity);
+    assert_eq!(data.parameters["multiplier"], option.multiplier);
+    let scale = data.parameters["quantity"] * data.parameters["multiplier"];
+    let mut sum = 0.0;
+    for path in &data.paths {
+        assert_eq!(
+            path.dates,
+            [Some(as_of), None, None, None, Some(option.expiry)]
+        );
+        let state = path.state(mc.num_steps, 2).unwrap();
+        let spot = (state[0] + state[1]).exp();
+        let pv = (spot - option.strike).max(0.0) * data.parameters["settlement_discount_factor"];
+        assert!((pv - path.pv).abs() < 1e-12);
+        sum += path.pv;
+    }
+    let implied = sum / data.paths.len() as f64 * scale;
+    assert!((value.amount() - implied).abs() < 1e-9);
+}
+
+#[test]
+fn capture_commodity_tree_retains_spot_forward_carry_and_contract_scale() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_models::capture::CaptureRequest;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+
+    let mut option = CommoditySpotOption::example().expect("WTI option");
+    option.exercise_style = ExerciseStyle::American;
+    option.spot_id = Some("WTI-SPOT".into());
+    option.quoted_forward = Some(84.0);
+    option.quantity = 2.0;
+    option.multiplier = 1000.0;
+    option.instrument_pricing_overrides.model_config.tree_steps = Some(3);
+    option
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.25);
+    let as_of = option.expiry - time::Duration::days(365);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, option.day_count).expect("OIS"))
+        .expect("discount curve")
+        .insert_price(
+            "WTI-SPOT",
+            MarketScalar::price(Money::new(80.0, Currency::USD).expect("spot")),
+        );
+    let expected = option.value(&market, as_of).expect("price without capture");
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(Default::default()),
+    };
+    let captured = option
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_capture(request),
+        )
+        .expect("captured commodity premium");
+    assert_eq!(captured.value, expected);
+    let tree = captured
+        .capture
+        .expect("capture")
+        .tree
+        .expect("commodity tree");
+    assert_eq!(tree.currency.as_deref(), Some("USD"));
+    assert_eq!(tree.quantity, Some(2000.0));
+    assert_eq!(tree.nodes[0].spot, Some(80.0));
+    let forward_at_first_level: f64 = tree
+        .edges
+        .iter()
+        .filter(|edge| edge.step == 0)
+        .map(|edge| edge.probability * tree.nodes[edge.child + 1].spot.expect("child spot"))
+        .sum();
+    assert!((forward_at_first_level - 80.0 * (84.0_f64 / 80.0).cbrt()).abs() < 1e-12);
+    assert_eq!(
+        Money::from_model_value(
+            tree.root_value.expect("root") * option.quantity * option.multiplier,
+            Currency::USD,
+        )
+        .expect("premium"),
+        captured.value,
+    );
+}
+
+#[test]
 fn scalar_spot_still_requires_a_finite_positive_amount() {
     use finstack_quant_core::market_data::scalars::MarketScalar;
     let mut option = CommoditySpotOption::example().expect("option");

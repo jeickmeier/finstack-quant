@@ -4,18 +4,17 @@ Per-instrument construction, cashflow, pricing, metrics, and validation tests fo
 `finstack-quant-valuations`, plus the cross-cutting contract tests that hold the
 instrument registry, its generated JSON fixtures, and its serde surface together.
 
-Everything here is compiled into one integration target,
-[`tests/instruments.rs`](../instruments.rs), which wires each directory in with
-`#[path = "instruments/<name>/mod.rs"]`. These are integration tests: there is no
-`--lib` path into them, and they may only use the crate's public API.
+[tests/instruments/mod.rs](mod.rs) declares the product modules for the
+[valuations integration target](../valuations/main.rs). These tests exercise
+the public API and run with the rest of the integration suite.
 
 ## Layout
 
 ```
 instruments/
 ├── common/                 # Parameter and registry contract tests (see common/README.md)
-├── <instrument>/           # 48 directories: one per instrument, plus exotic_harness/
-├── json_examples/          # 71 GENERATED canonical instrument fixtures (do not hand-edit)
+├── <instrument>/           # Cross-family and calibration-dependent tests
+├── json_examples/          # Generated canonical instrument fixtures (do not hand-edit)
 ├── coverage_manifest.toml  # registry tag -> persistence policy (fixture: json_examples/<tag>.json)
 │
 ├── registry_coverage.rs    # Every registry tag has a manifest entry, fixture, schema, and strict round-trip
@@ -147,20 +146,20 @@ target.
 ## Running
 
 ```bash
-# Whole instruments target
-cargo nextest run -p finstack-quant-valuations --test valuations instruments
+# Instrument tests in the umbrella crate
+mise run rust-test-filter -- finstack-quant-valuations instruments:: --integration valuations
 
 # One instrument
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::bond::
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::irs::
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::structured_credit::
+mise run rust-test-filter -- finstack-quant-valuations instruments::bond:: --integration valuations
+mise run rust-test-filter -- finstack-quant-valuations-rates irs:: --integration rates
+mise run rust-test-filter -- finstack-quant-valuations instruments::structured_credit:: --integration valuations
 
 # One file or one metric
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::bond::pricing::
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::bond::metrics::ytm::
+mise run rust-test-filter -- finstack-quant-valuations-fixed-income bond::pricing:: --integration fixed-income
+mise run rust-test-filter -- finstack-quant-valuations-fixed-income bond::metrics::ytm:: --integration fixed-income
 
 # Contract tests only
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::registry_coverage::
+mise run rust-test-filter -- finstack-quant-valuations instruments::registry_coverage:: --integration valuations
 ```
 
 ### Slow tests
@@ -175,17 +174,17 @@ round-trip.
 
 ```bash
 mise run rust-test --slow   # workspace-wide, ignored tests only
-cargo nextest run -p finstack-quant-valuations --test valuations instruments --run-ignored only
+mise run rust-test-filter -- finstack-quant-valuations instruments:: --integration valuations --slow
 ```
 
 ## Contributing
 
 1. Follow the flat-by-default directory shape; add subdirectories only when the
    file count justifies it.
-2. Use `crate::common::test_helpers` and `crate::test_support` rather than
-   rebuilding curves inline.
+2. Reuse `finstack_quant_valuations_test_support::test_helpers` for market
+   fixtures and `crate::instruments::test_support` for instrument builders.
 3. Register the instrument in `coverage_manifest.toml` and regenerate its
    fixture with `mise run gen-write`.
 4. Give every expected value a provenance comment.
-5. Run `mise run rust-lint` and the targeted `cargo nextest run` filter before
+5. Run `mise run rust-lint` and the targeted `mise run rust-test-filter` command before
    committing.

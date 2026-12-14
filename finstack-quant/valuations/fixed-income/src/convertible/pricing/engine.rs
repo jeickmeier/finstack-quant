@@ -588,6 +588,11 @@ fn price_convertible_bond_with_inputs(
     }
     .price(lattice_inputs)?;
 
+    finstack_quant_models::capture::update_tree(|tree| {
+        tree.currency = Some(bond.notional.currency().to_string());
+        tree.quantity = Some(1.0);
+        tree.basis = Some("total convertible value including coupons".into());
+    });
     Money::from_model_value(pv_amount, bond.notional.currency())
 }
 
@@ -720,13 +725,15 @@ pub fn calculate_convertible_greeks(
     bumps: GreekBumps,
     as_of: Date,
 ) -> Result<ConvertibleGreeks> {
-    calculate_convertible_greeks_with_model(
-        bond,
-        market,
-        bumps,
-        as_of,
-        ConvertibleModel::DefaultableEquity,
-    )
+    finstack_quant_models::capture::without_capture(|| {
+        calculate_convertible_greeks_with_model(
+            bond,
+            market,
+            bumps,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+        )
+    })
 }
 
 /// Greeks of a convertible bond on the selected credit lattice.

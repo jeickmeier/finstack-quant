@@ -19,11 +19,6 @@ pub fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usi
     assert!(estimate.mean.amount() <= ci.1.amount());
     let std_dev = estimate.std_dev.expect("sample standard deviation");
     assert!(std_dev.is_finite() && std_dev >= 0.0);
-    assert!(estimate.median.is_none());
-    assert!(estimate.percentile_25.is_none());
-    assert!(estimate.percentile_75.is_none());
-    assert!(estimate.min.is_none());
-    assert!(estimate.max.is_none());
 }
 
 pub fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute_bias: f64) {

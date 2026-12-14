@@ -33,7 +33,7 @@ The function documentation names the current-row weight; proposed rationale is e
 ## Evidence
 
 - Owning [time-series preparation](../../../../finstack-quant/features/src/timeseries.rs) and [advanced decay](../../../../finstack-quant/features/src/timeseries/advanced.rs) `exponential_decay_weights`.
-- Inspected [transform test](../../../../finstack-quant/features/tests/transforms.rs), `transform_timeseries_supports_advanced_rolling_signal_ops`: half_life=1/window=3 on three finite rows expects 1, 2/3 and 4/7, at 1e-12 tolerance. This checks the finite-count normalization, not long-window or limiting-half-life accuracy.
+- Inspected [transform test](../../../../finstack-quant/features/tests/features/transforms.rs), `transform_timeseries_supports_advanced_rolling_signal_ops`: half_life=1/window=3 on three finite rows expects 1, 2/3 and 4/7, at 1e-12 tolerance. This checks the finite-count normalization, not long-window or limiting-half-life accuracy.
 
 Large-count consequences were not executed or allocated here.
 

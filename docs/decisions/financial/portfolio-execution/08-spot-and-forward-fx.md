@@ -103,7 +103,7 @@ Market forward quotes or basis-adjusted forward curves are possible alternative 
 
 ## Evidence
 
-[fx.rs](../../../../finstack-quant/portfolio/src/fx.rs), [valuation executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs), [cashflow collapse](../../../../finstack-quant/portfolio/src/cashflows.rs) and [Money construction](../../../../finstack-quant/core/src/money/types.rs). Inspected inline identity, direct/reverse and explicit/ISO-curve forward tests; [valuation FX tests](../../../../finstack-quant/portfolio/tests/valuation_fx.rs) locate portfolio scaling/conversion evidence. Formula tests are stronger for the simple CIP identity than comparisons between two production consumers, but do not validate every underlying curve convention. [Clark](../../../REFERENCES.md#clark-fx-options) supplies conceptual FX context only.
+[fx.rs](../../../../finstack-quant/portfolio/src/fx.rs), [valuation executor](../../../../finstack-quant/portfolio/src/evaluation/executor.rs), [cashflow collapse](../../../../finstack-quant/portfolio/src/cashflows.rs) and [Money construction](../../../../finstack-quant/core/src/money/types.rs). Inspected inline identity, direct/reverse and explicit/ISO-curve forward tests; [valuation FX tests](../../../../finstack-quant/portfolio/tests/portfolio/valuation_fx.rs) locate portfolio scaling/conversion evidence. Formula tests are stronger for the simple CIP identity than comparisons between two production consumers, but do not validate every underlying curve convention. [Clark](../../../REFERENCES.md#clark-fx-options) supplies conceptual FX context only.
 
 ## Follow-up tracking
 

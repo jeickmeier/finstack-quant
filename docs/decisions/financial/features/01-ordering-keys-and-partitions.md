@@ -35,8 +35,8 @@ Documented rationale is stable lexical ordering and host-shared timestamp spelli
 ## Evidence
 
 - Owning [index helpers](../../../../finstack-quant/features/src/index.rs): `sorted_indices`, `try_for_each_entity`, `try_for_each_trailing_window`, `partition_by_key`, `partition_by_pair`; [timestamp formatting](../../../../finstack-quant/features/src/keys.rs): both public key functions.
-- Inspected [transform fixtures](../../../../finstack-quant/features/tests/transforms.rs): `transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std` checks restored row positions; `grouped_cross_sectional_transform_does_not_collide_composite_keys` checks tuple separation. Inline key tests cover fixed nanos and equal UTC instants, only for ordinary positive years.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): `rolling_windows_and_slope_preserve_row_gaps` establishes row-window and finite-lag distinctions. These are authored behavioral examples, not independent calendar validation.
+- Inspected [transform fixtures](../../../../finstack-quant/features/tests/features/transforms.rs): `transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std` checks restored row positions; `grouped_cross_sectional_transform_does_not_collide_composite_keys` checks tuple separation. Inline key tests cover fixed nanos and equal UTC instants, only for ordinary positive years.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): `rolling_windows_and_slope_preserve_row_gaps` establishes row-window and finite-lag distinctions. These are authored behavioral examples, not independent calendar validation.
 - Selected [Python key conversion](../../../../finstack-quant-py/src/bindings/features/mod.rs), `extract_keys`, rejects mixed aware/naive datetime objects and delegates formatting; this is caller evidence, not a complete binding audit.
 
 No runtime boundary case was executed.

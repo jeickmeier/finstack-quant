@@ -47,7 +47,7 @@ Inspected unit tests cover full/partial/no offset, all-negative MTM, empty/mixed
 
 Implementation and data: [src/calculators/im/schedule.rs](../../../../finstack-quant/margin/src/calculators/im/schedule.rs), [data/margin/schedule_im.v1.json](../../../../finstack-quant/margin/data/margin/schedule_im.v1.json).
 
-Existing evidence: [src/calculators/im/schedule.rs](../../../../finstack-quant/margin/src/calculators/im/schedule.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/calculators/im/schedule.rs](../../../../finstack-quant/margin/src/calculators/im/schedule.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

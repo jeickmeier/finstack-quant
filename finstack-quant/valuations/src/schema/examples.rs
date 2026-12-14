@@ -97,59 +97,6 @@ pub(super) fn composite_history_row() -> Result<Vec<Value>> {
     }))
 }
 
-/// A 10,000-path revolver valuation with per-path detail omitted.
-pub(super) fn enhanced_monte_carlo_result() -> Result<Vec<Value>> {
-    example_from_json::<crate::instruments::fixed_income::revolving_credit::EnhancedMonteCarloResult>(
-        json!({
-            "mc_result": {
-                "estimate": {
-                    "sampling": {"type": "independent"},
-                    "mean": {"amount": "9875000", "currency": "USD"},
-                    "stderr": 4_200.0,
-                    "ci_95": [
-                        {"amount": "9866768", "currency": "USD"},
-                        {"amount": "9883232", "currency": "USD"}
-                    ],
-                    "num_paths": 10_000,
-                    "num_simulated_paths": 10_000,
-                    "std_dev": 420_000.0,
-                    "median": null,
-                    "percentile_25": null,
-                    "percentile_75": null,
-                    "min": null,
-                    "max": null
-                },
-                "paths": null,
-                "run": {
-                    "seed": "42",
-                    "use_parallel": true,
-                    "antithetic": false,
-                    "chunk_size": 1_000,
-                    "num_steps": 20
-                }
-            },
-            "path_results": [],
-            "draw_option_cost": {
-                "sampling": {"type": "independent"},
-                "mean": {"amount": "31500", "currency": "USD"},
-                "stderr": 650.0,
-                "ci_95": [
-                    {"amount": "30226", "currency": "USD"},
-                    {"amount": "32774", "currency": "USD"}
-                ],
-                "num_paths": 10_000,
-                "num_simulated_paths": 10_000,
-                "std_dev": 65_000.0,
-                "median": null,
-                "percentile_25": null,
-                "percentile_75": null,
-                "min": null,
-                "max": null
-            }
-        }),
-    )
-}
-
 pub(super) fn oas_result() -> Result<Vec<Value>> {
     example(&structured_credit::OasResult {
         oas: 0.0145,
@@ -594,6 +541,7 @@ pub(super) fn merton_mc_result() -> Result<Vec<Value>> {
                 "pik_exercise_rate": 0.22
             },
             "num_paths": 10_000,
+            "num_simulated_paths": 10_000,
             "standard_error": 0.12
         }),
     )

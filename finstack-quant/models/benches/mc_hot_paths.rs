@@ -18,9 +18,7 @@ use finstack_quant_models::closed_form::{bs_price, heston_price};
 use finstack_quant_models::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
 use finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston;
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
-use finstack_quant_models::monte_carlo::engine::{
-    McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-};
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
@@ -51,8 +49,7 @@ fn serial_config(num_paths: usize, num_steps: usize) -> McEngineConfig {
     let mut config = McEngineConfig::uniform(num_paths, 1.0, num_steps)
         .expect("valid benchmark engine configuration")
         .parallel(false)
-        .antithetic(false)
-        .path_capture(PathCaptureConfig::new());
+        .antithetic(false);
     config.chunk_size = None;
     config
 }
@@ -82,6 +79,7 @@ fn bench_european_pricer(c: &mut Criterion) {
                     df,
                 )
                 .expect("European pricing should succeed")
+                .estimate
         };
         let checked = price();
         check_estimate(&checked, n, n);
@@ -206,6 +204,7 @@ fn bench_heston_qe_pricer(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Heston QE pricing should succeed")
+                .estimate
         };
         let checked = price();
         check_estimate(&checked, n, n);
@@ -311,6 +310,7 @@ fn bench_hw1f_pricer(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Hull-White pricing should succeed")
+                .estimate
         };
         let checked = price();
         check_estimate(&checked, n, n);
@@ -360,7 +360,7 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                 seed: 42,
                 use_parallel: false,
                 chunk_size: 256,
-                path_capture: PathCaptureConfig::new(),
+                capture: None,
                 steps_per_year: 252.0,
                 min_steps: 8,
                 antithetic: false,
@@ -395,7 +395,7 @@ fn bench_sobol_bridge_price(c: &mut Criterion) {
                         Currency::USD,
                         (-0.05_f64).exp(),
                     )
-                    .expect("supported Sobol Asian price")
+                    .expect("supported Sobol Asian price").estimate
             };
             let checked = price();
             assert_eq!((checked.num_paths,checked.num_simulated_paths),(16,points));

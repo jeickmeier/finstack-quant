@@ -201,7 +201,7 @@
 
 ## Evidence
 
-Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynamic_recovery.rs), [LGD implementations](../../../../finstack-quant/models/src/credit/lgd), [recovery_waterfall.rs](../../../../finstack-quant/models/src/credit/recovery_waterfall.rs), [registry.rs](../../../../finstack-quant/models/src/credit/registry.rs). [recovery_waterfall.rs tests](../../../../finstack-quant/models/tests/recovery_waterfall.rs) check payout conservation; inline LGD tests check domains, beta moments and formulas; none establishes empirical default-loss calibration. References: [LGD](../../../REFERENCES.md#schuermann-2004-lgd), [Recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery).
+Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynamic_recovery.rs), [LGD implementations](../../../../finstack-quant/models/src/credit/lgd), [recovery_waterfall.rs](../../../../finstack-quant/models/src/credit/recovery_waterfall.rs), [registry.rs](../../../../finstack-quant/models/src/credit/registry.rs). [recovery_waterfall.rs tests](../../../../finstack-quant/models/tests/models/recovery_waterfall.rs) check payout conservation; inline LGD tests check domains, beta moments and formulas; none establishes empirical default-loss calibration. References: [LGD](../../../REFERENCES.md#schuermann-2004-lgd), [Recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery).
 
 ### Independent review evidence
 

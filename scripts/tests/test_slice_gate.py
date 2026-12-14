@@ -52,7 +52,7 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant-wasm/exports/core.js", ["lint", "wasm-test", "gen-check", "python-test"]),
         ("finstack-quant-wasm/src/api/core/types.rs", ["lint", "rust-test", "wasm-test", "gen-check", "python-test"]),
         ("finstack-quant-wasm/tests/facade/core_parity.test.mjs", ["lint", "wasm-test"]),
-        ("finstack-quant-wasm/tests/wasm_core_primitives.rs", ["lint", "rust-test", "wasm-test"]),
+        ("finstack-quant-wasm/tests/wasm/wasm_core_primitives.rs", ["lint", "rust-test", "wasm-test"]),
         ("finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs", ["lint", "wasm-test", "gen-check"]),
         ("docs-site/content/docs/index.mdx", ["lint"]),
         # The notebooks read neither the WASM facade nor the checkers.

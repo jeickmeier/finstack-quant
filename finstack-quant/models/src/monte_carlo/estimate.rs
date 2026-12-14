@@ -81,16 +81,6 @@ finstack_quant_core::wire_fields! {
         /// Optional sample standard deviation of independent discounted estimates
         /// (pair averages when antithetic sampling is enabled).
         pub std_dev: Option<f64>,
-        /// Optional median of captured discounted path values.
-        pub median: Option<f64>,
-        /// Optional 25th percentile of captured discounted path values.
-        pub percentile_25: Option<f64>,
-        /// Optional 75th percentile of captured discounted path values.
-        pub percentile_75: Option<f64>,
-        /// Optional minimum of captured discounted path values.
-        pub min: Option<f64>,
-        /// Optional maximum of captured discounted path values.
-        pub max: Option<f64>,
     }
 
     #[serde(remote = "Estimate", deny_unknown_fields)]
@@ -129,13 +119,11 @@ pub(super) fn standard_error_matches(groups: usize, sd: f64, se: f64) -> bool {
     (scaled - se / unit).abs() <= rounding
 }
 
-/// Captured quantiles describe a subset of paths, so only their internal
-/// ordering (not their relation to the full-sample mean) is constrained.
-pub(super) fn validate_distribution(
+/// Verify uncertainty against the spread of the independent estimator groups.
+pub(super) fn validate_spread(
     num_paths: usize,
     std_dev: Option<f64>,
     stderr: Option<f64>,
-    ordered: [Option<f64>; 5],
 ) -> finstack_quant_core::Result<()> {
     if let Some(sd) = std_dev
         && stderr.is_none_or(|se| !standard_error_matches(num_paths, sd, se))
@@ -143,15 +131,6 @@ pub(super) fn validate_distribution(
         return Err(finstack_quant_core::Error::Validation(
             "inconsistent Monte Carlo standard error, sample deviation or independent group count"
                 .into(),
-        ));
-    }
-    let values = ordered.into_iter().flatten();
-    if (num_paths == 0 && values.clone().next().is_some())
-        || !values.clone().all(f64::is_finite)
-        || !values.is_sorted()
-    {
-        return Err(finstack_quant_core::Error::Validation(
-            "invalid Monte Carlo distribution statistics".into(),
         ));
     }
     Ok(())
@@ -200,18 +179,7 @@ impl Estimate {
                 "Monte Carlo 95% interval must strictly bracket the mean for positive standard error and equal it for zero standard error".into(),
             ));
         }
-        validate_distribution(
-            self.num_paths,
-            self.std_dev,
-            Some(self.stderr),
-            [
-                self.min,
-                self.percentile_25,
-                self.median,
-                self.percentile_75,
-                self.max,
-            ],
-        )
+        validate_spread(self.num_paths, self.std_dev, Some(self.stderr))
     }
 
     /// Create a new estimate from aggregate simulation statistics.
@@ -225,7 +193,7 @@ impl Estimate {
     ///
     /// # Returns
     ///
-    /// An estimate without optional distribution diagnostics populated.
+    /// An estimate with the standard deviation left unspecified.
     pub fn new(mean: f64, stderr: f64, ci_95: (f64, f64), num_paths: usize) -> Self {
         Self {
             mean,
@@ -234,11 +202,6 @@ impl Estimate {
             num_paths,
             num_simulated_paths: num_paths,
             std_dev: None,
-            median: None,
-            percentile_25: None,
-            percentile_75: None,
-            min: None,
-            max: None,
         }
     }
 
@@ -257,7 +220,7 @@ impl Estimate {
     ///
     /// # Returns
     ///
-    /// An estimate with `std_dev` set and no captured-path diagnostics.
+    /// An estimate with `std_dev` set.
     ///
     /// # Errors
     ///
@@ -304,26 +267,6 @@ impl Estimate {
     ///   stored standard error within floating-point roundoff.
     pub fn with_std_dev(mut self, std_dev: f64) -> Self {
         self.std_dev = Some(std_dev);
-        self
-    }
-
-    /// Attach the median of captured discounted path values.
-    pub fn with_median(mut self, median: f64) -> Self {
-        self.median = Some(median);
-        self
-    }
-
-    /// Attach the 25th and 75th percentiles of captured discounted path values.
-    pub fn with_percentiles(mut self, p25: f64, p75: f64) -> Self {
-        self.percentile_25 = Some(p25);
-        self.percentile_75 = Some(p75);
-        self
-    }
-
-    /// Attach the minimum and maximum of captured discounted path values.
-    pub fn with_range(mut self, min: f64, max: f64) -> Self {
-        self.min = Some(min);
-        self.max = Some(max);
         self
     }
 
@@ -436,9 +379,10 @@ mod tests {
             bad[field] = serde_json::json!(1);
             assert!(serde_json::from_value::<Estimate>(bad).is_err());
         }
-        assert!(serde_json::to_value(base.clone().with_std_dev(f64::NAN)).is_err());
-        assert!(serde_json::to_value(base.clone().with_range(3.0, 1.0)).is_err());
-        assert!(serde_json::to_value(base.with_median(f64::INFINITY)).is_err());
+        assert!(serde_json::to_value(base.with_std_dev(f64::NAN)).is_err());
+        let mut obsolete = wire;
+        obsolete["median"] = serde_json::json!(1.0);
+        assert!(serde_json::from_value::<Estimate>(obsolete).is_err());
     }
 
     #[test]

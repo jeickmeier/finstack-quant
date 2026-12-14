@@ -11,6 +11,10 @@
 
 use finstack_quant_core::schema::SchemaArtifact;
 
+use crate::capture::{
+    CaptureRequest, DistributionSummary, PathDataset, PathRequest, PricingCapture, TreeDataset,
+    TreeWindow,
+};
 use crate::closed_form::{
     AsianPriceParams, BsGreeks, ForwardGreeks, OptionCalculation, OptionCalculationResult,
 };
@@ -117,6 +121,55 @@ use crate::{
 
 /// The crate's complete schema registry.
 pub const ARTIFACTS: &[SchemaArtifact] = &[
+    finstack_quant_core::schema_artifact!(
+        CaptureRequest,
+        "models",
+        "capture_request",
+        Input,
+        "Optional path and lattice diagnostics for the base price."
+    ),
+    finstack_quant_core::schema_artifact!(
+        PathRequest,
+        "models",
+        "path_request",
+        Input,
+        "Selection and payload options for priced trajectories."
+    ),
+    finstack_quant_core::schema_artifact!(
+        TreeWindow,
+        "models",
+        "tree_window",
+        Input,
+        "Bounded window of complete priced levels."
+    ),
+    finstack_quant_core::schema_artifact!(
+        PricingCapture,
+        "models",
+        "pricing_capture",
+        Output,
+        "Complete base-price diagnostics or capture failure."
+    ),
+    finstack_quant_core::schema_artifact!(
+        PathDataset,
+        "models",
+        "path_dataset",
+        Output,
+        "Actual priced trajectories and associated economic data."
+    ),
+    finstack_quant_core::schema_artifact!(
+        TreeDataset,
+        "models",
+        "tree_dataset",
+        Output,
+        "Pricing lattice including observed actions and edges."
+    ),
+    finstack_quant_core::schema_artifact!(
+        DistributionSummary,
+        "models",
+        "distribution_summary",
+        Output,
+        "Five-number summary of a named monetary population."
+    ),
     finstack_quant_core::schema_artifact!(
         LsmcResult,
         "models",

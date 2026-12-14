@@ -7,6 +7,10 @@
 //! piecewise-constant forward volatility and forward (short) rate over the
 //! product's observation/reset schedule from the discount curve and vol surface,
 //! following a calendar-arbitrage-free total-variance bootstrap.
+//!
+//! Captured process parameters retain every interval under zero-based
+//! `interval_end_{i}` (model years), `r_{i}` and `q_{i}` (annual decimal
+//! rates), and `sigma_{i}` (annualized decimal volatility) keys.
 
 use crate::monte_carlo::discretization::exact::{flat_drift, gbm_spot};
 use crate::monte_carlo::paths::ProcessParams;
@@ -101,11 +105,11 @@ impl StochasticProcess for PiecewiseGbmProcess {
 impl ProcessMetadata for PiecewiseGbmProcess {
     fn metadata(&self) -> ProcessParams {
         let mut params = ProcessParams::new("PiecewiseGBM");
-        // Report the first interval's parameters as representative metadata.
-        if !self.rs.is_empty() {
-            params.add_param("r_initial", self.rs[0]);
-            params.add_param("q_initial", self.qs[0]);
-            params.add_param("sigma_initial", self.sigmas[0]);
+        for (i, &end) in self.times.iter().enumerate() {
+            params.add_param(format!("interval_end_{i}"), end);
+            params.add_param(format!("r_{i}"), self.rs[i]);
+            params.add_param(format!("q_{i}"), self.qs[i]);
+            params.add_param(format!("sigma_{i}"), self.sigmas[i]);
         }
         params.with_factors(vec!["spot".to_string()])
     }
@@ -402,6 +406,20 @@ mod tests {
             rs: vec![0.01, 0.02, 0.03],
             qs: vec![0.0, 0.0, 0.0],
             sigmas: vec![0.10, 0.20, 0.30],
+        }
+    }
+
+    #[test]
+    fn capture_metadata_describes_every_forward_interval() {
+        let mut process = three_interval_process();
+        process.qs = vec![-0.01, 0.015, 0.0];
+        let params = process.metadata();
+        assert_eq!(params.parameters.len(), 4 * process.times.len());
+        for (i, end) in process.times.iter().enumerate() {
+            assert_eq!(params.parameters[&format!("interval_end_{i}")], *end);
+            assert_eq!(params.parameters[&format!("r_{i}")], process.rs[i]);
+            assert_eq!(params.parameters[&format!("q_{i}")], process.qs[i]);
+            assert_eq!(params.parameters[&format!("sigma_{i}")], process.sigmas[i]);
         }
     }
 

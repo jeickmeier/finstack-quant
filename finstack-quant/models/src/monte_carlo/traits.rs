@@ -68,6 +68,7 @@
 //! ```
 
 use super::paths::ProcessParams;
+pub use super::payoff::observations::PayoffCapture;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -549,7 +550,7 @@ pub trait StochasticProcess: Send + Sync {
 /// Captured-path metadata a process reports about itself.
 ///
 /// Implementations return a [`ProcessParams`] snapshot that lets downstream
-/// consumers of [`crate::monte_carlo::paths::PathDataset`] interpret captured
+/// consumers of [`crate::capture::PathDataset`] interpret captured
 /// paths outside the engine; plain pricing does not need it. The snapshot
 /// should be stable enough for visualization, diagnostics, and serialization:
 ///
@@ -878,6 +879,59 @@ pub trait Payoff: Send + Sync + Clone {
     /// variables from the state rather than assuming a raw process vector
     /// layout. Missing or invalid required state must be returned as an error.
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()>;
+
+    /// Calendar dates aligned with the simulation knots, including the origin,
+    /// with `None` for numerical substeps or ambiguous dates. An empty slice
+    /// preserves the numeric model clock alone.
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        &[]
+    }
+
+    /// Last economically live simulation knot, inclusive, after early
+    /// redemption. A missing step keeps the full grid. This affects only
+    /// observation storage and never the simulated random stream.
+    fn economic_end(&self) -> Option<usize> {
+        None
+    }
+
+    /// Project economic events and cashflows after each observation, including the origin.
+    ///
+    /// This read-only projection must neither settle the payoff nor consume random draws.
+    /// Projection errors invalidate diagnostics while letting the valuation complete.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Observed state at the current simulation knot, in model units.
+    /// * `currency` - ISO currency used to label signed payment amounts.
+    /// * `path` - Selected trajectory to which events and payments are appended in order.
+    fn capture(
+        &self,
+        state: &PathState,
+        currency: Currency,
+        path: &mut PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (state, currency, path);
+        Ok(())
+    }
+
+    /// Record final payments from an already evaluated settlement, when applicable.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Final observation index on the simulation grid.
+    /// * `time` - Final observation time in years from the model origin.
+    /// * `amount` - Undiscounted settlement in the price currency.
+    /// * `path` - Selected trajectory receiving the payment detail in emission order.
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (step, time, amount, path);
+        Ok(())
+    }
 
     /// Compute final payoff value in the specified currency (undiscounted).
     ///

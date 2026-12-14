@@ -23,6 +23,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_test_support::tolerances;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::macros::date;
 
 // Payer-Receiver Parity Tests
@@ -266,7 +267,10 @@ fn test_zero_vol_gives_intrinsic() {
 // Property-Based Tests
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(50))]
+    #![proptest_config(ProptestConfig {
+        cases: 50,
+        ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+    })]
 
     /// Payer-receiver parity holds across different market conditions.
     #[test]

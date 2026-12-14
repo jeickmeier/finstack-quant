@@ -1,6 +1,7 @@
 # VALUATIONS-OTHER-FIXED-INCOME-11: Revolver three-factor paths, survival and default integration
 
 - **Decision status:** Accepted 2026-11-14 — full checked revolver simulation and default valuation package.
+- **Capture amendment, 2026-12-12.** [Record 28](../models-monte-carlo/28-capture-and-simulation-contracts.md) governs paired capture, sampling and full export.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.
 - **Validation status:** Live source and primary references inspected. Independent process, mean fit, credit, and estimator arithmetic checked. Contract, market, model, runtime and host qualification pending.
@@ -318,15 +319,26 @@
     discounted pathwise pricing separate. Later quote and theta
     consumers must qualify this projected basis for their purpose.
 
-    The normal price and expected schedule use the same admitted
-    execution and stream aggregation without full capture. Existing
-    `price_with_paths` is explicit unpaired all-path diagnostic
-    capture, limited to 100,000 paths and 512,000,000 retained
-    bytes under the accepted capture contract. A capture request
-    with antithetics fails. Preserve exact estimator membership,
-    complete recorded nodes and roles, cash and PV, run counts
-    and replay metadata. Checked immutable restore validates
-    grid, shape, domains, identity, units and membership.
+    The ordinary price and expected schedule require no path export.
+    Use the shared pricing capture on the same execution for either
+    a seeded subset or every physical trajectory. Preserve paired
+    and unpaired processing. With pairing, eight estimator groups
+    produce sixteen path PVs and draw-option costs. Compute both
+    standard errors and Student-t intervals on the eight pair means.
+    Retain each selected leg's identity, actual observation dates,
+    utilization, rates, credit spreads, bank discounts where used,
+    PV and signed draw-option cost. With cashflows requested, preserve
+    its complete typed `CashFlowSchedule` including metadata, signed
+    amounts, reset dates and flow kinds. The projected mean schedule
+    and the tabular cash view cannot replace that schedule.
+
+    Apply the shared in-memory limits of 100,000 physical paths and
+    512,000,000 retained bytes. For larger complete exports deliver
+    bounded, ordered chunks with global IDs. Require the full count
+    and successful completion before using them as a complete run.
+    No automatic subsampling, repricing or omission of schedule rows.
+    Checked restoration validates grid, shape, domains, identity, units
+    and membership. See the [equivalence checklist](../../../PRICING_CAPTURE.md#equivalence-checklist).
     Reconcile Rust, Python and WASM typed pricing, schemas,
     UI and portfolio/attribution consumers. Full-width seeds
     remain exact across host and wire formats. Record 12 owns
@@ -346,7 +358,7 @@
 
 ### Path algorithm and controls
 
-[Path generation](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs) starts at `max(issue,as_of)` with current utilization. The process clock is Actual/365 Fixed, distinct from coupon day count. Weekly-or-finer internal steps evolve the shared credit-line process; only contractual observation states are retained. Philox uses a separate deterministic stream per estimator. Optional antithetic sampling negates all normals and keeps pairs adjacent. Embedded [run defaults](../../../../finstack-quant/valuations/core/data/defaults/product_mc_defaults.v1.json) are 10,000 independent estimators, antithetic false; model overrides select count/seed/antithetic.
+[Path generation](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs) starts at `max(issue,as_of)` with current utilization. The process clock is Actual/365 Fixed, distinct from coupon day count. Weekly-or-finer internal steps evolve the shared credit-line process. Only contractual observation states are retained. Philox uses a separate deterministic stream per estimator. Optional antithetic sampling negates all normals and keeps pairs adjacent. [RevolvingCreditMcRun::resolve](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/types/specs.rs) defaults to 10,000 independent estimators with pairing disabled. Model overrides select the count, seed scenario and pairing.
 
 Utilization is bounded mean-reverting diffusion with spread sensitivity. At `abs(sigma)<1e-8`, the adapter restores the old utilization after every simulation step, freezing drift and spread response as well as volatility. At observations, cap utilization to `1−LC/commitment`. Fixed coupons have fixed rate state. Floating rates default to a deterministic forward curve. Positive-sigma Hull–White fits drift and initial short rate to the discount curve; zero-sigma mode uses caller initial/theta values. Positive-sigma overnight RFR is rejected because daily fixing paths are absent.
 
@@ -370,7 +382,7 @@ This is conditional-intensity expected cashflow valuation, not sampled stopping 
 
 ### Evidence
 
-Colocated path tests cover anchor mapping and curve-fit selection; `path_estimate_uses_sample_stderr_and_student_t_interval` checks a hand-computed two-observation interval. [MC tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/mc.rs), [parity tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/revolving_credit_parity.rs) and [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/default_risk.rs) are located evidence, not rerun or universal model validation. [Philox](../../../REFERENCES.md#salmon-2011-philox), [Monte Carlo](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives) supply context.
+Colocated path tests cover anchor mapping and curve-fit selection; `path_estimate_uses_sample_stderr_and_student_t_interval` checks a hand-computed two-observation interval. [MC tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/mc.rs), [parity tests](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/revolving_credit_parity.rs) and [default-risk tests](../../../../finstack-quant/valuations/fixed-income/tests/fixed-income/default_risk.rs) are located evidence, not rerun or universal model validation. [Philox](../../../REFERENCES.md#salmon-2011-philox), [Monte Carlo](../../../REFERENCES.md#glasserman-2004-monte-carlo) and [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing-interest-rate-derivatives) supply context.
 
 ## Independent arithmetic and qualification
 

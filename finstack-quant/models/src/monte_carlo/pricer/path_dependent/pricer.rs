@@ -9,7 +9,6 @@ use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::payoff::asian::{Asian, AsianPair};
 use crate::monte_carlo::process::gbm::GbmProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
-use crate::monte_carlo::traits::ProcessMetadata;
 use crate::monte_carlo::traits::StochasticProcess;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::random::SobolRng;
@@ -56,10 +55,12 @@ use finstack_quant_core::{Error, Result};
 ///     .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.05_f64).exp())
 ///     .unwrap();
 ///
-/// assert!(result.mean.amount().is_finite());
+/// assert!(result.estimate.mean.amount().is_finite());
 /// ```
+#[derive(Clone, Debug)]
 pub struct PathDependentPricer {
     pub(super) config: PathDependentPricerConfig,
+    settlement_date: Option<time::Date>,
 }
 
 impl PathDependentPricer {
@@ -70,7 +71,42 @@ impl PathDependentPricer {
     /// * `config` - Owned Philox settings or an explicit serial Sobol design.
     ///   The requested pricing operation validates its supported combinations.
     pub fn new(config: PathDependentPricerConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            settlement_date: None,
+        }
+    }
+
+    /// Retain selected physical paths from each valuation.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - Selection and payload settings, independent of the pricing seed.
+    #[must_use]
+    pub fn with_capture(mut self, request: crate::capture::PathRequest) -> Self {
+        self.config.capture = Some(request);
+        self
+    }
+
+    /// Label the final cashflow with its contractual date, independently of the last fixing.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Payment date represented by the discount factor. This
+    ///   optional calendar annotation does not affect valuation or early cashflows.
+    #[must_use]
+    pub fn with_settlement_date(mut self, date: time::Date) -> Self {
+        self.settlement_date = Some(date);
+        self
+    }
+
+    fn engine(&self, process: &GbmProcess, grid: TimeGrid) -> McEngine {
+        let mut config = self.config.engine_config(grid);
+        config.settlement_date = self.settlement_date;
+        if let Some(profile) = self.config.sobol {
+            config.chunk_size = Some(profile.points_per_replicate);
+        }
+        McEngine::new(config.with_process(process))
     }
 
     fn price_with_sobol<P>(
@@ -85,6 +121,7 @@ impl PathDependentPricer {
     where
         P: Payoff,
     {
+        let _capture_scope = crate::capture::enter_direct_price(self.config.capture);
         let profile = self
             .config
             .sobol
@@ -99,17 +136,15 @@ impl PathDependentPricer {
             .check_sobol_dimension(sobol_dimension, process.num_factors())?;
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
-        let capture_enabled = self.config.path_capture.enabled;
-        let process_params = capture_enabled.then(|| process.metadata());
 
         // The profile has already been checked for serial, unpaired execution.
         // Use the common event and capture loop without its IID estimator.
-        let engine = McEngine::new(self.config.engine_config(time_grid));
+        let engine = self.engine(process, time_grid);
         engine.validate_runtime(
             process,
             &initial_state,
             discount_factor,
-            process_params.as_ref(),
+            engine.config().process_params.as_ref(),
         )?;
         McEngine::validate_scheme_pairing(process, &disc)?;
         engine.validate_payoff_schedule(payoff)?;
@@ -124,8 +159,13 @@ impl PathDependentPricer {
             discount_factor,
         };
         let mut scratch = PathScratch::new(inputs, payoff, false);
-        let selection = self.config.path_capture.selection(self.config.num_paths)?;
-        let mut captured_paths = selection.reserve(0..self.config.num_paths)?;
+        let mut recorder = engine.recorder(
+            currency,
+            discount_factor,
+            1,
+            Some(profile.points_per_replicate),
+            payoff,
+        )?;
         let grid = &engine.config().time_grid;
         let bridge = (profile.construction == SobolConstruction::BrownianBridge)
             .then(|| SobolBridge::new(grid));
@@ -169,7 +209,7 @@ impl PathDependentPricer {
                         inputs,
                         &mut scratch,
                         path_id,
-                        selection.contains(path_id).then_some(&mut captured_paths),
+                        recorder.as_mut(),
                     )
                     // Each positive-time node consumes exactly one coordinate.
                     .map_err(|err| failure(&format!("node {}", adapter.cursor), err))?;
@@ -198,17 +238,11 @@ impl PathDependentPricer {
             grid.times().to_vec(),
             spread,
         )?;
-        let mut result =
-            engine.finalize_captured_money_result(estimate, captured_paths, process_params)?;
-        if let Some(run) = result.run.as_mut() {
-            run.seed = Some(profile.seed);
-            run.chunk_size = profile.points_per_replicate;
-        }
-        Ok(result)
+        engine.finish_result(estimate, recorder)
     }
 
     /// Collect discounted arithmetic and geometric Asian payoff moments on
-    /// the same simulated paths, without retaining trajectories or payoffs.
+    /// the same simulated paths, retaining the requested target and control outcomes.
     ///
     /// The geometric control uses the arithmetic payoff's strike, quantity,
     /// fixing indices, fixing multipliers and historical fixing state. For
@@ -231,14 +265,14 @@ impl PathDependentPricer {
     ///
     /// # Returns
     ///
-    /// Paired moments with arithmetic payoff as X and geometric payoff as Y,
+    /// Paired moments and optional diagnostics, with arithmetic payoff as X and geometric payoff as Y,
     /// both discounted and scaled by the payoff quantity. The count is the
     /// configured number of independent pseudorandom paths. No sampling uncertainty is inferred from these moments.
     ///
     /// # Errors
     ///
-    /// Returns validation errors for non-arithmetic payoffs, antithetic or
-    /// capture requests, invalid configuration, incompatible Sobol settings,
+    /// Returns validation errors for non-arithmetic payoffs, antithetic
+    /// requests, invalid configuration, incompatible Sobol settings,
     /// invalid market inputs or fixing indices. Payoff and simulation errors
     /// propagate, including nonfinite target or control values.
     pub fn price_asian_pair(
@@ -249,16 +283,11 @@ impl PathDependentPricer {
         payoff: &Asian,
         currency: Currency,
         discount_factor: f64,
-    ) -> Result<OnlineCovariance> {
+    ) -> Result<(OnlineCovariance, Option<crate::capture::PricingCapture>)> {
         self.config.validate()?;
         if self.config.antithetic {
             return Err(Error::Validation(
                 "Arithmetic Asian paired moments do not support antithetic sampling".into(),
-            ));
-        }
-        if self.config.path_capture.enabled {
-            return Err(Error::Validation(
-                "Asian paired moments do not return captured paths".into(),
             ));
         }
         if self.config.sobol.is_some() {
@@ -269,7 +298,7 @@ impl PathDependentPricer {
         let pair = AsianPair::new(payoff)?;
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
-        let engine = McEngine::new(self.config.engine_config(time_grid));
+        let engine = self.engine(process, time_grid);
         let rng = PhiloxRng::new(self.config.seed);
         engine.paired_moments(
             McPricingInputs {
@@ -301,51 +330,15 @@ impl PathDependentPricer {
     ///   [`finstack_quant_core::cashflow::flat_discount_factor`] when working
     ///   from a flat continuously compounded rate and a year fraction.
     ///
+    /// # Returns
+    ///
+    /// A discounted price with full-run inference and any requested path observations.
+    ///
     /// # Errors
     ///
-    /// Returns validation or simulation errors, including incompatible
-    /// capture and variance reduction.
+    /// Returns validation or simulation errors, including invalid selections and
+    /// incompatible sampling designs.
     pub fn price<P>(
-        &self,
-        process: &GbmProcess,
-        initial_spot: f64,
-        time_grid: TimeGrid,
-        payoff: &P,
-        currency: Currency,
-        discount_factor: f64,
-    ) -> Result<MoneyEstimate>
-    where
-        P: Payoff,
-    {
-        self.run_grid(
-            process,
-            initial_spot,
-            time_grid,
-            payoff,
-            currency,
-            discount_factor,
-        )
-        .map(|result| result.estimate)
-    }
-
-    /// Price with captured paths on a grid containing the contractual events.
-    ///
-    /// # Arguments
-    ///
-    /// * `process` - GBM dynamics, including any cumulative carry schedule.
-    /// * `initial_spot` - Positive initial asset price in payoff price units.
-    /// * `time_grid` - Simulation times in the process clock, starting at zero.
-    ///   Include every required observation time; equal-time observations are
-    ///   represented by their multiplicity in the payoff.
-    /// * `payoff` - Path payoff observing the supplied grid's event indices.
-    /// * `currency` - Currency of the returned estimate and captured payoffs.
-    /// * `discount_factor` - Present-value factor from payoff payment to valuation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid simulation inputs, antithetic capture, or
-    /// failures evaluating the process or payoff.
-    pub fn price_with_paths_and_grid<P>(
         &self,
         process: &GbmProcess,
         initial_spot: f64,
@@ -357,36 +350,6 @@ impl PathDependentPricer {
     where
         P: Payoff,
     {
-        // Path capture is incompatible with antithetic pairing (the engine
-        // rejects the combination); fail loudly instead of silently pricing
-        // with a different estimator than the caller configured.
-        if self.config.antithetic {
-            return Err(Error::Validation(
-                "price_with_paths_and_grid cannot honor antithetic = true: path capture and \
-                 antithetic sampling are mutually exclusive. Disable antithetic or \
-                 use price() without capture."
-                    .to_string(),
-            ));
-        }
-        self.run_grid(
-            process,
-            initial_spot,
-            time_grid,
-            payoff,
-            currency,
-            discount_factor,
-        )
-    }
-
-    fn run_grid<P: Payoff>(
-        &self,
-        process: &GbmProcess,
-        initial_spot: f64,
-        time_grid: TimeGrid,
-        payoff: &P,
-        currency: Currency,
-        discount_factor: f64,
-    ) -> Result<MonteCarloResult> {
         self.config.validate()?;
         if self.config.sobol.is_some() {
             return self.price_with_sobol(
@@ -399,29 +362,20 @@ impl PathDependentPricer {
             );
         }
 
-        let engine = McEngine::new(self.config.engine_config(time_grid));
+        let engine = self.engine(process, time_grid);
 
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
-        let process_params = self.config.path_capture.enabled.then(|| process.metadata());
-
         let rng = PhiloxRng::new(self.config.seed);
-        let mut result = engine.price_with_optional_capture(
-            McPricingInputs {
-                rng: &rng,
-                process,
-                disc: &disc,
-                initial_state: &initial_state,
-                payoff,
-                currency,
-                discount_factor,
-            },
-            process_params,
-        )?;
-        if let Some(run) = result.run.as_mut() {
-            run.seed = Some(self.config.seed);
-        }
-        Ok(result)
+        engine.price(McPricingInputs {
+            rng: &rng,
+            process,
+            disc: &disc,
+            initial_state: &initial_state,
+            payoff,
+            currency,
+            discount_factor,
+        })
     }
 
     /// Get configuration.

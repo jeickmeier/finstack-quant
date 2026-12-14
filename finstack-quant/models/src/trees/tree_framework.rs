@@ -27,6 +27,21 @@ pub trait TreeValuator: Send + Sync {
     /// * `state` - Terminal step, node rates and any option-adjusted spread from the lattice.
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64>;
 
+    /// Separate terminal exercise alternatives from unconditional payments.
+    /// The default treats the entire payoff as an unconditional cashflow.
+    /// A maturity right must resolve to the same value as `value_at_maturity`.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Terminal step, node rates and option-adjusted spread used
+    ///   to place contractual cashflows on the final grid date.
+    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
+        Ok(NodeClaim {
+            cashflow: self.value_at_maturity(state)?,
+            ..NodeClaim::settled(0.0)
+        })
+    }
+
     /// Hold-vs-exercise (or other) decision at an intermediate node, given
     /// the discounted expected continuation value from child nodes.
     ///
@@ -92,6 +107,9 @@ pub struct NodeClaim {
     /// Value of continuing to hold, before any exercise and excluding the
     /// payments made at this node.
     pub hold: f64,
+    /// Expected recovery contribution already included in `hold`, discounted
+    /// to this node over the next interval. Absent without explicit default.
+    pub recovery: Option<f64>,
     /// Holder's exercise value: the claim is worth at least this.
     pub floor: Option<f64>,
     /// Issuer's call right: the claim is redeemed at the cap price once the
@@ -111,6 +129,7 @@ impl NodeClaim {
     pub fn settled(value: f64) -> Self {
         Self {
             hold: value,
+            recovery: None,
             floor: None,
             cap: None,
             cashflow: 0.0,
@@ -120,16 +139,18 @@ impl NodeClaim {
     /// The node's value with the exercise decision taken at this node alone.
     #[must_use]
     pub fn value(&self) -> f64 {
-        let mut value = self.hold;
-        if let Some(floor) = self.floor {
-            value = value.max(floor);
-        }
+        self.decision().1 + self.cashflow
+    }
+
+    /// Pointwise action and claim value before current contractual payments.
+    pub(crate) fn decision(&self) -> (&'static str, f64) {
+        let value = self.floor.map_or(self.hold, |floor| self.hold.max(floor));
         if let Some(cap) = self.cap
             && value > cap.price + cap.friction
         {
-            value = cap.price;
+            return ("call", cap.price);
         }
-        value + self.cashflow
+        (if value > self.hold { "put" } else { "hold" }, value)
     }
 }
 
@@ -420,6 +441,7 @@ mod tests {
     fn claim(hold: f64, floor: Option<f64>, cap: Option<CallCap>, cashflow: f64) -> NodeClaim {
         NodeClaim {
             hold,
+            recovery: None,
             floor,
             cap,
             cashflow,

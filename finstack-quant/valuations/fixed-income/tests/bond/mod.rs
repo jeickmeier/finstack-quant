@@ -12,6 +12,8 @@ mod bond_accrued_interest;
 mod cashflows;
 mod exercise_grid;
 mod friction_cost;
+mod hazard;
+mod hazard_fixtures;
 mod helpers_tests;
 mod integration;
 mod merton_mc_convergence;

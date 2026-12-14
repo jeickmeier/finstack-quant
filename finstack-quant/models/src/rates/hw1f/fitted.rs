@@ -40,6 +40,26 @@ impl FittedHullWhite {
         })
     }
 
+    /// Include the effective piecewise volatility and mean reversion in a path capture.
+    ///
+    /// # Arguments
+    ///
+    /// * `dataset` - Selected trajectories for this model. Segment starts are in
+    ///   model years, volatility is absolute annualized and kappa is in inverse years.
+    pub fn record_parameters(&self, dataset: &mut crate::capture::PathDataset) {
+        dataset.parameters.insert("kappa".into(), self.params.kappa);
+        for (i, (&t, &sigma)) in self
+            .params
+            .get_times()
+            .iter()
+            .zip(self.params.get_values())
+            .enumerate()
+        {
+            dataset.parameters.insert(format!("vol_time_{i}"), t);
+            dataset.parameters.insert(format!("sigma_{i}"), sigma);
+        }
+    }
+
     /// Get the model-clock instantaneous forward at time zero in annual decimal rate units.
     pub fn get_initial_rate(&self) -> Result<f64> {
         let curve = ModelDiscountCurve::new(self.curve.as_ref(), self.as_of)?;

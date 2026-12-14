@@ -12,6 +12,7 @@ use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::capture::{CaptureRequest, with_capture};
 use finstack_quant_models::correlation::RecoverySpec;
 use finstack_quant_models::credit::pool::StochasticPrepaySpec;
 use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
@@ -40,6 +41,8 @@ impl StructuredCredit {
     /// * `antithetic` - Pair each estimator's path with its sign-flipped
     ///   mirror, so the engine simulates `2 × num_paths` scenario paths;
     ///   `None` uses `model_config.mc_antithetic` (default `true`).
+    /// * `capture` - Optional physical path selection and diagnostic fields.
+    ///   Omit to retain only the aggregate pricing results.
     ///
     /// # Errors
     ///
@@ -51,6 +54,7 @@ impl StructuredCredit {
         as_of: Date,
         num_paths: Option<usize>,
         antithetic: Option<bool>,
+        capture: Option<&CaptureRequest>,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
         let model_config = &self.instrument_pricing_overrides.model_config;
         self.price_stochastic_with_mode(
@@ -60,6 +64,7 @@ impl StructuredCredit {
                 num_paths: num_paths.or(model_config.mc_paths).unwrap_or(5_000),
                 antithetic: antithetic.or(model_config.mc_antithetic).unwrap_or(true),
             },
+            capture,
         )
     }
 
@@ -126,6 +131,8 @@ impl StructuredCredit {
     /// * `market` - Market context supplying the discount and forward curves.
     /// * `as_of` - Requested valuation date.
     /// * `pricing_mode` - Monte Carlo estimator count and antithetic pairing.
+    /// * `capture` - Optional physical path selection and diagnostic fields.
+    ///   Omit to retain only the aggregate pricing results.
     ///
     /// # Errors
     ///
@@ -136,13 +143,17 @@ impl StructuredCredit {
         market: &MarketContext,
         as_of: Date,
         pricing_mode: StructuredCreditPricingMode,
+        capture: Option<&CaptureRequest>,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
         let lifecycle =
             finstack_quant_valuations_core::instruments::lifecycle::ValidatedPricingLifecycle::new(
                 self,
             )?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
-        let result = self.price_stochastic_base_with_mode(market, effective_as_of, pricing_mode)?;
+        let (mut result, capture) = with_capture(capture, || {
+            self.price_stochastic_base_with_mode(market, effective_as_of, pricing_mode)
+        })?;
+        result.capture = capture.map(Box::new);
         self.apply_stochastic_price_scenario(result)
     }
 

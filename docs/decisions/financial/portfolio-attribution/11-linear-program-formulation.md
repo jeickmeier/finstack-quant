@@ -41,7 +41,7 @@ Average-bound validation occurs after optimization; the model does not constrain
 
 Linear-fractional transformations, explicit denominator constraints, nonlinear programs or forbidding signed average baskets would express different admissibility contracts. The current small LP supports fast interpretable linear constraints but requires clear weight/metric units.
 
-[LP implementation and inline tests](../../../../finstack-quant/portfolio/src/optimization/lp_solver.rs), [constraint validation](../../../../finstack-quant/portfolio/src/optimization/constraints.rs), [backend selection](../../../../finstack-quant/portfolio/Cargo.toml), [integration fixes](../../../../finstack-quant/portfolio/tests/test_optimization_fixes.rs) are owning and regression evidence; no solve was executed.
+[LP implementation and inline tests](../../../../finstack-quant/portfolio/src/optimization/lp_solver.rs), [constraint validation](../../../../finstack-quant/portfolio/src/optimization/constraints.rs), [backend selection](../../../../finstack-quant/portfolio/Cargo.toml), [integration fixes](../../../../finstack-quant/portfolio/tests/portfolio/test_optimization_fixes.rs) are owning and regression evidence; no solve was executed.
 
 ## Follow-up tracking
 

@@ -60,6 +60,7 @@ let result = clo.price_stochastic_with_mode(
         num_paths: 25_000, // independent estimators: 50,000 antithetic paths
         antithetic: true,
     },
+    None, // no path capture
 )?;
 ```
 
@@ -84,16 +85,42 @@ volatility, zero spread sensitivity and no default probability every path
 reproduces the deterministic instrument pool.
 
 For pools with stochastic revolvers the run also reports the **draw option
-cost**: every path is simulated twice on the same random numbers, once as
-is and once with each funded revolver draw accruing at the path's fair
-spread instead of its contractual margin; a tranche's share is its present
-value on the actual run less the counterfactual one, and
-`StochasticPricingResult::draw_option_cost` is the sum of the shares (the
-per-path values are in `draw_option_cost_paths`). It is negative when
-spreads widen after draws, and a pass-through single-revolver pool reproduces
-the standalone facility's `draw_option_cost` when the facility carries no
-credit risk; with credit risk the two engines apply their own default models
-to the annuity and agree only in expectation.
+cost**. It prices the actual contractual margin and the fair spread on
+the same draws and random streams. A tranche's share is its actual present
+value less its matched fair-interest present value.
+`StochasticPricingResult::draw_option_cost` averages the sum of these
+shares over every physical path. Spreads widening after draws make the cost
+negative. A pass-through single-revolver pool reproduces the standalone
+facility's cost in the absence of credit risk. With credit risk, the
+two default models agree only in expectation.
+
+Pass a `CaptureRequest` with `PathRequest::all()` or
+`PathRequest::sample(count, seed)` to retain individual outcomes. Read
+`draw_option_cost` on the selected rows of `capture.paths.outcomes_table()`.
+Without stochastic revolvers each row has a null cost. A contractual margin
+equal to the fair spread gives a literal zero.
+
+Direct prices carry `capture` on the stochastic result. Registry prices
+expose the same data on the valuation envelope. Each selected scenario records
+performing collateral and three cash accounts on payment dates (years on
+ACT/365F from valuation), modeled period shocks, realized defaults, recoveries
+and coverage decisions. Per-tranche outcomes retain both the actual and matched
+fair-interest PV. Cashflows are the payments and negative draws used in
+the actual PV. Outcome PVs precede the separate scenario price adjustment.
+
+State requests also retain the evolved systematic standard-normal factor
+in `simulation_states`. Its monthly model times run from 1/12 year
+after valuation through the last simulated period. Unused padding and
+post-redemption months are excluded. The period-level `systematic_z` event
+is the normalized aggregate of these monthly values.
+
+At every evaluated call, `call_claims` reports the amount owed and
+`deal_call`, `cleanup_call_accepted` or `cleanup_call_declined` reports the
+realizable proceeds in deal currency. Cashflow components identify their
+source and tranche, including redemptions, reserve interest, account releases
+and lagged recoveries. The emission step can precede the contractual payment
+date. Each signed payment carries the discount factor used in the tranche
+PV calculation.
 
 ## Calibration ownership
 
@@ -105,7 +132,7 @@ on instruments.
 ## Verification
 
 ```bash
-mise run rust-test-filter -- finstack-quant-valuations structured_credit
+mise run rust-test-crate -- finstack-quant-valuations-structured-credit
 mise run rust-test-crate -- finstack-quant-models
 ```
 

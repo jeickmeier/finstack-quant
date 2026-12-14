@@ -159,7 +159,13 @@ impl Instrument for CommoditySpotOption {
                 } else {
                     LatticeExercise::Bermudan(&rights)
                 };
-                BinomialTree::new(steps).price_at_nodes(&params, exercise, &[])?
+                let premium = BinomialTree::new(steps).price_at_nodes(&params, exercise, &[])?;
+                finstack_quant_models::capture::update_tree(|tree| {
+                    tree.quantity = Some(self.quantity * self.multiplier);
+                    tree.currency = Some(self.underlying.currency.to_string());
+                    tree.basis = Some("commodity_unit_premium".into());
+                });
+                premium
             }
         };
 

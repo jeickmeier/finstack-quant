@@ -189,6 +189,7 @@ pub fn calibrate_parameter_to_market(
     // calibration's own estimator count and optional seed override.
     let full_run = MertonMcRun::resolve(&bond.id, &bond.instrument_pricing_overrides.model_config)?;
     let low_run = MertonMcRun {
+        capture: None,
         num_paths: spec.low_paths.max(2),
         seed: spec.seed.unwrap_or(full_run.seed),
         antithetic: full_run.antithetic,

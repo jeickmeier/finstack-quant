@@ -1,6 +1,7 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
 //!
-use super::path_capture::PathCaptureConfig;
+use crate::capture::PathRequest;
+use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::simulate::MAX_STORED_VALUES;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -14,7 +15,7 @@ pub const MAX_NUM_PATHS: usize = 10_000_000;
 /// requested payoff snapshot. Keep this separate from [`MAX_NUM_PATHS`] so
 /// production pricing can run many paths without accidentally retaining the
 /// full simulation in memory.
-pub const MAX_CAPTURED_PATHS: usize = 100_000;
+pub const MAX_CAPTURED_PATHS: usize = crate::capture::CaptureBudget::MAX_PATHS;
 
 /// Stores the runtime configuration for a Monte Carlo pricing run.
 ///
@@ -45,7 +46,13 @@ pub struct McEngineConfig {
     /// count); `Some(n)` uses exactly `n` paths per chunk.
     pub chunk_size: Option<usize>,
     /// Path capture configuration
-    pub path_capture: PathCaptureConfig,
+    pub capture: Option<PathRequest>,
+    /// Descriptive state layout and process parameters for diagnostics.
+    pub process_params: Option<ProcessParams>,
+    /// Original pricing seed, when the caller can identify the random stream.
+    pub seed: Option<u64>,
+    /// Contractual payment date supplied by the instrument for terminal cashflows.
+    pub settlement_date: Option<time::Date>,
     /// Use antithetic variance reduction (pair `z` and `-z` per step).
     ///
     /// When enabled each of the `num_paths` iterations simulates a pair of
@@ -75,7 +82,10 @@ impl McEngineConfig {
             time_grid,
             use_parallel: defaults.use_parallel,
             chunk_size: None,
-            path_capture: PathCaptureConfig::default(),
+            capture: None,
+            process_params: None,
+            seed: None,
+            settlement_date: None,
             antithetic: defaults.antithetic,
         }
     }
@@ -113,13 +123,50 @@ impl McEngineConfig {
     }
 
     /// Install path-capture configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - Physical trajectory selection and columns to retain.
     #[must_use]
-    pub fn path_capture(mut self, config: PathCaptureConfig) -> Self {
-        self.path_capture = config;
+    pub fn capture(mut self, request: PathRequest) -> Self {
+        self.capture = Some(request);
+        self
+    }
+
+    /// Resolve the built-in process description only when this valuation records paths.
+    ///
+    /// # Arguments
+    ///
+    /// * `process` - The configured process used for pricing. Call after setting
+    ///   any explicit capture policy and before dispatching parallel work.
+    #[must_use]
+    pub fn with_process(
+        mut self,
+        process: &impl crate::monte_carlo::traits::ProcessMetadata,
+    ) -> Self {
+        if self.capture.is_some() || crate::capture::path_request().is_some() {
+            self.process_params = Some(process.metadata());
+        }
+        self
+    }
+
+    /// Record model metadata for interpreting the raw state coordinates.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Model name, inputs, optional correlation and coordinate labels.
+    #[must_use]
+    pub fn process_params(mut self, params: ProcessParams) -> Self {
+        self.process_params = Some(params);
         self
     }
 
     /// Enable or disable parallel execution.
+    ///
+    /// # Arguments
+    ///
+    /// * `parallel` - True to distribute independent groups across native workers.
+    ///   Parallel execution requires deterministic stream splitting.
     #[must_use]
     pub fn parallel(mut self, parallel: bool) -> Self {
         self.use_parallel = parallel;
@@ -130,6 +177,10 @@ impl McEngineConfig {
     ///
     /// Leave unset (the default) to keep the engine's adaptive chunking. Runtime
     /// validation rejects `0`.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Positive number of independent groups per reduction chunk.
     #[must_use]
     pub fn chunk_size(mut self, size: usize) -> Self {
         self.chunk_size = Some(size);
@@ -137,8 +188,6 @@ impl McEngineConfig {
     }
 
     /// Enable or disable antithetic path pairing.
-    ///
-    /// Path capture and antithetic pricing are currently mutually exclusive.
     ///
     /// # Arguments
     ///

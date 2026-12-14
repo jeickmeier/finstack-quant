@@ -1,6 +1,7 @@
 # MODELS-MONTE-CARLO-27: Control-variate coefficient and adjusted uncertainty
 
 - Decision status: **Accepted — full package on 2026-11-11**.
+- Capture amendment, 2026-12-12. [Record 28](28-capture-and-simulation-contracts.md) permits observation of the existing target and control on the pricing paths.
 - Implementation status: Existing aggregate helper and dated arithmetic Asian production use observed. Checked paired pricing, independent coefficient fitting and caller reconciliation are pending.
 - Validation status: Source, selected tests, primary references and independent bias, variance and seasoned Asian examples reviewed. Runtime, product and host qualification are pending.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
@@ -53,9 +54,15 @@
    starts at group zero. Validate the actual grid, payoff events,
    addresses, draw layouts, work and storage before execution.
    Use the accepted ordered serial or native parallel reduction
-   and reject unsupported WASM parallel. Reject adaptive stopping,
-   capture, and Sobol or Brownian-bridge QMC for this controlled
-   operation. Do not substitute plain pricing on failure.
+   and reject unsupported WASM parallel. Reject adaptive stopping
+   and Sobol or Brownian-bridge QMC for this controlled operation.
+   A diagnostic request may retain or stream the discounted target
+   and control on the same physical pricing leg. Preserve their actual
+   quantity and currency. Exclude any pilot draws from that population.
+   Keep the control expectation, coefficient fit, group observations,
+   covariance update order and adjusted estimate unchanged. The mean
+   of captured target PVs need not equal the adjusted price, even for
+   complete capture. Do not substitute plain pricing on failure.
    [Accepted Philox](02-random-streams.md#accepted-decision-for-checked-philox-streams-and-seed-derivation),
    [accepted Sobol boundary](03-randomized-qmc.md#accepted-decision-for-whole-path-sobol-pricing-and-replicate-diagnostics).
 
@@ -177,14 +184,15 @@ uses a fitted coefficient only above a control variance of
 a normal 1.96 interval, and returns NaN uncertainty below
 two samples. It does not establish covariance admissibility.
 
-The [dated arithmetic Asian GBM pricer](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs)
-uses it in production. It streams same-path arithmetic and
-geometric payoff moments, computes a seasoned analytic control
-mean, fits on the pricing sample and returns the adjusted
-Money mean. Its [paired pricing route](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
-rejects antithetic and capture requests and can pool individual
-Sobol point moments. The plain standalone Asian convenience
-does not select the helper.
+The [dated arithmetic Asian GBM pricer](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mc.rs)
+streams same-path arithmetic and geometric payoff moments, computes a
+seasoned analytic control mean, fits on the pricing sample and returns
+the adjusted Money mean. Its [paired pricing route](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/pricer.rs)
+uses unpaired Philox paths and rejects antithetic and Sobol sampling.
+Here the pair comprises two payoffs on one trajectory. Capture cannot
+enable a new sampler or change that fit. The independent pilot decision remains a
+separate estimator change. The plain standalone Asian convenience uses
+the requested averaging rule directly.
 
 ## Independent review evidence
 

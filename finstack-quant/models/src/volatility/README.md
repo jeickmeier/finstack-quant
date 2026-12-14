@@ -320,7 +320,7 @@ SABR ATM vol recovery, smile monotonicity, calibration round-trips, shifted
 SABR on negative rates, arbitrage detection and repair, χ(z) series/exact
 blending continuity, extreme ρ, the β ∈ {0, 0.5, 1} branches.
 
-The [option contract tests](../../tests/option_contract.rs) check a normal
+The [option contract tests](../../tests/models/option_contract.rs) check a normal
 tail premium, explicit implied volatility bounds and ATM quote conversion.
 
 ## Adding a model

@@ -2,6 +2,38 @@
 
 ## Itemized changes
 
+### Monte Carlo paths and pricing trees
+
+Pricing accepts an optional `capture` request in Rust, Python and WASM.
+Select an exact seeded sample of physical paths, export every path in
+bounded chunks, or inspect consecutive levels of the actual pricing tree.
+The result separates diagnostic failures from the price. A sample leaves
+antithetic pairing, control variates and full-run uncertainty unchanged.
+
+Breaking changes for consumers of pricing diagnostics include the following.
+
+- Read the European GBM, Asian and Heston Monte Carlo price from
+  `result.estimate` and its optional observations from `result.capture`.
+  Standalone process simulation remains available.
+- Read retained PV quantiles from the path dataset's `distribution`.
+  Likelihood-ratio pricing reports `price_distribution` for its full set
+  of independent estimator groups.
+- Replace the revolver-specific `price_with_paths` result with standard
+  valuation details and shared capture. Complete path schedules, bank
+  discounts where applicable, PV and draw cost remain available. Read
+  structured-credit path draw costs from the same outcomes view.
+
+The [pricing capture guide](../docs/PRICING_CAPTURE.md) includes request
+examples, stream completion checks and the functional equivalence checklist.
+
+### TARN maturity redemption
+
+A single-period target redemption note with its only fixing known at
+valuation now pays discounted principal at maturity even when its coupon
+falls short of the target. Previously that case returned only the coupon.
+Reaching the target on the final coupon still pays principal exactly once.
+The correction applies with and without pricing capture.
+
 ### Source import and check suites: review corrections
 
 Corrections to the source mapping, the tie-outs and the pre-built check
@@ -400,13 +432,14 @@ WASM functions use camelCase. Structured inputs keep the schema field names.
   a policy via `fit_exercise_policy` and `ExercisePolicy::price`.
 - If present, `MonteCarloResult.run` requires `use_parallel`, `antithetic`,
   `chunk_size` and `num_steps`. Sobol replay also requires the profile seed.
-  Restored paths must share a complete grid and agree with the sampling
-  design. Reported sample deviations and standard errors must agree on the
+  Restored paths must preserve the observed grid, any early termination
+  and the sampling design. Sample deviations and standard errors must agree on the
   number of independent groups.
   Rust `apply_control_variate` returns a `Result` and rejects inconsistent
   moments or fewer than two observations.
-- Rust `McEngine::price` and `price_with_capture` take `McPricingInputs`,
-  and `simulate_path_fractional` takes `FractionalPath`. Pass a `TimeGrid`
+- Rust `McEngine::price` takes `McPricingInputs`. Set
+  `McEngineConfig::capture` to retain observations.
+  `simulate_path_fractional` takes `FractionalPath`. Pass a `TimeGrid`
   to `PathDependentPricer::price` in place of `price_with_grid`. Use
   `AutocallableParams`, `BarrierOptionParams` and `CliquetCallParams` for the
   corresponding payoff constructors. Pass realized levels as a slice to
@@ -577,7 +610,7 @@ WASM functions use camelCase. Structured inputs keep the schema field names.
   and a JSON number above 2^53 is rounded by JavaScript's `JSON.parse`, so a
   rounded seed replayed a different simulation. Affected fields include
   `MonteCarloValuationDetails.seed`, `RunMetadata.seed`,
-  `PathSimulationSpec.seed`, `PathSamplingMethod` seeds, `GbmEuropeanFdSpec`,
+  `PathSimulationSpec.seed`, `PathRequest.seed`, `GbmEuropeanFdSpec`,
   `HestonMcSettings`, `LsmcSettings`, `SobolProfile`, `Hw1fMcConfig`,
   `PortfolioLossConfig`, `CommodityMcParams`, `MertonMcCalibrationSpec`,
   `OasConfig` and `CovenantForecastConfig.random_seed`. The schema type is
@@ -863,8 +896,9 @@ WASM functions use camelCase. Structured inputs keep the schema field names.
 - **Breaking.** Set the original tranche balance with `TrancheBuilder.balance`
   in Python and WASM. Read revolving-credit schedules through
   `raw_cashflow_schedule` in Python or `rawCashflowSchedule` in WASM. In Rust,
-  full path pricing is `RevolvingCredit::price_with_paths` and equity-tranche
-  returns are `StructuredCredit::equity_metrics`.
+  request all physical paths with `PricingOptions::with_capture` and
+  `PathRequest::all()`. Read equity-tranche returns from
+  `StructuredCredit::equity_metrics`.
 
 ### Scenarios: one template discovery API
 

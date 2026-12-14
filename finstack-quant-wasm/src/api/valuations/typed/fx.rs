@@ -212,18 +212,6 @@ factories!(JsFxOption, "FxOption", instruments::fx::fx_option::FxOption, {
         example as example,
 });
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn public_json_routes_validate_instrument_before_market_json() {
-        assert!(
-            crate::api::valuations::pricing::tests::not_a_market_request()
-                .instrument("{}")
-                .is_err()
-        );
-    }
-}
-
 instrument_surface!(
     JsFxForward,
     "FxForward",

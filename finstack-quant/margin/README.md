@@ -341,8 +341,8 @@ See [`docs/SERDE_STABILITY.md`](../../docs/SERDE_STABILITY.md) and
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-margin --lib --test '*'
-cargo clippy -p finstack-quant-margin --lib --bins --tests --examples -- -D warnings
+mise run rust-test-crate -- finstack-quant-margin
+mise run rust-lint-crate -- finstack-quant-margin
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-margin --no-deps
 ```
 

@@ -453,6 +453,7 @@ public = [
 ]
 
 [crates.models.modules]
+capture      = { python = "finstack_quant.models.capture", status = "exists", note = "Shared pricing diagnostics and ordered chunk delivery." }
 types        = { python = "finstack_quant.models", status = "flattened", note = "Option model types are exposed at Rust boundaries; host functions accept primitive values." }
 closed_form  = { python = "finstack_quant.models", status = "flattened", note = "Black-Scholes, Black-76, and closed-form exotic helpers are exposed at the models root." }
 fourier      = { python = "finstack_quant.models", status = "flattened", note = "COS pricing helpers are exposed at the models root." }
@@ -497,6 +498,9 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # `ExerciseStyle` and `OptionType` (hosts pass
 # `is_call` or the serde `option_type`).
 # COS pricing controls are schema values passed to `*_cos_price`.
+[crates.models.module_symbols.capture]
+public = ["PricingCapture", "PathDataset", "TreeDataset", "with_path_chunks"]
+
 [crates.models.module_symbols.monte_carlo]
 # `finite_diff_delta` / `finite_diff_gamma` bind the Rust
 # `greeks::gbm_european` functions of the same names (the generic kernels are
@@ -507,7 +511,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # closed-form Black-Scholes reference is `models.bs_price`. Rust-only:
 # engine/process/discretization/RNG/payoff
 # graph, `PathDependentPricerConfig`
-# (flattened into constructor kwargs), captured-path datasets,
+# (flattened into constructor kwargs),
 # `PathSimulationSpec` / `ProcessSpec` / `SchemeSpec` / `TimeGridSpec` / `FbmSpec` (plain
 # data: `simulate_paths` takes the spec as a dict in Python and
 # as the schema-typed object in WASM, validated by the Rust deserializer),
@@ -535,6 +539,7 @@ public = [
     "LsmcPricer",
     "LsmcResult",
     "MoneyEstimate",
+    "MonteCarloResult",
     "PathDependentPricer",
     "PathSummary",
     "finite_diff_delta",
@@ -985,7 +990,6 @@ public = [
     "DollarRoll",
     "DollarRollBuilder",
     "EligibilityRule",
-    "EnhancedMonteCarloResult",
     "Equity",
     "EquityBuilder",
     "EquityFuture",
@@ -2069,6 +2073,8 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.models.credit.ToggleExerciseModel.params" = "the Rust enum variant's payload as a dict"
 "finstack_quant.models.credit.lgd.DownturnLgd.params" = "serde form of the Rust `method()` enum"
 "finstack_quant.models.factor.FactorCovarianceMatrix.data" = "Rust `as_slice()` (row-major values)"
+"finstack_quant.models.capture.PathDataset.to_numpy" = "NumPy host view of Rust dense values"
+"finstack_quant.models.capture.PathDataset.mask" = "NumPy host view of Rust dense validity mask"
 "finstack_quant.models.monte_carlo.PathSummary.to_numpy" = "NumPy representation of stored path values"
 "finstack_quant.models.credit.SimulatedPaths.to_numpy" = "NumPy representation of stored asset values"
 "finstack_quant.models.factor.FactorCovarianceMatrix.to_numpy" = "NumPy exit of Rust `as_slice()`"
@@ -2343,12 +2349,23 @@ js = "models.liquidity"
 constructors = { LiquidityProfile = "models.liquidity.liquidityProfile", TradeParams = "models.liquidity.tradeParams" }
 types = { ExecutionTrajectory = "ExecutionTrajectory", ImpactEstimate = "ImpactEstimate", LiquidityProfile = "LiquidityProfile", LvarBangiaScalar = "LvarBangiaScalar", TradeParams = "TradeParams" }
 
-# The Monte Carlo pricers return the canonical `MoneyEstimate` / `Estimate` /
+[parity.modules."finstack_quant.models.capture"]
+js = "models.capture"
+types = { PathDataset = "PathDataset", PricingCapture = "PricingCapture", TreeDataset = "TreeDataset" }
+
+[parity.members."finstack_quant.models.capture.PathDataset"]
+renames = { simulation_table = { js = "models.capture.pathSimulationTable", reason = "Rust projection of the schema-generated PathDataset simulation grid" }, points_table = { js = "models.capture.pathPointsTable", reason = "Rust projection of the schema-generated PathDataset value" }, outcomes_table = { js = "models.capture.pathOutcomesTable", reason = "Rust projection of the schema-generated PathDataset value" }, events_table = { js = "models.capture.pathEventsTable", reason = "Rust projection of the schema-generated PathDataset value" }, cashflows_table = { js = "models.capture.pathCashflowsTable", reason = "Rust projection of the schema-generated PathDataset value" }, path = { js = "models.capture.path", reason = "Rust projection of the schema-generated PathDataset value" }, is_complete = { js = "models.capture.pathIsComplete", reason = "Rust projection of the schema-generated PathDataset value" }, terminal_values = { js = "models.capture.pathTerminalValues", reason = "Rust projection of the schema-generated PathDataset value" } }
+excluded = { to_numpy = "numpy", mask = "numpy" }
+
+[parity.members."finstack_quant.models.capture.TreeDataset"]
+renames = { nodes_table = { js = "models.capture.treeNodesTable", reason = "Rust projection of the schema-generated TreeDataset value" }, edges_table = { js = "models.capture.treeEdgesTable", reason = "Rust projection of the schema-generated TreeDataset value" }, events_table = { js = "models.capture.treeEventsTable", reason = "Rust projection of the schema-generated TreeDataset value" } }
+
+# The Monte Carlo pricers return the canonical `MonteCarloResult` / `Estimate` /
 # `LrmGreeks` serde objects (the same wire form as Python `to_json()`);
 # `MoneyEstimate.relative_stderr` is the free function `relativeStderr`.
 [parity.modules."finstack_quant.models.monte_carlo"]
 js = "models.monteCarlo"
-types = { Estimate = "Estimate", ExerciseBoundaryPoint = "ExerciseBoundaryPoint", FiniteDiffEstimate = "FiniteDiffEstimate", LrmGreeks = "LrmGreeks", LsmcResult = "LsmcResult", MoneyEstimate = "MoneyEstimate", PathSummary = "PathSummary" }
+types = { Estimate = "Estimate", ExerciseBoundaryPoint = "ExerciseBoundaryPoint", FiniteDiffEstimate = "FiniteDiffEstimate", LrmGreeks = "LrmGreeks", LsmcResult = "LsmcResult", MoneyEstimate = "MoneyEstimate", MonteCarloResult = "MonteCarloResult", PathSummary = "PathSummary" }
 
 [parity.modules."finstack_quant.models.rates.dtsm"]
 # Tenor scores and their mean are nullable. YieldPcaView.total_variance retains
@@ -2419,7 +2436,7 @@ types = { CompositeExposureReport = "CompositeExposureReport", CompositeHistoryR
 [parity.modules."finstack_quant.valuations.instruments"]
 js = "valuations.instruments"
 constructors = { CdsTrancheParams = "valuations.instruments.cdsTrancheParams", FutureOptionTerms = "valuations.instruments.futureOptionTerms", ListedFutureTerms = "valuations.instruments.listedFutureTerms" }
-types = { FutureOptionTerms = "FutureOptionTerms", BondBreakevenLadder = "BondBreakevenLadder", BondBreakevenRow = "BondBreakevenRow", ListedFutureTerms = "ListedFutureTerms", AdvanceRate = "AdvanceRate", AmortizationEvent = "AmortizationEvent", AssetPool = "AssetPool", BalloonSpec = "BalloonSpec", BarrierCrossing = "BarrierCrossing", BorrowingBaseRules = "BorrowingBaseRules", BondQuoteSet = "BondQuoteSet", BondWorkoutLadder = "BondWorkoutLadder", BondWorkoutRow = "BondWorkoutRow", CallAssumption = "CallAssumption", CallPutSchedule = "CallPutSchedule", CdsIndexConstituent = "CdsIndexConstituent", CdsIndexParams = "CdsIndexParams", CdsTrancheParams = "CdsTrancheParams", ConcentrationLimit = "ConcentrationLimit", ConversionSpec = "ConversionSpec", ConvertibleSpotLadder = "ConvertibleSpotLadder", ConvertibleSpotRow = "ConvertibleSpotRow", CoverageRules = "CoverageRules", EligibilityRule = "EligibilityRule", EnhancedMonteCarloResult = "EnhancedMonteCarloResult", EquityMetrics = "EquityMetrics", FacilityProjection = "FacilityProjection", FixedLegSpec = "FixedLegSpec", FloatLegSpec = "FloatLegSpec", HedgeSwap = "HedgeSwap", InstrumentCashflowEnvelope = "InstrumentCashflowEnvelope", LiquidationSpec = "LiquidationSpec", MarketHistory = "MarketHistory", MertonMcCalibrationSpec = "MertonMcCalibrationSpec", MertonMcResult = "MertonMcResult", MetricPricingOverrides = "MetricPricingOverrides", PriceExtras = "PriceExtras", OasResult = "OasResult", PathStatistics = "PathStatistics", PikMode = "PikMode", PikSchedule = "PikSchedule", PoolAsset = "PoolAsset", PoolConcentrationEntry = "PoolConcentrationEntry", PoolReport = "PoolReport", PoolStats = "PoolStats", PremiumLegSpec = "PremiumLegSpec", PrepaymentPenalty = "PrepaymentPenalty", ProtectionLegSpec = "ProtectionLegSpec", RepLine = "RepLine", ScenarioTable = "ScenarioTable", SimulationDiagnostics = "SimulationDiagnostics", SimulationRun = "SimulationRun", StandardDealParams = "StandardDealParams", SpecialServicingSpec = "SpecialServicingSpec", StochasticPricingResult = "StochasticPricingResult", TermOutSpec = "TermOutSpec", Tranche = "Tranche", TrancheCashflows = "TrancheCashflows", TrancheMetrics = "TrancheMetrics", TrancheStructure = "TrancheStructure", Waterfall = "Waterfall" }
+types = { FutureOptionTerms = "FutureOptionTerms", BondBreakevenLadder = "BondBreakevenLadder", BondBreakevenRow = "BondBreakevenRow", ListedFutureTerms = "ListedFutureTerms", AdvanceRate = "AdvanceRate", AmortizationEvent = "AmortizationEvent", AssetPool = "AssetPool", BalloonSpec = "BalloonSpec", BarrierCrossing = "BarrierCrossing", BorrowingBaseRules = "BorrowingBaseRules", BondQuoteSet = "BondQuoteSet", BondWorkoutLadder = "BondWorkoutLadder", BondWorkoutRow = "BondWorkoutRow", CallAssumption = "CallAssumption", CallPutSchedule = "CallPutSchedule", CdsIndexConstituent = "CdsIndexConstituent", CdsIndexParams = "CdsIndexParams", CdsTrancheParams = "CdsTrancheParams", ConcentrationLimit = "ConcentrationLimit", ConversionSpec = "ConversionSpec", ConvertibleSpotLadder = "ConvertibleSpotLadder", ConvertibleSpotRow = "ConvertibleSpotRow", CoverageRules = "CoverageRules", EligibilityRule = "EligibilityRule", EquityMetrics = "EquityMetrics", FacilityProjection = "FacilityProjection", FixedLegSpec = "FixedLegSpec", FloatLegSpec = "FloatLegSpec", HedgeSwap = "HedgeSwap", InstrumentCashflowEnvelope = "InstrumentCashflowEnvelope", LiquidationSpec = "LiquidationSpec", MarketHistory = "MarketHistory", MertonMcCalibrationSpec = "MertonMcCalibrationSpec", MertonMcResult = "MertonMcResult", MetricPricingOverrides = "MetricPricingOverrides", PriceExtras = "PriceExtras", OasResult = "OasResult", PathStatistics = "PathStatistics", PikMode = "PikMode", PikSchedule = "PikSchedule", PoolAsset = "PoolAsset", PoolConcentrationEntry = "PoolConcentrationEntry", PoolReport = "PoolReport", PoolStats = "PoolStats", PremiumLegSpec = "PremiumLegSpec", PrepaymentPenalty = "PrepaymentPenalty", ProtectionLegSpec = "ProtectionLegSpec", RepLine = "RepLine", ScenarioTable = "ScenarioTable", SimulationDiagnostics = "SimulationDiagnostics", SimulationRun = "SimulationRun", StandardDealParams = "StandardDealParams", SpecialServicingSpec = "SpecialServicingSpec", StochasticPricingResult = "StochasticPricingResult", TermOutSpec = "TermOutSpec", Tranche = "Tranche", TrancheCashflows = "TrancheCashflows", TrancheMetrics = "TrancheMetrics", TrancheStructure = "TrancheStructure", Waterfall = "Waterfall" }
 
 [parity.modules."finstack_quant.valuations.market"]
 js = "valuations.market"
@@ -2444,6 +2461,13 @@ transformPanelJson = "Rust transform_panel_json JSON entry point; the Python for
 
 [parity.js."calibration".wasm_only]
 calibrationReportQuoteRows = "Rust CalibrationReport::quote_rows; Python exposes these rows through CalibrationReport.to_arrow, the Arrow conversion rule"
+
+[parity.js."models.capture".wasm_only]
+pathDense = "Typed array and validity mask returned together for Python's to_numpy and mask views"
+pricingCapture = "Checked restoration of a plain JavaScript object, equivalent to Python PricingCapture.from_json"
+
+[parity.js."models.monteCarlo".wasm_only]
+monteCarloResult = "Checked restoration of a plain JavaScript object, equivalent to Python MonteCarloResult.from_json"
 
 [parity.js."portfolio".wasm_only]
 attributePortfolioPnlWithReport = "WASM report projection over native portfolio attribution and its position results. Python calls the same methods on its typed results."
@@ -2501,9 +2525,6 @@ renames = { native_pv_by_period = { js = "valuations.instruments.nativePvByPerio
 
 [parity.members."finstack_quant.valuations.instruments.SimulationDiagnostics"]
 excluded = { coverage_tests_table = "arrow" }
-
-[parity.members."finstack_quant.valuations.instruments.StochasticPricingResult"]
-excluded = { draw_option_cost_table = "arrow" }
 
 # ScenarioTable.cells is a read-only Python property of the stored wire field.
 # The ScenarioTable type mapping carries it to WASM; no computed-member alias is needed.
@@ -3325,10 +3346,6 @@ excluded = { scope_spec = "literal", tranche_id = "literal" }
 # These are fields of the nested credit object.
 [parity.members."finstack_quant.valuations.instruments.CdsIndexConstituent"]
 excluded = { credit_curve_id = "literal", recovery_rate = "literal", reference_entity = "literal" }
-
-# Python presents stored estimates and per-path samples as host-native scalar and array views.
-[parity.members."finstack_quant.valuations.instruments.EnhancedMonteCarloResult"]
-excluded = { credit_spread_paths = "literal", draw_option_cost_ci_95 = "literal", draw_option_cost_std_error = "literal", num_paths = "literal", num_simulated_paths = "literal", observation_dates = "literal", path_draw_option_costs = "literal", path_pvs = "literal", pv = "literal", pv_ci_95 = "literal", pv_std_error = "literal", utilization_paths = "literal" }
 
 [parity.members."finstack_quant.models.correlation.PortfolioLossResult".excluded]
 to_summary_table = "arrow"

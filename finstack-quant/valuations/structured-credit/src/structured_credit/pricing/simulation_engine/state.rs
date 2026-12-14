@@ -1,6 +1,6 @@
 use super::diagnostics::{
-    NonWaterfallPayment, PeriodDiagnostics, SimulationDiagnostics, first_coverage_breaches,
-    tranche_credit_enhancement,
+    NonWaterfallPayment, PeriodDiagnostics, SimulationDiagnostics, WaterfallObservations,
+    first_coverage_breaches, tranche_credit_enhancement,
 };
 use super::recovery::RecoveryQueue;
 use crate::structured_credit::assumptions::embedded_registry;
@@ -22,6 +22,8 @@ pub(super) const WRITEDOWN_DE_MINIMIS: f64 = 0.01;
 /// Cleanup-call premium; currently zero because the deal has no premium term.
 /// Internal state for period-by-period simulation.
 pub(super) struct SimulationState<'a> {
+    /// Optional diagnostic sink, isolated from all economic state.
+    pub(super) observations: Option<&'a mut WaterfallObservations>,
     /// AssetPool state (SoA layout)
     pub(super) pool_state: PoolState,
     /// Total pool outstanding (sum of balances)
@@ -231,7 +233,7 @@ pub(crate) struct StateTemplate {
     currency: Currency,
     total_pool_balance: Money,
     original_pool_balance: Money,
-    performing_pool_balance: Money,
+    pub(crate) performing_pool_balance: Money,
     pool_balance_cleanup_threshold: f64,
 }
 
@@ -376,6 +378,7 @@ impl<'a> SimulationState<'a> {
                     .sum::<f64>())
             .max(0.0);
         Self {
+            observations: None,
             pool_state: template.pool_state.clone(),
             pool_outstanding: template.performing_pool_balance,
             recovery_queue,
@@ -448,6 +451,23 @@ impl<'a> SimulationState<'a> {
             state_date,
             recovery_lag_months,
         ))
+    }
+
+    /// Called immediately after posting a payment to its tranche. Link
+    /// the payment to its original row without creating an extra cashflow.
+    pub(super) fn record_non_waterfall(&mut self, payment: NonWaterfallPayment) {
+        if let Some(sources) = self.observations.as_mut().and_then(|o| o.sources.as_mut())
+            && let Some(row) = self
+                .results
+                .get(&payment.tranche_id)
+                .and_then(|t| t.cashflows.len().checked_sub(1))
+        {
+            sources
+                .entry(payment.tranche_id.clone())
+                .or_default()
+                .insert(row, payment.source);
+        }
+        self.pending_non_waterfall_payments.push(payment);
     }
 
     pub(super) fn is_pool_exhausted(&self) -> bool {

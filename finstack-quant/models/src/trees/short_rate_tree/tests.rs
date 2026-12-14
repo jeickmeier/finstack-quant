@@ -1308,3 +1308,58 @@ fn bdt_solver_failure_is_immediate_and_preserves_previous_calibration() {
             .expect("previous price")
     );
 }
+
+#[test]
+fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let curve = create_flat_curve(0.05);
+    for config in [
+        ShortRateTreeConfig::ho_lee(8, 0.01),
+        ShortRateTreeConfig::bdt(8, 0.2),
+        ShortRateTreeConfig::black_karasinski(8, 0.2, 0.8),
+    ] {
+        let mut tree = ShortRateTree::new(config);
+        tree.calibrate(&curve, 2.0)?;
+        let price = || tree.price(25.0, Compounding::Continuous, &ConstantValuator);
+        let request = CaptureRequest {
+            tree: Some(TreeWindow {
+                levels: 9,
+                ..Default::default()
+            }),
+            paths: None,
+        };
+        let expected = price()?;
+        let (actual, capture) = with_capture(Some(&request), price)?;
+        let data = capture.unwrap().tree.unwrap();
+        data.validate()?;
+        assert!(!data.truncated);
+        assert_eq!(expected.to_bits(), actual.to_bits());
+        assert_eq!(data.nodes[0].value, Some(expected));
+        for state in &data.nodes {
+            assert_eq!(
+                state.short_rate,
+                Some(tree.rate_at_node(state.step, state.index)?)
+            );
+            if state.step < data.total_steps {
+                let mut expectation = 0.0;
+                for edge in data
+                    .edges
+                    .iter()
+                    .filter(|e| e.step == state.step && e.parent == state.index)
+                {
+                    let child = data
+                        .nodes
+                        .iter()
+                        .find(|n| n.step == edge.step + 1 && n.index == edge.child)
+                        .unwrap();
+                    expectation += edge.probability * child.value.unwrap();
+                }
+                assert!(
+                    (state.value.unwrap() - state.discount_factor.unwrap() * expectation).abs()
+                        < 1e-14
+                );
+            }
+        }
+    }
+    Ok(())
+}

@@ -174,7 +174,7 @@ and the validators (`validate_*`). `scripts/check_python_input_forms.py` and
 
 Computation entry points return **typed results**, never JSON strings. The
 contract, pinned by `tests/parity/test_return_shapes.py` and mirrored by
-`finstack-quant-wasm/tests/return_shapes.rs`:
+`finstack-quant-wasm/tests/wasm/return_shapes.rs`:
 
 | Shape | Meaning |
 |-------|---------|

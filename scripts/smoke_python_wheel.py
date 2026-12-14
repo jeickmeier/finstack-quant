@@ -84,6 +84,7 @@ def main() -> None:
             },
             time_grid={"type": "times", "times": [0.0, expiry]},
         )
+        .estimate
     )
     monte_carlo_price = estimate.mean.amount
 

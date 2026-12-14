@@ -58,7 +58,7 @@ pub(super) fn valuation_result_json(result: ValuationResult) -> Result<String, J
 /// plain JSON data: a Monte Carlo seed spans the full `u64` range and is a
 /// decimal string, as in the canonical JSON.
 pub(super) fn valuation_result_value(result: &ValuationResult) -> Result<JsValue, JsValue> {
-    to_js_value(result)
+    crate::api::models::capture::result_value(result)
 }
 
 /// Validate and serialize a `ValuationResult` object or JSON text to canonical JSON.

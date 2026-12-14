@@ -83,6 +83,12 @@ pub(crate) fn price_with_oas(
     let flows = bond.pricing_dated_cashflows(context, as_of)?;
     let discount = context.get_discount(bond.discount_curve_id.as_str())?;
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
+    if oas_quote_decimal == 0.0 {
+        for (date, amount) in flows {
+            pv.add(amount.amount() * discount.df_between_dates(as_of, date)?)?;
+        }
+        return pv.get_total();
+    }
     for (date, amount) in flows {
         pv.add(
             amount.amount() * cash_factor(bond, discount.as_ref(), as_of, date, oas_quote_decimal)?,
@@ -99,6 +105,9 @@ pub(crate) fn cash_factor(
     date: Date,
     oas_quote_decimal: f64,
 ) -> Result<f64> {
+    if oas_quote_decimal == 0.0 {
+        return discount.df_between_dates(as_of, date);
+    }
     let time = discount
         .day_count()
         .year_fraction(as_of, date, discount.day_count_context())?;

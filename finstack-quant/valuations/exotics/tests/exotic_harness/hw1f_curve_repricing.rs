@@ -72,7 +72,7 @@ fn fitted_bank_reprices_sloped_curve_for_each_interpolator() {
                     event_times: vec![time],
                     currency: Currency::USD,
                 };
-                let estimate = pricer.price(UnitBond::default).unwrap();
+                let estimate = pricer.price(UnitBond::default, None).unwrap().estimate;
                 assert!(
                     (estimate.mean.amount() - df).abs()
                         < 5.0 * estimate.stderr.expect("standard error") + 1e-11,
@@ -141,7 +141,7 @@ fn rebased_act360_curve_matches_cash_date_for_coarse_and_fine_paths() {
                 currency: Currency::USD,
             };
             let expected = curve.df_between_dates(as_of, date).unwrap();
-            let est = pricer.price(UnitBond::default).unwrap();
+            let est = pricer.price(UnitBond::default, None).unwrap().estimate;
             assert!(
                 (est.mean.amount() - expected).abs()
                     < 5.0 * est.stderr.expect("standard error") + 1e-11,

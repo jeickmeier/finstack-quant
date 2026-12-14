@@ -1,5 +1,6 @@
 //! Python bindings for reusable quantitative model engines.
 
+pub(crate) mod capture;
 mod closed_form;
 pub mod correlation;
 pub(crate) mod credit;
@@ -20,6 +21,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::bindings::module_utils::new_submodule(parent, "models")?;
     module.setattr("__doc__", pydoc!("finstack_quant.models", "__module__"))?;
 
+    capture::register(py, &module)?;
     closed_form::register(py, &module)?;
     fourier::register(py, &module)?;
     volatility::register(py, &module)?;
@@ -53,6 +55,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "bs_price",
             "bs_price_many",
             "bs_greeks_many",
+            "capture",
             "correlation",
             "credit",
             "factor",

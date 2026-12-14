@@ -115,6 +115,7 @@ pub mod types;
 pub mod valuation;
 
 #[cfg(test)]
+#[path = "../tests/common/markets.rs"]
 mod test_utils;
 
 /// Compiles the crate `README.md` Rust samples as doctests.

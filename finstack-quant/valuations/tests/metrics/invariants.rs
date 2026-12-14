@@ -18,6 +18,7 @@ use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowS
 use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use serde_json::json;
 use std::sync::Arc;
 use time::macros::date;
@@ -92,7 +93,10 @@ fn bucketed_dv01_uses_configured_bucket_grid() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(20))]
+    #![proptest_config(ProptestConfig {
+        cases: 20,
+        ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+    })]
 
     /// Property: Sum of bucketed DV01 should equal parallel DV01 within tight tolerance.
     ///
@@ -418,6 +422,7 @@ mod cds_invariants {
     use finstack_quant_valuations::metrics::MetricId;
 
     use proptest::prelude::*;
+    use proptest::test_runner::FileFailurePersistence::WithSource;
     use time::macros::date;
 
     /// Build a discount + hazard curve pair. `recovery` sets the hazard
@@ -478,7 +483,10 @@ mod cds_invariants {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(15))]
+        #![proptest_config(ProptestConfig {
+            cases: 15,
+            ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+        })]
 
         /// Property: Par spread roundtrip should be idempotent.
         ///
@@ -592,6 +600,7 @@ mod cs01_invariants {
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::metrics::MetricId;
     use proptest::prelude::*;
+    use proptest::test_runner::FileFailurePersistence::WithSource;
     use time::macros::date;
 
     fn build_cds_market(flat_rate: f64, hazard_rate: f64) -> MarketContext {
@@ -635,7 +644,10 @@ mod cs01_invariants {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(10))]
+        #![proptest_config(ProptestConfig {
+            cases: 10,
+            ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+        })]
 
         /// Property: CS01 should be positive for protection buyer.
         ///

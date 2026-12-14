@@ -7,6 +7,7 @@
 pub mod mc;
 
 mod analyst_coverage;
+mod capture;
 mod cashflows;
 mod construction;
 mod draw_option_cost;
@@ -19,5 +20,8 @@ mod revolving_credit_acceptance;
 mod revolving_credit_parity;
 mod revolving_credit_properties;
 mod test_pricing_review;
+mod unified;
 pub mod validation;
 mod weighted_average_cost;
+
+pub(crate) use capture::captured;

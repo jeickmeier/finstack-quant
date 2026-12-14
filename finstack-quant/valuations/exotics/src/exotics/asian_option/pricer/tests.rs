@@ -1147,7 +1147,8 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
     };
     let result = PathDependentPricer::new(config)
         .price(&process, 100.0, grid.time_grid, &payoff, Currency::USD, df)
-        .expect("MC");
+        .expect("MC")
+        .estimate;
     assert!(
         (result.mean.amount() - expected).abs() < 5.0 * result.stderr.expect("standard error"),
         "MC={}, oracle={expected}, sampling stderr={}",
@@ -1573,5 +1574,65 @@ fn single_fixing_mc_control_recovers_exact_discounted_premium_for_nonunit_quanti
             (actual - expected).abs() < 1e-10,
             "{side:?}: {actual} vs {expected}"
         );
+    }
+}
+
+#[test]
+fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+
+    let as_of = date(2025, 1, 2);
+    let expiry = date(2026, 1, 2);
+    let curves = market(as_of, 100.0, 0.20, 0.05, 0.0);
+    let request = CaptureRequest {
+        paths: Some(PathRequest::sample(7, 97).with_payoffs()),
+        tree: None,
+    };
+    let price = |method| {
+        let mut option = asian_option(
+            method,
+            OptionType::Call,
+            expiry,
+            90.0,
+            vec![date(2025, 4, 2), date(2025, 7, 2), date(2025, 10, 2)],
+        );
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_antithetic = Some(false);
+        let pricer = AsianOptionMcPricer::new();
+        let calculate = || pricer.price_internal(&option, &curves, as_of);
+        let base = calculate().unwrap();
+        let (captured, capture) = with_capture(Some(&request), calculate).unwrap();
+        assert_eq!(base, captured);
+        capture.unwrap().paths.unwrap().paths
+    };
+
+    let arithmetic = price(AveragingMethod::Arithmetic);
+    let geometric = price(AveragingMethod::Geometric);
+    assert_eq!(arithmetic.len(), 7);
+    assert_eq!(geometric.len(), 7);
+    for (target, control) in arithmetic.iter().zip(geometric) {
+        assert_eq!(target.path_id, control.path_id);
+        assert_eq!(target.states, control.states);
+        assert_eq!(
+            target.dates,
+            [
+                as_of,
+                date(2025, 4, 2),
+                date(2025, 7, 2),
+                date(2025, 10, 2),
+                expiry
+            ]
+            .map(Some)
+        );
+        assert_eq!(target.dates, control.dates);
+        assert_eq!(target.payoffs[3], target.settlement);
+        assert_eq!(target.payoffs[4], target.settlement);
+        assert_eq!(target.events.len(), 3);
+        assert_eq!(target.control, Some(control.pv));
+        assert_eq!(target.cashflows.len(), 1);
+        assert_eq!(target.cashflows[0].payment_date, Some(expiry));
     }
 }

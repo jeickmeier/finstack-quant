@@ -38,7 +38,7 @@ The documented purpose is explicit sequential composition with branching to prev
 - Owning [pipeline and structs](../../../../finstack-quant/features/src/panel.rs): `transform_panel`, `resolve_input`, `validate_operation_names`, `PanelTransformResult::get_column`.
 - [Schema registry](../../../../finstack-quant/features/src/schema.rs), [generator](../../../../finstack-quant/features/src/bin/gen_schemas.rs) and [exports](../../../../finstack-quant/features/src/lib.rs) are support, not additional validation engines. Five roots describe selectors, input and output; `json-schema` gates the registry. The generator delegates to core and was not run.
 - Inspected [spec schema](../../../../finstack-quant/features/schemas/features/1/panel_transform_spec.schema.json) and [result schema](../../../../finstack-quant/features/schemas/features/1/panel_transform_result.schema.json) corroborate shape only.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): ordered typed/JSON results, sequential return-to-zscore chaining, explicit raw input, duplicate rejection before evaluation, unknown input and reserved name. These are executable contract examples, not validation of every invalid constructed object.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): ordered typed/JSON results, sequential return-to-zscore chaining, explicit raw input, duplicate rejection before evaluation, unknown input and reserved name. These are executable contract examples, not validation of every invalid constructed object.
 
 ## Follow-up tracking
 

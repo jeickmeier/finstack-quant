@@ -1,10 +1,15 @@
 use super::types::reserve;
 use super::{ExerciseBoundaryPoint, LsmcPricer, LsmcResult};
+use crate::capture::{
+    CapturedCashflow, CapturedPath, PathRecorder, PathRequest, PricingCapture, PricingEvent,
+};
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::estimate::{Estimate, independent_estimator_stats};
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use crate::monte_carlo::results::MoneyEstimate;
+use crate::monte_carlo::results::RunMetadata;
 use crate::monte_carlo::rng::philox::PhiloxRng;
+use crate::monte_carlo::traits::ProcessMetadata;
 use crate::monte_carlo::traits::{Discretization, RandomStream, StepInterval};
 use crate::types::OptionMarketParams;
 use finstack_quant_core::money::Money;
@@ -19,14 +24,29 @@ pub struct ExercisePolicy<'a> {
     scheme: ExactGbm,
     pub(super) training_groups: usize,
     rules: Vec<ExerciseBoundaryPoint>,
-    known: Option<(usize, f64)>,
+    known: Option<Settlement>,
+    // The opening comparison belongs to the fitted policy, not to any
+    // individual held-out path. A zero intrinsic bypasses regression.
+    origin_continuation: Option<f64>,
 }
 
-pub(super) fn exercise_now(immediate: f64, values: &[f64], paired: bool) -> Result<bool> {
-    Ok(immediate > 0.
-        && independent_estimator_stats(values, paired)?
-            .get_mean()?
-            .is_some_and(|m| immediate > m))
+#[derive(Clone, Copy)]
+struct Settlement {
+    step: usize,
+    amount: f64,
+    pv: f64,
+}
+
+pub(super) fn origin_decision(
+    immediate: f64,
+    values: &[f64],
+    paired: bool,
+) -> Result<(bool, Option<f64>)> {
+    if immediate <= 0. {
+        return Ok((false, None));
+    }
+    let continuation = independent_estimator_stats(values, paired)?.get_mean()?;
+    Ok((continuation.is_some_and(|m| immediate > m), continuation))
 }
 
 impl<'a> ExercisePolicy<'a> {
@@ -54,6 +74,7 @@ impl<'a> ExercisePolicy<'a> {
                 pricer.dates.len() - 1 - usize::from(pricer.settings.exercise_at_start),
             )?,
             known: None,
+            origin_continuation: None,
         };
         if market.volatility == 0. {
             let mut spot = market.spot;
@@ -64,9 +85,16 @@ impl<'a> ExercisePolicy<'a> {
                 }
                 if dates.peek() == Some(&step) {
                     dates.next();
-                    let today = policy.discount(policy.immediate(spot), step, 0)?;
-                    if policy.known.is_none_or(|(_, prior)| today >= prior) {
-                        policy.known = Some((step, today));
+                    let amount = policy.immediate(spot);
+                    let pv = policy.discount(amount, step, 0)?;
+                    if step > 0
+                        && pricer.settings.exercise_at_start
+                        && policy.origin_continuation.is_none_or(|prior| pv >= prior)
+                    {
+                        policy.origin_continuation = Some(pv);
+                    }
+                    if policy.known.is_none_or(|prior| pv >= prior.pv) {
+                        policy.known = Some(Settlement { step, amount, pv });
                     }
                 }
             }
@@ -233,26 +261,191 @@ impl<'a> ExercisePolicy<'a> {
             for (step, cash) in selected {
                 responses.push(self.discount(cash, step, 0)?);
             }
-            if exercise_now(immediate, &responses, settings.antithetic)? {
-                self.known = Some((0, immediate));
+            let (exercise, continuation) =
+                origin_decision(immediate, &responses, settings.antithetic)?;
+            self.origin_continuation = continuation;
+            if exercise {
+                self.known = Some(Settlement {
+                    step: 0,
+                    amount: immediate,
+                    pv: immediate,
+                });
             }
         }
         Ok(())
     }
 
-    fn price_row(&self, row: &[f64]) -> Result<f64> {
+    fn origin_event(&self) -> PricingEvent {
+        let exercised = self.known.is_some_and(|s| s.step == 0);
+        let immediate = self.immediate(self.market.spot);
+        PricingEvent {
+            step: 0,
+            time: 0.,
+            kind: if exercised { "exercise" } else { "continue" }.into(),
+            exercise: Some(immediate),
+            continuation: self.origin_continuation,
+            value: if exercised {
+                Some(immediate)
+            } else {
+                self.origin_continuation
+            },
+        }
+    }
+
+    fn recorder(&self, request: PathRequest) -> Result<PathRecorder> {
+        let settings = &self.pricer.settings;
+        let simulated = self.known.is_none();
+        // A positive-step deterministic policy has a single actual series.
+        // An origin exercise never constructs a trajectory recorder.
+        let population = if simulated {
+            settings.num_paths * settings.legs()
+        } else {
+            1
+        };
+        request.storage_bytes(population, self.pricer.grid.num_steps(), 1, false)?;
+        let mut recorder = PathRecorder::new(
+            request,
+            population,
+            settings.currency,
+            "GBM LSMC",
+            &["spot"],
+        )?;
+        let dataset = recorder.dataset_mut();
+        dataset.basis = Some("per unit".into());
+        dataset.factors[0].unit = settings.currency.to_string();
+        dataset.parameters = self.process.metadata().parameters;
+        dataset
+            .parameters
+            .insert("strike".into(), self.market.strike);
+        dataset.run = Some(RunMetadata {
+            seed: simulated.then_some(settings.seed),
+            antithetic: simulated && settings.antithetic,
+            chunk_size: 1,
+            num_steps: self.pricer.grid.num_steps(),
+            use_parallel: simulated && settings.use_parallel,
+        });
+        Ok(recorder)
+    }
+
+    fn capture_known(
+        &self,
+        request: PathRequest,
+        settlement: Settlement,
+    ) -> Result<PricingCapture> {
+        if settlement.step == 0 {
+            return Ok(if request.events {
+                PricingCapture {
+                    events: vec![self.origin_event()],
+                    ..Default::default()
+                }
+            } else {
+                PricingCapture::failed("LSMC exercised at inception without any pricing paths")
+            });
+        }
+        let mut recorder = self.recorder(request)?;
+        self.record_settlement(&mut recorder, CapturedPath::new(0), None, settlement)?;
+        Ok(recorder.finish())
+    }
+
+    fn price_row(
+        &self,
+        row: &[f64],
+        mut events: Option<&mut Vec<PricingEvent>>,
+    ) -> Result<(usize, f64)> {
         for rule in &self.rules {
-            if rule.continue_only {
+            if rule.continue_only && events.is_none() {
                 continue;
             }
             let spot = row[rule.step];
             let immediate = self.immediate(spot);
-            if immediate > 0. && immediate > rule.continuation(spot, self.market.strike)? {
-                return self.discount(immediate, rule.step, 0);
+            let continuation = if !rule.continue_only && immediate > 0. {
+                Some(rule.continuation(spot, self.market.strike)?)
+            } else {
+                None
+            };
+            let exercise = continuation.is_some_and(|value| immediate > value);
+            if let Some(events) = events.as_deref_mut() {
+                events.push(PricingEvent {
+                    step: rule.step,
+                    time: rule.time,
+                    kind: if exercise { "exercise" } else { "continue" }.into(),
+                    exercise: Some(immediate),
+                    value: exercise.then_some(immediate),
+                    continuation,
+                });
+            }
+            if exercise {
+                return Ok((rule.step, immediate));
             }
         }
         let expiry = self.pricer.grid.num_steps();
-        self.discount(self.immediate(row[expiry]), expiry, 0)
+        Ok((expiry, self.immediate(row[expiry])))
+    }
+
+    fn record_settlement(
+        &self,
+        recorder: &mut PathRecorder,
+        mut path: CapturedPath,
+        row: Option<&[f64]>,
+        settlement: Settlement,
+    ) -> Result<()> {
+        let Settlement { step, amount, pv } = settlement;
+        let grid = &self.pricer.grid;
+        let request = recorder.request();
+        let kind = if step < grid.num_steps() {
+            "exercise"
+        } else {
+            "settlement"
+        };
+        if request.states || request.payoffs {
+            // A zero-volatility policy needs no stored fit trajectory. Replay
+            // only its settled prefix using the same prepared grid and scheme.
+            let mut spot = self.market.spot;
+            for index in 0..=step {
+                if let Some(row) = row {
+                    spot = row[index];
+                } else if index > 0 {
+                    spot = self.advance(spot, index - 1, 0.)?;
+                }
+                let payoff = (request.payoffs && self.pricer.dates.binary_search(&index).is_ok())
+                    .then(|| self.immediate(spot));
+                path.point(
+                    grid.time(index),
+                    if request.states {
+                        std::slice::from_ref(&spot)
+                    } else {
+                        &[]
+                    },
+                    payoff,
+                );
+            }
+        }
+        path.pv = pv;
+        path.termination_step = (step < grid.num_steps()).then_some(step);
+        path.settlement = Some(amount);
+        if request.events && path.events.last().is_none_or(|event| event.step != step) {
+            path.events.push(PricingEvent {
+                step,
+                time: grid.time(step),
+                kind: kind.into(),
+                value: Some(amount),
+                exercise: Some(amount),
+                ..Default::default()
+            });
+        }
+        if request.cashflows {
+            path.cashflows.push(CapturedCashflow {
+                step,
+                time: grid.time(step),
+                payment_time: Some(grid.time(step)),
+                payment_date: None,
+                discount_factor: Some(self.discount(1., step, 0)?),
+                amount: Money::from_model_value(amount, self.pricer.settings.currency)?,
+                component: kind.into(),
+            });
+        }
+        recorder.push(path);
+        Ok(())
     }
 
     /// Replay this policy without selecting exercise on the pricing sample.
@@ -262,34 +455,89 @@ impl<'a> ExercisePolicy<'a> {
     /// * `pricing_start` - First group ID in a contiguous pricing range under
     ///   the frozen root seed. Must exclude training and fit in u64.
     pub fn price(&self, pricing_start: u64) -> Result<LsmcResult> {
+        let _capture_scope = crate::capture::enter_direct_price(self.pricer.capture);
         self.pricer.validate_interval(&self.market, pricing_start)?;
         let settings = &self.pricer.settings;
-        let estimate = if let Some((_, amount)) = self.known {
-            MoneyEstimate::deterministic(Money::from_model_value(amount, settings.currency)?)
+        let request = self.pricer.capture.or_else(crate::capture::path_request);
+        if let Some(request) = request {
+            request.validate()?;
+        }
+        let (estimate, mut capture) = if let Some(known) = self.known {
+            let amount = Money::from_model_value(known.pv, settings.currency)?;
+            // Only the fitted policy determines the available trajectories.
+            // A late admission or replay failure cannot invalidate its price.
+            let capture = request.map(|request| {
+                self.capture_known(request, known)
+                    .unwrap_or_else(|e| PricingCapture::failed(e.to_string()))
+            });
+            (MoneyEstimate::deterministic(amount), capture)
         } else {
+            let mut recorder = request.map(|request| self.recorder(request)).transpose()?;
             let paths = self.paths(pricing_start, settings.num_paths)?;
             let mut values = reserve(settings.num_paths * settings.legs())?;
             for (leg, row) in paths
                 .chunks_exact(self.pricer.grid.num_steps() + 1)
                 .enumerate()
             {
+                let selected = recorder.as_mut().filter(|r| r.includes(leg));
+                let mut path = selected.as_ref().map(|_| CapturedPath::new(leg));
+                let events = if selected.as_ref().is_some_and(|r| r.request().events) {
+                    path.as_mut().map(|p| &mut p.events)
+                } else {
+                    None
+                };
+                let failure = |e| Error::Validation(format!("LSMC pricing leg {leg}: {e}"));
+                let (step, cash) = self.price_row(row, events).map_err(failure)?;
                 let pv = self
-                    .price_row(row)
+                    .discount(cash, step, 0)
                     .and_then(|value| Money::from_model_value(value, settings.currency))
-                    .map_err(|e| Error::Validation(format!("LSMC pricing leg {leg}: {e}")))?;
+                    .map_err(failure)?;
+                if let (Some(recorder), Some(mut path)) = (selected, path) {
+                    if settings.antithetic {
+                        path.pair(leg / 2, leg % 2 == 1);
+                    }
+                    let settlement = Settlement {
+                        step,
+                        amount: cash,
+                        pv: pv.amount(),
+                    };
+                    if let Err(error) =
+                        self.record_settlement(recorder, path, Some(row), settlement)
+                    {
+                        recorder.fail(error.to_string());
+                    }
+                }
                 values.push(pv.amount());
             }
             let stats = independent_estimator_stats(&values, settings.antithetic)?;
             let estimate = Estimate::from_stats(&stats)?.with_num_simulated_paths(values.len());
-            MoneyEstimate::from_estimate(estimate, settings.currency)?
+            (
+                MoneyEstimate::from_estimate(estimate, settings.currency)?,
+                recorder.map(PathRecorder::finish),
+            )
         };
+        let exercised_at_start = self.known.is_some_and(|s| s.step == 0);
+        if settings.exercise_at_start
+            && !exercised_at_start
+            && request.is_some_and(|r| r.events)
+            && let Some(data) = &mut capture
+            && data.error.is_none()
+        {
+            data.events.push(self.origin_event());
+        }
+        if self.pricer.capture.is_none()
+            && let Some(data) = capture.take()
+        {
+            crate::capture::publish(data);
+        }
         Ok(LsmcResult {
             estimate,
+            capture,
             exercise_boundary: self.rules.clone(),
             training_groups: self.training_groups,
             training_simulated_paths: self.training_groups * settings.legs(),
-            exercised_at_start: self.known.is_some_and(|(step, _)| step == 0),
-            deterministic_step: self.known.map(|(step, _)| step),
+            exercised_at_start,
+            deterministic_step: self.known.map(|s| s.step),
             pricing_start: self.known.is_none().then_some(pricing_start),
             basis_degree: settings.basis_degree,
             rank_tolerance: settings.rank_tolerance,

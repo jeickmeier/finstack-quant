@@ -170,6 +170,7 @@ impl StochasticPricer {
         factors: &[f64],
         path: (usize, bool),
         prepared: &PreparedRun,
+        selected: Option<&mut super::capture::SelectedScenario<'_>>,
     ) -> Result<Vec<PeriodPoolShock>> {
         let expected = self.month_count(instrument);
         if factors.len() != expected || factors.iter().any(|z| !z.is_finite()) {
@@ -205,6 +206,9 @@ impl StochasticPricer {
             )?);
         }
 
+        if let Some(scenario) = selected {
+            scenario.record_factors(evolved_storage, &shocks);
+        }
         Ok(shocks)
     }
 

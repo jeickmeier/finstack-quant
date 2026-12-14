@@ -104,7 +104,7 @@ The SABR body contains `alpha`, `beta`, `nu`, `rho`, optional `shift`,
 Use `normal` for absolute volatility in forward units, or `black_lognormal`
 or `shifted_black_lognormal` for relative volatility. The shifted convention
 requires an explicit displacement. Strike keys must match `expected` exactly.
-The models crate owns `tests/data/market_data/sabr/` and `tests/sabr_golden.rs`.
+The models crate owns `tests/data/market_data/sabr/` and `tests/models/sabr_golden.rs`.
 
 ### `expected` and `tolerances`
 

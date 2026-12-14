@@ -142,7 +142,11 @@ mod hazard_curve_tests;
 #[cfg(test)]
 #[path = "tests/repricing.rs"]
 mod repricing_tests;
+// The same market fixtures compile in the library tests and standalone targets.
 #[cfg(test)]
+extern crate self as finstack_quant_calibration;
+#[cfg(test)]
+#[path = "../tests/support/market.rs"]
 mod test_support;
 
 // These types form the supported public API for calibration configuration.

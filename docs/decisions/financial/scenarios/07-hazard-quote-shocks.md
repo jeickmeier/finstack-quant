@@ -110,7 +110,7 @@ horizon requoting from a later credit action or an attached recipe.
 
 ## Evidence
 
-Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs). [Hazard quote/risk record](../core-market/hazard-quotes-and-risk.md) documents core distinctions. Inspected [par_cds_bump.rs](../../../../finstack-quant/scenarios/tests/par_cds_bump.rs) asserts `old_hazard+0.0025/(1-R)` for +25bp in first-order mode and a direction-of-change check for default replay. Inline tests reject display par spreads without a lossless recipe. Roll/replay and multiple independent curve tests are located in that integration file; direction and round-trip tests do not independently calibrate accuracy.
+Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs). [Hazard quote/risk record](../core-market/hazard-quotes-and-risk.md) documents core distinctions. Inspected [par_cds_bump.rs](../../../../finstack-quant/scenarios/tests/scenarios/par_cds_bump.rs) asserts `old_hazard+0.0025/(1-R)` for +25bp in first-order mode and a direction-of-change check for default replay. Inline tests reject display par spreads without a lossless recipe. Roll/replay and multiple independent curve tests are located in that integration file; direction and round-trip tests do not independently calibrate accuracy.
 
 ## Follow-up tracking
 

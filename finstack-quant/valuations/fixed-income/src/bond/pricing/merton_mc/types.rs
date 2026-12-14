@@ -5,6 +5,12 @@
 /// wire [`MertonMcConfig`](crate::MertonMcConfig) carries only the model and grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MertonMcRun {
+    /// Optional physical-path selection and reporting currency for scalar engine inputs.
+    /// Bond pricing derives the currency from its notional. Calibration always omits capture.
+    pub capture: Option<(
+        finstack_quant_models::capture::PathRequest,
+        finstack_quant_core::currency::Currency,
+    )>,
     /// Number of independent estimators; antithetic sampling simulates two
     /// paths per estimator.
     pub num_paths: usize,
@@ -38,6 +44,7 @@ impl MertonMcRun {
         model_config: &finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig,
     ) -> finstack_quant_core::Result<Self> {
         Ok(Self {
+            capture: None,
             num_paths:
                 finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths(
                     model_config.mc_paths,
@@ -51,36 +58,68 @@ impl MertonMcRun {
     }
 }
 
-/// Result from Monte Carlo PIK pricing.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MertonMcResult {
-    /// Clean price as percentage of par: `dirty_price_pct` minus the accrued
-    /// interest at the valuation date.
-    pub clean_price_pct: f64,
-    /// Dirty price as percentage of par: the mean simulated present value at
-    /// the valuation date, including the full next coupon.
-    pub dirty_price_pct: f64,
-    /// Signed relative PV shortfall, `1 - mean(PV) / benchmark_PV`, as a
-    /// decimal fraction. Null without a positive no-default benchmark PV.
-    pub expected_loss: Option<f64>,
-    /// Physical-leg PV sample standard deviation (L−1) divided by initial face.
-    pub path_pv_dispersion_fraction: f64,
-    /// Mean signed loss `(benchmark_PV - PV) / initial_face` over the worst
-    /// 5% of physical legs by exact mass. A decimal fraction, negative for
-    /// gains and null without a positive no-default benchmark PV.
-    pub expected_shortfall_95: Option<f64>,
-    /// Average PIK fraction across all coupon dates and paths.
-    pub average_pik_fraction: f64,
-    /// Effective spread in basis points against the same no-default payments.
-    /// Null when the benchmark is unavailable.
-    pub effective_spread_bp: Option<f64>,
-    /// Path-level statistics.
-    pub path_statistics: PathStatistics,
-    /// Number of independent estimators used (antithetic pairs count once).
-    pub num_paths: usize,
-    /// Standard error of the clean price estimate (percentage of par).
-    pub standard_error: f64,
+finstack_quant_core::wire_fields! {
+    /// Result from Monte Carlo PIK pricing.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct MertonMcResult {
+        /// Requested physical-path diagnostics. PVs are dirty amounts in bond currency.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<finstack_quant_models::capture::PricingCapture>,
+        /// Clean price as percentage of par: `dirty_price_pct` minus the accrued
+        /// interest at the valuation date.
+        pub clean_price_pct: f64,
+        /// Dirty price as percentage of par: the mean simulated present value at
+        /// the valuation date, including the full next coupon.
+        pub dirty_price_pct: f64,
+        /// Signed relative PV shortfall, `1 - mean(PV) / benchmark_PV`, as a
+        /// decimal fraction. Null without a positive no-default benchmark PV.
+        pub expected_loss: Option<f64>,
+        /// Physical-leg PV sample standard deviation (L−1) divided by initial face.
+        pub path_pv_dispersion_fraction: f64,
+        /// Mean signed loss `(benchmark_PV - PV) / initial_face` over the worst
+        /// 5% of physical legs by exact mass. A decimal fraction, negative for
+        /// gains and null without a positive no-default benchmark PV.
+        pub expected_shortfall_95: Option<f64>,
+        /// Average PIK fraction across all coupon dates and paths.
+        pub average_pik_fraction: f64,
+        /// Effective spread in basis points against the same no-default payments.
+        /// Null when the benchmark is unavailable.
+        pub effective_spread_bp: Option<f64>,
+        /// Path-level statistics.
+        pub path_statistics: PathStatistics,
+        /// Number of independent estimators used (antithetic pairs count once).
+        pub num_paths: usize,
+        /// Number of physical trajectories, including a reflected leg for each antithetic pair.
+        #[schemars(with = "u32")]
+        #[serde(with = "finstack_quant_core::wire::count")]
+        pub num_simulated_paths: usize,
+        /// Standard error of the clean price estimate (percentage of par).
+        pub standard_error: f64,
+    }
+
+    #[serde(remote = "MertonMcResult", deny_unknown_fields)]
+    struct MertonMcResultWire;
+}
+
+impl serde::Serialize for MertonMcResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate_owner().map_err(serde::ser::Error::custom)?;
+        MertonMcResultWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MertonMcResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let result = MertonMcResultWire::deserialize(deserializer)?;
+        result.validate_owner().map_err(serde::de::Error::custom)?;
+        Ok(result)
+    }
 }
 
 /// Path-level statistics from the Monte Carlo simulation.
@@ -100,10 +139,34 @@ pub struct PathStatistics {
 }
 
 impl MertonMcResult {
+    fn validate_owner(&self) -> finstack_quant_core::Result<()> {
+        let paired = self.num_paths != self.num_simulated_paths;
+        if self.num_paths < 2
+            || (paired && self.num_paths.checked_mul(2) != Some(self.num_simulated_paths))
+            || self.capture.as_ref().is_some_and(|capture| {
+                capture.error.is_none()
+                    && (capture.path_count() != Some(self.num_simulated_paths)
+                        || capture.paths.as_ref().is_some_and(|data| {
+                            data.model != "merton_pik"
+                                || data.run.as_ref().is_none_or(|run| run.antithetic != paired)
+                                || data
+                                    .paths
+                                    .iter()
+                                    .any(|path| path.antithetic.is_some() != paired)
+                        }))
+            })
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton physical paths conflict with the estimator count or sampling design".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Export one row with prices per 100 face, decimal loss fractions,
     /// spread in basis points and nulls for unavailable benchmark diagnostics.
     ///
-    /// The independent-estimator count is a signed 64-bit column; counts beyond
+    /// Estimator and physical counts are signed 64-bit columns. Counts beyond
     /// that range return an error. Path statistics retain their original units.
     pub fn to_table(
         &self,
@@ -139,12 +202,17 @@ impl MertonMcResult {
                 TableColumnData::NullableFloat64(vec![self.effective_spread_bp]),
             ),
         ];
-        columns.push(TableColumn::new(
-            "num_paths",
-            TableColumnData::Int64(vec![i64::try_from(self.num_paths).map_err(|_| {
-                finstack_quant_core::Error::Validation("estimator count exceeds i64".into())
-            })?]),
-        ));
+        for (name, count) in [
+            ("num_paths", self.num_paths),
+            ("num_simulated_paths", self.num_simulated_paths),
+        ] {
+            columns.push(TableColumn::new(
+                name,
+                TableColumnData::Int64(vec![i64::try_from(count).map_err(|_| {
+                    finstack_quant_core::Error::Validation(format!("{name} exceeds i64"))
+                })?]),
+            ));
+        }
         columns.push(TableColumn::new(
             "standard_error",
             TableColumnData::Float64(vec![self.standard_error]),

@@ -18,7 +18,11 @@ mod rough_heston_mc;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use black::{SimpleEquityOptionBlackPricer, TreeValuation, compute_greeks, compute_pv};
+pub(crate) use black::{
+    EuropeanValuation, SimpleEquityOptionBlackPricer, TreeValuation,
+    compute_european_fd_second_order, compute_european_fd_second_order_ctx,
+    compute_european_greeks_from_inputs, compute_greeks, compute_pv,
+};
 pub(crate) use heston_fourier::EquityOptionHestonFourierPricer;
 pub(crate) use heston_mc::EquityOptionHestonMcPricer;
 pub(crate) use inputs::{

@@ -93,7 +93,7 @@ where
             }
         }
 
-        let bumps = GreekBumps::from(&super::bump_config::resolve(context)?);
+        let bumps = super::bump_config::resolve_greek_bumps(context)?;
         let value = if let Some(cache) = context.ext::<NativeGreeks>()
             && cache.bumps == bumps
             && let Some(value) = cache.get(self.kind)

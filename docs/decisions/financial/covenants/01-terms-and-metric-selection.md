@@ -32,7 +32,7 @@ The source separates calculation-ready measures from contract tests and uses lab
 ## Evidence
 
 - Owning [metric source](../../../../finstack-quant/covenants/src/metric.rs), [terms and constructors](../../../../finstack-quant/covenants/src/engine/types.rs), [metric precedence](../../../../finstack-quant/covenants/src/engine/helpers.rs), and [engine validation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs).
-- Inspected `explicit_missing_metric_never_falls_back_to_type_default` in [forward tests](../../../../finstack-quant/covenants/src/forward.rs), `metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json` and `evaluate_engine_with_source_matches_typed_evaluate_for_non_finite_metrics` in [audit regressions](../../../../finstack-quant/covenants/tests/audit_regressions.rs), and numeric-map tests in `metric.rs`.
+- Inspected `explicit_missing_metric_never_falls_back_to_type_default` in [forward tests](../../../../finstack-quant/covenants/src/forward.rs), `metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json` and `evaluate_engine_with_source_matches_typed_evaluate_for_non_finite_metrics` in [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs), and numeric-map tests in `metric.rs`.
 
 No independent legal-contract or financial-input qualification was located in the inspected evidence.
 

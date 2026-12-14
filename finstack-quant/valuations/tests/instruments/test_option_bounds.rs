@@ -20,6 +20,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use time::Month;
 
 use finstack_quant_valuations_test_support::test_helpers::scaled_tolerance;
@@ -77,7 +78,10 @@ fn create_option_market(
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+    #![proptest_config(ProptestConfig {
+        cases: 100,
+        ..ProptestConfig::with_failure_persistence(WithSource("proptest-regressions"))
+    })]
 
     #[test]
     fn prop_call_lower_bound(

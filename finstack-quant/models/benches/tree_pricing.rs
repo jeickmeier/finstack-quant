@@ -162,6 +162,7 @@ impl TreeValuator for CallableBondValuator {
         if state.step > 0 && state.step % self.coupon_stride == 0 {
             Ok(NodeClaim {
                 hold: continuation_value,
+                recovery: None,
                 floor: None,
                 cap: Some(CallCap {
                     price: self.call_price,
@@ -339,7 +340,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                 }
                 let terminal = vec![1.0 + coupon; tree.num_nodes(n_steps)];
                 let mut caps = Vec::new();
-                tree.backward_induction(&terminal, |step, values| {
+                tree.backward_induction(&terminal, |step, values, _| {
                     if is_call[step] {
                         caps.resize(values.len(), 1.0);
                         smoothed_min(values, &caps[..values.len()]);
@@ -367,7 +368,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                 );
             }
             let zcb = tree
-                .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _| Ok(()))
+                .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _, _| Ok(()))
                 .expect("HW1F ZCB");
             let target_zcb = curve.df(maturity).expect("maturity df");
             assert!((zcb - target_zcb).abs() < 1e-8);
@@ -379,7 +380,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
             let straight_tree = tree
                 .backward_induction(
                     &vec![1.0 + coupon; tree.num_nodes(n_steps)],
-                    |step, vals| {
+                    |step, vals, _| {
                         if is_coupon[step] {
                             for v in vals.iter_mut() {
                                 *v += coupon;

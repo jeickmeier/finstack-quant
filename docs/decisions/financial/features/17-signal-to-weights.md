@@ -34,7 +34,7 @@ Source documentation specifies the demeaning and gross denominator. Proposed rat
 ## Evidence
 
 - Owning [long-short kernel](../../../../finstack-quant/features/src/cross_sectional.rs) `long_short_weights`; [compositions](../../../../finstack-quant/features/src/multi.rs) `rank_to_weights`, `risk_scaled_weights`.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs): hand centered weights, flat-rank zeros and risk-scaled equal groups. Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): scale invariance and rejection of a finite negative volatility. Typical tolerances are 1e-12 absolute in transform tests and 1e-11*max(1,abs(expected)) in audit tests.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): hand centered weights, flat-rank zeros and risk-scaled equal groups. Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): scale invariance and rejection of a finite negative volatility. Typical tolerances are 1e-12 absolute in transform tests and 1e-11*max(1,abs(expected)) in audit tests.
 
 ## Follow-up tracking
 

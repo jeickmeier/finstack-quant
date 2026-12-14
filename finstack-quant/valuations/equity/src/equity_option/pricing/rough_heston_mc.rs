@@ -168,9 +168,20 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
             })?;
 
-        let engine = finstack_quant_models::monte_carlo::engine::McEngine::new(
+        let dates =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                equity_option.expiry,
+                [],
+            );
+        let mut config =
             finstack_quant_models::monte_carlo::engine::McEngineConfig::new(num_paths, time_grid)
-                .parallel(false),
+                .parallel(false);
+        config.seed = Some(seed_val);
+        config.settlement_date = Some(equity_option.expiry);
+        let engine = finstack_quant_models::monte_carlo::engine::McEngine::new(
+            config.with_process(&process),
         );
 
         let ccy = equity_option.currency;
@@ -183,7 +194,8 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             equity_option.strike,
             equity_option.quantity,
             self.num_steps,
-        );
+        )
+        .with_observation_dates(dates);
         let result = engine
             .price(McPricingInputs {
                 rng: &rng,
@@ -198,13 +210,13 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
             })?;
 
-        let pv = result.mean;
+        let pv = result.estimate.mean;
         let mut vr = finstack_quant_valuations_core::results::ValuationResult::stamped(
             equity_option.id(),
             as_of,
             pv,
         );
-        if let Some(stderr) = result.stderr {
+        if let Some(stderr) = result.estimate.stderr {
             vr.measures.insert(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,

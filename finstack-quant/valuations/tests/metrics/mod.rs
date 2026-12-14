@@ -18,6 +18,11 @@
 //! - `vanna_volga_pockets` exercises internal bumping helpers; keep it in this module so
 //!   integration coverage includes vanna/volga paths.
 
+#[path = "../common/mod.rs"]
+pub(crate) mod common;
+pub(crate) use crate::instruments::test_support::credit as credit_support;
+pub(crate) use crate::instruments::test_support::equity_fx_options as option_support;
+
 mod bump_config_routing;
 mod convergence;
 mod determinism;

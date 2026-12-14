@@ -28,6 +28,23 @@ const materializationParseNanos: number = materializationPhases.parse;
 const materializationTimingAvailable: boolean = materializationReport.timing_available;
 const materializationDependencies: number = materializationReport.dependencies;
 
+declare const price: () => ValuationResult;
+declare const receive: () => void;
+const streamedPrice: ValuationResult = models.capture.withPathChunks((chunk) => {
+  chunk.outcomesTable();
+  chunk.simulationTable();
+}, price);
+// @ts-expect-error The consumer must finish before the next chunk arrives.
+models.capture.withPathChunks(async () => {}, price);
+// @ts-expect-error A price returning a promise outlives its capture scope.
+models.capture.withPathChunks(receive, async () => price());
+declare const deferredChunk: () => Generator<number>;
+declare const deferredPrice: () => AsyncGenerator<ValuationResult>;
+// @ts-expect-error Returning a generator leaves the consumer body unexecuted.
+models.capture.withPathChunks(deferredChunk, price);
+// @ts-expect-error An async generator cannot produce a price synchronously.
+models.capture.withPathChunks(receive, deferredPrice);
+
 const discountInputs = {
   id: 'USD-OIS',
   baseDate: '2025-01-01',
@@ -177,6 +194,7 @@ void factorAttribution;
 void materializationParseNanos;
 void materializationTimingAvailable;
 void materializationDependencies;
+void streamedPrice;
 
 features.riskScaledWeights([1, -1], ['d', 'd'], [0.1, 0.1]);
 features.rankToWeights([1, 2], ['d', 'd']);

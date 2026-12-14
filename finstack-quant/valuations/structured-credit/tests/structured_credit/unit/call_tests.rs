@@ -11,8 +11,10 @@ use finstack_quant_cashflows::builder::{
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
+use finstack_quant_models::capture::{CaptureRequest, CapturedPath, PathRequest};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, CallAssumption, DealType, PoolAsset, ReinvestmentCriteria, ReinvestmentPeriod,
@@ -315,4 +317,181 @@ fn cleanup_call_needs_liquidation_proceeds_to_cover_the_notes() {
         "call skipped: {half_last} vs {call_date}"
     );
     assert_eq!(principal_on(&at_half, "E", call_date), 0.0);
+}
+
+/// Exercise the same cashflow discounting loop on ordinary payments,
+/// redemption and any later recovery settlements. No matching by amount or
+/// date is sufficient, since a tranche can pay several times on the same day.
+fn captured(deal: &StructuredCredit) -> CapturedPath {
+    let market = market_with_curves(close());
+    let request = CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
+    };
+    let mut result = deal
+        .price_stochastic(&market, close(), Some(2), Some(true), Some(&request))
+        .expect("stochastic call");
+    let capture = result.capture.take().expect("capture requested");
+    assert!(capture.error.is_none(), "{:?}", capture.error);
+    let plain = deal
+        .price_stochastic(&market, close(), Some(2), Some(true), None)
+        .expect("plain call");
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::to_value(plain).unwrap()
+    );
+    let mut data = capture.paths.expect("waterfalls");
+    assert_eq!(data.as_of, Some(close()));
+    let curve = market.get_discount("USD-OIS").expect("discount curve");
+    for path in &data.paths {
+        let mut pv = 0.0;
+        for flow in &path.cashflows {
+            let date = flow.payment_date.expect("dated payment");
+            let df = curve.df_between_dates(close(), date).expect("discount");
+            assert_eq!(flow.discount_factor, Some(df));
+            pv += flow.amount.amount() * df;
+        }
+        assert!((pv - path.pv).abs() < 1e-6);
+    }
+    data.paths.remove(0)
+}
+
+#[test]
+fn capture_cleanup_records_the_evaluated_choice_and_only_exercised_redemptions() {
+    for (price, accepted) in [(None, true), (Some(50.0), false)] {
+        let mut deal = clo(0.30);
+        deal.pool.reinvestment_period = None;
+        deal.cleanup_call_decimal = Some(0.30);
+        deal.liquidation_price_pct = price;
+        let path = captured(&deal);
+        let call = path
+            .events
+            .iter()
+            .find(|event| event.kind.starts_with("cleanup_call_"))
+            .expect("first decision");
+        let claims = path
+            .events
+            .iter()
+            .find(|event| event.step == call.step && event.kind == "call_claims")
+            .expect("claims at call")
+            .value
+            .expect("claim amount");
+        assert_eq!(
+            call.kind,
+            if accepted {
+                "cleanup_call_accepted"
+            } else {
+                "cleanup_call_declined"
+            }
+        );
+        assert_eq!(call.value.expect("proceeds") + 0.01 >= claims, accepted);
+        assert_eq!(call.step + 1 == path.times.len(), accepted);
+        let on_date = |kind: &str| {
+            path.cashflows.iter().any(|flow| {
+                flow.payment_date == path.dates[call.step] && flow.component.starts_with(kind)
+            })
+        };
+        assert_eq!(on_date("redemption::"), accepted);
+        assert!(on_date("payment::"));
+        assert_eq!(path.simulation_times.len(), (path.times.len() - 1) * 3);
+    }
+}
+
+#[test]
+fn capture_lagged_recoveries_keep_the_actual_payment_date_and_final_emitting_period() {
+    let mut deal = clo(0.0);
+    deal.pool.reinvestment_period = None;
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.2);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 12);
+    let path = captured(&deal);
+    let last = path.times.len() - 1;
+    let release = path
+        .cashflows
+        .iter()
+        .find(|flow| {
+            flow.component.starts_with("recovery_release::") && flow.payment_date > path.dates[last]
+        })
+        .expect("lagged release");
+    assert_eq!(release.step, last);
+    assert_eq!(release.time, path.times[last]);
+    assert!(release.payment_time.expect("release time") > release.time);
+    assert!(release.amount.amount() > 0.0);
+}
+
+#[test]
+fn capture_scheduled_deal_call_keeps_the_redemption_separate_from_coupons() {
+    let mut deal = clo(0.1);
+    deal.call_assumption = Some(CallAssumption::new(d(2027, 1, 1), 101.0));
+    let path = captured(&deal);
+    let call = path
+        .events
+        .iter()
+        .find(|event| event.kind == "deal_call")
+        .expect("scheduled");
+    assert_eq!(call.step + 1, path.times.len());
+    for source in ["payment::B", "redemption::B"] {
+        assert!(
+            path.cashflows
+                .iter()
+                .any(|flow| { flow.step == call.step && flow.component == source })
+        );
+    }
+}
+
+#[test]
+fn capture_states_alone_retains_the_evolved_monthly_driver_used_for_quarterly_shocks() {
+    use finstack_quant_models::credit::pool::{PoolGranularity, StochasticDefaultSpec};
+
+    let mut deal = clo(0.10);
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity = Some(PoolGranularity::ConditionalFraction);
+    deal.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
+    let full = captured(&deal);
+    let request = CaptureRequest {
+        paths: Some(PathRequest {
+            events: false,
+            cashflows: false,
+            ..PathRequest::all()
+        }),
+        tree: None,
+    };
+    let result = deal
+        .price_stochastic(
+            &market_with_curves(close()),
+            close(),
+            Some(2),
+            Some(true),
+            Some(&request),
+        )
+        .expect("states only");
+    let data = result.capture.unwrap().paths.unwrap();
+    assert_eq!(data.simulation_factors[0].name, "systematic_z");
+    let path = &data.paths[0];
+    assert!(path.events.is_empty() && path.cashflows.is_empty());
+    assert_eq!(path.simulation_states, full.simulation_states);
+    assert_eq!(path.simulation_times.len(), path.simulation_states.len());
+    assert!(path.simulation_states.iter().any(|z| z.abs() > 0.0));
+    for (i, &time) in path.simulation_times.iter().enumerate() {
+        assert_eq!(time, (i + 1) as f64 / 12.0);
+    }
+    for (z, anti) in path
+        .simulation_states
+        .iter()
+        .zip(&data.paths[1].simulation_states)
+    {
+        assert_eq!(*z, -*anti);
+    }
+    let phi = (-data.parameters["factor_kappa"] / 12.0).exp();
+    let scale = (3.0 + 4.0 * phi + 2.0 * phi * phi).sqrt();
+    let shocks: Vec<_> = full
+        .events
+        .iter()
+        .filter(|e| e.kind == "systematic_z")
+        .collect();
+    assert_eq!(shocks.len() * 3, path.simulation_states.len());
+    for (shock, months) in shocks.iter().zip(path.simulation_states.chunks_exact(3)) {
+        assert!((shock.value.unwrap() - months.iter().sum::<f64>() / scale).abs() < 1e-12);
+    }
 }

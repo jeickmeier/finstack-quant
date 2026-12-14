@@ -91,7 +91,7 @@
     ],
     "financial_and_api_decisions": [
       "EuropeanPricer, PathDependentPricer and LsmcPricer are fixed-GBM helpers; their models field is empty because no registry model key is supplied.",
-      "European serial and parallel estimates replay identically with the same seed, grid and inputs.",
+      "The full-run MoneyEstimate is available through result.estimate. European serial and parallel estimates replay identically with the same seed, grid and inputs.",
       "For one-step LsmcPricer antithetics, num_paths=N counts independent pair means and num_simulated_paths=2N counts generated trajectories. Compare with 2N plain samples at the same raw-path budget.",
       "The captured GBM helper includes the initial state; it does not expose engine or scheme injection.",
       "Four times as many independent samples halves the theoretical standard-error scale, not the realized absolute error of every seed.",
@@ -118,7 +118,7 @@
       "Longstaff-Schwartz backward regression, exercise-grid error, basis variance and independent policy evaluation.",
       "Native co-terminal Hull-White tree and Monte Carlo Bermudan swaption pricing.",
       "Discrete lookback dominance, regression overfit diagnostics and quanto FX-quote/correlation convention.",
-      "Computed spot-versus-held-out-policy/European/intrinsic plots; explicitly prescribed non-engine policy schematic; executable 256/1024/4096-pair study with two independent pricing seeds."
+      "Held-out policy, European and intrinsic price curves, a fitted exercise boundary and a 256/1024/4096-pair study with two disjoint pricing stream ranges."
     ],
     "build_workflows": [
       {
@@ -187,7 +187,7 @@
         "cell_id": "lsmc-overfit-panel",
         "role": "exercise",
         "status": "proven",
-        "solution_and_assertions": "Eight-seed panel compares training and held-out values for degree one and six with 96 training paths."
+        "solution_and_assertions": "Eight seeds compare two held-out values per fitted policy for degrees one and four with 96 training paths."
       },
       {
         "original_group": "c",
@@ -202,11 +202,11 @@
     "financial_and_api_decisions": [
       "asian_option_price takes observed levels, projected fixing times and forwards, and a separate payment discount. Arithmetic averaging uses the two-moment lognormal approximation. Geometric averaging is exact under GBM. With no history and one terminal fixing both match the European price.",
       "barrier_option_price prices continuous monitoring and accepts no monitoring-frequency parameter. The discrete sweep uses nested observations on the same captured fine paths.",
-      "price_american_put_unbiased evaluates a fitted exercise policy on independent pricing paths. Its Monte Carlo interval does not include exercise-grid or learned-policy error.",
-      "No exercise-boundary object is exposed by LsmcPricer. A clearly labelled prescribed schematic is independent of engine output; actual spot-price and path-count plots report held-out policy values with sampling bars and explicit policy/grid-error limits.",
+      "price_american_unbiased evaluates a fitted exercise policy on independent pricing paths. Its Monte Carlo interval does not include exercise-grid or learned-policy error.",
+      "LsmcResult.exercise_boundary reports fitted crossings at the exercise dates. The held-out price and path-count plots use result.estimate, with sampling error conditional on the fitted policy.",
       "Fixed-strike lookback is computed directly on captured GBM paths and dominates the matched terminal vanilla payoff path by path. The continuous fixed-strike helper is deliberately excluded: its M>=K branch calls the floating-strike formula, creating a discontinuity at K=M (17.216802 at K=100 versus 19.167624 at K=100.000001 for S=M=100, r=5%, q=0, sigma=20%, T=1). No analytical accuracy claim is made for the substituted discrete payoff.",
       "quanto_option_price is validated by a correlation sweep with domestic-currency-per-foreign FX quotation and unit contractual conversion: effective foreign-equity drift r_f-q-rho*sigma_s*sigma_fx; equal domestic/foreign rates with rho=0 reduce to the vanilla formula.",
-      "The mapped exotic_rates notebook prices an explicitly configured co-terminal Bermudan with both registered Hull-White 1F tree and Monte Carlo models. Seed replay, path count, finite standard error and a fixture-specific cross-method tolerance execute. The default LSMC diagnostic is not a held-out policy-error bound; this registered wrapper does not expose the independent pricing_seed argument of the standalone GBM helper."
+      "The mapped exotic_rates notebook prices an explicitly configured co-terminal Bermudan with both registered Hull-White 1F tree and Monte Carlo models. Seed replay, path count, finite standard error and a fixture-specific cross-method tolerance execute. The registered wrapper supplies its own simulation settings. The standalone GBM helper accepts an explicit pricing_start stream offset."
     ],
     "authoring_started_utc": "2026-09-03T03:52:22.942811Z",
     "authoring_finished_utc": "2026-09-03T04:11:19.190683Z",
@@ -224,7 +224,7 @@
         "snippet_seconds": 34.64453079178929,
         "single_notebook_seconds": 23.45,
         "source_notebook_outputs": "empty",
-        "notes": "Three PNGs visually inspected; private executed notebook contains one image/png output for each new cell. Price comparison uses actual held-out LSMC versus exact European and intrinsic. Policy schematic is prescribed and explicitly not engine output. Required path-count study is executable.",
+        "notes": "The original three-figure review used a prescribed schematic. The exercise plot now uses fitted crossings from LsmcResult.exercise_boundary. The other figures compare held-out LSMC prices with European and intrinsic values and show the path-count study.",
         "lab_execution_and_export_seconds": 22.40747895790264,
         "lab_html": "/lab-assets/07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.html"
       },

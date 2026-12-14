@@ -23,10 +23,11 @@
 //!     time_grid, process, disc, initial_state, currency,
 //!     fbm_increments: &fbm_increments, fbm_z_index: 1, aux: Some((2, &driving_normals)),
 //! };
-//! let pv = simulate_path_fractional(&mut path_rng, &path, &mut payoff, &mut state, &mut z, &mut work)?;
+//! let pv = simulate_path_fractional(&mut path_rng, &path, &mut payoff, &mut state, &mut z, &mut work, None)?;
 //! ```
 
-use crate::monte_carlo::engine::simulation::{PathBuffers, PathLoop};
+use crate::capture::{CapturedPath, PathRecorder};
+use crate::monte_carlo::engine::simulation::{PathBuffers, PathLoop, Trace};
 use crate::monte_carlo::engine::{McEngine, NoiseHook, run_path_loop};
 #[cfg(test)]
 use crate::monte_carlo::traits::PathState;
@@ -34,6 +35,7 @@ use crate::monte_carlo::traits::{Discretization, Payoff, RandomStream, Stochasti
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
+use std::sync::atomic::AtomicUsize;
 
 /// Model, grid and pre-generated fractional noise of one
 /// [`simulate_path_fractional`] path.
@@ -59,6 +61,18 @@ pub struct FractionalPath<'a, P, D> {
     pub aux: Option<(usize, &'a [f64])>,
 }
 
+/// Optional diagnostics for a single physical path driven by fractional noise.
+pub struct FractionalCapture<'a> {
+    /// Collector shared by the run, receiving selected legs in simulation order.
+    pub recorder: &'a mut PathRecorder,
+    /// Zero-based ID in the full run, before sampling.
+    pub path_id: usize,
+    /// Factor converting terminal settlement into a present value for this path.
+    pub discount_factor: f64,
+    /// Contractual settlement date, when supplied by the option owner.
+    pub settlement_date: Option<time::Date>,
+}
+
 /// Simulate a single Monte Carlo path with fractional noise injection.
 ///
 /// Thin wrapper over the shared per-path loop with a noise injection hook
@@ -77,6 +91,8 @@ pub struct FractionalPath<'a, P, D> {
 /// * `work` — reusable work buffer (length = `disc.work_size(process)`); the
 ///   loop zeros it at the start of every path so rough-vol discretizations
 ///   don't need to detect path boundaries via fragile float comparisons.
+/// * `capture` - Optional recorder and payment terms. The returned payoff stays
+///   undiscounted regardless of whether this trajectory is selected.
 ///
 /// # Errors
 ///
@@ -89,6 +105,7 @@ pub fn simulate_path_fractional<R, P, D, F>(
     state: &mut [f64],
     z: &mut [f64],
     work: &mut [f64],
+    capture: Option<FractionalCapture<'_>>,
 ) -> Result<f64>
 where
     R: RandomStream,
@@ -195,9 +212,33 @@ where
         work,
     };
     payoff.reset();
-    let amount = run_path_loop(rng, &path_loop, payoff, buffers, None, false)?;
+    let mut remaining = AtomicUsize::new(0);
+    let mut trace = capture
+        .as_ref()
+        .filter(|target| target.recorder.includes(target.path_id))
+        .map(|target| {
+            *remaining.get_mut() = target.recorder.remaining_bytes();
+            Trace::new(
+                CapturedPath::new(target.path_id),
+                *target.recorder.request(),
+                target.settlement_date,
+                target.discount_factor,
+                &remaining,
+                time_grid.times().len(),
+                process.dim(),
+            )
+        });
+    let amount = run_path_loop(rng, &path_loop, payoff, buffers, trace.as_mut())?;
     if !amount.is_finite() {
         return Err(Error::Validation("non-finite fractional payoff".into()));
+    }
+    if let (Some(target), Some(mut trace)) = (capture, trace) {
+        if let Some(error) = trace.error {
+            target.recorder.fail(error);
+        } else {
+            trace.path.pv = amount * target.discount_factor;
+            target.recorder.push(trace.path);
+        }
     }
     Ok(amount)
 }
@@ -324,9 +365,16 @@ mod tests {
             fbm_z_index: 1,
             aux: None,
         };
-        let pv =
-            simulate_path_fractional(&mut rng, &path, &mut payoff, &mut state, &mut z, &mut work)
-                .expect("simulation should succeed");
+        let pv = simulate_path_fractional(
+            &mut rng,
+            &path,
+            &mut payoff,
+            &mut state,
+            &mut z,
+            &mut work,
+            None,
+        )
+        .expect("simulation should succeed");
 
         // The disc accumulates z[1] into x[0], so final = sum of fBM increments
         let expected: f64 = fbm_increments.iter().sum();
@@ -337,8 +385,16 @@ mod tests {
 
         payoff.invalid_settlement = true;
         assert!(
-            simulate_path_fractional(&mut rng, &path, &mut payoff, &mut state, &mut z, &mut work,)
-                .is_err()
+            simulate_path_fractional(
+                &mut rng,
+                &path,
+                &mut payoff,
+                &mut state,
+                &mut z,
+                &mut work,
+                None
+            )
+            .is_err()
         );
     }
 
@@ -368,6 +424,7 @@ mod tests {
             &mut [0.0; 2],
             &mut [0.0; 2],
             &mut [],
+            None,
         )
         .expect_err("ordinary process requires the engine's normal draws");
         assert!(error.to_string().contains("injected noise"));
@@ -407,9 +464,16 @@ mod tests {
             fbm_z_index: 1,
             aux: None,
         };
-        let pv =
-            simulate_path_fractional(&mut rng, &path, &mut payoff, &mut state, &mut z, &mut work)
-                .expect("simulation should succeed");
+        let pv = simulate_path_fractional(
+            &mut rng,
+            &path,
+            &mut payoff,
+            &mut state,
+            &mut z,
+            &mut work,
+            None,
+        )
+        .expect("simulation should succeed");
 
         // pv should be the sum of correlated fBM increments (finite, non-NaN)
         assert!(pv.is_finite(), "payoff must be finite, got {pv}");
@@ -455,6 +519,7 @@ mod tests {
                 &mut [0.0],
                 &mut [0.0; 3],
                 &mut [0.0],
+                None,
             )
         };
         assert!(run(1, Some(2), 2).is_ok());

@@ -309,8 +309,8 @@ Owning code: [canonical parameter validator](../../../../finstack-quant/core/src
 [swaption adapter](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs)
 and [calibration publication](../../../../finstack-quant/calibration/src/targets/swaption.rs).
 Existing [source/slice tests](../../../../finstack-quant/core/tests/market_data/surfaces/mod.rs),
-[cube/model tests](../../../../finstack-quant/models/tests/vol_cube_tests.rs)
-and [SABR comparisons](../../../../finstack-quant/models/tests/sabr_golden.rs)
+[cube/model tests](../../../../finstack-quant/models/tests/models/vol_cube_tests.rs)
+and [SABR comparisons](../../../../finstack-quant/models/tests/models/sabr_golden.rs)
 were inspected or located, not executed.
 
 Canonical [Hagan SABR provenance](../../../REFERENCES.md#hagan-2002-sabr) supplies

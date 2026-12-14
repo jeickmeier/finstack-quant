@@ -253,9 +253,9 @@ see [INVARIANTS.md](../../INVARIANTS.md) and the testing standards.
 ## Verification
 
 ```bash
-cargo nextest run -p finstack-quant-test-utils
-cargo nextest run -p finstack-quant-core --test core golden_tests
-cargo clippy -p finstack-quant-test-utils --lib --bins --tests --examples --all-features -- -D warnings
+mise run rust-test-crate -- finstack-quant-test-utils
+mise run rust-test-filter -- finstack-quant-core golden:: --integration core
+mise run rust-lint-crate -- finstack-quant-test-utils --all-features
 ```
 
 Or the whole Rust layer: `mise run rust-test` and `mise run rust-lint`.

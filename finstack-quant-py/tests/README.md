@@ -107,7 +107,7 @@ source-of-truth is [`../parity_contract.toml`](../parity_contract.toml).
 | `test_covenants_bindings.py` | focused runtime checks for the covenants slice (round-trip, DataFrame exit, unknown-field rejection, error mapping) |
 
 `test_return_shapes.py` is the deliberate mirror of
-[`../../finstack-quant-wasm/tests/return_shapes.rs`](../../finstack-quant-wasm/tests/return_shapes.rs):
+[`../../finstack-quant-wasm/tests/wasm/return_shapes.rs`](../../finstack-quant-wasm/tests/wasm/return_shapes.rs):
 same entries, same order, so a cross-language divergence reads as a one-screen
 diff. Keep them edited together.
 

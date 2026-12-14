@@ -203,8 +203,11 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
         Some("Rates up 100bp + Credit spreads widen")
     );
 
-    let undescribed =
-        compose_scenarios(vec![spec("a", None, -2), spec("b", None, 4)]).expect("compose");
+    let json = serde_json::to_string(&spec("a", None, -2)).expect("serialize");
+    let parsed = ScenarioSpec::from_json(&json).expect("parse");
+    assert_eq!(parsed.id, "a");
+    let undescribed = compose_scenarios(vec![parsed, spec("b", None, 4)]).expect("compose");
+    assert_eq!(undescribed.id, "a+b");
     assert_eq!(undescribed.priority, -2);
     assert_eq!(undescribed.description, None);
 

@@ -1,6 +1,6 @@
 //! Bermudan swaption pricer implementations.
 
-use super::hw_cashflows::{HwExerciseTerms, HwSwaptionCashflows, value_with_exercise_today};
+use super::hw_cashflows::{HwExerciseTerms, HwSwaptionCashflows, exercise_today_value};
 use super::monte_carlo_lsmc::SwaptionLsmcPricer;
 use super::tree_valuator::BermudanSwaptionTreeValuator;
 use crate::swaption::{BermudanSwaption, CashSettlementMethod};
@@ -10,6 +10,9 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::capture::{
+    PricingEvent, path_request, publish_event, tree_window, update_tree,
+};
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
@@ -567,7 +570,17 @@ impl BermudanSwaptionPricer {
         };
 
         let model = FittedHullWhite::new(hw_params.try_into()?, disc, as_of)?;
-        let lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, model);
+        let mut lsmc_pricer = SwaptionLsmcPricer::with_config(lsmc_config, model);
+        if swaption.settlement == finstack_quant_valuations_core::instruments::SettlementType::Cash
+            && path_request().is_some_and(|r| r.cashflows)
+        {
+            let dates = swaption
+                .exercise_schedule
+                .effective_dates()
+                .into_iter()
+                .filter(|date| *date > as_of);
+            lsmc_pricer = lsmc_pricer.with_cash_dates(exercise_indices.iter().copied().zip(dates));
+        }
 
         let basis = PolynomialBasis::new(self.config.mc.basis_degree)?;
 
@@ -740,19 +753,21 @@ impl Pricer for BermudanSwaptionPricer {
             BermudanPricingMethod::HullWhiteTree => self.price_tree(swaption, market, as_of),
             BermudanPricingMethod::Lsmc => self.price_lsmc(swaption, market, as_of),
         }?;
-        apply_exercise_today(swaption, market, as_of, &mut result)?;
+        apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
     }
 }
 
 /// Raise an engine result to the value of exercising on `as_of` when that
-/// date is a live exercise date (see [`value_with_exercise_today`]).
+/// date is a live exercise date (see [`exercise_today_value`]).
 ///
 /// # Arguments
 ///
 /// * `swaption` - Bermudan swaption being priced.
 /// * `market` - Market holding the swaption's discount curve.
 /// * `as_of` - Valuation date.
+/// * `model` - Registered method that produced the continuation, so only an
+///   actual Hull–White rollback has its captured root updated.
 /// * `result` - Engine result whose present value is updated in place.
 ///
 /// # Errors
@@ -763,19 +778,60 @@ pub(crate) fn apply_exercise_today(
     swaption: &BermudanSwaption,
     market: &MarketContext,
     as_of: Date,
+    model: ModelKey,
     result: &mut ValuationResult,
 ) -> std::result::Result<(), PricingError> {
-    if !swaption
-        .exercise_schedule
-        .effective_dates()
-        .contains(&as_of)
-    {
+    let exercise_dates = swaption.exercise_schedule.effective_dates();
+    if !exercise_dates.contains(&as_of) {
         return Ok(());
     }
     let discount = require_discount_curve(market, swaption.get_discount_curve_id().as_str())?;
-    let value =
-        value_with_exercise_today(swaption, discount.as_ref(), as_of, result.value.amount())?;
+    let continuation = result.value.amount();
+    let exercise = exercise_today_value(swaption, discount.as_ref(), as_of)?;
+    let value = continuation.max(exercise);
     result.value = Money::from_model_value(value, swaption.notional.currency())?;
+    // Time zero is decided against the complete continuation estimate, never
+    // against individual trajectories (which may already have been streamed).
+    let is_tree = model == ModelKey::HullWhite1F;
+    if (is_tree && tree_window().is_some())
+        || (!is_tree && path_request().is_some_and(|r| r.events))
+    {
+        let decision = if exercise >= continuation && exercise > 0.0 {
+            "exercise"
+        } else {
+            "hold"
+        };
+        // On the final date there was no continuation engine. The aggregate
+        // decision is complete in its own right and has no lattice to edit.
+        let final_date = exercise_dates.last() == Some(&as_of);
+        if is_tree && !final_date {
+            let mut observed = false;
+            update_tree(|tree| {
+                observed = true;
+                tree.root_value = Some(value);
+                if let Some(root) = tree.nodes.first_mut().filter(|node| node.step == 0) {
+                    root.continuation = Some(continuation);
+                    root.exercise_value = Some(exercise);
+                    root.decision = Some(decision.into());
+                    root.raw_value = Some(value);
+                    root.value = Some(value);
+                }
+            });
+            if !observed {
+                // A live rollback outside the requested window is still a
+                // missing lattice, even if exercise was available at time zero.
+                return Ok(());
+            }
+        }
+        publish_event(PricingEvent {
+            step: 0,
+            time: 0.0,
+            kind: decision.into(),
+            value: Some(value),
+            continuation: Some(continuation),
+            exercise: Some(exercise),
+        });
+    }
     Ok(())
 }
 
@@ -860,6 +916,105 @@ mod lsmc_diagnostics_tests {
     use time::macros::date;
 
     #[test]
+    fn capture_bermudan_exercise_today_is_one_aggregate_decision() {
+        use finstack_quant_models::capture::{
+            CaptureRequest, PathRequest, TreeWindow, with_capture,
+        };
+
+        let mut swaption = BermudanSwaption::example().expect("swaption");
+        let as_of = swaption.exercise_schedule.effective_dates()[0];
+        let model = &mut swaption.instrument_pricing_overrides.model_config;
+        model.hw1f_mean_reversion = Some(0.03);
+        model.hw1f_sigma = Some(0.005);
+        model.tree_steps = Some(50);
+        model.mc_paths = Some(64);
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.06,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let exercise = exercise_today_value(&swaption, &curve, as_of).expect("exercise");
+        let market = MarketContext::new().insert(curve).expect("market");
+        let pricer = BermudanSwaptionPricer::tree();
+        let price = || pricer.price_dyn(&swaption, &market, as_of);
+        let ordinary = price().expect("ordinary price");
+        let future = pricer
+            .price_tree(&swaption, &market, as_of)
+            .expect("future only");
+        assert!(exercise > future.value.amount());
+        for start_step in [0, 1] {
+            let request = CaptureRequest {
+                tree: Some(TreeWindow {
+                    start_step,
+                    ..TreeWindow::default()
+                }),
+                paths: None,
+            };
+            let (result, capture) = with_capture(Some(&request), price).expect("captured price");
+            assert_eq!(result.value, ordinary.value);
+            let capture = capture.expect("capture");
+            let tree = capture.tree.expect("tree");
+            assert_eq!(tree.root_value, Some(exercise));
+            assert_eq!(capture.events.len(), 1);
+            let event = &capture.events[0];
+            assert_eq!(event.kind, "exercise");
+            assert_eq!(event.exercise, Some(exercise));
+            assert_eq!(event.continuation, Some(future.value.amount()));
+            assert_eq!(event.value, tree.root_value);
+            let first = &tree.nodes[0];
+            assert_eq!(first.step, start_step);
+            if start_step == 0 {
+                assert_eq!(first.decision.as_deref(), Some("exercise"));
+                assert_eq!(first.exercise_value, event.exercise);
+                assert_eq!(first.continuation, event.continuation);
+                assert_eq!(first.value, event.value);
+            }
+        }
+
+        let request = CaptureRequest {
+            tree: None,
+            paths: Some(PathRequest::sample(3, 7)),
+        };
+        let lsmc = BermudanSwaptionPricer::lsmc();
+        let (_, capture) =
+            with_capture(Some(&request), || lsmc.price_dyn(&swaption, &market, as_of))
+                .expect("captured LSMC");
+        let capture = capture.expect("capture");
+        assert_eq!(capture.events.len(), 1);
+        assert_eq!(capture.events[0].exercise, Some(exercise));
+        assert_eq!(capture.paths.expect("pricing observations").paths.len(), 3);
+
+        let tree_request = CaptureRequest {
+            tree: Some(TreeWindow {
+                start_step: 10_000,
+                ..TreeWindow::default()
+            }),
+            paths: None,
+        };
+        let (_, missed) = with_capture(Some(&tree_request), price).expect("outside live tree");
+        assert!(missed.unwrap().error.is_some());
+
+        swaption.exercise_schedule.exercise_dates = vec![as_of];
+        for (engine, request) in [(&pricer, tree_request), (&lsmc, request)] {
+            let (settled, capture) = with_capture(Some(&request), || {
+                engine.price_dyn(&swaption, &market, as_of)
+            })
+            .expect("final exercise");
+            let capture = capture.expect("aggregate decision");
+            assert_eq!(settled.value.amount(), exercise);
+            assert!(capture.tree.is_none() && capture.paths.is_none());
+            assert_eq!(capture.streamed_paths, 0);
+            assert!(capture.error.is_none());
+            assert_eq!(capture.events.len(), 1);
+            assert_eq!(capture.events[0].kind, "exercise");
+            assert_eq!(capture.events[0].exercise, Some(exercise));
+            assert_eq!(capture.events[0].continuation, Some(0.0));
+        }
+    }
+
+    #[test]
     fn lsmc_default_grid_preserves_event_interval_policy() {
         let config = BermudanSwaptionPricerConfig::default();
         let times = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5];
@@ -927,6 +1082,59 @@ mod lsmc_diagnostics_tests {
                     .lsmc_grid(events, 2.0)
                     .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn capture_hw_cash_payments_reconcile_without_event_or_state_storage() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        use finstack_quant_valuations_core::instruments::SettlementType;
+        let as_of = date!(2026 - 01 - 15);
+        let mut swaption = BermudanSwaption::example().expect("swaption");
+        let model = &mut swaption.instrument_pricing_overrides.model_config;
+        model.hw1f_mean_reversion = Some(0.03);
+        model.hw1f_sigma = Some(0.005);
+        model.mc_paths = Some(64);
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.06,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let market = MarketContext::new().insert(curve).expect("market");
+        let dates = swaption.exercise_schedule.effective_dates();
+        let pricer = BermudanSwaptionPricer::lsmc();
+        let request = CaptureRequest {
+            paths: Some(PathRequest {
+                events: false,
+                states: false,
+                ..PathRequest::all()
+            }),
+            tree: None,
+        };
+        for settlement in [SettlementType::Cash, SettlementType::Physical] {
+            swaption.settlement = settlement;
+            let price = || pricer.price_dyn(&swaption, &market, as_of);
+            let ordinary = price().expect("base");
+            let (result, capture) = with_capture(Some(&request), price).expect("captured");
+            assert_eq!(ordinary.value, result.value);
+            let paths = capture.expect("requested").paths.expect("paths").paths;
+            assert!(paths.iter().any(|path| path.pv > 0.0));
+            for path in paths {
+                assert!(path.events.is_empty() && path.times.is_empty());
+                if settlement == SettlementType::Physical || path.pv == 0.0 {
+                    assert!(path.cashflows.is_empty());
+                    continue;
+                }
+                assert_eq!(path.cashflows.len(), 1);
+                let payment = &path.cashflows[0];
+                assert!(dates.contains(&payment.payment_date.expect("payment date")));
+                assert_eq!(payment.payment_time, Some(path.outcomes["exercise_time"]));
+                let discounted =
+                    payment.amount.amount() * payment.discount_factor.expect("bank discount");
+                assert!((discounted - path.pv).abs() <= 1e-12 * path.pv.max(1.0));
+            }
         }
     }
 

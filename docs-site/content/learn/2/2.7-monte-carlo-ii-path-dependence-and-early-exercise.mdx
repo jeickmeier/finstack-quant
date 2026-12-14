@@ -40,7 +40,7 @@ At an exercise date, compare immediate exercise with conditional expected contin
 
 Reusing those paths to value their fitted policy creates training optimism. `price_american_unbiased` evaluates that learned policy on independent pricing paths. Its name refers to the policy-evaluation sampling step; the policy can remain suboptimal and the grid finite. The true American put value is at least the corresponding European value because waiting to maturity remains feasible. A finite simulated estimate can lie below it because of sampling or policy error. A finite exercise grid is economically Bermudan. [Glasserman, chapter 8](/references.html#glasserman-2004-monte-carlo) provides the regression and policy-estimation framework.
 
-The pricer returns a discounted price estimate and time-indexed diagnostics from policy training. Held-out paths estimate the fitted policy value. The path-count study changes the training and pricing samples while holding the exercise grid fixed.
+The pricer returns the held-out policy value in `result.estimate` and the fitted training diagnostics in `result.exercise_boundary`. With path capture enabled, `result.capture.paths.events_table()` identifies exercise decisions on the pricing paths. Join those events to the observed spots by `path_id` and `step`. The path-count study changes the training and pricing samples while holding the exercise grid fixed.
 
 For a Bermudan swaption, the state process is an interest-rate model and exercise delivers an underlying swap. A Hull–White 1F tree and Hull–White Monte Carlo share model assumptions but use different numerical methods. The fixture specifies mean reversion and volatility directly; it is not a calibrated market cube. [Hull–White](/references.html#hull-white-1990-pricing-ird) and [Brigo–Mercurio](/references.html#brigo-mercurio-2006-interest-rate-models) supply the rates context.
 
@@ -130,10 +130,14 @@ one_observation = {
     "fixings": [{"step": 1, "multiplier": 1.0}],
     "history": [],
 }
-eu_one = EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, one_step)
-asian_one = PathDependentPricer(
-    num_paths=4096, seed=17, use_parallel=False, antithetic=False
-).price_asian(call, one_observation)
+eu_one = (
+    EuropeanPricer(num_paths=4096, seed=17, use_parallel=False).price_gbm(call, one_step).estimate
+)
+asian_one = (
+    PathDependentPricer(num_paths=4096, seed=17, use_parallel=False, antithetic=False)
+    .price_asian(call, one_observation)
+    .estimate
+)
 print(f"One-fixing arithmetic={one_fixing:.8f}, geometric={one_geometric:.8f}, BS={vanilla:.8f}")
 print(f"One-fixing MC Asian={asian_one.mean.amount:.8f}; European MC={eu_one.mean.amount:.8f}")
 
@@ -601,6 +605,7 @@ for metric in ("mc_stderr", "lsmc_num_paths", "lsmc_seed", "lsmc_ci95_low", "lsm
 The fixture produces values around USD 205 thousand, with the MC result within four reported SE of the tree result. This is a cross-method diagnostic, not proof that either grid is converged. The registered rates wrapper does not expose the independent `pricing_start` available on the standalone GBM helper, so its reported LSMC uncertainty is not a held-out policy-error bound.
 
 <LabCard notebook="07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers.ipynb" title="Path-dependent payoffs and learned exercise" description="Matched contracts, nested monitoring and independent-policy diagnostics." />
+<LabCard notebook="07_advanced_quant/monte_carlo/pricing_capture.ipynb" title="Pricing paths and exercise decisions" description="Plot an American put's exercise events and draw its lattice from the recorded nodes and branch probabilities." />
 <LabCard notebook="02_pricing/instruments/exotic_rates.ipynb" title="Bermudan rates" description="Inspect the explicit swaption specification and registered Hull–White models." />
 
 </BuildIt>

@@ -1,7 +1,11 @@
 //! FX Spot construction and builder pattern tests.
 
 use super::common::*;
-use finstack_quant_core::{currency::Currency, money::Money, types::InstrumentId};
+use finstack_quant_core::{
+    currency::Currency,
+    money::Money,
+    types::{Attributes, InstrumentId},
+};
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
@@ -225,4 +229,160 @@ fn test_with_notional_valid_currency() {
     };
 
     assert_eq!(fx.notional.amount(), 1_000_000.0);
+}
+
+#[test]
+fn test_fx_spot_creation() {
+    let spot = eurusd_builder()
+        .settlement_days(2)
+        .base_calendar_id("weekends_only".into())
+        .quote_calendar_id("weekends_only".into())
+        .build()
+        .expect("valid FX spot");
+    assert_eq!(spot.base_currency, Currency::EUR);
+    assert_eq!(spot.quote_currency, Currency::USD);
+}
+
+#[test]
+fn test_fx_spot_notional_currency_validation() {
+    let wrong_notional = Money::from((1000_i64, Currency::GBP));
+
+    let result = eurusd_builder().notional(wrong_notional).build();
+    assert!(result.is_err(), "Should reject notional in wrong currency");
+}
+
+#[test]
+fn test_fx_spot_rejects_negative_rate() {
+    let result = eurusd_builder().quoted_spot(-1.10).build();
+    assert!(result.is_err(), "Should reject negative rate");
+
+    let err = result.unwrap_err();
+    let err_msg = format!("{:?}", err);
+    assert!(
+        err_msg.contains("must be positive"),
+        "Error should require a positive rate: {err_msg}"
+    );
+}
+
+#[test]
+fn test_fx_spot_rejects_nan_rate() {
+    let result = eurusd_builder().quoted_spot(f64::NAN).build();
+    assert!(result.is_err(), "Should reject NaN rate");
+
+    let err = result.unwrap_err();
+    let err_msg = format!("{:?}", err);
+    assert!(
+        err_msg.contains("finite") || err_msg.contains("NaN"),
+        "Error should mention finite: {}",
+        err_msg
+    );
+}
+
+#[test]
+fn test_fx_spot_rejects_infinity_rate() {
+    let result = eurusd_builder().quoted_spot(f64::INFINITY).build();
+    assert!(result.is_err(), "Should reject Infinity rate");
+}
+
+#[test]
+fn test_fx_spot_rejects_zero_rate() {
+    let result = eurusd_builder().quoted_spot(0.0).build();
+    assert!(result.is_err(), "Should reject zero rate");
+
+    let err = result.unwrap_err();
+    let err_msg = format!("{:?}", err);
+    assert!(
+        err_msg.contains("must be positive"),
+        "Error should require a positive rate: {err_msg}"
+    );
+}
+
+#[test]
+fn builder_rejects_same_base_and_quote_currency() {
+    let result = FxSpot::builder()
+        .id(InstrumentId::new("USDUSD"))
+        .base_currency(Currency::USD)
+        .quote_currency(Currency::USD)
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .attributes(Attributes::new())
+        .settlement_days(2)
+        .base_calendar_id("weekends_only".into())
+        .quote_calendar_id("weekends_only".into())
+        .build();
+
+    assert!(
+        result.is_err(),
+        "FX spot builder must reject identical base and quote currencies"
+    );
+}
+
+#[test]
+fn negative_settlement_days_are_rejected_on_the_wire() {
+    // `settlement_days` is a non-negative T+N lag (u32); T-N lags are not supported.
+    let mut value = serde_json::to_value(FxSpot::example().expect("example")).expect("ser");
+    value["settlement_days"] = serde_json::json!(-1);
+    let err = serde_json::from_value::<FxSpot>(value).expect_err("negative lag must fail");
+    assert!(err.to_string().contains("invalid value"), "{err}");
+}
+
+#[test]
+// schema-rejection-test: retired `settlement` / `settlement_lag_days` keys
+fn retired_settlement_keys_are_rejected() {
+    for (canonical, retired) in [
+        ("settlement_date", "settlement"),
+        ("settlement_days", "settlement_lag_days"),
+    ] {
+        let mut value = serde_json::to_value(FxSpot::example().expect("example")).expect("ser");
+        let map = value.as_object_mut().expect("object");
+        let inner = map.remove(canonical).expect("canonical key serialized");
+        map.insert(retired.to_string(), inner);
+        let err = serde_json::from_value::<FxSpot>(value).expect_err("retired key");
+        assert!(err.to_string().contains(retired), "{retired}: {err}");
+    }
+}
+
+#[test]
+fn builder_and_serde_reject_invalid_quoted_spot() {
+    // Builder path: validation runs through validate_economics.
+    let result = FxSpot::builder()
+        .id(InstrumentId::new("EURUSD"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .quoted_spot_opt(Some(-1.10))
+        .notional(Money::from((1_000_000_i64, Currency::EUR)))
+        .attributes(Attributes::new())
+        .settlement_days(2)
+        .base_calendar_id("weekends_only".into())
+        .quote_calendar_id("weekends_only".into())
+        .build();
+    assert!(result.is_err(), "builder must reject a negative spot rate");
+
+    let result = FxSpot::builder()
+        .id(InstrumentId::new("EURUSD"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .quoted_spot_opt(Some(0.0))
+        .notional(Money::from((1_000_000_i64, Currency::EUR)))
+        .attributes(Attributes::new())
+        .settlement_days(2)
+        .base_calendar_id("weekends_only".into())
+        .quote_calendar_id("weekends_only".into())
+        .build();
+    assert!(result.is_err(), "builder must reject a zero spot rate");
+
+    // Serde path: try_from validation.
+    let json = serde_json::json!({
+        "id": "EURUSD",
+        "base_currency": "EUR",
+        "quote_currency": "USD",
+        "settlement_date": null,
+        "settlement_days": null,
+        "quoted_spot": -1.10,
+        "notional": {"amount": "1000000", "currency": "EUR"},
+        "base_calendar_id": null,
+        "quote_calendar_id": null,
+        "attributes": {}
+    });
+    let parsed: std::result::Result<FxSpot, _> = serde_json::from_value(json);
+    assert!(parsed.is_err(), "serde must reject a negative spot rate");
 }

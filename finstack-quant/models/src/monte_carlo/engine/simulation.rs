@@ -4,14 +4,15 @@
 //! Paired paths use the same state validation and payoff callbacks on each leg.
 
 use super::pricing::{McEngine, PathInputs, PathScratch};
-use crate::monte_carlo::paths::{PathPoint, SimulatedPath};
+use crate::capture::{CapturedPath, PathRequest, charge_capacity};
 use crate::monte_carlo::traits::{
-    Discretization, PathState, Payoff, RandomStream, StepInterval, StochasticProcess,
+    Discretization, PathState, Payoff, PayoffCapture, RandomStream, StepInterval, StochasticProcess,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::linalg::CorrelationFactor;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use std::sync::atomic::AtomicUsize;
 
 /// Strategy for filling the per-step shock vector `z`.
 ///
@@ -167,6 +168,142 @@ pub(crate) fn dispatch<P: StochasticProcess, F: Payoff>(
     payoff.on_event(state)
 }
 
+/// One selected leg. A failed projection is isolated from the payoff and price.
+pub(crate) struct Trace<'a> {
+    pub(super) request: PathRequest,
+    pub(super) settlement_date: Option<time::Date>,
+    pub(super) path: CapturedPath,
+    pub(super) error: Option<String>,
+    discount_factor: f64,
+    remaining: &'a AtomicUsize,
+}
+
+impl<'a> Trace<'a> {
+    pub(super) fn new(
+        mut path: CapturedPath,
+        request: PathRequest,
+        settlement_date: Option<time::Date>,
+        discount_factor: f64,
+        remaining: &'a AtomicUsize,
+        knots: usize,
+        dimension: usize,
+    ) -> Self {
+        let error = request
+            .reserve_points(&mut path, remaining, knots, dimension)
+            .err()
+            .map(|error| error.to_string());
+        Self {
+            path,
+            request,
+            settlement_date,
+            discount_factor,
+            remaining,
+            error,
+        }
+    }
+
+    fn writer(&mut self) -> PayoffCapture<'_> {
+        PayoffCapture::new(
+            &mut self.path,
+            &self.request,
+            self.remaining,
+            Some(self.discount_factor),
+        )
+    }
+
+    fn observe<F: Payoff>(
+        &mut self,
+        node: &PathState,
+        raw: &[f64],
+        payoff: &F,
+        currency: Currency,
+        last: bool,
+    ) {
+        // Continue stepping the pricing process after a call to preserve all
+        // random draws, while ending this leg's observations at its own call.
+        if self.error.is_some() || payoff.economic_end().is_some_and(|end| node.step > end) {
+            return;
+        }
+        if self.request.states || self.request.payoffs {
+            let snapshot = if self.request.payoffs && !last {
+                match payoff.snapshot(currency) {
+                    Ok(Some(value)) if !value.is_finite() => {
+                        self.error =
+                            Some(format!("non-finite payoff snapshot at step {}", node.step));
+                        return;
+                    }
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.error = Some(error.to_string());
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+            let state = if self.request.states { raw } else { &[] };
+            self.path.point(node.time, state, snapshot);
+        }
+        if (self.request.events || self.request.cashflows)
+            && let Err(error) = payoff.capture(node, currency, &mut self.writer())
+        {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    fn settle<F: Payoff>(&mut self, amount: f64, payoff: &F, node: &PathState, currency: Currency) {
+        self.path.termination_step = payoff.economic_end().filter(|&end| end < node.step);
+        if (self.request.states || self.request.payoffs) && self.error.is_none() {
+            let dates = payoff.observation_dates();
+            if !dates.is_empty() {
+                let length = self.path.times.len();
+                if dates.len() != node.step + 1 || dates.len() < length {
+                    self.error =
+                        Some("cannot retain the supplied observation calendar on this grid".into());
+                    return;
+                }
+                let dates = &dates[..length];
+                if charge_capacity(self.remaining, size_of_val(dates)).is_err()
+                    || self.path.dates.try_reserve_exact(length).is_err()
+                {
+                    self.error = Some(
+                        "cannot reserve the observation calendar within the capture budget".into(),
+                    );
+                    return;
+                }
+                self.path.dates.extend_from_slice(dates);
+            }
+        }
+        if self.request.cashflows && self.error.is_none() {
+            match finstack_quant_core::money::Money::from_model_value(amount, currency) {
+                Ok(value) => {
+                    let previous = self.path.cashflows.len();
+                    if let Err(error) =
+                        payoff.capture_settlement(node.step, node.time, value, &mut self.writer())
+                    {
+                        self.error = Some(error.to_string());
+                        return;
+                    }
+                    for payment in self.path.cashflows.iter_mut().skip(previous) {
+                        payment.discount_factor.get_or_insert(self.discount_factor);
+                        if let Some(date) = self.settlement_date {
+                            payment.payment_date.get_or_insert(date);
+                        }
+                    }
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        self.path.settlement = Some(amount);
+        if self.request.payoffs && self.error.is_none() {
+            self.path.payoffs.resize(self.path.times.len(), None);
+            if let Some(last) = self.path.payoffs.last_mut() {
+                *last = Some(amount);
+            }
+        }
+    }
+}
+
 /// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
 /// fractional-noise wrapper [`super::simulate_path_fractional`].
 ///
@@ -184,8 +321,7 @@ pub(crate) fn run_path_loop<R, P, D, F>(
     path: &PathLoop<'_, P, D>,
     payoff: &mut F,
     buffers: PathBuffers<'_>,
-    mut retained: Option<&mut SimulatedPath>,
-    capture_payoffs: bool,
+    mut retained: Option<&mut Trace>,
 ) -> Result<f64>
 where
     R: RandomStream,
@@ -234,28 +370,12 @@ where
         let u = payoff.needs_uniform_at(step).then(|| rng.next_u01());
         dispatch(*process, state, &mut node, payoff, u)?;
         if let Some(path) = retained.as_deref_mut() {
-            let mut point = PathPoint::new(step, time);
-            point.state.try_reserve_exact(state.len()).map_err(|_| {
-                finstack_quant_core::Error::Validation("cannot reserve captured state".into())
-            })?;
-            point.state.extend_from_slice(state);
-            if capture_payoffs
-                && step < steps
-                && let Some(amount) = payoff.snapshot(*currency)?
-            {
-                if !amount.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "non-finite payoff snapshot at step {step}"
-                    )));
-                }
-                point.set_payoff(amount);
-            }
-            path.add_point(point);
+            path.observe(&node, state, payoff, *currency, step == steps);
         }
     }
     let amount = payoff.value_amount(*currency)?;
-    if capture_payoffs && let Some(last) = retained.and_then(|p| p.points.last_mut()) {
-        last.set_payoff(amount);
+    if let Some(path) = retained {
+        path.settle(amount, payoff, &node, *currency);
     }
     Ok(amount)
 }
@@ -297,6 +417,8 @@ impl McEngine {
         rng: &mut R,
         inputs: PathInputs<'_, P, D>,
         scratch: &mut PathScratch<F>,
+        mut primary: Option<&mut Trace>,
+        mut reflected: Option<&mut Trace>,
     ) -> Result<(f64, f64)>
     where
         R: RandomStream,
@@ -346,6 +468,12 @@ impl McEngine {
         dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
         dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
 
+        if let Some(trace) = primary.as_deref_mut() {
+            trace.observe(&path_state_p, state_p, payoff_p, currency, false);
+        }
+        if let Some(trace) = reflected.as_deref_mut() {
+            trace.observe(&path_state_a, state_a, payoff_a, currency, false);
+        }
         let hook = NoiseHook::Correlation(correlation);
         for (step, &dt) in dts.iter().enumerate() {
             let t = times[step];
@@ -372,10 +500,23 @@ impl McEngine {
             let (u, u_anti) = paired_uniforms(rng, payoff_p, payoff_a, step + 1);
             dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
             dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
+            let last = step + 1 == dts.len();
+            if let Some(trace) = primary.as_deref_mut() {
+                trace.observe(&path_state_p, state_p, payoff_p, currency, last);
+            }
+            if let Some(trace) = reflected.as_deref_mut() {
+                trace.observe(&path_state_a, state_a, payoff_a, currency, last);
+            }
         }
 
         let v_p = payoff_p.value_amount(currency)?;
         let v_a = payoff_a.value_amount(currency)?;
+        if let Some(trace) = primary {
+            trace.settle(v_p, payoff_p, &path_state_p, currency);
+        }
+        if let Some(trace) = reflected {
+            trace.settle(v_a, payoff_a, &path_state_a, currency);
+        }
         Ok((v_p, v_a))
     }
 }

@@ -1700,6 +1700,64 @@ impl TreeValuator for NodeProbeValuator {
     }
 }
 
+#[test]
+fn captured_joint_topology_and_rollback_share_the_calibrated_states() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 8,
+        rate_vol: 0.015,
+        hazard_vol: 0.01,
+        correlation: 0.5,
+        rate_mean_reversion: 0.05,
+        hazard_mean_reversion: 0.03,
+    });
+    calibrate_for_test(
+        &mut tree,
+        &sloped_discount_curve(),
+        &test_hazard_curve(),
+        1.0,
+    )?;
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 7,
+            levels: 2,
+            ..Default::default()
+        }),
+    };
+    let ((), topology) = with_capture(Some(&request), || tree.capture_topology())?;
+    let topology = topology.expect("captured").tree.expect("topology");
+    let price = || tree.price_with_node_coupons(125.0, &NodeProbeValuator, &[]);
+    let expected = price()?;
+    let (actual, rollback) = with_capture(Some(&request), price)?;
+    let rollback = rollback.expect("captured").tree.expect("rollback");
+    assert_eq!(actual.to_bits(), expected.to_bits());
+    assert_eq!(rollback.root_value, Some(expected));
+    assert_eq!(topology.root_value, None);
+    assert_eq!(rollback.nodes.len(), 64 + 81);
+    assert_eq!(topology.nodes.len(), rollback.nodes.len());
+    assert_eq!(topology.edges.len(), 4 * 64);
+    for (state, node) in topology.nodes.iter().zip(&rollback.nodes) {
+        assert_eq!(state.value, None);
+        assert!(node.value.is_some());
+        assert_eq!(state.short_rate, node.short_rate);
+        assert_eq!(state.hazard_rate, node.hazard_rate);
+        assert_eq!(state.survival_probability, node.survival_probability);
+    }
+    for edge in topology.edges.chunks_exact(4) {
+        let i = edge[0].parent / 8;
+        let j = edge[0].parent % 8;
+        let law = tree.transition_probabilities(7, i, j)?;
+        for (branch, probability) in
+            edge.iter()
+                .zip([law.down_down, law.down_up, law.up_down, law.up_up])
+        {
+            assert_eq!(branch.probability.to_bits(), probability.to_bits());
+        }
+    }
+    Ok(())
+}
+
 /// Forward state prices independently value the signed node coupons, terminal
 /// redemption and floating reset paid two steps after it is observed.
 #[test]

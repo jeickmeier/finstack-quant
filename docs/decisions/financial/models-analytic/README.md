@@ -226,7 +226,7 @@ fitted-basis reconstruction and scenarios.
 
 ## Evidence boundaries
 
-[QuantLib/mpmath fixture runner](../../../../finstack-quant/models/tests/vol_models_quantlib_tests.rs) and [generator](../../../../finstack-quant/models/tests/golden/data/gen_vol_golden.py) provide separate reference values for selected vanilla, SABR, Heston and SVI formula cases. IV and calibration round trips, scalar/strip parity and synthetic recovery are consistency evidence, not independent economic validation. Rough-Heston classical-limit comparison does not certify finite-H behavior; local-vol SSVI checks exclude edges. Rate LSMC coupon tests do not certify the exercise boundary or claimed bias bracket.
+[QuantLib/mpmath fixture runner](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) and [generator](../../../../finstack-quant/models/tests/golden/data/gen_vol_golden.py) provide separate reference values for selected vanilla, SABR, Heston and SVI formula cases. IV and calibration round trips, scalar/strip parity and synthetic recovery are consistency evidence, not independent economic validation. Rough-Heston classical-limit comparison does not certify finite-H behavior; local-vol SSVI checks exclude edges. Rate LSMC coupon tests do not certify the exercise boundary or claimed bias bracket.
 
 ## Follow-up tracking
 

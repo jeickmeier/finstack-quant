@@ -327,10 +327,10 @@ fn derived_structure_prices_like_the_declared_one() {
         .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
         .expect("stochastic");
     let declared_result = declared_deal
-        .price_stochastic_with_mode(&market, as_of, mode.clone())
+        .price_stochastic_with_mode(&market, as_of, mode.clone(), None)
         .expect("price");
     let derived_result = derived_deal
-        .price_stochastic_with_mode(&market, as_of, mode)
+        .price_stochastic_with_mode(&market, as_of, mode, None)
         .expect("price");
     for (left, right) in declared_result
         .tranche_results

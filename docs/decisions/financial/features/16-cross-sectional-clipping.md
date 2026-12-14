@@ -33,8 +33,8 @@ The documented variants expose three distinct controls; proposed rationale is gi
 ## Evidence
 
 - Owning [cross-sectional resolve/apply and helpers](../../../../finstack-quant/features/src/cross_sectional.rs): `ResolvedCrossSectionalOp::resolve`, `clip`, `clip_by_sigma`, `winsorize`.
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs), `transform_cross_sectional_supports_mvp_signal_cleaning_ops`: [1,2,2,4] absolute clipping, sigma=.5 expected limits, and .25/.75 Type-7 winsorization. Numerical comparisons use 1e-12 absolute tolerance.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs) check invalid bounds and probabilities even on empty/not-ready inputs, and direct/grouped dispatch consistency.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs), `transform_cross_sectional_supports_mvp_signal_cleaning_ops`: [1,2,2,4] absolute clipping, sigma=.5 expected limits, and .25/.75 Type-7 winsorization. Numerical comparisons use 1e-12 absolute tolerance.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs) check invalid bounds and probabilities even on empty/not-ready inputs, and direct/grouped dispatch consistency.
 
 No independent robust-statistics benchmark was inspected.
 

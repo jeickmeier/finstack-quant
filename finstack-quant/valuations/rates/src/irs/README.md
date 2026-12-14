@@ -235,7 +235,7 @@ Reachable from Python and WASM through the JSON envelope
 
 ```bash
 # IRS construction, cashflows, pricing, compounding, metrics and validation
-cargo nextest run -p finstack-quant-valuations --test valuations instruments::irs::
+mise run rust-test-filter -- finstack-quant-valuations-rates irs:: --integration rates
 
 # Whole workspace (never `cargo test` — it runs doctests)
 mise run rust-test
@@ -244,7 +244,7 @@ mise run rust-test
 mise run rust-lint
 ```
 
-Tests live in [`tests/instruments/irs/`](../../../../tests/instruments/irs/):
+Tests live in [`tests/irs/`](../../tests/irs/):
 `construction.rs`, `cashflows.rs`, `pricing.rs`, `proptests.rs`,
 `test_compounding_accuracy.rs`, `test_swap_pricing.rs`, `test_swap_symmetry.rs`,
 plus `metrics/`, `integration/` and `validation/` subdirectories.

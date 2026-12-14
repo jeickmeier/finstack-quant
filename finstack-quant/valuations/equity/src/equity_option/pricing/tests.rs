@@ -126,6 +126,64 @@ fn equity_option_default_equals_black76_for_pv_and_raw() {
 }
 
 #[test]
+fn capture_black76_embedded_equity_tree_reconciles_unit_pv() {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow};
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = date(2025, 1, 1);
+    let option = option(date(2026, 1, 1), OptionType::Put, ExerciseStyle::American);
+    let market = market(as_of, 95.0, 0.20, 0.05, 0.0);
+    let registry = crate::EQUITY.pricers();
+    let price = |options| {
+        registry
+            .price_with_metrics(
+                &option,
+                ModelKey::Black76,
+                &market,
+                as_of,
+                &[MetricId::Delta],
+                options,
+            )
+            .expect("Black76 early exercise")
+    };
+    let ordinary = price(PricingOptions::default());
+    black::TREE_PRICES.with(|n| n.set(0));
+    let captured = price(PricingOptions::default().with_capture(CaptureRequest {
+        tree: Some(TreeWindow::default()),
+        paths: None,
+    }));
+    assert_eq!(ordinary.value, captured.value);
+    assert_eq!(
+        ordinary.metric(MetricId::Delta),
+        captured.metric(MetricId::Delta)
+    );
+    assert_eq!(black::TREE_PRICES.with(|n| n.get()), 3);
+    assert!(ordinary.capture.is_none());
+    let tree = captured
+        .capture
+        .expect("capture")
+        .tree
+        .expect("embedded tree");
+    assert_eq!(tree.model, "leisen_reimer");
+    assert_eq!(tree.currency.as_deref(), Some("USD"));
+    assert_eq!(tree.quantity, Some(option.quantity));
+    assert_eq!(tree.nodes.len(), 15);
+    assert_eq!(tree.edges.len(), 20);
+    assert!(tree.truncated);
+    assert_eq!(tree.nodes[0].value, tree.root_value);
+    assert_eq!(tree.nodes[0].spot, Some(95.0));
+    assert_eq!(
+        Money::from_model_value(
+            tree.root_value.expect("root") * option.quantity,
+            option.currency
+        )
+        .expect("premium"),
+        captured.value,
+    );
+}
+
+#[test]
 fn expiry_requires_observed_lifecycle_state() {
     let expiry = date(2025, 6, 20);
     let option = option(expiry, OptionType::Call, ExerciseStyle::European);

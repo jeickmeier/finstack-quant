@@ -1,11 +1,3 @@
-#[allow(dead_code, unused_imports)]
-mod test_utils {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/support/attribution_test_utils.rs"
-    ));
-}
-
 use super::engine::*;
 use super::factors::*;
 use crate::AttributionMethod;
@@ -13,6 +5,7 @@ use crate::AttributionRequest;
 use crate::ExecutionPolicy;
 use crate::model_params::ModelParamsSnapshot;
 use crate::pnl_support::*;
+use crate::test_utils::{TestInstrument, calibrated_hazard_curve};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -24,7 +17,6 @@ use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::STANDARD_BUCKETS_YEARS;
 use std::sync::Arc;
-use test_utils::TestInstrument;
 use time::macros::date;
 
 #[test]
@@ -1141,7 +1133,7 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
         currency: Currency::USD,
         doc_clause: CdsDocClause::IsdaNa,
     };
-    let hazard = test_utils::calibrated_hazard_curve(
+    let hazard = calibrated_hazard_curve(
         &discount,
         start,
         "HAZ",
@@ -1151,7 +1143,7 @@ fn hazard_credit_bumps_replay_quotes_and_require_recipe() {
         &[(1, 100.0), (3, 120.0), (5, 150.0)],
     )
     .unwrap();
-    let expected = test_utils::calibrated_hazard_curve(
+    let expected = calibrated_hazard_curve(
         &discount,
         start,
         "HAZ",

@@ -553,7 +553,7 @@ mod tests {
     use super::*;
 
     use crate::position::{Position, PositionUnit};
-    use crate::test_utils::build_test_market;
+    use crate::test_utils::market_with_usd;
     use crate::types::{DUMMY_ENTITY_ID, Entity};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
@@ -651,7 +651,7 @@ mod tests {
             .position(position)
             .build()
             .expect("valid portfolio");
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let standard = value_portfolio(
@@ -721,7 +721,7 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
@@ -798,7 +798,7 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        let market = build_test_market();
+        let market = market_with_usd();
         let config = FinstackConfig::default();
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
@@ -856,7 +856,7 @@ mod tests {
 
         let same = value_portfolio(
             &usd_deposit_portfolio(Currency::USD),
-            &build_test_market(),
+            &market_with_usd(),
             &config,
             &options,
         )
@@ -868,7 +868,7 @@ mod tests {
         let json = serde_json::to_value(same).expect("serializes");
         assert!(json.get("fx_rate").is_none() && json.get("fx_triangulated").is_none());
 
-        let direct_market = build_test_market().insert_fx(fx_matrix(
+        let direct_market = market_with_usd().insert_fx(fx_matrix(
             Currency::USD,
             &[(Currency::USD, Currency::EUR, 0.92)],
         ));
@@ -902,7 +902,7 @@ mod tests {
     /// A rate built through the pivot currency is flagged as triangulated.
     #[test]
     fn position_value_flags_a_triangulated_fx_rate() {
-        let market = build_test_market().insert_fx(fx_matrix(
+        let market = market_with_usd().insert_fx(fx_matrix(
             Currency::EUR,
             &[
                 (Currency::USD, Currency::EUR, 0.92),
@@ -934,7 +934,7 @@ mod tests {
         let config = FinstackConfig::default();
         let options = PortfolioValuationOptions::default();
         let market_at = |rate: f64| {
-            build_test_market().insert_fx(fx_matrix(
+            market_with_usd().insert_fx(fx_matrix(
                 Currency::USD,
                 &[(Currency::USD, Currency::EUR, rate)],
             ))

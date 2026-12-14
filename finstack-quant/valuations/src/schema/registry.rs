@@ -49,7 +49,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         BondBreakevenLadder, BondQuoteSet, BondWorkoutLadder,
     };
     use crate::instruments::fixed_income::convertible::{ConvertibleGreeks, ConvertibleSpotLadder};
-    use crate::instruments::fixed_income::revolving_credit::EnhancedMonteCarloResult;
     use crate::instruments::fixed_income::structured_credit::{
         BorrowingBaseReport, CreditModelConfig, EquityMetrics, OasConfig, OasResult, PoolAccounts,
         PoolReport, PoolStats, ScenarioGrid, ScenarioTable, SimulationDiagnostics, SimulationRun,
@@ -278,16 +277,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::composite_rebalance_result),
-        finstack_quant_core::schema_artifact!(
-            EnhancedMonteCarloResult,
-            "results",
-            "enhanced_monte_carlo_result",
-            Component,
-            "Revolving-credit Monte Carlo value with per-path details."
-        )
-        .with_packager(package_valuations_schema)
-        .with_kind(SchemaKind::Output)
-        .with_examples(examples::enhanced_monte_carlo_result),
         finstack_quant_core::schema_artifact!(
             OasConfig,
             "common",

@@ -23,6 +23,7 @@ Examples
 10.4506
 """
 
+from finstack_quant.models import capture as capture
 from finstack_quant.models import correlation as correlation
 from finstack_quant.models import credit as credit
 from finstack_quant.models import factor as factor
@@ -84,6 +85,7 @@ __all__ = [
     "bs_price",
     "bs_price_many",
     "bs_greeks_many",
+    "capture",
     "correlation",
     "credit",
     "factor",

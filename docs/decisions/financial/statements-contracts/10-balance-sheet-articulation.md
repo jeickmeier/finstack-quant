@@ -39,7 +39,7 @@ The accepted contract requires checked accumulation, valid account sets and expl
 
 ## Evidence
 
-[Balance-sheet implementation](../../../../finstack-quant/statements/src/checks/builtins/balance_sheet.rs), [input helpers](../../../../finstack-quant/statements/src/checks/helpers.rs), [balance tests](../../../../finstack-quant/statements/tests/checks/balance_sheet_tests.rs), [property tests](../../../../finstack-quant/statements/tests/checks/proptest_checks.rs) and [overflow regressions](../../../../finstack-quant/statements/tests/finance_accounting_regressions.rs) provide direct identity, edge and invariant evidence. Tests cover empty groups, misnamed/missing/non-finite operands, relative tolerance at scale and arithmetic overflow. They do not validate an external chart of accounts.
+[Balance-sheet implementation](../../../../finstack-quant/statements/src/checks/builtins/balance_sheet.rs), [input helpers](../../../../finstack-quant/statements/src/checks/helpers.rs), [balance tests](../../../../finstack-quant/statements/tests/checks/balance_sheet_tests.rs), [property tests](../../../../finstack-quant/statements/tests/checks/proptest_checks.rs) and [overflow regressions](../../../../finstack-quant/statements/tests/statements/finance_accounting_regressions.rs) provide direct identity, edge and invariant evidence. Tests cover empty groups, misnamed/missing/non-finite operands, relative tolerance at scale and arithmetic overflow. They do not validate an external chart of accounts.
 
 The audited passing status can include periods skipped for missing inputs.
 

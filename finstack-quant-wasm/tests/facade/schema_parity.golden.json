@@ -3421,7 +3421,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 26117
+            "bytes": 31532
           },
           {
             "path": "schemas/common/1/rate_index_conventions.schema.json",
@@ -4103,13 +4103,6 @@
             "bytes": 2239
           },
           {
-            "path": "schemas/results/1/enhanced_monte_carlo_result.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/results/1/enhanced_monte_carlo_result.schema.json",
-            "type_name": "EnhancedMonteCarloResult",
-            "kind": "output",
-            "bytes": 97310
-          },
-          {
             "path": "schemas/results/1/equity_metrics.schema.json",
             "$id": "https://finstack_quant.dev/schemas/results/1/equity_metrics.schema.json",
             "type_name": "EquityMetrics",
@@ -4156,7 +4149,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 4486
+            "bytes": 109943
           },
           {
             "path": "schemas/results/1/metric_field_unit.schema.json",
@@ -4268,7 +4261,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 83127
+            "bytes": 191381
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -6926,7 +6919,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 26117
+            "bytes": 31532
           },
           {
             "domain": "valuations",
@@ -7706,14 +7699,6 @@
           },
           {
             "domain": "valuations",
-            "path": "schemas/results/1/enhanced_monte_carlo_result.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/results/1/enhanced_monte_carlo_result.schema.json",
-            "type_name": "EnhancedMonteCarloResult",
-            "kind": "output",
-            "bytes": 97310
-          },
-          {
-            "domain": "valuations",
             "path": "schemas/results/1/equity_metrics.schema.json",
             "$id": "https://finstack_quant.dev/schemas/results/1/equity_metrics.schema.json",
             "type_name": "EquityMetrics",
@@ -7766,7 +7751,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 4486
+            "bytes": 109943
           },
           {
             "domain": "valuations",
@@ -7894,7 +7879,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 83127
+            "bytes": 191381
           },
           {
             "domain": "valuations",

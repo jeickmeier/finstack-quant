@@ -40,7 +40,7 @@ A composite whose reporting currency differs from portfolio base reaches transla
 
 Portfolio-wide factor shocks with changing holdings or cashflow-aware trading attribution differ from summing frozen primitive/position reports. Native position reports preserve detail but cannot be summed across currencies without the documented translation.
 
-[Owning source and inline composite/prepared-endpoint tests](../../../../finstack-quant/portfolio/src/attribution.rs) cover quantity/FX aggregation, endpoint reuse, cross-factor reconciliation and invalid propagation. [Golden fixtures](../../../../finstack-quant/portfolio/tests/attribution_golden.rs) supply regression evidence; shared kernels and FX translation are separately audited. No tests ran.
+[Owning source and inline composite/prepared-endpoint tests](../../../../finstack-quant/portfolio/src/attribution.rs) cover quantity/FX aggregation, endpoint reuse, cross-factor reconciliation and invalid propagation. [Golden fixtures](../../../../finstack-quant/portfolio/tests/portfolio/attribution_golden.rs) supply regression evidence; shared kernels and FX translation are separately audited. No tests ran.
 
 Reconciliation proves arithmetic closure only, not causal correctness of component labels.
 

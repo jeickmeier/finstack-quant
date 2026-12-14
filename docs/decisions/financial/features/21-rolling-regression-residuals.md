@@ -34,8 +34,8 @@ Outputs retain dependent-variable units; time is entity-row position and lexical
 Documentation explicitly distinguishes rolling rank-deficient None from cross-sectional whole-call failure. Proposed rationale is preserving a time series through unestimable windows, but whether that policy should expose diagnostic reasons remains a pending choice. Prior-only training windows, leave-one-out residuals, regularization and skipping to the latest finite observation would change the calculation and are not selected.
 
 - Owning [rolling regression](../../../../finstack-quant/features/src/multi.rs): `rolling_regression_residual`, `fit_ols`, `residual_for_idx`; [row windows](../../../../finstack-quant/features/src/index.rs).
-- Inspected [transform tests](../../../../finstack-quant/features/tests/transforms.rs) expect final residual 1/3 for one hand three-row fit.
-- Inspected [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs): `rolling_regression_requires_the_configured_complete_row_count` requires four complete rows in a five-row window, gives final residual .5, and contrasts all-None singular rolling output with cross-sectional error. Exposure-unit sweeps also compare the final rolling residual to 1/6.
+- Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) expect final residual 1/3 for one hand three-row fit.
+- Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): `rolling_regression_requires_the_configured_complete_row_count` requires four complete rows in a five-row window, gives final residual .5, and contrasts all-None singular rolling output with cross-sectional error. Exposure-unit sweeps also compare the final rolling residual to 1/6.
 
 ## Follow-up tracking
 

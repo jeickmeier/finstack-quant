@@ -4,7 +4,7 @@
 //! currency-aware result types for pricing APIs. All amounts here refer to
 //! discounted path values unless a field explicitly says otherwise.
 
-use crate::monte_carlo::paths::PathDataset;
+use crate::capture::PricingCapture;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ finstack_quant_core::wire_fields! {
     /// The engine computes these values from discounted path outcomes. `mean` and
     /// `ci_95` are stored as [`Money`], while the auxiliary statistics remain raw
     /// `f64` values in the same currency unit as `mean.amount()`.
-    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
     #[schemars(deny_unknown_fields)]
     #[schemars(extend("required" = ["sampling", "mean", "stderr", "ci_95", "num_paths", "num_simulated_paths"]))]
     pub struct MoneyEstimate {
@@ -137,18 +137,6 @@ finstack_quant_core::wire_fields! {
         /// Optional sample standard deviation of independent discounted estimates
         /// (pair averages when antithetic sampling is enabled).
         pub std_dev: Option<f64>,
-        /// Optional median of captured discounted path values.
-        ///
-        /// This is populated only when captured-path diagnostics are available.
-        pub median: Option<f64>,
-        /// Optional 25th percentile of captured discounted path values.
-        pub percentile_25: Option<f64>,
-        /// Optional 75th percentile of captured discounted path values.
-        pub percentile_75: Option<f64>,
-        /// Optional minimum of captured discounted path values.
-        pub min: Option<f64>,
-        /// Optional maximum of captured discounted path values.
-        pub max: Option<f64>,
     }
 
     #[serde(remote = "MoneyEstimate", deny_unknown_fields)]
@@ -189,11 +177,6 @@ impl MoneyEstimate {
             num_paths: estimate.num_paths,
             num_simulated_paths: estimate.num_simulated_paths,
             std_dev: estimate.std_dev,
-            median: estimate.median,
-            percentile_25: estimate.percentile_25,
-            percentile_75: estimate.percentile_75,
-            min: estimate.min,
-            max: estimate.max,
         };
         result.validate()?;
         Ok(result)
@@ -213,11 +196,6 @@ impl MoneyEstimate {
             num_paths: 0,
             num_simulated_paths: 0,
             std_dev: None,
-            median: None,
-            percentile_25: None,
-            percentile_75: None,
-            min: None,
-            max: None,
         }
     }
 
@@ -256,18 +234,7 @@ impl MoneyEstimate {
     /// Rejects inconsistent pricing summaries and inadmissible block designs.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::Error;
-        super::estimate::validate_distribution(
-            self.num_paths,
-            self.std_dev,
-            self.stderr,
-            [
-                self.min,
-                self.percentile_25,
-                self.median,
-                self.percentile_75,
-                self.max,
-            ],
-        )?;
+        super::estimate::validate_spread(self.num_paths, self.std_dev, self.stderr)?;
         self.sampling.validate()?;
         match &self.sampling {
             Sampling::Sobol { profile, .. } => {
@@ -363,7 +330,7 @@ impl std::fmt::Display for MoneyEstimate {
 ///
 /// A run record must include `use_parallel`, `antithetic`, `chunk_size` and
 /// `num_steps`. Only the seed may be unknown.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunMetadata {
     /// Root RNG seed, when the calling pricer derived the stream from one.
@@ -396,14 +363,15 @@ finstack_quant_core::wire_fields! {
     /// Monte Carlo pricing result with optional captured paths.
     ///
     /// The estimate always reflects all simulated discounted path values used by the
-    /// pricing run. When `paths` is present, it contains the captured subset only.
+    /// pricing run. A diagnostic subset is available through capture.paths.
     #[derive(Debug, Clone, schemars::JsonSchema)]
     #[schemars(deny_unknown_fields)]
     pub struct MonteCarloResult {
         /// Discounted pricing estimate for the full simulation.
         pub estimate: MoneyEstimate,
-        /// Optional captured-path subset for diagnostics and visualization.
-        pub paths: Option<PathDataset>,
+        /// Requested diagnostics, including any capture failure independent of pricing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capture: Option<PricingCapture>,
         /// Reproducibility metadata for the run (execution policy and seed).
         #[serde(default)]
         pub run: Option<RunMetadata>,
@@ -415,7 +383,7 @@ finstack_quant_core::wire_fields! {
 
 impl Serialize for MonteCarloResult {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate_replay().map_err(serde::ser::Error::custom)?;
+        self.validate_owner().map_err(serde::ser::Error::custom)?;
         MonteCarloResultWire::serialize(self, serializer)
     }
 }
@@ -423,13 +391,24 @@ impl Serialize for MonteCarloResult {
 impl<'de> Deserialize<'de> for MonteCarloResult {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let result = MonteCarloResultWire::deserialize(deserializer)?;
-        result.validate_replay().map_err(serde::de::Error::custom)?;
+        result.validate_owner().map_err(serde::de::Error::custom)?;
         Ok(result)
     }
 }
 
 impl MonteCarloResult {
-    fn validate_replay(&self) -> finstack_quant_core::Result<()> {
+    /// Verify estimator, execution policy, and retained physical observations agree.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.estimate.validate()?;
+        if let Some(capture) = &self.capture {
+            capture.validate()?;
+        }
+        self.validate_owner()
+    }
+
+    // Nested estimates and datasets have their own checked wire contracts.
+    // Only compare them here, so serialization never re-sorts the population.
+    fn validate_owner(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::Error;
 
         if let Some(run) = &self.run {
@@ -451,56 +430,110 @@ impl MonteCarloResult {
                 ));
             }
         }
-        if let Some(paths) = &self.paths {
-            // PathDataset validates IDs and the shared grid. Only the run
-            // and sampling design can establish whether that grid is correct.
-            let first = paths
-                .paths
-                .first()
-                .ok_or_else(|| Error::Validation("empty capture".into()))?;
-            let matches_sampling = match &self.estimate.sampling {
-                Sampling::Antithetic | Sampling::Deterministic => false,
-                Sampling::Independent => true,
-                Sampling::Sobol { times, .. } => first
-                    .points
-                    .iter()
-                    .map(|p| p.time.to_bits())
-                    .eq(times.iter().map(|t| t.to_bits())),
-            };
-            if !matches_sampling
-                || paths.num_paths_total != self.estimate.num_simulated_paths
-                || self
-                    .run
+        if let Some(capture) = &self.capture
+            && capture.error.is_none()
+            && (capture.path_count() != Some(self.estimate.num_simulated_paths)
+                || capture
+                    .paths
                     .as_ref()
-                    .is_some_and(|run| run.num_steps.checked_add(1) != Some(first.points.len()))
-            {
-                return Err(Error::Validation(
-                    "captured paths conflict with the run or sampling design".into(),
-                ));
-            }
+                    .is_some_and(|paths| !self.matches_paths(paths)))
+        {
+            return Err(Error::Validation(
+                "captured paths conflict with the run or sampling design".into(),
+            ));
         }
         Ok(())
     }
 
+    fn matches_paths(&self, data: &crate::capture::PathDataset) -> bool {
+        if data.currency != self.estimate.mean.currency()
+            || data
+                .run
+                .as_ref()
+                .zip(self.run.as_ref())
+                .is_some_and(|(captured, run)| captured != run)
+        {
+            return false;
+        }
+        let Some(reference) = data.paths.iter().max_by_key(|path| path.times.len()) else {
+            return false;
+        };
+        let (grid, block) = match &self.estimate.sampling {
+            Sampling::Sobol { times, profile, .. } => {
+                (times.as_slice(), Some(profile.points_per_replicate))
+            }
+            _ => (reference.times.as_slice(), None),
+        };
+        if data.points_per_replicate != block {
+            return false;
+        }
+        let observations = data.request.states || data.request.payoffs;
+        let horizon = self
+            .run
+            .as_ref()
+            .or(data.run.as_ref())
+            .map(|run| run.num_steps)
+            .or_else(|| block.and_then(|_| grid.len().checked_sub(1)));
+        let width = data.factors.len();
+        let initial = reference.state(0, width);
+        // The generic engine reads a single final settlement. Rate products
+        // can have multiple discounted payments and no terminal snapshot.
+        if !matches!(data.model.as_str(), "hull_white" | "hull_white_issuer")
+            && !data.parameters.contains_key("settlement_discount_factor")
+        {
+            return false;
+        }
+        data.paths.iter().all(|path| {
+            let paired = matches!(self.estimate.sampling, Sampling::Antithetic);
+            if paired != path.antithetic.is_some()
+                || path
+                    .termination_step
+                    .zip(horizon)
+                    .is_some_and(|(step, last)| step >= last)
+            {
+                return false;
+            }
+            if !observations {
+                // Without a retained grid, only the owner knows the final step.
+                return horizon.is_none_or(|last| {
+                    path.events.iter().all(|e| e.step <= last)
+                        && path.cashflows.iter().all(|c| c.step <= last)
+                });
+            }
+            if path.times.first() != Some(&0.0)
+                || !grid.starts_with(&path.times)
+                || (data.request.states && (initial.is_none() || path.state(0, width) != initial))
+            {
+                return false;
+            }
+            let end = path.times.len() - 1;
+            match path.termination_step {
+                Some(step) => step == end,
+                None => {
+                    end > 0 && path.times.len() == grid.len() && horizon.is_none_or(|n| end == n)
+                }
+            }
+        })
+    }
+
     /// Create a result that only contains the aggregate estimate.
+    ///
+    /// # Arguments
+    ///
+    /// * `estimate` - Full-run estimate in the pricing currency.
     pub fn new(estimate: MoneyEstimate) -> Self {
         Self {
             estimate,
-            paths: None,
-            run: None,
-        }
-    }
-
-    /// Create a result that includes captured-path diagnostics.
-    pub fn with_paths(estimate: MoneyEstimate, paths: PathDataset) -> Self {
-        Self {
-            estimate,
-            paths: Some(paths),
+            capture: None,
             run: None,
         }
     }
 
     /// Attach reproducibility metadata for the run.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - Sampling and execution settings used to produce the estimate.
     #[must_use]
     pub fn with_run_metadata(mut self, run: RunMetadata) -> Self {
         self.run = Some(run);
@@ -662,70 +695,76 @@ mod tests {
         assert!(serde_json::from_value::<MonteCarloResult>(raw).is_err());
     }
 
-    #[test]
-    fn result_restoration_checks_physical_path_ids_against_the_sample_seed() {
-        use crate::monte_carlo::engine::PathCaptureConfig;
-        use crate::monte_carlo::paths::{
-            PathPoint, PathSamplingMethod, ProcessParams, SimulatedPath,
-        };
-
-        let numeric = Estimate::new(2.0, 1.0, (1.0, 3.0), 8);
-        let estimate = MoneyEstimate::from_estimate(numeric, Currency::USD).unwrap();
-        let method = PathSamplingMethod::RandomSample { count: 1, seed: 8 };
-        let mut paths = PathDataset::new(8, method, ProcessParams::new("GBM"));
-        let selected = PathCaptureConfig::sample(1, 8).selection(8).unwrap();
-        let id = (0..8).find(|id| selected.contains(*id)).unwrap();
-        let mut path = SimulatedPath::new(id);
-        path.add_point(PathPoint::with_state(0, 0.0, smallvec::smallvec![100.0]));
-        path.add_point(PathPoint::with_state(1, 1.0, smallvec::smallvec![101.0]));
-        paths.add_path(path);
-        let result = MonteCarloResult::with_paths(estimate, paths);
-        let mut wire = serde_json::to_value(result).unwrap();
-        assert!(serde_json::from_value::<MonteCarloResult>(wire.clone()).is_ok());
-        let mut captured = PathDataset::deserialize(wire["paths"].clone()).unwrap();
-        captured.paths[0].path_id = (id + 1) % 8;
-        assert!(PathDataset::serialize(&captured, serde_json::value::Serializer).is_err());
-        wire["paths"]["paths"][0]["path_id"] = serde_json::json!((id + 1) % 8);
-        assert!(PathDataset::deserialize(wire["paths"].clone()).is_err());
-        assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
+    fn captured_result(request: crate::capture::PathRequest, paired: bool) -> MonteCarloResult {
+        use crate::capture::{CapturedPath, PathRecorder};
+        let mut recorder = PathRecorder::new(request, 8, Currency::USD, "GBM", &["spot"]).unwrap();
+        recorder
+            .dataset_mut()
+            .parameters
+            .insert("settlement_discount_factor".into(), 1.);
+        for id in 0..8 {
+            if !recorder.includes(id) {
+                continue;
+            }
+            let mut path = CapturedPath::new(id);
+            if paired {
+                path.pair(id / 2, id % 2 == 1);
+            }
+            path.point(0., &[100.], None);
+            path.point(1., &[101.], request.payoffs.then_some(1.));
+            path.settlement = Some(1.);
+            path.pv = 1.;
+            recorder.push(path);
+        }
+        let numeric =
+            Estimate::new(1., 0., (1., 1.), if paired { 4 } else { 8 }).with_num_simulated_paths(8);
+        MonteCarloResult {
+            estimate: MoneyEstimate::from_estimate(numeric, Currency::USD).unwrap(),
+            capture: Some(recorder.finish()),
+            run: Some(RunMetadata {
+                seed: Some(8),
+                use_parallel: false,
+                antithetic: paired,
+                chunk_size: 2,
+                num_steps: 1,
+            }),
+        }
     }
 
     #[test]
-    fn captured_replay_requires_a_complete_finite_common_grid_and_unpaired_paths() {
-        use crate::monte_carlo::paths::{
-            PathPoint, PathSamplingMethod, ProcessParams, SimulatedPath,
-        };
-        use crate::monte_carlo::pricer::path_dependent::SobolConstruction;
-        use serde_json::json;
+    fn result_restoration_checks_physical_path_ids_against_the_sample_seed() {
+        let mut result = captured_result(crate::capture::PathRequest::sample(1, 8), false);
+        let mut raw = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::from_value::<MonteCarloResult>(raw.clone()).is_ok());
+        let captured = result.capture.as_mut().unwrap().paths.as_mut().unwrap();
+        let id = (captured.paths[0].path_id + 1) % 8;
+        captured.paths[0].path_id = id;
+        captured.paths[0].group = id;
+        assert!(serde_json::to_value(result).is_err());
+        let path = &mut raw["capture"]["paths"]["paths"][0];
+        path["path_id"] = id.into();
+        path["group"] = id.into();
+        assert!(serde_json::from_value::<MonteCarloResult>(raw).is_err());
+    }
 
-        let mut paths = PathDataset::new(4, PathSamplingMethod::All, ProcessParams::new("GBM"));
-        for id in 0..4 {
-            let mut path = SimulatedPath::new(id);
-            path.add_point(PathPoint::with_state(0, 0.0, smallvec::smallvec![100.0]));
-            path.add_point(PathPoint::with_state(1, 1.0, smallvec::smallvec![101.0]));
-            path.set_final_value(1.0);
-            paths.add_path(path);
-        }
-        let numeric = Estimate::new(1.0, 0.0, (1.0, 1.0), 4);
-        let estimate = MoneyEstimate::from_estimate(numeric, Currency::USD).unwrap();
-        let mut result =
-            MonteCarloResult::with_paths(estimate, paths).with_run_metadata(RunMetadata {
-                seed: Some(8),
-                use_parallel: false,
-                antithetic: false,
-                chunk_size: 2,
-                num_steps: 1,
-            });
+    #[test]
+    fn captured_replay_requires_a_finite_common_grid_and_matching_sampling_design() {
+        use serde_json::json;
+        let mut result = captured_result(crate::capture::PathRequest::all().with_payoffs(), false);
         let raw = serde_json::to_value(&result).unwrap();
         assert!(serde_json::from_value::<MonteCarloResult>(raw.clone()).is_ok());
         for (pointer, bad) in [
             ("/run/num_steps", json!(2)),
-            ("/paths/paths/0/points", json!([])),
-            ("/paths/paths/1/points/0/time", json!(0.1)),
-            ("/paths/paths/1/points/1/time", json!(1.0_f64.next_up())),
-            ("/paths/paths/1/points/1/step", json!(2)),
-            ("/paths/paths/1/points/1/state", json!([100.0, 0.1])),
-            ("/paths/process_params/factor_names", json!(["a", "b"])),
+            ("/capture/paths/paths/0/times", json!([])),
+            ("/capture/paths/paths/1/times/0", json!(0.1)),
+            ("/capture/paths/paths/1/times/1", json!(1.0_f64.next_up())),
+            ("/capture/paths/paths/1/states", json!([100.0, 101.0, 0.1])),
+            ("/capture/paths/paths/1/states/0", json!(99.5)),
+            ("/capture/paths/paths/1/payoffs/1", json!(null)),
+            ("/capture/paths/paths/1/payoffs/1", json!(1.25)),
+            ("/capture/paths/paths/1/group", json!(5)),
+            ("/capture/paths/factors", json!([])),
+            ("/capture/paths/currency", json!("CAD")),
         ] {
             let mut wire = raw.clone();
             *wire.pointer_mut(pointer).unwrap() = bad;
@@ -736,61 +775,150 @@ mod tests {
         }
         let mut paired = raw;
         paired["estimate"]["sampling"]["type"] = json!("antithetic");
-        paired["estimate"]["num_paths"] = json!(2);
+        paired["estimate"]["num_paths"] = json!(4);
         paired["run"]["antithetic"] = json!(true);
         assert!(serde_json::from_value::<MonteCarloResult>(paired).is_err());
+        result
+            .capture
+            .as_mut()
+            .unwrap()
+            .paths
+            .as_mut()
+            .unwrap()
+            .paths[1]
+            .payoffs = vec![None, Some(f64::NAN)];
+        assert!(serde_json::to_value(result).is_err());
+        let genuine = captured_result(crate::capture::PathRequest::sample(1, 8), true);
+        let wire = serde_json::to_value(&genuine).unwrap();
+        assert!(serde_json::from_value::<MonteCarloResult>(wire).is_ok());
+    }
 
+    #[test]
+    fn event_only_capture_still_checks_the_priced_grid() {
+        use crate::capture::{PathRequest, PricingEvent};
+        let mut result = captured_result(
+            PathRequest {
+                states: false,
+                ..PathRequest::all()
+            },
+            false,
+        );
+        let data = result.capture.as_mut().unwrap().paths.as_mut().unwrap();
+        data.paths[0].events.push(PricingEvent {
+            step: 1,
+            time: 0.5,
+            kind: "bridge_hit".into(),
+            ..Default::default()
+        });
+        let mut bad = serde_json::to_value(result).unwrap();
+        bad["capture"]["paths"]["paths"][0]["events"][0]["step"] = 2.into();
+        assert!(serde_json::from_value::<MonteCarloResult>(bad).is_err());
+    }
+
+    #[test]
+    fn payoff_only_grids_require_a_common_prefix_and_explicit_termination() {
+        use crate::capture::PathRequest;
+        let mut result = captured_result(
+            PathRequest {
+                states: false,
+                events: false,
+                cashflows: false,
+                ..PathRequest::all().with_payoffs()
+            },
+            false,
+        );
+        result.run.as_mut().unwrap().num_steps = 2;
+        let paths = &mut result
+            .capture
+            .as_mut()
+            .unwrap()
+            .paths
+            .as_mut()
+            .unwrap()
+            .paths;
+        for (row, path) in paths.iter_mut().enumerate() {
+            if row == 0 {
+                path.termination_step = Some(1);
+            } else {
+                path.point(2., &[], path.settlement);
+            }
+        }
+        let valid = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::from_value::<MonteCarloResult>(valid.clone()).is_ok());
+        for (pointer, value) in [
+            (
+                "/capture/paths/paths/0/termination_step",
+                serde_json::json!(null),
+            ),
+            ("/capture/paths/paths/0/times/1", serde_json::json!(0.5)),
+            ("/capture/paths/paths/1/times/2", serde_json::json!(3.)),
+            ("/capture/paths/paths/1/payoffs/2", serde_json::json!(null)),
+        ] {
+            let mut bad = valid.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                serde_json::from_value::<MonteCarloResult>(bad).is_err(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn sobol_capture_checks_replicate_id_and_grid() {
+        use crate::monte_carlo::pricer::path_dependent::SobolConstruction;
+        let mut result = captured_result(crate::capture::PathRequest::all(), false);
         result.estimate = MoneyEstimate::from_sobol(
             Money::from((1_i64, Currency::USD)),
             SobolProfile {
                 seed: 8,
                 construction: SobolConstruction::Chronological,
-                replicates: 2,
+                replicates: 4,
                 points_per_replicate: 2,
             },
             vec![0.0, 1.0],
             0.0,
         )
         .unwrap();
-        let mut sobol = serde_json::to_value(&result).unwrap();
-        sobol["estimate"]["sampling"]["times"][1] = json!(2.0);
-        assert!(serde_json::from_value::<MonteCarloResult>(sobol).is_err());
-        result.paths.as_mut().unwrap().paths[1].points[1].payoff_value = Some(f64::NAN);
-        assert!(serde_json::to_value(&result).is_err());
+        let data = result.capture.as_mut().unwrap().paths.as_mut().unwrap();
+        data.points_per_replicate = Some(2);
+        for p in &mut data.paths {
+            p.group = p.path_id / 2;
+            p.replicate = Some(p.path_id / 2);
+            p.point_index = Some(p.path_id % 2);
+        }
+        let mut wire = serde_json::to_value(&result).unwrap();
+        assert!(serde_json::from_value::<MonteCarloResult>(wire.clone()).is_ok());
+        let mut bad = wire.clone();
+        bad["estimate"]["sampling"]["times"][1] = serde_json::json!(2.0);
+        assert!(serde_json::from_value::<MonteCarloResult>(bad).is_err());
+        let mut bad_group = wire.clone();
+        bad_group["capture"]["paths"]["paths"][1]["group"] = 1.into();
+        assert!(serde_json::from_value::<MonteCarloResult>(bad_group).is_err());
+        let mut snapshots = result;
+        let data = snapshots.capture.as_mut().unwrap().paths.as_mut().unwrap();
+        data.request.states = false;
+        data.request.payoffs = true;
+        for path in &mut data.paths {
+            path.states.clear();
+            path.payoffs = vec![None, path.settlement];
+        }
+        let mut bad_grid = serde_json::to_value(&snapshots).unwrap();
+        bad_grid["estimate"]["sampling"]["times"][1] = 2.into();
+        assert!(serde_json::from_value::<MonteCarloResult>(bad_grid).is_err());
+        wire["capture"]["paths"]["paths"][0]["replicate"] = 2.into();
+        assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
     }
 
     #[test]
-    fn restored_capture_statistics_are_ordered_and_require_paths() {
-        let fixed = MoneyEstimate::deterministic(Money::from((1_i64, Currency::USD)));
-        let mut wire = serde_json::to_value(fixed).unwrap();
+    fn estimate_preserves_group_spread_and_rejects_obsolete_capture_fields() {
+        let estimate = Estimate::new(100.0, 1.0, (98.0, 102.0), 100).with_std_dev(10.0);
+        let price = MoneyEstimate::from_estimate(estimate, Currency::USD).unwrap();
+        assert_eq!(price.std_dev, Some(10.0));
+        let mut wire = serde_json::to_value(&price).unwrap();
         wire["median"] = serde_json::json!(1.0);
         assert!(serde_json::from_value::<MoneyEstimate>(wire).is_err());
-
-        // Captures may be a subset, so their range need not bracket the price.
-        let numeric = Estimate::new(0.0, 1.0, (-2.0, 2.0), 4).with_range(3.0, 5.0);
-        let sampled = MoneyEstimate::from_estimate(numeric, Currency::USD).unwrap();
-        let mut wire = serde_json::to_value(sampled).unwrap();
-        assert!(serde_json::from_value::<MoneyEstimate>(wire.clone()).is_ok());
-        wire["percentile_75"] = serde_json::json!(6.0);
-        assert!(serde_json::from_value::<MoneyEstimate>(wire).is_err());
-    }
-
-    #[test]
-    fn test_from_estimate_preserves_optional_diagnostics() {
-        let estimate = Estimate::new(100.0, 1.0, (98.0, 102.0), 100)
-            .with_std_dev(10.0)
-            .with_median(99.0)
-            .with_percentiles(95.0, 105.0)
-            .with_range(80.0, 120.0);
-
-        let money_estimate = MoneyEstimate::from_estimate(estimate, Currency::USD)
-            .expect("valid money estimate fixture");
-
-        assert_eq!(money_estimate.std_dev, Some(10.0));
-        assert_eq!(money_estimate.median, Some(99.0));
-        assert_eq!(money_estimate.percentile_25, Some(95.0));
-        assert_eq!(money_estimate.percentile_75, Some(105.0));
-        assert_eq!(money_estimate.min, Some(80.0));
-        assert_eq!(money_estimate.max, Some(120.0));
+        let mut wire = serde_json::to_value(MonteCarloResult::new(price)).unwrap();
+        wire["paths"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
     }
 }

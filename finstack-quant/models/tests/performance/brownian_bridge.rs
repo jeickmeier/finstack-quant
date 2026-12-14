@@ -9,8 +9,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::closed_form::{black76_price, bs_price};
-use finstack_quant_models::monte_carlo::engine::PathCaptureConfig;
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
@@ -147,11 +147,7 @@ fn config(case: Case, seed: u64, capture: bool) -> PathDependentPricerConfig {
         seed,
         use_parallel: false,
         chunk_size: 256,
-        path_capture: if capture {
-            PathCaptureConfig::all().with_payoffs()
-        } else {
-            PathCaptureConfig::new()
-        },
+        capture: capture.then(|| PathRequest::all().with_payoffs()),
         steps_per_year: 252.0,
         min_steps: 8,
         antithetic: false,
@@ -195,7 +191,7 @@ fn run(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> Mont
     )
     .expect("post-step Asian fixing schedule");
     PathDependentPricer::new(config(case, seed, capture))
-        .price_with_paths_and_grid(
+        .price(
             &process,
             100.0,
             grid(case),
@@ -231,13 +227,16 @@ fn check_result(result: &MonteCarloResult, case: Case, seed: u64, capture: bool)
     assert!(!metadata.use_parallel && !metadata.antithetic);
     assert_eq!(metadata.chunk_size, case.points / 16);
     assert_eq!(metadata.num_steps, case.steps);
-    assert_eq!(result.paths.is_some(), capture);
-    if !capture {
-        assert!(estimate.median.is_none() && estimate.percentile_25.is_none());
-        assert!(
-            estimate.percentile_75.is_none() && estimate.min.is_none() && estimate.max.is_none()
-        );
-    }
+    assert_eq!(result.capture.is_some(), capture);
+    let summary = result
+        .capture
+        .as_ref()
+        .and_then(|data| data.paths.as_ref())
+        .and_then(|dataset| dataset.distribution.as_ref());
+    assert_eq!(
+        summary.map(|values| values.count),
+        capture.then_some(case.points)
+    );
 }
 
 fn observation(case: Case, seed: u64, averaging: AveragingMethod, capture: bool) -> Value {
@@ -262,7 +261,7 @@ fn result_record(
             "steps": case.steps, "factors": 1, "sobol_dimension": case.steps,
             "times_bits": float_bits(time_grid.times()), "dts_bits": float_bits(&dts) },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
-            "path_capture": { "enabled": capture, "mode": "all", "capture_payoffs": capture },
+            "capture": config(case, seed, capture).capture,
             "steps_per_year_bits": bits(252.0), "min_steps": 8, "sobol": config(case, seed, capture).sobol,
             "antithetic": false },
         "process": { "type": "gbm", "spot_bits": bits(100.0), "rate_bits": bits(RATE),
@@ -350,6 +349,9 @@ fn direct_increments(
 
 fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) -> Value {
     let paths = result
+        .capture
+        .as_ref()
+        .unwrap()
         .paths
         .as_ref()
         .expect("explicit all-capture diagnostic");
@@ -387,11 +389,14 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
             }
             let path = &paths.paths[path_id];
             assert_eq!(path.path_id, path_id);
-            assert_eq!(path.points.len(), case.steps + 1);
+            assert_eq!(path.times.len(), case.steps + 1);
             let mut spot = 100.0;
             let mut sum = 0.0;
             let mut compensation = 0.0;
-            for (step, captured) in path.points.iter().enumerate() {
+            assert_eq!(path.replicate, Some(replicate));
+            assert_eq!(path.point_index, Some(point_index));
+            assert_eq!(path.states.len(), path.times.len());
+            for (step, time) in path.times.iter().enumerate() {
                 let expected_time = time_grid.time(step);
                 if step > 0 {
                     let dt = time_grid.dt(step - 1);
@@ -402,29 +407,21 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
                     compensation = (updated - sum) - y;
                     sum = updated;
                 }
-                assert_eq!(captured.step, step);
-                assert_eq!(captured.time.to_bits(), expected_time.to_bits());
-                assert_eq!(captured.state.len(), 1);
+                assert_eq!(time.to_bits(), expected_time.to_bits());
                 assert_eq!(
-                    captured.state[0].to_bits(),
+                    path.states[step].to_bits(),
                     spot.to_bits(),
                     "path {path_id}, step {step}"
                 );
                 if step < case.steps {
-                    assert!(captured.payoff_value.is_none());
+                    assert!(path.payoffs[step].is_none());
                 } else {
                     let average = sum / step as f64;
                     let payoff = Money::new((average - 100.0).max(0.0), Currency::USD)
                         .expect("finite independent payoff")
                         .amount();
-                    assert_eq!(
-                        captured.payoff_value.map(f64::to_bits),
-                        Some(payoff.to_bits())
-                    );
-                    assert_eq!(
-                        path.final_value.to_bits(),
-                        (payoff * (-RATE).exp()).to_bits()
-                    );
+                    assert_eq!(path.payoffs[step].map(f64::to_bits), Some(payoff.to_bits()));
+                    assert_eq!(path.pv.to_bits(), (payoff * (-RATE).exp()).to_bits());
                 }
             }
             records.push(json!({ "path_id": path_id, "replicate": replicate, "point_in_replicate": point_index,
@@ -437,7 +434,7 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
     let means = paths
         .paths
         .chunks_exact(case.points / replicates)
-        .map(|block| block.iter().map(|p| p.final_value).sum::<f64>() / block.len() as f64)
+        .map(|block| block.iter().map(|p| p.pv).sum::<f64>() / block.len() as f64)
         .collect::<Vec<_>>();
     let mean = means.iter().sum::<f64>() / replicates as f64;
     let sd =
@@ -535,7 +532,7 @@ fn european_accuracy_record() -> Value {
         GbmProcess::new(GbmParams::new(RATE, 0.0, VOLATILITY).expect("existing European fixture"));
     let payoff = European::new(OptionType::Call, 100.0, 1.0, case.steps);
     let result = PathDependentPricer::new(config(case, 42, false))
-        .price_with_paths_and_grid(
+        .price(
             &process,
             100.0,
             grid(case),
@@ -564,7 +561,7 @@ fn european_accuracy_record() -> Value {
             "times_bits": float_bits(time_grid.times()), "dts_bits": float_bits(&dts),
             "factors": 1, "sobol_dimension": case.steps },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
-            "path_capture": { "enabled": false, "mode": "all", "capture_payoffs": false },
+            "capture": null,
             "steps_per_year_bits": bits(252.0), "min_steps": 8, "sobol": config(case, 42, false).sobol,
             "antithetic": false },
         "process": { "type": "gbm", "spot_bits": bits(100.0), "rate_bits": bits(RATE),
@@ -597,7 +594,7 @@ fn error_records() -> Vec<Value> {
             "dimension_41" => case.steps = 41,
             "one_point" => configured.num_paths = 1,
             "zero_chunk" => configured.chunk_size = 0,
-            "zero_capture_sample" => configured.path_capture = PathCaptureConfig::sample(0, 42),
+            "zero_capture_sample" => configured.capture = Some(PathRequest::sample(0, 42)),
             _ => unreachable!("enumerated error fixture"),
         }
         let payoff = Asian::new(

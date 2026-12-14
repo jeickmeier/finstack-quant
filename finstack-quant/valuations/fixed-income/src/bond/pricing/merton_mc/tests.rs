@@ -7,12 +7,82 @@ use finstack_quant_models::credit::{
 };
 
 #[test]
+fn merton_reserves_exact_coordinates_across_a_geometric_growth_boundary() {
+    use finstack_quant_core::currency::Currency;
+    let model = MertonModel::new(200., 1e-8, 100., 0.03, None, None, None).unwrap();
+    let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(32);
+    let mut run = MertonMcRun {
+        capture: None,
+        num_paths: 2,
+        seed: 42,
+        antithetic: false,
+    };
+    let price = |settings: &MertonMcRun| {
+        MertonMcEngine::price(100., 0.08, 1., 1, &config, settings, 0.03).unwrap()
+    };
+    let plain = price(&run);
+    run.capture = Some((PathRequest::sample(1, 3).with_payoffs(), Currency::USD));
+    let captured = price(&run);
+    assert_eq!(
+        plain.dirty_price_pct.to_bits(),
+        captured.dirty_price_pct.to_bits()
+    );
+    let data = captured.capture.unwrap().paths.unwrap();
+    assert_eq!(data.paths.len(), 1);
+    let path = &data.paths[0];
+    // 2^5 steps plus the origin would grow an unreserved Vec to 64.
+    assert_eq!(path.times.len(), 33);
+    assert_eq!(path.times.capacity(), 33);
+    assert_eq!(path.states.capacity(), 99);
+    assert_eq!(path.payoffs.capacity(), 33);
+    assert_eq!(path.events.capacity(), 2);
+    assert_eq!(path.cashflows.capacity(), 2);
+    assert_eq!(path.dates.capacity(), 0);
+    assert!(path.bank_discounts.is_none());
+}
+
+#[test]
+fn merton_admits_sparse_records_before_allocating_the_grid() {
+    use finstack_quant_core::currency::Currency;
+    let mut recorder = PathRecorder::new(
+        PathRequest::all().with_payoffs(),
+        2,
+        Currency::USD,
+        "merton_pik",
+        &["asset_value", "debt", "barrier"],
+    )
+    .unwrap();
+    let layout = MertonLayout {
+        knots: 33,
+        dates: 33,
+        events: CaptureBudget::MAX_BYTES / size_of::<PricingEvent>(),
+        payments: 2,
+        discounts: 2,
+    };
+    let mut path = CapturedPath::new(0);
+    let error = layout.reserve(&recorder, &mut path).unwrap_err();
+    assert_eq!(path.times.capacity(), 0);
+    assert_eq!(path.states.capacity(), 0);
+    assert_eq!(path.dates.capacity(), 0);
+    assert_eq!(path.payoffs.capacity(), 0);
+    assert_eq!(path.events.capacity(), 0);
+    recorder.fail(error.to_string());
+    assert!(!recorder.includes(1));
+    let result = recorder.finish();
+    assert!(result.paths.is_none() && result.error.is_some());
+}
+
+#[test]
 fn merton_coupon_before_a_terminal_default_survives_a_coarse_grid() {
     // At the six-month coupon V = 120 exp(-0.1) > 100, at maturity V < 100.
     // The first coupon must not be extinguished by a later terminal default.
     let model = MertonModel::new(120.0, 1e-8, 100.0, -0.2, None, None, None).unwrap();
     let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
     let run = MertonMcRun {
+        capture: Some((
+            finstack_quant_models::capture::PathRequest::all(),
+            finstack_quant_core::currency::Currency::USD,
+        )),
         num_paths: 2,
         seed: 42,
         antithetic: false,
@@ -20,6 +90,113 @@ fn merton_coupon_before_a_terminal_default_survives_a_coarse_grid() {
     let result = MertonMcEngine::price(100.0, 0.08, 1.0, 2, &config, &run, 0.0).unwrap();
     assert_eq!(result.path_statistics.default_rate, 1.0);
     assert!((result.dirty_price_pct - 44.0).abs() < 1e-12);
+    let dataset = result.capture.unwrap().paths.unwrap();
+    for path in dataset.paths {
+        assert_eq!(path.events[0].kind, "coupon");
+        assert_eq!(path.events[1].kind, "default");
+        assert_eq!(path.outcomes["default_time"], 1.0);
+        assert_eq!(path.cashflows[0].amount.amount(), 4.0);
+        assert_eq!(path.cashflows[1].amount.amount(), 40.0);
+    }
+}
+
+#[test]
+fn merton_keeps_the_actual_discount_factor_on_an_off_coupon_default() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::table::TableColumnData;
+    use finstack_quant_models::capture::{PathRequest, with_path_chunks};
+
+    // The first quarter's negative drift crosses the barrier before an
+    // annual coupon. The supplied curve has no knot on that payment time.
+    let model = MertonModel::new(
+        101.0,
+        1e-8,
+        100.0,
+        -0.2,
+        None,
+        Some(MertonBarrierType::FirstPassage {
+            barrier_growth_rate: 0.0,
+        }),
+        None,
+    )
+    .unwrap();
+    let config = MertonMcConfig::new(model, 0.4)
+        .unwrap()
+        .steps_per_year(4)
+        .cashflow_dfs(vec![(0.5, 0.95), (1., 0.85)]);
+    let run = MertonMcRun {
+        capture: Some((PathRequest::all(), Currency::USD)),
+        num_paths: 2,
+        seed: 17,
+        antithetic: true,
+    };
+    let price = || MertonMcEngine::price(100., 0.06, 1., 1, &config, &run, 0.01).unwrap();
+    let result = price();
+    assert_eq!(result.num_paths, 2);
+    assert_eq!(result.num_simulated_paths, 4);
+    assert_eq!(
+        result
+            .to_table()
+            .unwrap()
+            .column("num_simulated_paths")
+            .unwrap()
+            .data,
+        TableColumnData::Int64(vec![4])
+    );
+    let paths = result.capture.as_ref().unwrap().paths.as_ref().unwrap();
+    let df = MertonMcEngine::df_at_time(config.cashflow_dfs.as_deref(), 0.25, 0.01);
+    for path in &paths.paths {
+        assert_eq!(path.termination_step, Some(1));
+        assert_eq!(path.cashflows.len(), 1);
+        let paid = &path.cashflows[0];
+        assert_eq!(paid.payment_time, Some(0.25));
+        assert_eq!(paid.payment_date, None);
+        assert_eq!(paid.discount_factor, Some(df));
+        assert_eq!(path.pv, paid.amount.amount() * df);
+    }
+    assert_eq!(
+        paths
+            .cashflows_table()
+            .unwrap()
+            .column("discount_factor")
+            .unwrap()
+            .data,
+        TableColumnData::NullableFloat64(vec![Some(df); 4])
+    );
+
+    let valid = serde_json::to_value(&result).unwrap();
+    assert!(serde_json::from_value::<MertonMcResult>(valid.clone()).is_ok());
+    for (key, replacement) in [("num_paths", 4), ("num_simulated_paths", 2)] {
+        let mut bad = valid.clone();
+        bad[key] = replacement.into();
+        assert!(serde_json::from_value::<MertonMcResult>(bad).is_err());
+    }
+    let failed = with_path_chunks(
+        |_| {
+            Err(finstack_quant_core::Error::Validation(
+                "sink exhausted".into(),
+            ))
+        },
+        price,
+    );
+    assert_eq!(
+        failed.dirty_price_pct.to_bits(),
+        result.dirty_price_pct.to_bits()
+    );
+    assert_eq!(
+        failed.standard_error.to_bits(),
+        result.standard_error.to_bits()
+    );
+    let diagnostics = failed.capture.unwrap();
+    assert!(diagnostics.error.is_some() && diagnostics.paths.is_none());
+    let mut streamed = with_path_chunks(|_| Ok(()), price);
+    assert_eq!(streamed.dirty_price_pct, result.dirty_price_pct);
+    let mut bad = serde_json::to_value(&streamed).unwrap();
+    assert_eq!(bad["capture"]["streamed_paths"], 4);
+    bad["capture"]["streamed_paths"] = 2.into();
+    assert!(serde_json::from_value::<MertonMcResult>(bad).is_err());
+    streamed.capture.as_mut().unwrap().streamed_paths = 2;
+    assert!(serde_json::to_value(streamed).is_err());
 }
 
 #[test]
@@ -67,6 +244,7 @@ fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
             .expect("rule"),
         );
     let run = MertonMcRun {
+        capture: None,
         num_paths: 21,
         seed: 42,
         antithetic: false,
@@ -138,6 +316,7 @@ fn physical_leg_tail_and_dispersion_stay_separate_from_antithetic_group_error() 
         .expect("config")
         .cashflow_dfs(vec![(1.0, 0.95)]);
     let run = MertonMcRun {
+        capture: None,
         num_paths: 21,
         seed: 42,
         antithetic: true,
@@ -182,6 +361,7 @@ fn config_accepts_recovery_boundaries_and_rejects_invalid_values() {
 fn cash_bond_produces_positive_price() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -201,6 +381,7 @@ fn pik_bond_produces_positive_price() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -221,6 +402,7 @@ fn endogenous_hazard_lowers_pik_price() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_no_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -230,6 +412,7 @@ fn endogenous_hazard_lowers_pik_price() {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .endogenous_hazard(endo);
     let config_yes_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -253,6 +436,7 @@ fn dynamic_recovery_lowers_pik_price() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_no_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -262,6 +446,7 @@ fn dynamic_recovery_lowers_pik_price() {
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .dynamic_recovery(dyn_rec);
     let config_yes_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -289,6 +474,7 @@ fn toggle_price_between_cash_and_pik() {
     let config_cash =
         MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_cash_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -297,6 +483,7 @@ fn toggle_price_between_cash_and_pik() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -309,6 +496,7 @@ fn toggle_price_between_cash_and_pik() {
         }))
         .toggle_model(toggle);
     let config_toggle_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -374,6 +562,7 @@ fn synthetic_coupon_is_due_when_maturity_exceeds_one_period_by_one_ulp() {
     let model = MertonModel::new(1e9, 1e-8, 100.0, 0.0, None, None, None).unwrap();
     let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
     let run = MertonMcRun {
+        capture: None,
         num_paths: 2,
         seed: 3,
         antithetic: false,
@@ -396,6 +585,7 @@ fn synthetic_coupon_is_due_when_maturity_exceeds_one_period_by_one_ulp() {
 fn synthetic_schedule_clean_price_subtracts_accrued() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("valid config");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 100,
         seed: 3,
         antithetic: true,
@@ -432,6 +622,7 @@ fn stub_maturity_mc_matches_risk_free_pv_without_default_risk() {
     .expect("valid merton");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 32,
         seed: 42,
         antithetic: true,
@@ -462,6 +653,7 @@ fn mc_is_deterministic_with_seed() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 500,
         seed: 42,
         antithetic: true,
@@ -480,6 +672,7 @@ fn path_statistics_reasonable() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -549,6 +742,7 @@ fn split_schedule_prices_between_cash_and_pik() {
     let config_cash =
         MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_cash_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -557,6 +751,7 @@ fn split_schedule_prices_between_cash_and_pik() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -568,6 +763,7 @@ fn split_schedule_prices_between_cash_and_pik() {
             pik_fraction: 0.5,
         }));
     let config_split_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -598,6 +794,7 @@ fn stepped_schedule_pik_then_cash() {
     let config_cash =
         MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_cash_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -606,6 +803,7 @@ fn stepped_schedule_pik_then_cash() {
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
     let config_pik_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -617,6 +815,7 @@ fn stepped_schedule_pik_then_cash() {
             (2.0, PikMode::Cash),
         ]));
     let config_step_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -668,6 +867,7 @@ fn toggle_window_then_cash() {
         ]))
         .toggle_model(toggle);
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -685,6 +885,7 @@ fn toggle_window_then_cash() {
 #[test]
 fn merton_checks_origin_and_terminal_touches_before_coupon_elections() {
     let run = MertonMcRun {
+        capture: None,
         num_paths: 2,
         seed: 42,
         antithetic: false,
@@ -717,6 +918,7 @@ fn merton_checks_origin_and_terminal_touches_before_coupon_elections() {
 #[test]
 fn merton_rejects_overflow_before_reporting_survival() {
     let run = MertonMcRun {
+        capture: None,
         num_paths: 2,
         seed: 42,
         antithetic: false,
@@ -739,6 +941,7 @@ fn active_toggle_requires_a_rule_and_its_selected_inputs() {
             pik_rate: 0.10,
         }));
     let run = MertonMcRun {
+        capture: None,
         num_paths: 2,
         seed: 42,
         antithetic: true,
@@ -829,6 +1032,7 @@ fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
     .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
     .expect("benchmark");
     let run = MertonMcRun {
+        capture: None,
         num_paths: 2,
         seed: 42,
         antithetic: true,
@@ -856,6 +1060,7 @@ fn logistic_half_probability_reflects_every_antithetic_election() {
             .expect("half probability"),
     );
     let run = MertonMcRun {
+        capture: None,
         num_paths: 7,
         seed: 42,
         antithetic: true,
@@ -883,6 +1088,7 @@ fn brownian_bridge_increases_default_rate() {
         .expect("0.40 recovery should be valid")
         .barrier_crossing(BarrierCrossing::Discrete);
     let config_discrete_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -891,6 +1097,7 @@ fn brownian_bridge_increases_default_rate() {
         .expect("0.40 recovery should be valid")
         .barrier_crossing(BarrierCrossing::BrownianBridge);
     let config_bridge_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 42,
         antithetic: true,
@@ -931,6 +1138,7 @@ fn brownian_bridge_is_deterministic() {
         .expect("0.40 recovery should be valid")
         .barrier_crossing(BarrierCrossing::BrownianBridge);
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 1000,
         seed: 99,
         antithetic: true,
@@ -949,6 +1157,7 @@ fn terminal_barrier_only_defaults_at_maturity() {
         MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton_terminal, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -997,6 +1206,7 @@ fn non_gbm_dynamics_rejected() {
     .expect("valid");
     let config = MertonMcConfig::new(merton_jd, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 50,
         seed: 42,
         antithetic: true,
@@ -1014,6 +1224,7 @@ fn invalid_split_fractions_rejected() {
             pik_fraction: 0.6,
         }));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 50,
         seed: 42,
         antithetic: true,
@@ -1031,6 +1242,7 @@ fn negative_split_fractions_rejected() {
             pik_fraction: 1.1,
         }));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 50,
         seed: 42,
         antithetic: true,
@@ -1051,6 +1263,7 @@ fn unsorted_stepped_schedule_rejected() {
             (0.0, PikMode::Pik),
         ]));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 50,
         seed: 42,
         antithetic: true,
@@ -1068,6 +1281,7 @@ fn unsorted_stepped_schedule_rejected() {
             (1.0, PikMode::Cash),
         ]));
     let dup_run = MertonMcRun {
+        capture: None,
         num_paths: 50,
         seed: 42,
         antithetic: true,
@@ -1082,6 +1296,7 @@ fn unsorted_stepped_schedule_rejected() {
 fn single_path_rejected() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 0,
         seed: 42,
         antithetic: true,
@@ -1099,6 +1314,7 @@ fn single_path_rejected() {
 fn antithetic_se_uses_pair_averages() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 7,
         antithetic: true,
@@ -1143,6 +1359,7 @@ fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
         .expect("0.40 recovery should be valid")
         .cashflow_dfs(steep_dfs);
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 32,
         seed: 42,
         antithetic: true,
@@ -1169,6 +1386,7 @@ fn valid_split_fractions_accepted() {
             pik_fraction: 0.7,
         }));
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 500,
         seed: 42,
         antithetic: true,
@@ -1184,6 +1402,7 @@ fn cashflow_dfs_overrides_flat_rate() {
     let flat_config =
         MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let flat_config_run = MertonMcRun {
+        capture: None,
         num_paths: 1000,
         seed: 42,
         antithetic: true,
@@ -1203,6 +1422,7 @@ fn cashflow_dfs_overrides_flat_rate() {
         .expect("0.40 recovery should be valid")
         .cashflow_dfs(steep_dfs);
     let ts_config_run = MertonMcRun {
+        capture: None,
         num_paths: 1000,
         seed: 42,
         antithetic: true,
@@ -1224,6 +1444,7 @@ fn cashflow_dfs_overrides_flat_rate() {
 fn effective_spread_positive_for_risky_bond() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -1241,6 +1462,7 @@ fn effective_spread_positive_for_risky_bond() {
 fn standard_error_in_pct_of_par() {
     let config = MertonMcConfig::new(test_merton(), 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 2500,
         seed: 42,
         antithetic: true,
@@ -1261,6 +1483,7 @@ fn antithetic_bridge_uses_complementary_uniform() {
         .steps_per_year(12)
         .barrier_crossing(BarrierCrossing::BrownianBridge);
     let config_run = MertonMcRun {
+        capture: None,
         num_paths: 5000,
         seed: 777,
         antithetic: true,

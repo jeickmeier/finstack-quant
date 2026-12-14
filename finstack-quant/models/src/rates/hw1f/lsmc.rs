@@ -1,7 +1,7 @@
 //! Callable issuer policies trained on separate independent base streams and replayed in contractual order.
 
 use super::FittedHullWhite;
-use crate::monte_carlo::results::MoneyEstimate;
+use crate::capture::{CapturedCashflow, PricingEvent};
 use crate::monte_carlo::rng::fbm::dot_product;
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
@@ -255,7 +255,7 @@ impl Policy {
         })
     }
 
-    fn exercise(&self, state: &Snapshot, basis_data: &[f64]) -> Result<bool> {
+    fn continuation(&self, state: &Snapshot, basis_data: &[f64]) -> Result<f64> {
         let basis = state.basis(basis_data);
         if basis.len() != self.scales.len()
             || basis[0].to_bits() != 1.0_f64.to_bits()
@@ -277,7 +277,10 @@ impl Policy {
                 "non-finite issuer continuation prediction".into(),
             ));
         }
-        Ok(state.call < estimate)
+        Ok(estimate)
+    }
+    fn exercise(&self, state: &Snapshot, basis_data: &[f64]) -> Result<bool> {
+        Ok(state.call < self.continuation(state, basis_data)?)
     }
 }
 
@@ -289,11 +292,19 @@ impl Hw1fLsmcPricer {
     /// # Arguments
     ///
     /// * `payoff_factory` - Constructs the initial contractual payoff state for each simulated path.
-    pub fn price<F, P>(&self, payoff_factory: F) -> Result<MoneyEstimate>
+    /// * `capture` - Optional diagnostics on the held-out valuation streams. Simulated
+    ///   states continue through the final knot for retained-cash valuation, while
+    ///   economic events stop when the issuer exercises its call.
+    pub fn price<F, P>(
+        &self,
+        payoff_factory: F,
+        capture: Option<crate::capture::PathRequest>,
+    ) -> Result<crate::monte_carlo::results::MonteCarloResult>
     where
         F: Fn() -> P + Sync,
         P: ExerciseBoundaryPayoff + 'static,
     {
+        let _capture_scope = crate::capture::enter_direct_price(capture);
         self.validate_inputs()?;
 
         let overflow = || Error::Validation("issuer path allocation overflows".into());
@@ -312,7 +323,7 @@ impl Hw1fLsmcPricer {
             .ok_or_else(overflow)?;
         let training_legs = self.training_groups * split.multiplicity;
         let n_ex = self.exercise_times.len();
-        let count = n_paths.checked_mul(n_ex).ok_or_else(overflow)?;
+        let count = training_legs.checked_mul(n_ex).ok_or_else(overflow)?;
         let fixed_bytes = count as u128 * (size_of::<Snapshot>() + size_of::<f64>()) as u128
             + n_paths as u128 * size_of::<f64>() as u128
             + self.event_times.len() as u128 * size_of::<Option<usize>>() as u128
@@ -331,6 +342,17 @@ impl Hw1fLsmcPricer {
             self.terminal_time,
             &self.sampling_times,
         )?;
+        let mut recorder = super::mc::rate_recorder(
+            &Hw1fMcConfig {
+                oos_lsmc: false,
+                ..self.config
+            },
+            self.currency,
+            &grid,
+            "hull_white_issuer",
+            self.training_groups,
+            capture,
+        )?;
         let mut event_exercise = vec![None; event_step_indices.len()];
         for (ex, event) in exercise_event_indices.into_iter().enumerate() {
             event_exercise[event] = Some(ex);
@@ -347,15 +369,19 @@ impl Hw1fLsmcPricer {
         let mut full = vec![0.0; n_paths];
         let mut retained = vec![0.0; count];
 
-        Hw1fPaths {
+        let driver = Hw1fPaths {
             model: &self.model,
             grid: &grid,
             event_step_indices: &event_step_indices,
             config: &config,
-        }
-        .simulate(
-            payoff_factory,
-            |p, event, payoff: &P, r, bank| {
+        };
+        // Train first, then stream the held-out legs through the frozen policy.
+        // Each Philox stream is evaluated once, always in its original order.
+        driver.simulate(
+            &payoff_factory,
+            0..self.training_groups,
+            None,
+            |p, event, payoff: &P, r, bank, _| {
                 if let Some(ex) = event_exercise[event]
                     && !payoff.is_path_inactive()
                 {
@@ -396,7 +422,7 @@ impl Hw1fLsmcPricer {
                         retained_pv: 0.0,
                     };
                 }
-                Ok(())
+                Ok(false)
             },
             |p, payoff: &P| {
                 let value = payoff.value(self.currency)?;
@@ -412,7 +438,7 @@ impl Hw1fLsmcPricer {
                     }
                     retained[p * n_ex + ex] = kept;
                 }
-                Ok(())
+                Ok(full[p])
             },
         )?;
         for (snapshot, kept) in snapshots.iter_mut().zip(retained) {
@@ -489,18 +515,110 @@ impl Hw1fLsmcPricer {
             }
             policies.push(policy);
         }
-        for (states, pv) in snapshots[training_legs * n_ex..]
-            .chunks_exact(n_ex)
-            .zip(&mut full[training_legs..])
-        {
-            for (state, policy) in states.iter().zip(policies.iter().rev()) {
-                if state.basis_len > 0 && policy.exercise(state, &basis_data)? {
-                    *pv = state.retained_pv + state.call / state.bank;
-                    break;
+        let called = std::cell::Cell::new(None);
+        driver.simulate(
+            &payoff_factory,
+            self.training_groups..config.num_paths,
+            recorder.as_mut(),
+            |_, event, payoff: &P, rate, bank, trace| {
+                if payoff.is_path_inactive() {
+                    return Ok(false);
                 }
-            }
-        }
-        money_estimate_from_pairs(&full[training_legs..], split, 1.0, self.currency)
+                let Some(ex) = event_exercise[event] else {
+                    return Ok(false);
+                };
+                let call = payoff.intrinsic_at(ex, rate, self.currency)?;
+                let basis = payoff.continuation_basis(ex, self.exercise_times[ex], rate);
+                if call.currency() != self.currency
+                    || !call.amount().is_finite()
+                    || basis.is_empty()
+                    || !basis.iter().all(|v| v.is_finite())
+                {
+                    return Err(Error::Validation(format!(
+                        "invalid issuer snapshot at decision {ex}"
+                    )));
+                }
+                let state = Snapshot {
+                    basis_start: 0,
+                    basis_len: basis.len(),
+                    common_state: payoff.common_decision_state(ex),
+                    call: call.amount(),
+                    bank,
+                    retained_pv: 0.0,
+                };
+                let continuation = policies[n_ex - 1 - ex].continuation(&state, &basis)?;
+                let exercise = state.call < continuation;
+                if exercise {
+                    called.set(Some((ex, state.call / bank)));
+                }
+                if let Some(leg) = trace {
+                    let step = event_step_indices[event];
+                    let time = grid.time(step);
+                    leg.write(bank, |path| {
+                        path.event(
+                            if exercise { "call" } else { "continue" },
+                            PricingEvent {
+                                step,
+                                time,
+                                value: Some(continuation.min(state.call)),
+                                continuation: Some(continuation),
+                                exercise: Some(state.call),
+                                ..Default::default()
+                            },
+                        )?;
+                        if exercise {
+                            path.outcome("call_time", time)?;
+                            path.set_settlement(state.call);
+                            path.cashflow(
+                                "call",
+                                CapturedCashflow {
+                                    step,
+                                    time,
+                                    payment_time: Some(time),
+                                    payment_date: payoff.exercise_date(ex),
+                                    discount_factor: path.discount_factor(),
+                                    amount: call,
+                                    component: String::new(),
+                                },
+                            )?;
+                        }
+                        Ok(())
+                    });
+                }
+                Ok(exercise)
+            },
+            |p, payoff: &P| {
+                let value = payoff.value(self.currency)?;
+                if value.currency() != self.currency {
+                    return Err(Error::Validation("invalid issuer cash currency".into()));
+                }
+                let selected = called.take();
+                let mut pv = value.amount();
+                for ex in 0..n_ex {
+                    let after = payoff.value_after(ex, self.currency)?;
+                    let kept = value.amount() - after.amount();
+                    if !kept.is_finite() || after.currency() != self.currency {
+                        return Err(Error::Validation("invalid retained cash".into()));
+                    }
+                    if let Some((at, amount)) = selected
+                        && ex == at
+                    {
+                        pv = kept + amount;
+                    }
+                }
+                full[p] = pv;
+                Ok(pv)
+            },
+        )?;
+        let estimate =
+            money_estimate_from_pairs(&full[training_legs..], split, 1.0, self.currency)?;
+        Ok(super::mc::rate_result(
+            estimate,
+            &self.config,
+            &grid,
+            recorder,
+            capture.is_some(),
+        ))
     }
 
     fn validate_inputs(&self) -> Result<()> {
@@ -659,7 +777,7 @@ mod tests {
             },
             currency: Currency::USD,
         };
-        let est = pricer.price(par_payoff).expect("ok");
+        let est = pricer.price(par_payoff, None).expect("ok").estimate;
         let expected = 1_000_000.0 * (-0.03_f64 * 2.0).exp();
         assert!(
             (est.mean.amount() - expected).abs() < 0.002 * expected,
@@ -687,12 +805,16 @@ mod tests {
             currency: Currency::USD,
         };
         let result = pricer
-            .price(|| ParPayoff {
-                notional: 100.0,
-                call_price: 96.0,
-                bank_at_last_event: 1.0,
-            })
-            .expect("single call");
+            .price(
+                || ParPayoff {
+                    notional: 100.0,
+                    call_price: 96.0,
+                    bank_at_last_event: 1.0,
+                },
+                None,
+            )
+            .expect("single call")
+            .estimate;
         assert!(
             (result.mean.amount() - 85.0525230976).abs()
                 < 4.0 * result.stderr.expect("sampled HW1F estimate") + 0.01,
@@ -726,6 +848,30 @@ mod tests {
             }
             self.event_idx += 1;
             Ok(())
+        }
+        fn capture(
+            &self,
+            state: &PathState,
+            currency: Currency,
+            path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+        ) -> Result<()> {
+            let (component, cash) = match self.event_idx {
+                1 => ("coupon", self.coupon),
+                3 => ("redemption", self.notional),
+                _ => return Ok(()),
+            };
+            path.cashflow(
+                component,
+                CapturedCashflow {
+                    step: state.step,
+                    time: state.time,
+                    payment_time: Some(state.time),
+                    payment_date: None,
+                    discount_factor: path.discount_factor(),
+                    amount: Money::from_model_value(cash, currency)?,
+                    component: String::new(),
+                },
+            )
         }
         fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
             Money::new(
@@ -791,7 +937,10 @@ mod tests {
     /// analytic bound). The pre-fix harness dropped the coupon on call.
     #[test]
     fn coupon_before_exercise_survives_call() {
-        let est = coupon_pricer(-0.02).price(coupon_payoff).expect("ok");
+        let est = coupon_pricer(-0.02)
+            .price(coupon_payoff, None)
+            .expect("ok")
+            .estimate;
         let expected = 50_000.0 * (0.02_f64).exp() + 1_000_000.0 * (0.03_f64).exp();
         assert!(
             (est.mean.amount() - expected).abs() < 0.002 * expected,
@@ -805,7 +954,10 @@ mod tests {
     /// (no-exercise analytic bound).
     #[test]
     fn coupon_payoff_noexercise_equals_analytic() {
-        let est = coupon_pricer(0.03).price(coupon_payoff).expect("ok");
+        let est = coupon_pricer(0.03)
+            .price(coupon_payoff, None)
+            .expect("ok")
+            .estimate;
         let expected = 50_000.0 * (-0.03_f64).exp() + 1_000_000.0 * (-0.06_f64).exp();
         assert!(
             (est.mean.amount() - expected).abs() < 0.002 * expected,
@@ -835,7 +987,7 @@ mod tests {
             },
             currency: Currency::USD,
         };
-        let est = pricer.price(par_payoff).expect("ok");
+        let est = pricer.price(par_payoff, None).expect("ok").estimate;
         let expected = 1_000_000.0 * (-0.03_f64 * 2.0).exp();
         assert!(
             (est.mean.amount() - expected).abs() < 0.005 * expected,
@@ -844,5 +996,51 @@ mod tests {
         );
         // The pricing half is half the path count: 200 of 400.
         assert_eq!(est.num_paths, 400);
+    }
+
+    #[test]
+    fn issuer_capture_reports_only_held_out_paths_through_call() {
+        use crate::capture::{CaptureRequest, PathRequest, with_capture};
+        let pricer = coupon_pricer(-0.02);
+        let price = || pricer.price(coupon_payoff, None).map(|r| r.estimate);
+        let plain = price().unwrap();
+        let request = CaptureRequest {
+            paths: Some(PathRequest::sample(3, 12).with_payoffs()),
+            tree: None,
+        };
+        let (estimate, result) = with_capture(Some(&request), price).unwrap();
+        assert_eq!(estimate.mean, plain.mean);
+        assert_eq!(estimate.stderr, plain.stderr);
+        let dataset = result.unwrap().paths.unwrap();
+        assert_eq!(dataset.num_paths_total, 2000);
+        assert_eq!(dataset.paths.len(), 3);
+        for path in dataset.paths {
+            assert_eq!(
+                path.outcomes["simulation_path_id"],
+                (path.path_id + 2000) as f64
+            );
+            assert_eq!(path.times.last(), Some(&1.5));
+            assert_eq!(path.termination_step, Some(2));
+            assert_eq!(path.payoffs.last().copied().flatten(), path.settlement);
+            let call = path.events.last().unwrap();
+            assert_eq!(call.kind, "call");
+            assert!(call.continuation > call.exercise);
+            let payment = path.cashflows.last().unwrap();
+            assert_eq!(path.cashflows.len(), 2);
+            assert_eq!(path.cashflows[0].component, "coupon");
+            let pv: f64 = path
+                .cashflows
+                .iter()
+                .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
+                .sum();
+            assert!((path.pv - pv).abs() < 1e-8);
+            assert_eq!(payment.component, "call");
+            assert_eq!(payment.payment_time, Some(1.5));
+            assert_eq!(payment.payment_date, None);
+            assert_eq!(
+                payment.discount_factor,
+                Some(path.states[2 * payment.step + 1].recip())
+            );
+        }
     }
 }

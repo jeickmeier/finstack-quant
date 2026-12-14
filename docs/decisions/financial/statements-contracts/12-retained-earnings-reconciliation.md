@@ -41,7 +41,7 @@ Separate retained-earnings, total-equity and other-comprehensive-income roll-for
 
 ## Evidence
 
-[Retained-earnings implementation](../../../../finstack-quant/statements/src/checks/builtins/retained_earnings.rs), [sign policy](../../../../finstack-quant/statements/src/checks/types.rs), [RE tests](../../../../finstack-quant/statements/tests/checks/retained_earnings_tests.rs) and [overflow/unit regressions](../../../../finstack-quant/statements/tests/finance_accounting_regressions.rs) provide formula and input-handling evidence. Tests inspect a correct roll-forward, mismatches, first-period skipping, adjustments and configured missing/non-finite optional inputs. These are accounting arithmetic fixtures, not independent entity-specific accounting-policy validation.
+[Retained-earnings implementation](../../../../finstack-quant/statements/src/checks/builtins/retained_earnings.rs), [sign policy](../../../../finstack-quant/statements/src/checks/types.rs), [RE tests](../../../../finstack-quant/statements/tests/checks/retained_earnings_tests.rs) and [overflow/unit regressions](../../../../finstack-quant/statements/tests/statements/finance_accounting_regressions.rs) provide formula and input-handling evidence. Tests inspect a correct roll-forward, mismatches, first-period skipping, adjustments and configured missing/non-finite optional inputs. These are accounting arithmetic fixtures, not independent entity-specific accounting-policy validation.
 
 ## Follow-up tracking
 

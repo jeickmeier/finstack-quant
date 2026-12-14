@@ -46,7 +46,7 @@ Result provenance, unique check IDs and explicit coverage status require reconci
 
 ## Evidence
 
-[Suite execution](../../../../finstack-quant/statements/src/checks/suite.rs), [comparison/config types](../../../../finstack-quant/statements/src/checks/types.rs), [input helpers](../../../../finstack-quant/statements/src/checks/helpers.rs), [suite tests](../../../../finstack-quant/statements/tests/checks/suite_tests.rs), [type tests](../../../../finstack-quant/statements/tests/checks/types_tests.rs) and [accounting regressions](../../../../finstack-quant/statements/tests/finance_accounting_regressions.rs) provide evidence. Inspected tests confirm supplied-result use, stale-unit rejection, retained-finding counts and that materiality cannot turn an Error identity into a pass.
+[Suite execution](../../../../finstack-quant/statements/src/checks/suite.rs), [comparison/config types](../../../../finstack-quant/statements/src/checks/types.rs), [input helpers](../../../../finstack-quant/statements/src/checks/helpers.rs), [suite tests](../../../../finstack-quant/statements/tests/checks/suite_tests.rs), [type tests](../../../../finstack-quant/statements/tests/checks/types_tests.rs) and [accounting regressions](../../../../finstack-quant/statements/tests/statements/finance_accounting_regressions.rs) provide evidence. Inspected tests confirm supplied-result use, stale-unit rejection, retained-finding counts and that materiality cannot turn an Error identity into a pass.
 
 Filtered passed counts do not independently certify accounting correctness.
 

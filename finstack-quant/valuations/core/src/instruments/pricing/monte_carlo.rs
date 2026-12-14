@@ -1,6 +1,50 @@
 //! Monte Carlo path-count validation, override resolution, and diagnostics helpers.
 
 use crate::metrics::MetricId;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::math::time_grid::TimeGrid;
+
+/// Project known civil dates onto the actual simulation grid for diagnostics.
+///
+/// The result is empty for scalar-only exports and ordinary pricing. Otherwise
+/// each knot has a date only when the owner provides one. An intermediate
+/// knot shared by different civil dates on the model clock is ambiguous.
+/// Numerical refinements and ambiguous knots are left undated.
+///
+/// # Arguments
+///
+/// * `grid` - Actual pricing grid in model years, including the origin.
+/// * `as_of` - Civil date at the origin.
+/// * `expiry` - Date of the final simulation knot, which can precede payment.
+/// * `observations` - Chronological (model years, civil date) observations.
+///   Only exact matches to the supplied grid can label intermediate knots.
+pub fn observation_dates(
+    grid: &TimeGrid,
+    as_of: Date,
+    expiry: Date,
+    observations: impl IntoIterator<Item = (f64, Date)>,
+) -> Vec<Option<Date>> {
+    if !finstack_quant_models::capture::path_request()
+        .is_some_and(|r| r.states || r.payoffs || r.cashflows || r.events)
+    {
+        return Vec::new();
+    }
+    let mut dates = vec![None; grid.times().len()];
+    let mut previous = None;
+    for (time, date) in observations {
+        if let Ok(index) = grid.get_index(time) {
+            if previous != Some(index) {
+                dates[index] = Some(date);
+            } else if dates[index] != Some(date) {
+                dates[index] = None;
+            }
+            previous = Some(index);
+        }
+    }
+    dates[0] = Some(as_of);
+    dates[grid.num_steps()] = Some(expiry);
+    dates
+}
 
 /// Hard ceiling on the number of MC paths a single pricer call may allocate.
 pub const MAX_MC_PATHS: usize = 5_000_000;
@@ -180,6 +224,38 @@ pub fn check_mc_precision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_dates_require_exact_knots_and_unambiguous_civil_dates() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        use time::macros::date;
+        let grid = TimeGrid::from_times(vec![0.0, 0.25, 0.5_f64.next_down(), 0.5, 1.0]).unwrap();
+        let start = date!(2025 - 01 - 01);
+        let end = date!(2026 - 01 - 01);
+        let fixing = date!(2025 - 07 - 01);
+        let calendar = || {
+            observation_dates(
+                &grid,
+                start,
+                end,
+                [
+                    (0.25, date!(2025 - 03 - 30)),
+                    (0.25, date!(2025 - 03 - 31)),
+                    (0.5, fixing),
+                ],
+            )
+        };
+        assert!(calendar().is_empty());
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let (dates, _) = with_capture(Some(&request), || {
+            finstack_quant_core::Result::Ok(calendar())
+        })
+        .unwrap();
+        assert_eq!(dates, [Some(start), None, None, Some(fixing), Some(end)]);
+    }
 
     #[test]
     fn fixed_budget_precision_admits_equality_and_rejects_tighter_or_invalid_targets() {

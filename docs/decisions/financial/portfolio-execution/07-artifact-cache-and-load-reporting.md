@@ -104,7 +104,7 @@ This audit inspected mechanisms and tests, without measuring latency, memory or 
 
 ## Evidence
 
-[cache.rs](../../../../finstack-quant/portfolio/src/materialization/cache.rs), [report.rs](../../../../finstack-quant/portfolio/src/materialization/report.rs) and the [load caller](../../../../finstack-quant/portfolio/src/materialization/mod.rs). Inspected [materialization tests](../../../../finstack-quant/portfolio/tests/materialization.rs) cover 50 artifacts/5,000 holdings cold and warm, capacity/byte LRU eviction, retained instruments after eviction and concurrent same-key decode. Inline cache tests check version-axis separation and lock poisoning. [Benchmark contract tests](../../../../finstack-quant/portfolio/tests/materialization_benchmark_contract.rs) are a further evidence location, not a performance result from this audit.
+[cache.rs](../../../../finstack-quant/portfolio/src/materialization/cache.rs), [report.rs](../../../../finstack-quant/portfolio/src/materialization/report.rs) and the [load caller](../../../../finstack-quant/portfolio/src/materialization/mod.rs). Inspected [materialization tests](../../../../finstack-quant/portfolio/tests/portfolio/materialization.rs) cover 50 artifacts/5,000 holdings cold and warm, capacity/byte LRU eviction, retained instruments after eviction and concurrent same-key decode. Inline cache tests check version-axis separation and lock poisoning. [Benchmark contract tests](../../../../finstack-quant/portfolio/tests/portfolio/materialization_benchmark_contract.rs) are a further evidence location, not a performance result from this audit.
 
 ## Follow-up tracking
 

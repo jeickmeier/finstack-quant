@@ -1,15 +1,224 @@
 use super::{MertonMcResult, MertonMcRun, PathStatistics};
-use crate::bond::pricing::time_basis::merton_grid;
+use crate::bond::pricing::time_basis::{BondModelSchedule, merton_grid};
 use crate::{BarrierCrossing, MertonMcConfig, PikMode};
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::stats::{self, exact};
+use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType};
 use finstack_quant_models::credit::{
     CreditState, CreditStateInput, CreditStateVariable, MertonModel, ToggleExerciseModel,
 };
+use finstack_quant_models::{
+    capture::{
+        CaptureBudget, CapturedCashflow, CapturedPath, PathRecorder, PathRequest, PricingEvent,
+    },
+    monte_carlo::results::RunMetadata,
+};
 use smallvec::SmallVec;
+
+/// Upper bounds for one leg. Only coupon dates produce intermediate
+/// emissions, even on a much finer first-passage simulation grid.
+struct MertonLayout {
+    knots: usize,
+    dates: usize,
+    events: usize,
+    payments: usize,
+    discounts: usize,
+}
+
+impl MertonLayout {
+    fn new(
+        request: &PathRequest,
+        terms: &MertonBondTerms<'_>,
+        config: &MertonMcConfig,
+        knots: usize,
+    ) -> Self {
+        let dated = terms.calendar.is_some();
+        // One final redemption or default. A split coupon has two events
+        // but a single cash payment. A toggle can choose cash or PIK.
+        let mut events = usize::from(request.events);
+        let mut payments = usize::from(request.cashflows);
+        if request.events || request.cashflows {
+            for &(time, _, _) in &terms.coupons {
+                let mode = config.pik_schedule.mode_at_validated(time);
+                if request.events {
+                    events += 1 + usize::from(matches!(mode, PikMode::Split { .. }));
+                }
+                if request.cashflows && !matches!(mode, PikMode::Pik) {
+                    payments += 1;
+                }
+            }
+        }
+        Self {
+            knots,
+            dates: if dated && (request.states || request.payoffs) {
+                knots
+            } else {
+                0
+            },
+            events,
+            payments,
+            discounts: if dated { payments } else { 0 },
+        }
+    }
+
+    fn reserve(&self, recorder: &PathRecorder, path: &mut CapturedPath) -> Result<()> {
+        // Charge the longest emitted label for every owned event or payment
+        // string and both possible economic outcomes before growing any buffer.
+        let label = "bridge_default".len();
+        let outcomes =
+            CaptureBudget::outcome_bytes(2, "terminal_notional".len() + "default_time".len());
+        let extra = self
+            .dates
+            .saturating_mul(size_of::<Option<Date>>())
+            .saturating_add(
+                self.events
+                    .saturating_mul(size_of::<PricingEvent>() + label),
+            )
+            .saturating_add(
+                self.payments
+                    .saturating_mul(size_of::<CapturedCashflow>() + label),
+            )
+            .saturating_add(self.discounts.saturating_mul(size_of::<(Date, f64)>()))
+            .saturating_add(outcomes);
+        recorder.reserve_points(path, self.knots, extra)?;
+        let allocation = |_| {
+            finstack_quant_core::Error::Validation(
+                "Unable to reserve Merton path diagnostics".into(),
+            )
+        };
+        path.dates
+            .try_reserve_exact(self.dates)
+            .map_err(allocation)?;
+        path.events
+            .try_reserve_exact(self.events)
+            .map_err(allocation)?;
+        path.cashflows
+            .try_reserve_exact(self.payments)
+            .map_err(allocation)?;
+        if self.discounts != 0 {
+            path.bank_discounts
+                .get_or_insert_default()
+                .try_reserve_exact(self.discounts)
+                .map_err(allocation)?;
+        }
+        Ok(())
+    }
+}
+
+/// A single selected leg, emitted on the pricing thread in simulation order.
+struct MertonTrace<'a> {
+    recorder: &'a mut PathRecorder,
+    path: CapturedPath,
+    failed: bool,
+    calendar: Option<(Date, &'a BondModelSchedule)>,
+}
+impl MertonTrace<'_> {
+    // Keep contractual dates only at their exact pricing knots. An off-coupon
+    // first-passage recovery is dated on the model clock alone.
+    fn date(&self, time: f64) -> Option<Date> {
+        let (as_of, schedule) = self.calendar?;
+        if time == 0.0 {
+            return Some(as_of);
+        }
+        if time.to_bits() == schedule.maturity_years.to_bits() {
+            return Some(schedule.horizon);
+        }
+        schedule
+            .coupons
+            .binary_search_by(|row| row.0.total_cmp(&time))
+            .ok()
+            .map(|i| schedule.coupons[i].2)
+    }
+
+    fn point(&mut self, t: f64, assets: f64, debt: f64, barrier: f64, pv: f64) {
+        if !self.failed && (self.recorder.request().states || self.recorder.request().payoffs) {
+            let snapshot = self.recorder.request().payoffs.then_some(pv);
+            let coordinates = [assets, debt, barrier];
+            let state = if self.recorder.request().states {
+                coordinates.as_slice()
+            } else {
+                &[]
+            };
+            self.path.point(t, state, snapshot);
+            if self.calendar.is_some() {
+                self.path.dates.push(self.date(t));
+            }
+        }
+    }
+    fn event(&mut self, step: usize, time: f64, kind: &str, value: f64, cash: Option<(f64, f64)>) {
+        if self.failed {
+            return;
+        }
+        if matches!(kind, "default" | "bridge_default" | "redemption") {
+            self.path.settlement = cash.map(|(amount, _)| amount);
+            if self
+                .recorder
+                .dataset_mut()
+                .run
+                .as_ref()
+                .is_some_and(|run| step < run.num_steps)
+            {
+                self.path.termination_step = Some(step);
+            }
+        }
+        if self.recorder.request().events {
+            self.path.events.push(PricingEvent {
+                step,
+                time,
+                kind: kind.to_owned(),
+                value: Some(value),
+                ..Default::default()
+            });
+        }
+        if self.recorder.request().cashflows
+            && let Some((amount, discount_factor)) = cash
+        {
+            let payment_date = self.date(time);
+            if let Some(date) = payment_date {
+                let factors = self.path.bank_discounts.get_or_insert_default();
+                if factors.last().is_none_or(|p| p.0 != date) {
+                    factors.push((date, discount_factor));
+                }
+            }
+            match Money::from_model_value(amount, self.recorder.dataset_mut().currency) {
+                Ok(amount) => self.path.cashflows.push(CapturedCashflow {
+                    step,
+                    time,
+                    payment_time: Some(time),
+                    payment_date,
+                    discount_factor: Some(discount_factor),
+                    amount,
+                    component: kind.to_owned(),
+                }),
+                Err(e) => {
+                    self.failed = true;
+                    self.recorder.fail(e.to_string());
+                }
+            }
+        }
+    }
+    fn finish(mut self, pv: f64, default_time: Option<f64>, debt: f64) {
+        if self.failed {
+            return;
+        }
+        if self.path.bank_discounts.as_ref().is_some_and(Vec::is_empty) {
+            self.path.bank_discounts = None;
+        }
+        self.path.pv = pv;
+        if let Some(value) = self.path.payoffs.last_mut() {
+            *value = Some(pv);
+        }
+        self.path.outcomes.insert("terminal_notional".into(), debt);
+        if let Some(t) = default_time {
+            self.path.outcomes.insert("default_time".into(), t);
+        }
+        self.recorder.push(self.path);
+    }
+}
 
 /// Contractual terms of the bond leg simulated by [`MertonMcEngine`].
 ///
@@ -17,7 +226,9 @@ use smallvec::SmallVec;
 /// retains its contractual accrual. Every remaining coupon is paid in full, so the
 /// simulated PV is a DIRTY value; `accrued` converts it to clean.
 #[derive(Debug, Clone)]
-pub(crate) struct MertonBondTerms {
+pub(crate) struct MertonBondTerms<'a> {
+    /// Dated schedule when priced through a bond. Synthetic inputs have no dates.
+    pub(crate) calendar: Option<(Date, &'a BondModelSchedule)>,
     /// Initial face amount in currency units.
     pub(crate) notional: f64,
     /// Horizon (final redemption) time in years; strictly positive.
@@ -161,7 +372,7 @@ impl MertonMcEngine {
     /// * `coupon_frequency` - Number of coupon periods per year (for example 2 for
     ///   semi-annual); must be at least 1
     /// * `config` - Structural model, PIK schedule, recovery and time grid
-    /// * `run` - Independent-estimator count, root seed and antithetic flag
+    /// * `run` - Independent-estimator count, root seed, antithetic flag and optional path capture with reporting currency
     /// * `discount_rate` - Annual continuous decimal rate used to discount
     ///   cash flows when `cashflow_dfs` is absent.
     ///
@@ -179,6 +390,9 @@ impl MertonMcEngine {
         run: &MertonMcRun,
         discount_rate: f64,
     ) -> Result<MertonMcResult> {
+        let _capture_scope = finstack_quant_models::capture::enter_direct_price(
+            run.capture.map(|(request, _)| request),
+        );
         if coupon_frequency == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "Merton MC requires coupon_frequency >= 1".to_string(),
@@ -196,6 +410,7 @@ impl MertonMcEngine {
             .first()
             .map_or(0.0, |&(first, period, _)| (period - first).max(0.0));
         let terms = MertonBondTerms {
+            calendar: None,
             notional,
             maturity_years,
             coupons,
@@ -209,7 +424,7 @@ impl MertonMcEngine {
     /// This is the engine behind [`MertonMcEngine::price`] and
     /// `Bond::price_merton_mc`; see [`MertonBondTerms`] for the inputs.
     pub(crate) fn price_terms(
-        terms: &MertonBondTerms,
+        terms: &MertonBondTerms<'_>,
         config: &MertonMcConfig,
         run: &MertonMcRun,
         discount_rate: f64,
@@ -346,6 +561,42 @@ impl MertonMcEngine {
             coupon_schedule.iter().map(|row| row.0),
         )?;
         let total_steps = grid.num_steps();
+        let mut recorder = if let Some((request, currency)) = run.capture {
+            request.storage_bytes(leg_count, total_steps, 3, false)?;
+            let mut rec = PathRecorder::new(
+                request,
+                leg_count,
+                currency,
+                "merton_pik",
+                &["asset_value", "debt", "barrier"],
+            )?;
+            let data = rec.dataset_mut();
+            data.as_of = terms.calendar.map(|(as_of, _)| as_of);
+            for f in &mut data.factors {
+                f.unit = currency.to_string();
+            }
+            data.parameters.extend([
+                ("asset_vol".into(), sigma),
+                ("debt_barrier".into(), debt_barrier),
+                ("barrier_growth_rate".into(), barrier_growth_rate),
+                ("initial_face".into(), notional),
+                ("risk_free_rate".into(), config.merton.risk_free_rate()),
+                ("payout_rate".into(), config.merton.payout_rate()),
+            ]);
+            data.run = Some(RunMetadata {
+                seed: Some(run.seed),
+                use_parallel: false,
+                antithetic: run.antithetic,
+                chunk_size: 1,
+                num_steps: total_steps,
+            });
+            Some(rec)
+        } else {
+            None
+        };
+        let layout = recorder
+            .as_ref()
+            .map(|r| MertonLayout::new(r.request(), terms, config, grid.times().len()));
         let first_passage = matches!(barrier_type, MertonBarrierType::FirstPassage { .. });
         let bridge_active = first_passage
             && matches!(config.barrier_crossing, BarrierCrossing::BrownianBridge)
@@ -431,7 +682,8 @@ impl MertonMcEngine {
             Vec<f64>,
             Vec<f64>,
         ),
-                             path_idx| {
+                             path_idx: usize,
+                             mut rec: Option<&mut PathRecorder>| {
             // Per-path RNG for determinism
             let mut rng = Pcg64Rng::new(run.seed, path_idx as u64);
 
@@ -461,6 +713,31 @@ impl MertonMcEngine {
                 let mut path_coupon_periods: usize = 0;
                 let mut coupon_idx: usize = 0;
 
+                let id = path_idx * signs.len() + leg_idx;
+                let mut trace = rec
+                    .as_deref_mut()
+                    .filter(|r| r.includes(id))
+                    .zip(layout.as_ref())
+                    .and_then(|(recorder, layout)| {
+                        let mut path = CapturedPath::new(id);
+                        if let Err(error) = layout.reserve(recorder, &mut path) {
+                            recorder.fail(error.to_string());
+                            return None;
+                        }
+                        if run.antithetic {
+                            path.pair(path_idx, leg_idx == 1);
+                        }
+                        Some(MertonTrace {
+                            recorder,
+                            path,
+                            failed: false,
+                            calendar: terms.calendar,
+                        })
+                    });
+                if let Some(tr) = &mut trace {
+                    tr.point(0.0, v, n_current, debt_barrier, path_pv);
+                }
+
                 if matches!(barrier_type, MertonBarrierType::FirstPassage { .. })
                     && v <= debt_barrier
                 {
@@ -472,6 +749,10 @@ impl MertonMcEngine {
                             dr.recovery_at_notional(n_current)
                         });
                     leg.pv = leg.recovery_rate * n_current;
+                    if let Some(mut tr) = trace {
+                        tr.event(0, 0.0, "default", leg.recovery_rate, Some((leg.pv, 1.0)));
+                        tr.finish(leg.pv, leg.defaulted_at, n_current);
+                    }
                     legs.push(leg);
                     continue;
                 }
@@ -511,6 +792,24 @@ impl MertonMcEngine {
                                 defaulted = true;
                                 leg.defaulted_at = Some(t);
                                 leg.recovery_rate = recovery_rate;
+                                if let Some(tr) = &mut trace {
+                                    let level = first_passage_barriers
+                                        .get(step + 1)
+                                        .copied()
+                                        .unwrap_or(debt_barrier);
+                                    tr.point(t, v, n_current, level, path_pv);
+                                    tr.event(
+                                        step + 1,
+                                        t,
+                                        if v > level {
+                                            "bridge_default"
+                                        } else {
+                                            "default"
+                                        },
+                                        recovery_rate,
+                                        Some((recovery_cashflow, df)),
+                                    );
+                                }
                                 break;
                             }
                         }
@@ -548,6 +847,24 @@ impl MertonMcEngine {
                                 defaulted = true;
                                 leg.defaulted_at = Some(t);
                                 leg.recovery_rate = recovery_rate;
+                                if let Some(tr) = &mut trace {
+                                    let level = first_passage_barriers
+                                        .get(step + 1)
+                                        .copied()
+                                        .unwrap_or(debt_barrier);
+                                    tr.point(t, v, n_current, level, path_pv);
+                                    tr.event(
+                                        step + 1,
+                                        t,
+                                        if v > level {
+                                            "bridge_default"
+                                        } else {
+                                            "default"
+                                        },
+                                        recovery_rate,
+                                        Some((recovery_cashflow, df)),
+                                    );
+                                }
                                 break;
                             }
                         }
@@ -565,9 +882,21 @@ impl MertonMcEngine {
                         match config.pik_schedule.mode_at_validated(coupon_t) {
                             PikMode::Cash => {
                                 path_pv += coupon_amount * df;
+                                if let Some(tr) = &mut trace {
+                                    tr.event(
+                                        step + 1,
+                                        t,
+                                        "coupon",
+                                        coupon_amount,
+                                        Some((coupon_amount, df)),
+                                    );
+                                }
                             }
                             PikMode::Pik => {
                                 n_current += coupon_amount;
+                                if let Some(tr) = &mut trace {
+                                    tr.event(step + 1, t, "pik", coupon_amount, None);
+                                }
                                 path_pik_elections += 1;
                             }
                             PikMode::Split {
@@ -576,6 +905,22 @@ impl MertonMcEngine {
                             } => {
                                 path_pv += coupon_amount * cash_fraction * df;
                                 n_current += coupon_amount * pik_fraction;
+                                if let Some(tr) = &mut trace {
+                                    tr.event(
+                                        step + 1,
+                                        t,
+                                        "coupon",
+                                        coupon_amount * cash_fraction,
+                                        Some((coupon_amount * cash_fraction, df)),
+                                    );
+                                    tr.event(
+                                        step + 1,
+                                        t,
+                                        "pik",
+                                        coupon_amount * pik_fraction,
+                                        None,
+                                    );
+                                }
                                 if pik_fraction > 0.0 {
                                     path_pik_elections += 1;
                                 }
@@ -607,6 +952,9 @@ impl MertonMcEngine {
                                     .map(|&u| if sign < 0.0 { 1.0 - u } else { u });
                                 if rule.should_pik(&state, draw)? {
                                     n_current += amounts.pik;
+                                    if let Some(tr) = &mut trace {
+                                        tr.event(step + 1, t, "toggle_pik", amounts.pik, None);
+                                    }
                                     if !n_current.is_finite() {
                                         return Err(finstack_quant_core::Error::Validation(
                                             "Merton PIK debt overflow".into(),
@@ -615,11 +963,32 @@ impl MertonMcEngine {
                                     path_pik_elections += 1;
                                 } else {
                                     path_pv += amounts.cash * df;
+                                    if let Some(tr) = &mut trace {
+                                        tr.event(
+                                            step + 1,
+                                            t,
+                                            "toggle_cash",
+                                            amounts.cash,
+                                            Some((amounts.cash, df)),
+                                        );
+                                    }
                                 }
                             }
                         }
 
                         coupon_idx += 1;
+                    }
+                    if let Some(tr) = &mut trace {
+                        tr.point(
+                            t,
+                            v,
+                            n_current,
+                            first_passage_barriers
+                                .get(step + 1)
+                                .copied()
+                                .unwrap_or(debt_barrier),
+                            path_pv,
+                        );
                     }
                 }
 
@@ -629,6 +998,18 @@ impl MertonMcEngine {
                     path_pv += n_current * df;
                     leg.survived = true;
                     leg.terminal_notional = n_current;
+                    if let Some(tr) = &mut trace {
+                        tr.event(
+                            total_steps,
+                            maturity_years,
+                            "redemption",
+                            n_current,
+                            Some((n_current, df)),
+                        );
+                    }
+                }
+                if let Some(tr) = trace {
+                    tr.finish(path_pv, leg.defaulted_at, n_current);
                 }
 
                 leg.pik_elections = path_pik_elections;
@@ -639,21 +1020,25 @@ impl MertonMcEngine {
             Ok(legs)
         };
 
+        let serial = |mut recorder: Option<&mut PathRecorder>| {
+            let mut bufs = init_bufs();
+            (0..n_base)
+                .map(|id| simulate_base(&mut bufs, id, recorder.as_deref_mut()))
+                .collect::<Result<Vec<_>>>()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let outcomes = serial(recorder.as_mut())?;
         #[cfg(not(target_arch = "wasm32"))]
-        let outcomes: Vec<SmallVec<[LegOutcome; 2]>> = {
+        let outcomes = if recorder.is_some() {
+            // Deliver selected legs directly on the host thread. The same
+            // per-stream simulation and ordered reduction run in both modes.
+            serial(recorder.as_mut())?
+        } else {
             use rayon::prelude::*;
             (0..n_base)
                 .into_par_iter()
-                .map_init(init_bufs, simulate_base)
-                .collect::<Result<_>>()?
-        };
-
-        #[cfg(target_arch = "wasm32")]
-        let outcomes: Vec<SmallVec<[LegOutcome; 2]>> = {
-            let mut bufs = init_bufs();
-            (0..n_base)
-                .map(|path_idx| simulate_base(&mut bufs, path_idx))
-                .collect::<Result<_>>()?
+                .map_init(init_bufs, |bufs, id| simulate_base(bufs, id, None))
+                .collect::<Result<Vec<_>>>()?
         };
 
         // Serial, order-preserving fold into the running accumulators. This
@@ -752,6 +1137,8 @@ impl MertonMcEngine {
         let pik_exercise_rate = average_pik_fraction;
 
         Ok(MertonMcResult {
+            capture: recorder.map(PathRecorder::finish),
+            num_simulated_paths: leg_count,
             clean_price_pct,
             dirty_price_pct,
             expected_loss,
@@ -853,7 +1240,7 @@ impl MertonMcEngine {
     /// benchmark diagnostics and the spread fit. Only a toggle date can use
     /// a user-selected reference election.
     fn benchmark_payments(
-        terms: &MertonBondTerms,
+        terms: &MertonBondTerms<'_>,
         config: &MertonMcConfig,
         discount_rate: f64,
     ) -> Result<Option<Benchmark>> {
@@ -911,7 +1298,7 @@ impl MertonMcEngine {
 
     /// Fit the continuous spread in bp to the frozen no-default payments.
     fn solve_effective_spread(
-        terms: &MertonBondTerms,
+        terms: &MertonBondTerms<'_>,
         target_pv: f64,
         reference: &Benchmark,
     ) -> f64 {

@@ -34,7 +34,7 @@ Tolerance combines target units with an absolute floor; it is not scaled to curr
 
 Explicit brackets are supported and give caller control over root selection. Monotonicity analysis, derivative/Newton solves, multi-variable optimization and alternate-root enumeration are not implemented here. Sign-restricted first search is a heuristic, with an observed unconstrained fallback.
 
-Colocated endpoint and JSON-model tests plus [goal-seek integration cases](../../../../finstack-quant/statements-analytics/tests/analysis_goal_seek.rs) supply numerical examples, residual and model-preservation evidence. [Brent](../../../REFERENCES.md#brent-1973) identifies the numerical algorithm, not a guarantee for arbitrary DSL objectives.
+Colocated endpoint and JSON-model tests plus [goal-seek integration cases](../../../../finstack-quant/statements-analytics/tests/statements_analytics/analysis_goal_seek.rs) supply numerical examples, residual and model-preservation evidence. [Brent](../../../REFERENCES.md#brent-1973) identifies the numerical algorithm, not a guarantee for arbitrary DSL objectives.
 
 Independent qualification of nonmonotone and discontinuous cases was not established by this audit.
 

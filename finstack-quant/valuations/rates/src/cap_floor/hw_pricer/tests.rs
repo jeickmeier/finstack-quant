@@ -206,21 +206,25 @@ fn compounded_sofr_hw_mc_benchmark(
         currency: caplet.notional.currency(),
     };
     pricer
-        .price(|| CompoundedSofrMcPayoff {
-            factors: factors.clone(),
-            events: events.clone(),
-            short_rate_center: short_rate,
-            kappa,
-            sigma,
-            notional: caplet.notional.amount(),
-            strike,
-            accrual_year_fraction: projection.accrual_year_fraction,
-            is_cap,
-            next_event: 0,
-            compound_factor: 1.0,
-            discounted_pv: 0.0,
-        })
+        .price(
+            || CompoundedSofrMcPayoff {
+                factors: factors.clone(),
+                events: events.clone(),
+                short_rate_center: short_rate,
+                kappa,
+                sigma,
+                notional: caplet.notional.amount(),
+                strike,
+                accrual_year_fraction: projection.accrual_year_fraction,
+                is_cap,
+                next_event: 0,
+                compound_factor: 1.0,
+                discounted_pv: 0.0,
+            },
+            None,
+        )
         .expect("compounded-SOFR HW Monte Carlo benchmark")
+        .estimate
 }
 
 /// Pricing a cap via the HW pricer with explicit fitted parameters must

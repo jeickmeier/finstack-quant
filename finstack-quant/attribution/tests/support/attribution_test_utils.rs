@@ -1,4 +1,4 @@
-// Shared test helper fragment for attribution modules and integration tests.
+//! Fixtures shared by attribution unit and integration tests.
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::prior_market::PriorMarketObject;

@@ -77,6 +77,7 @@ from finstack_quant.models.monte_carlo import ExerciseBoundaryPoint as _host_Exe
 from finstack_quant.models.monte_carlo import FiniteDiffEstimate as _host_FiniteDiffEstimate
 from finstack_quant.models.monte_carlo import LrmGreeks as _host_LrmGreeks
 from finstack_quant.models.monte_carlo import LsmcResult as _host_LsmcResult
+from finstack_quant.models.monte_carlo import MonteCarloResult as _host_MonteCarloResult
 from finstack_quant.models.monte_carlo import PathSummary as _host_PathSummary
 from finstack_quant.models.rates.dtsm import DieboldLi as _host_DieboldLi
 from finstack_quant.models.rates.dtsm import FactorTimeSeries as _host_FactorTimeSeries
@@ -91,6 +92,7 @@ from typing import TypeAlias
 
 from finstack_quant._wire._common import (
     AdderVolSource as AdderVolSource,
+    AmortizationSpec as AmortizationSpec,
     AssetDynamics as AssetDynamics,
     AttributeFilter as AttributeFilter,
     AveragingMethod as AveragingMethod,
@@ -98,12 +100,23 @@ from finstack_quant._wire._common import (
     BucketWeighting as BucketWeighting,
     BumpSizeConfig as BumpSizeConfig,
     BumpUnits as BumpUnits,
+    BusinessDayConvention as BusinessDayConvention,
+    CFKind as CFKind,
+    CaptureRequest as CaptureRequest,
+    CapturedCashflow as CapturedCashflow,
+    CapturedPath as CapturedPath,
+    CashFlow as CashFlow,
+    CashFlowAccrual as CashFlowAccrual,
+    CashFlowMeta as CashFlowMeta,
+    CashFlowSchedule as CashFlowSchedule,
+    CashflowRepresentation as CashflowRepresentation,
     CheyetteRoughVolParams as CheyetteRoughVolParams,
     CirParams as CirParams,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     CopulaSpec as CopulaSpec,
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
+    CouponType as CouponType,
     CreditCalibrationDiagnostics as CreditCalibrationDiagnostics,
     CreditFactorModel as CreditFactorModel,
     CreditFactorModelSchema as CreditFactorModelSchema,
@@ -114,10 +127,13 @@ from finstack_quant._wire._common import (
     CurveType as CurveType,
     DateRange as DateRange,
     DateWire as DateWire,
+    DayCount as DayCount,
+    DayCountContextState as DayCountContextState,
     DecimalWire as DecimalWire,
     DefaultModelSpec as DefaultModelSpec,
     DependencyFilter as DependencyFilter,
     DependencyType as DependencyType,
+    DistributionSummary as DistributionSummary,
     Dividend as Dividend,
     DownturnLgd as DownturnLgd,
     DownturnMethod as DownturnMethod,
@@ -130,12 +146,16 @@ from finstack_quant._wire._common import (
     FactorCorrelationMatrix as FactorCorrelationMatrix,
     FactorCovarianceMatrix as FactorCovarianceMatrix,
     FactorDefinition as FactorDefinition,
+    FactorDescriptor as FactorDescriptor,
     FactorHistories as FactorHistories,
     FactorModelConfig as FactorModelConfig,
     FactorNode as FactorNode,
     FactorType as FactorType,
     FbmSpec as FbmSpec,
     FitQuality as FitQuality,
+    FloatingCouponSpec as FloatingCouponSpec,
+    FloatingLegCompounding as FloatingLegCompounding,
+    FloatingRateSpec as FloatingRateSpec,
     FoldUpRecord as FoldUpRecord,
     ForwardVarianceCurve as ForwardVarianceCurve,
     GbmParams as GbmParams,
@@ -154,6 +174,7 @@ from finstack_quant._wire._common import (
     IssuerBetas as IssuerBetas,
     IssuerTags as IssuerTags,
     LevelAnchor as LevelAnchor,
+    LevelPaymentResetPolicy as LevelPaymentResetPolicy,
     LevelsAtAnchor as LevelsAtAnchor,
     LeverageHazardMap as LeverageHazardMap,
     LocalVolGridKind as LocalVolGridKind,
@@ -166,45 +187,56 @@ from finstack_quant._wire._common import (
     MertonModel as MertonModel,
     Money as Money,
     MoneyEstimate as MoneyEstimate,
-    MonteCarloResult as MonteCarloResult,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
     NonNegativeF64Wire as NonNegativeF64Wire,
+    Notional as Notional,
     OptionType as OptionType,
+    OvernightCoupon as OvernightCoupon,
+    OvernightIndexConstraintApplication as OvernightIndexConstraintApplication,
     PanelFrequency as PanelFrequency,
     PanelSpace as PanelSpace,
     PathDataset as PathDataset,
-    PathPoint as PathPoint,
-    PathSamplingMethod as PathSamplingMethod,
+    PathMode as PathMode,
+    PathRequest as PathRequest,
     PathSimulationSpec as PathSimulationSpec,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PoolGranularity as PoolGranularity,
     PositionFactorContribution as PositionFactorContribution,
     PositionResidualContribution as PositionResidualContribution,
     PrepaymentModelSpec as PrepaymentModelSpec,
-    ProcessParams as ProcessParams,
+    PricingCapture as PricingCapture,
+    PricingEvent as PricingEvent,
     ProcessSpec as ProcessSpec,
+    ProjectedFixing as ProjectedFixing,
     RecoverySpec as RecoverySpec,
     ResidualContributionSource as ResidualContributionSource,
     RiskDecomposition as RiskDecomposition,
     RiskMeasure as RiskMeasure,
+    RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
     Sampling as Sampling,
     SchemeSpec as SchemeSpec,
     SeedWire as SeedWire,
-    SimulatedPath as SimulatedPath,
     SobolConstruction as SobolConstruction,
     SobolProfile as SobolProfile,
     StochasticDefaultSpec as StochasticDefaultSpec,
     StochasticPrepaySpec as StochasticPrepaySpec,
     StochasticToggle as StochasticToggle,
+    StubKind as StubKind,
     SviParams as SviParams,
+    Tenor as Tenor,
+    TenorUnit as TenorUnit,
     ThresholdDirection as ThresholdDirection,
     ThresholdToggle as ThresholdToggle,
     TimeGridSpec as TimeGridSpec,
     ToggleExerciseModel as ToggleExerciseModel,
+    TreeDataset as TreeDataset,
+    TreeEdge as TreeEdge,
+    TreeNode as TreeNode,
+    TreeWindow as TreeWindow,
     UnmatchedPolicy as UnmatchedPolicy,
     UnmodelledReason as UnmodelledReason,
     UnmodelledRisk as UnmodelledRisk,
@@ -797,21 +829,9 @@ class EstimateDict(TypedDict):
     """
     95% confidence interval for the discounted mean.
     """
-    max: NotRequired[float | None]
-    """
-    Optional maximum of captured discounted path values.
-    """
     mean: float
     """
     Mean of the discounted path values.
-    """
-    median: NotRequired[float | None]
-    """
-    Optional median of captured discounted path values.
-    """
-    min: NotRequired[float | None]
-    """
-    Optional minimum of captured discounted path values.
     """
     num_paths: int
     """
@@ -832,14 +852,6 @@ class EstimateDict(TypedDict):
     [`crate::monte_carlo::engine::McEngineConfig::antithetic`] is enabled this is twice
     `num_paths` because each estimator averages an antithetic pair of
     paths.
-    """
-    percentile_25: NotRequired[float | None]
-    """
-    Optional 25th percentile of captured discounted path values.
-    """
-    percentile_75: NotRequired[float | None]
-    """
-    Optional 75th percentile of captured discounted path values.
     """
     std_dev: NotRequired[float | None]
     """
@@ -1077,6 +1089,10 @@ class HestonMcSettings(TypedDict):
     Monte Carlo run settings of the Heston European pricer.
     """
 
+    capture: NotRequired[PathRequest | None]
+    """
+    Optional diagnostic selection for physical spot and variance trajectories.
+    """
     currency: NotRequired[Currency | None]
     """
     Currency stamped on the result.
@@ -1579,6 +1595,10 @@ class LrmGreeksDict(TypedDict):
     """
     Discounted price estimate in the payoff currency.
     """
+    price_distribution: DistributionSummary
+    """
+    Distribution of all discounted price estimators, with one mean per antithetic pair.
+    """
     vega: Estimate
     """
     Vega: change in price per one volatility point (`0.01` of annualized
@@ -1593,6 +1613,12 @@ class LsmcResultDict(TypedDict):
     basis_degree: int
     """
     Highest power requested by the holder.
+    """
+    capture: NotRequired[PricingCapture | None]
+    """
+    Optional pricing paths and the aggregate opening decision under the frozen policy.
+    Immediate exercise has no pricing legs. A positive-step zero-volatility
+    policy has one deterministic trajectory. Training paths are never exposed.
     """
     deterministic_step: NotRequired[int | None]
     """
@@ -1870,6 +1896,24 @@ MertonReportSource: TypeAlias = MertonReportSourceModel | MertonReportSourceEqui
 """
 Where a [`merton_report`] takes its model from.
 """
+
+class MonteCarloResultDict(TypedDict):
+    """
+    Monte Carlo pricing result with optional captured paths.
+    """
+
+    capture: NotRequired[PricingCapture | None]
+    """
+    Requested diagnostics, including any capture failure independent of pricing.
+    """
+    estimate: MoneyEstimate
+    """
+    Discounted pricing estimate for the full simulation.
+    """
+    run: NotRequired[RunMetadata | None]
+    """
+    Reproducibility metadata for the run (execution policy and seed).
+    """
 
 class MultiOuParams(TypedDict):
     """
@@ -4236,6 +4280,8 @@ MertonReport: TypeAlias = _host_MertonReport | MertonReportDict
 
 MigrationSimulator: TypeAlias = _host_MigrationSimulator | MigrationSimulatorDict
 
+MonteCarloResult: TypeAlias = _host_MonteCarloResult | MonteCarloResultDict
+
 OhlsonOScoreInput: TypeAlias = _host_OhlsonOScoreInput | OhlsonOScoreInputDict
 
 OptionCalculationResult: TypeAlias = _host_OptionCalculationResult | OptionCalculationResultDict
@@ -4322,6 +4368,7 @@ __all__ = [
     "AltmanZDoublePrimeInput",
     "AltmanZPrimeInput",
     "AltmanZScoreInput",
+    "AmortizationSpec",
     "ArbitrageCheckConfig",
     "ArbitrageReport",
     "ArbitrageStatus",
@@ -4343,6 +4390,16 @@ __all__ = [
     "BucketWeighting",
     "BumpSizeConfig",
     "BumpUnits",
+    "BusinessDayConvention",
+    "CFKind",
+    "CaptureRequest",
+    "CapturedCashflow",
+    "CapturedPath",
+    "CashFlow",
+    "CashFlowAccrual",
+    "CashFlowMeta",
+    "CashFlowSchedule",
+    "CashflowRepresentation",
     "CheckCoverage",
     "CheyetteRoughVolParams",
     "CirParams",
@@ -4352,6 +4409,7 @@ __all__ = [
     "CorrelationStructure",
     "CorrelationWire",
     "CosConfig",
+    "CouponType",
     "CovarianceStrategy",
     "CreditCalibrationConfig",
     "CreditCalibrationDiagnostics",
@@ -4370,12 +4428,15 @@ __all__ = [
     "CurveType",
     "DateRange",
     "DateWire",
+    "DayCount",
+    "DayCountContextState",
     "DecimalWire",
     "DecompositionMethod",
     "DefaultModelSpec",
     "DependencyFilter",
     "DependencyType",
     "DieboldLi",
+    "DistributionSummary",
     "Dividend",
     "DownturnLgd",
     "DownturnMethod",
@@ -4397,6 +4458,7 @@ __all__ = [
     "FactorCorrelationMatrix",
     "FactorCovarianceMatrix",
     "FactorDefinition",
+    "FactorDescriptor",
     "FactorHistories",
     "FactorModelConfig",
     "FactorModelConfigEnvelope",
@@ -4408,6 +4470,9 @@ __all__ = [
     "FiniteDiffEstimate",
     "FiniteDiffUnit",
     "FitQuality",
+    "FloatingCouponSpec",
+    "FloatingLegCompounding",
+    "FloatingRateSpec",
     "FoldUpRecord",
     "ForwardGreeks",
     "ForwardVarianceCurve",
@@ -4439,6 +4504,7 @@ __all__ = [
     "KyleLambdaModel",
     "LatentFactorSpec",
     "LevelAnchor",
+    "LevelPaymentResetPolicy",
     "LevelValuesAtDate",
     "LevelValuesDelta",
     "LevelsAtAnchor",
@@ -4480,6 +4546,7 @@ __all__ = [
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
     "NonNegativeF64Wire",
+    "Notional",
     "OhlsonOScoreInput",
     "OptionCalculation",
     "OptionCalculationResult",
@@ -4489,11 +4556,13 @@ __all__ = [
     "OptionModel",
     "OptionSolve",
     "OptionType",
+    "OvernightCoupon",
+    "OvernightIndexConstraintApplication",
     "PanelFrequency",
     "PanelSpace",
     "PathDataset",
-    "PathPoint",
-    "PathSamplingMethod",
+    "PathMode",
+    "PathRequest",
     "PathSimulationSpec",
     "PathSummary",
     "PdCycleParams",
@@ -4513,8 +4582,10 @@ __all__ = [
     "PositionRiskSource",
     "PositionVarContribution",
     "PrepaymentModelSpec",
-    "ProcessParams",
+    "PricingCapture",
+    "PricingEvent",
     "ProcessSpec",
+    "ProjectedFixing",
     "RatingFactorTable",
     "RatingPath",
     "RatingPaths",
@@ -4527,6 +4598,7 @@ __all__ = [
     "RiskBudgetResult",
     "RiskDecomposition",
     "RiskMeasure",
+    "RollRule",
     "RoughBergomiParams",
     "RoughHestonControls",
     "RoughHestonFourierParams",
@@ -4542,7 +4614,6 @@ __all__ = [
     "SeedWire",
     "SeniorityCalibration",
     "SeniorityClass",
-    "SimulatedPath",
     "SimulatedPaths",
     "SobolConstruction",
     "SobolProfile",
@@ -4552,8 +4623,11 @@ __all__ = [
     "StochasticToggle",
     "StressAttribution",
     "StressPositionEntry",
+    "StubKind",
     "SviParams",
     "TailScenarioBreakdown",
+    "Tenor",
+    "TenorUnit",
     "ThresholdDirection",
     "ThresholdToggle",
     "TimeGridSpec",
@@ -4561,6 +4635,10 @@ __all__ = [
     "TradeParams",
     "TrancheLossStatistics",
     "TransitionMatrix",
+    "TreeDataset",
+    "TreeEdge",
+    "TreeNode",
+    "TreeWindow",
     "UnmatchedPolicy",
     "UnmodelledReason",
     "UnmodelledRisk",

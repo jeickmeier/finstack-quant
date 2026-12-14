@@ -53,7 +53,8 @@ def test_simulation_integer_controls_reject_boolean_counts_and_seeds() -> None:
 def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
     """Both runtime paths return the same estimate, interval, and sample counts."""
     estimates = [
-        EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel).price_gbm(
+        EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel)
+        .price_gbm(
             {
                 "spot": 100.0,
                 "strike": 100.0,
@@ -65,6 +66,7 @@ def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
             },
             time_grid={"type": "uniform", "expiry": 1.0, "num_steps": 1},
         )
+        .estimate
         for parallel in (False, True, False)
     ]
     signatures = [
@@ -257,15 +259,19 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
     for convention in ("arithmetic", "geometric"):
         assert analytic([1.0], convention) == pytest.approx(vanilla, abs=1e-12)
     time_grid = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
-    european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid)
-    asian = PathDependentPricer(4096, 17, False, False).price_asian(
-        call,
-        {
-            "time_grid": time_grid,
-            "averaging": "arithmetic",
-            "fixings": [{"step": 1, "multiplier": 1.0}],
-            "history": [],
-        },
+    european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid).estimate
+    asian = (
+        PathDependentPricer(4096, 17, False, False)
+        .price_asian(
+            call,
+            {
+                "time_grid": time_grid,
+                "averaging": "arithmetic",
+                "fixings": [{"step": 1, "multiplier": 1.0}],
+                "history": [],
+            },
+        )
+        .estimate
     )
     # The two payoff reducers sum in different orders, so their sample mean and
     # variance may differ by a few ulps; Money keeps each mean's shortest
@@ -318,7 +324,29 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert result.pricing_start == 4096
     assert pricer.price_american(put).pricing_start == 2048
     first = result.estimate
-    second = pricer.price_american_unbiased(put, pricing_start=4096).estimate
+    observed = pricer.price_american_unbiased(
+        put, pricing_start=4096, capture={"mode": "sample", "count": 128, "seed": "19"}
+    )
+    second = observed.estimate
+    assert result.capture is None
+    assert observed.capture.error is None
+    assert observed.pricing_start == result.pricing_start
+    assert [point.to_json() for point in observed.exercise_boundary] == [
+        point.to_json() for point in result.exercise_boundary
+    ]
+    paths = observed.capture.paths
+    assert paths.num_paths_total == first.num_simulated_paths
+    mask = paths.mask()
+    assert mask.shape == (128, 21)
+    assert mask[:, 0].all()
+    assert not mask[:, -1].all()
+    assert np.array_equal(~mask, np.isnan(paths.to_numpy()[:, :, 0]))
+    decisions = paths.events_table().to_pandas()
+    assert set(decisions.kind) == {"exercise", "continue", "settlement"}
+    exercise = decisions[decisions.kind == "exercise"]
+    assert (exercise.exercise > exercise.continuation).all()
+    assert paths.cashflows_table().num_rows == 128
+    assert type(observed).from_json(observed.to_json()).capture.paths.to_json() == paths.to_json()
     assert first.mean.amount == second.mean.amount
     assert first.stderr == second.stderr
     assert first.num_paths == 2048

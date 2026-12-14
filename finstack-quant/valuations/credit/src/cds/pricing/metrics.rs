@@ -143,11 +143,14 @@ pub(crate) fn default_accrued_fraction(cds: &CreditDefaultSwap, as_of: Date) -> 
         .year_fraction(last_coupon, as_of, DayCountContext::default())
 }
 
-pub(crate) fn clean_quote_accrual_fraction(cds: &CreditDefaultSwap, as_of: Date) -> Result<f64> {
+pub(crate) fn clean_quote_accrual_fraction_from_periods(
+    cds: &CreditDefaultSwap,
+    as_of: Date,
+    periods: &[CouponPeriod],
+) -> Result<f64> {
     if as_of <= cds.premium_leg.start || as_of >= cds.premium_leg.end {
         return Ok(0.0);
     }
-    let periods = coupon_periods(cds)?;
     let Some(period) = periods
         .iter()
         .find(|period| period.accrual_start <= as_of && as_of < period.accrual_end)
@@ -163,6 +166,14 @@ pub(crate) fn clean_quote_accrual_fraction(cds: &CreditDefaultSwap, as_of: Date)
     cds.premium_leg
         .day_count
         .year_fraction(period.accrual_start, close, DayCountContext::default())
+}
+
+pub(crate) fn clean_quote_accrual_fraction(cds: &CreditDefaultSwap, as_of: Date) -> Result<f64> {
+    if as_of <= cds.premium_leg.start || as_of >= cds.premium_leg.end {
+        return Ok(0.0);
+    }
+    let periods = coupon_periods(cds)?;
+    clean_quote_accrual_fraction_from_periods(cds, as_of, &periods)
 }
 
 fn clean_par_spread_denominator(

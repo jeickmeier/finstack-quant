@@ -528,6 +528,7 @@ def build_cases() -> dict[str, Any]:
         "expected_shortfall_95": merton_result.expected_shortfall_95,
         "path_pv_dispersion_fraction": merton_result.path_pv_dispersion_fraction,
         "num_paths": merton_result.num_paths,
+        "num_simulated_paths": merton_result.num_simulated_paths,
         "default_rate": merton_result.path_statistics.default_rate,
         "calibrated_config": json.loads(
             config
@@ -787,7 +788,8 @@ def test_python_matches_the_cross_host_golden() -> None:
     recovery = 0.40 * 1.04**9 * discount
     loss = survivor - recovery
     default_rate = merton["default_rate"]
-    legs = 2 * merton["num_paths"]
+    legs = merton["num_simulated_paths"]
+    assert legs == 2 * merton["num_paths"]
     assert default_rate > 0.05  # The entire 5% tail consists of defaults.
     assert merton["clean_price_pct"] == pytest.approx(100 * (survivor - default_rate * loss), abs=1e-12)
     assert merton["expected_loss"] == pytest.approx(default_rate * loss / survivor, abs=1e-14)

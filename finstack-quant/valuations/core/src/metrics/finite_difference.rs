@@ -182,9 +182,31 @@ pub fn bump_active_volatility<I: crate::instruments::Instrument + Clone>(
 pub fn min_grid_vol(
     surface: &finstack_quant_core::market_data::surfaces::VolSurface,
 ) -> finstack_quant_core::Result<Option<f64>> {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    if expiries.is_empty() || strikes.is_empty() {
+        return Ok(None);
+    }
+    let vols = surface.vols();
+    if vols.len() == expiries.len().saturating_mul(strikes.len()) {
+        let mut min_vol = f64::INFINITY;
+        let mut all_valid = true;
+        for &vol in vols {
+            if !vol.is_finite() || vol < 0.0 {
+                all_valid = false;
+                break;
+            }
+            if vol < min_vol {
+                min_vol = vol;
+            }
+        }
+        if all_valid {
+            return Ok(Some(min_vol));
+        }
+    }
     let mut min_vol: Option<f64> = None;
-    for &expiry in surface.expiries() {
-        for &strike in surface.secondary_values() {
+    for &expiry in expiries {
+        for &strike in strikes {
             // Exact grid points evaluate to the stored vol with no interpolation.
             let vol = finstack_quant_models::volatility::get_surface_vol(surface, expiry, strike)?;
             min_vol = Some(min_vol.map_or(vol, |m: f64| m.min(vol)));

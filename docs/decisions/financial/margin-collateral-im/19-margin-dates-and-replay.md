@@ -96,7 +96,7 @@ Inspected/located tests cover weekend/holiday settlement, weekly anchor retentio
 
 Implementation and data: [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [src/types/call.rs](../../../../finstack-quant/margin/src/types/call.rs), [src/types/mod.rs](../../../../finstack-quant/margin/src/types/mod.rs), [src/types/csa.rs](../../../../finstack-quant/margin/src/types/csa.rs).
 
-Existing evidence: [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [src/types/mod.rs](../../../../finstack-quant/margin/src/types/mod.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/calculators/vm.rs](../../../../finstack-quant/margin/src/calculators/vm.rs), [src/types/mod.rs](../../../../finstack-quant/margin/src/types/mod.rs), [tests/margin/audit_regressions.rs](../../../../finstack-quant/margin/tests/margin/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

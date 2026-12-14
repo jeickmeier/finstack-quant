@@ -302,6 +302,7 @@ fn invalid_attachment_detachment_errors_locally() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect_err("overlapping tranches should fail");
 
@@ -324,6 +325,7 @@ fn floating_coupon_market_data_error_propagates() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect_err("missing forward curve should fail");
 
@@ -350,6 +352,7 @@ fn junior_expected_loss_comes_from_writedowns() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing");
 
@@ -394,10 +397,10 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
     ));
 
     let low = low_vol
-        .price_stochastic_with_mode(&market, as_of(), pricing_mode.clone())
+        .price_stochastic_with_mode(&market, as_of(), pricing_mode.clone(), None)
         .expect("low-vol stochastic pricing");
     let high = high_vol
-        .price_stochastic_with_mode(&market, as_of(), pricing_mode)
+        .price_stochastic_with_mode(&market, as_of(), pricing_mode, None)
         .expect("high-vol stochastic pricing");
 
     assert!(
@@ -444,6 +447,7 @@ fn non_pik_deferred_interest_cannot_consume_principal() {
                 num_paths: 2,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing");
 
@@ -486,7 +490,7 @@ fn market_correlated_recovery_moves_equity_pv() {
         antithetic: true,
     };
     let price = |deal: &StructuredCredit| {
-        deal.price_stochastic_with_mode(&market, as_of(), mode.clone())
+        deal.price_stochastic_with_mode(&market, as_of(), mode.clone(), None)
             .expect("stochastic pricing")
             .tranche_results
             .into_iter()
@@ -522,6 +526,7 @@ fn average_life_counts_only_paths_that_return_principal() {
                 num_paths: 4,
                 antithetic: false,
             },
+            None,
         )
         .expect("stochastic pricing");
     let by_id = |id: &str| {

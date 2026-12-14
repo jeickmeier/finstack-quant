@@ -5,8 +5,8 @@ use super::super::runner::{dispatch, scheme_tag};
 use super::super::*;
 use crate::monte_carlo::discretization::exact::{ExactGbm, ExactMultiGbm};
 use crate::monte_carlo::discretization::qe_heston::QeHeston;
+use crate::monte_carlo::engine::McEngineConfig;
 use crate::monte_carlo::engine::{MAX_CAPTURED_PATHS, McEngine};
-use crate::monte_carlo::engine::{McEngineConfig, PathCaptureConfig};
 use crate::monte_carlo::payoff::vanilla::European;
 use crate::monte_carlo::process::brownian::BrownianParams;
 use crate::monte_carlo::process::cir::CirParams;
@@ -469,28 +469,28 @@ where
             .unwrap()
             .antithetic(false)
             .parallel(false)
-            .path_capture(PathCaptureConfig::all()),
+            .capture(crate::capture::PathRequest::all())
+            .process_params(process.metadata()),
     );
     let dataset = engine
-        .price_with_capture(
-            crate::monte_carlo::engine::McPricingInputs {
-                rng: &PhiloxRng::new(20_261_004),
-                process,
-                disc: scheme,
-                initial_state: x0,
-                payoff: &European::new(OptionType::Call, 0.0, 1.0, 6),
-                currency: Currency::USD,
-                discount_factor: 1.0,
-            },
-            process.metadata(),
-        )
+        .price(crate::monte_carlo::engine::McPricingInputs {
+            rng: &PhiloxRng::new(20_261_004),
+            process,
+            disc: scheme,
+            initial_state: x0,
+            payoff: &European::new(OptionType::Call, 0.0, 1.0, 6),
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        })
+        .unwrap()
+        .capture
         .unwrap()
         .paths
         .unwrap();
     dataset
         .paths
         .iter()
-        .flat_map(|path| path.points.iter().flat_map(|point| point.state.to_vec()))
+        .flat_map(|path| path.states.iter().copied())
         .collect()
 }
 

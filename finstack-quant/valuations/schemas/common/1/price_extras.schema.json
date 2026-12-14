@@ -131,6 +131,35 @@
       },
       "type": "object"
     },
+    "CaptureRequest": {
+      "additionalProperties": false,
+      "description": "Diagnostics to collect during base pricing. At least one selection is required.",
+      "properties": {
+        "paths": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Actual physical trajectories, including retained economic observations."
+        },
+        "tree": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TreeWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Consecutive complete levels of the actual pricing lattice."
+        }
+      },
+      "type": "object"
+    },
     "MarketHistory": {
       "additionalProperties": false,
       "description": "Collection of historical market scenarios for VaR calculation.\n\nStores a time series of market scenarios representing historical market\nshifts over a lookback window (e.g., last 500 days).",
@@ -261,6 +290,75 @@
       "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
+    },
+    "PathMode": {
+      "description": "Physical trajectory membership policy.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Every trajectory, in simulation order.",
+          "type": "string"
+        },
+        {
+          "const": "sample",
+          "description": "Exactly the requested number of physical trajectories.",
+          "type": "string"
+        }
+      ]
+    },
+    "PathRequest": {
+      "additionalProperties": false,
+      "description": "Selection and retained contents of priced paths. Outcomes are always kept.\nDisable states, events and cashflows for a scalar-only export.",
+      "properties": {
+        "cashflows": {
+          "default": true,
+          "description": "Retain typed cash emissions, schedules and dated discount factors.",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Exact sample size in physical paths. Omit for all paths.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "events": {
+          "default": true,
+          "description": "Retain observed decisions, triggers and other economic events.",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/PathMode",
+          "description": "All trajectories or a fixed seeded subset."
+        },
+        "payoffs": {
+          "default": false,
+          "description": "Include available read-only payoff snapshots at observed knots.",
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeedWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent, unsigned 64-bit selection seed encoded as a decimal string."
+        },
+        "states": {
+          "default": true,
+          "description": "Retain the model's named state coordinates at the actual knots.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
     },
     "RiskFactorShift": {
       "additionalProperties": false,
@@ -454,6 +552,11 @@
         }
       ]
     },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
     "ThetaDayBasis": {
       "description": "Day basis used to convert annual analytic option theta into a per-day amount.\n\nApplied by the analytic-theta pricers (EquityOption, FxOption,\nFxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.",
       "oneOf": [
@@ -468,6 +571,36 @@
           "type": "string"
         }
       ]
+    },
+    "TreeWindow": {
+      "additionalProperties": false,
+      "description": "Consecutive levels to retain, limited by both level count and node count.\nDefaults to at most the first five complete levels and 4,096 nodes.",
+      "properties": {
+        "levels": {
+          "default": 5,
+          "description": "Maximum number of levels including the first, from 1 to 256.",
+          "format": "uint32",
+          "maximum": 256,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_nodes": {
+          "default": 4096,
+          "description": "Maximum total number of nodes, from 1 to 100,000. A level that\ndoes not fit and every subsequent level are excluded.",
+          "format": "uint32",
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_step": {
+          "default": 0,
+          "description": "First retained level, counted from zero at the root of the actual grid.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "UnshiftedHazardPolicy": {
       "description": "Treatment of a hazard source whose calibration discount curve moves.",
@@ -617,6 +750,17 @@
     }
   ],
   "properties": {
+    "capture": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CaptureRequest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Diagnostic paths or lattice levels to retain in [`ValuationResult::capture`].\nApplies to the base valuation only, independently of `explain`."
+    },
     "config": {
       "additionalProperties": true,
       "description": "Per-request configuration for metric settings and monetary conventions.",

@@ -116,4 +116,4 @@ tail mass is 1.5 and CDaR is approximately `-16.6667%`.
 
 ## Implementation evidence
 
-[drawdown.rs](../../../../finstack-quant/analytics/src/drawdown.rs), [performance/scalar.rs](../../../../finstack-quant/analytics/src/performance/scalar.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.
+[drawdown.rs](../../../../finstack-quant/analytics/src/drawdown.rs), [performance/scalar.rs](../../../../finstack-quant/analytics/src/performance/scalar.rs). The [crate integration tests](../../../../finstack-quant/analytics/tests/analytics/main.rs), inline numerical regressions and [schema contracts](../../../../finstack-quant/analytics/tests/analytics/schema_contract.rs) exercise this scope. See the [inventory validation record](README.md#implementation-evidence) for executed checks and evidence limits.

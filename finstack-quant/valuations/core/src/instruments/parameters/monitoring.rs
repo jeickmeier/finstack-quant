@@ -22,6 +22,51 @@ pub enum Monitoring {
 }
 
 impl Monitoring {
+    /// Retain contractual dates on their actual simulation steps when capturing states.
+    ///
+    /// # Arguments
+    ///
+    /// * `grid` - Simulation grid returned by [`Self::time_grid`], in model years.
+    /// * `as_of` - Civil date at step zero. Earlier observations are historical.
+    /// * `expiry` - Civil date of the final simulation step.
+    /// * `monitoring_start_date` - Deferred start for continuous monitoring, if any.
+    /// * `monitoring` - Step mapping returned with `grid` for this contract.
+    pub fn capture_dates(
+        &self,
+        grid: &TimeGrid,
+        as_of: Date,
+        expiry: Date,
+        monitoring_start_date: Option<Date>,
+        monitoring: &McBarrierMonitoring,
+    ) -> Vec<Option<Date>> {
+        use crate::instruments::pricing::monte_carlo::observation_dates;
+        match (self, monitoring) {
+            (
+                Self::Discrete {
+                    observation_dates: dates,
+                },
+                McBarrierMonitoring::Discrete { observation_steps },
+            ) => observation_dates(
+                grid,
+                as_of,
+                expiry,
+                observation_steps
+                    .iter()
+                    .zip(dates.iter().copied().filter(|date| *date >= as_of))
+                    .filter_map(|(&step, date)| grid.times().get(step).map(|&t| (t, date))),
+            ),
+            (_, McBarrierMonitoring::Continuous { start_step }) => observation_dates(
+                grid,
+                as_of,
+                expiry,
+                monitoring_start_date
+                    .filter(|date| *date > as_of)
+                    .and_then(|date| grid.times().get(*start_step).map(|&t| (t, date))),
+            ),
+            _ => observation_dates(grid, as_of, expiry, []),
+        }
+    }
+
     /// Build the simulation time grid for a barrier payoff and the step map
     /// the Monte Carlo barrier monitor reads from it.
     ///

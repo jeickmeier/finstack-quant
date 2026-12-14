@@ -88,6 +88,9 @@ impl AutocallableMcPricer {
         let mut past_min_spot = f64::INFINITY;
         let mut prior_memory_coupons = 0.0;
         let mut fixed_coupon_expiry_ratio = 0.0;
+        let capture_cash =
+            finstack_quant_models::capture::path_request().is_some_and(|req| req.cashflows);
+        let mut pending_coupons = Vec::new();
         for idx in 0..n_past {
             let obs_date = inst.observation_dates[idx];
             let payment_date = inst.payment_dates[idx];
@@ -111,6 +114,9 @@ impl AutocallableMcPricer {
                 if payment_date > as_of {
                     let payment_df = disc_curve.df_between_dates(as_of, payment_date)?;
                     fixed_coupon_expiry_ratio += coupon * payment_df / discount_factor;
+                    if capture_cash {
+                        pending_coupons.push((payment_date, coupon, payment_df));
+                    }
                 }
                 prior_memory_coupons = 0.0;
             } else if inst.memory_coupons {
@@ -193,10 +199,14 @@ impl AutocallableMcPricer {
 
         // Convert each observation's contractual payment to expiry-value units
         // because the engine applies `DF(as_of, expiry)` once to the path payoff.
+        let mut future_payments = Vec::new();
         let payment_df_ratios: Vec<f64> = future_payment_dates
             .iter()
             .map(|&payment_date| {
                 let payment_df = disc_curve.df_between_dates(as_of, payment_date)?;
+                if capture_cash {
+                    future_payments.push((payment_date, payment_df));
+                }
                 Ok(payment_df / discount_factor)
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
@@ -220,6 +230,12 @@ impl AutocallableMcPricer {
             fixed_coupon_expiry_ratio,
         );
 
+        let payoff = if capture_cash {
+            payoff.with_payment_schedule(future_payments, final_date, pending_coupons)?
+        } else {
+            payoff
+        };
+
         let merged_cfg =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
@@ -228,6 +244,15 @@ impl AutocallableMcPricer {
             )?;
 
         let time_grid = merged_cfg.build_time_grid(t, &observation_times)?;
+
+        let payoff = payoff.with_observation_dates(
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
+                &time_grid,
+                as_of,
+                future_dates[future_dates.len() - 1],
+                check_points.iter().copied(),
+            ),
+        );
 
         // Mirror `PathDependentPricer::price` (non-Sobol path) but drive
         // the piecewise process with its exact discretization.
@@ -238,6 +263,7 @@ impl AutocallableMcPricer {
             process: &process,
             initial_spot,
             currency: inst.notional.currency(),
+            settlement_date: inst.expiry,
             discount_factor,
         }
         .price(&payoff)?;

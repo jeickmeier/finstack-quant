@@ -865,7 +865,7 @@ the typed `Bond`, `TermLoan` and `RevolvingCredit` classes,
 `AssetPool.with_reserve(...)` configures the reserve account and its interest
 destination, `StructuredCredit.run_simulation(market, as_of).diagnostics`
 returns the reserve path and draw funding (`SimulationDiagnostics`) and
-`StructuredCredit.price_stochastic(market, as_of, num_paths=, antithetic=)`
+`StructuredCredit.price_stochastic(market, as_of, num_paths=, antithetic=, capture=)`
 returns a `StochasticPricingResult` with the tranche shares of the draw
 option cost and its per-path distribution (`draw_option_cost_dataframe()`).
 WASM carries the same fields in the deal JSON.

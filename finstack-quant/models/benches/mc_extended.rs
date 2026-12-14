@@ -25,8 +25,7 @@ use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineD
 use finstack_quant_models::monte_carlo::discretization::euler::LogEuler;
 use finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
 use finstack_quant_models::monte_carlo::engine::{
-    FractionalPath, McEngine, McEngineConfig, McPricingInputs, PathCaptureConfig,
-    simulate_path_fractional,
+    FractionalPath, McEngine, McEngineConfig, McPricingInputs, simulate_path_fractional,
 };
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
     FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
@@ -93,7 +92,6 @@ fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usize) 
     assert!(estimate.mean.amount() <= ci.1.amount());
     let std_dev = estimate.std_dev.expect("sample standard deviation");
     assert!(std_dev.is_finite() && std_dev >= 0.0);
-    assert!(estimate.median.is_none());
 }
 
 fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute_bias: f64) {
@@ -258,6 +256,7 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("GBM price")
+                .estimate
             };
             let primary = run(&engine);
             let other = run(&counterpart);
@@ -277,7 +276,8 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                             currency: Currency::USD,
                             discount_factor: df,
                         })
-                        .expect("bench: GBM parallel scaling"),
+                        .expect("bench: GBM parallel scaling")
+                        .estimate,
                 )
             });
         });
@@ -316,6 +316,7 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Heston price")
+                .estimate
             };
             let primary = run(&engine);
             let other = run(&counterpart);
@@ -347,7 +348,8 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
                             currency: Currency::USD,
                             discount_factor: df,
                         })
-                        .expect("bench: Heston parallel scaling"),
+                        .expect("bench: Heston parallel scaling")
+                        .estimate,
                 )
             });
         });
@@ -380,6 +382,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Asian MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -416,7 +419,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: Asian arithmetic"),
+                    .expect("bench: Asian arithmetic")
+                    .estimate,
             )
         });
     });
@@ -442,6 +446,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Barrier MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -466,7 +471,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: continuous barrier"),
+                    .expect("bench: continuous barrier")
+                    .estimate,
             )
         });
     });
@@ -494,6 +500,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Lookback MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -514,7 +521,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: continuous lookback"),
+                    .expect("bench: continuous lookback")
+                    .estimate,
             )
         });
     });
@@ -547,7 +555,10 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             time_grid: grid.clone(),
             use_parallel: false,
             chunk_size: None,
-            path_capture: PathCaptureConfig::new(),
+            seed: None,
+            settlement_date: None,
+            capture: None,
+            process_params: None,
             antithetic: false,
         });
         let process = gbm();
@@ -566,6 +577,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Autocallable MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -580,7 +592,10 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             time_grid: grid,
             use_parallel: false,
             chunk_size: None,
-            path_capture: PathCaptureConfig::new(),
+            seed: None,
+            settlement_date: None,
+            capture: None,
+            process_params: None,
             antithetic: false,
         });
         let det_process = GbmProcess::new(GbmParams::new(RATE, DIV, 0.0).expect("zero-vol GBM"));
@@ -594,7 +609,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                 currency: Currency::USD,
                 discount_factor: df,
             })
-            .expect("deterministic autocallable");
+            .expect("deterministic autocallable")
+            .estimate;
         let expected_det = 100.0 * (-RATE * obs_dates[6]).exp()
             + obs_dates[..7]
                 .iter()
@@ -619,7 +635,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: autocallable"),
+                    .expect("bench: autocallable")
+                    .estimate,
             )
         });
     });
@@ -645,7 +662,10 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             time_grid: grid.clone(),
             use_parallel: false,
             chunk_size: None,
-            path_capture: PathCaptureConfig::new(),
+            seed: None,
+            settlement_date: None,
+            capture: None,
+            process_params: None,
             antithetic: false,
         });
         let process = gbm();
@@ -664,6 +684,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Cliquet MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -678,7 +699,10 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             time_grid: grid,
             use_parallel: false,
             chunk_size: None,
-            path_capture: PathCaptureConfig::new(),
+            seed: None,
+            settlement_date: None,
+            capture: None,
+            process_params: None,
             antithetic: false,
         });
         let det_process = GbmProcess::new(GbmParams::new(RATE, DIV, 0.0).expect("zero-vol GBM"));
@@ -692,7 +716,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                 currency: Currency::USD,
                 discount_factor: df,
             })
-            .expect("deterministic cliquet");
+            .expect("deterministic cliquet")
+            .estimate;
         let expected_det = 100.0 * 12.0 * ((RATE - DIV) / 12.0).exp_m1() * df;
         assert!(
             (det.mean.amount() - expected_det).abs() < 1e-10
@@ -713,7 +738,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: cliquet"),
+                    .expect("bench: cliquet")
+                    .estimate,
             )
         });
     });
@@ -730,7 +756,10 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             time_grid: grid,
             use_parallel: false,
             chunk_size: None,
-            path_capture: PathCaptureConfig::new(),
+            seed: None,
+            settlement_date: None,
+            capture: None,
+            process_params: None,
             antithetic: false,
         });
         let process = gbm();
@@ -749,6 +778,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Range accrual MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -786,7 +816,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: range accrual"),
+                    .expect("bench: range accrual")
+                    .estimate,
             )
         });
     });
@@ -855,6 +886,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     &mut state,
                     &mut z,
                     &mut work,
+                    None,
                 )
                 .expect("rough Bergomi path");
                 stats.update(val * df).expect("finite rough Bergomi sample");
@@ -939,6 +971,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     &mut state,
                     &mut z,
                     &mut work,
+                    None,
                 )
                 .expect("Cheyette rough path");
                 stats
@@ -1016,6 +1049,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("Schwartz-Smith MC")
+                .estimate
         };
         let first = run(&payoff);
         let second = run(&payoff);
@@ -1041,7 +1075,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: Schwartz-Smith"),
+                    .expect("bench: Schwartz-Smith")
+                    .estimate,
             )
         });
     });
@@ -1068,6 +1103,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("CIR QE MC")
+                .estimate
         };
         let first = run(&payoff);
         let second = run(&payoff);
@@ -1092,7 +1128,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: CIR QE"),
+                    .expect("bench: CIR QE")
+                    .estimate,
             )
         });
     });
@@ -1126,6 +1163,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("LocalVol MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -1145,7 +1183,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: LocalVol MC"),
+                    .expect("bench: LocalVol MC")
+                    .estimate,
             )
         });
     });
@@ -1184,6 +1223,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     discount_factor: df,
                 })
                 .expect("CreditLine MC")
+                .estimate
         };
         let first = run();
         let second = run();
@@ -1203,7 +1243,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                         currency: Currency::USD,
                         discount_factor: df,
                     })
-                    .expect("bench: CreditLine MC"),
+                    .expect("bench: CreditLine MC")
+                    .estimate,
             )
         });
     });
@@ -1433,23 +1474,20 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
         let payoff = european_call(52);
         let rng = philox();
         let df = discount();
-        let process_params = process.metadata();
+        let engine = McEngine::new(engine.config().clone().process_params(process.metadata()));
 
         let run = || {
             engine
-                .price_with_capture(
-                    McPricingInputs {
-                        rng: &rng,
-                        process: &process,
-                        disc: &disc,
-                        initial_state: &[SPOT],
-                        payoff: &payoff,
-                        currency: Currency::USD,
-                        discount_factor: df,
-                    },
-                    process_params.clone(),
-                )
-                .expect("price_with_capture")
+                .price(McPricingInputs {
+                    rng: &rng,
+                    process: &process,
+                    disc: &disc,
+                    initial_state: &[SPOT],
+                    payoff: &payoff,
+                    currency: Currency::USD,
+                    discount_factor: df,
+                })
+                .expect("price")
         };
 
         let r1 = run();
@@ -1458,14 +1496,31 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
         assert_eq!(est.num_paths, 5_000);
         assert_eq!(est.num_simulated_paths, 5_000);
         assert_eq!(est.mean.currency(), Currency::USD);
-        let min = est.min.expect("min");
-        let p25 = est.percentile_25.expect("p25");
-        let med = est.median.expect("median");
-        let p75 = est.percentile_75.expect("p75");
-        let max = est.max.expect("max");
-        assert!(min <= p25 && p25 <= med && med <= p75 && p75 <= max);
-        let ds1 = r1.paths.as_ref().expect("captured paths");
-        let ds2 = r2.paths.as_ref().expect("captured paths repeat");
+        let ds1 = r1
+            .capture
+            .as_ref()
+            .expect("capture and distribution requested")
+            .paths
+            .as_ref()
+            .expect("captured paths");
+        let ds2 = r2
+            .capture
+            .as_ref()
+            .expect("capture and distribution requested")
+            .paths
+            .as_ref()
+            .expect("captured paths repeat");
+        let distribution = ds1
+            .distribution
+            .as_ref()
+            .expect("capture and distribution requested");
+        let med = distribution.median;
+        assert!(
+            distribution.min <= distribution.percentile_25
+                && distribution.percentile_25 <= med
+                && med <= distribution.percentile_75
+                && distribution.percentile_75 <= distribution.max
+        );
         assert_eq!(ds1.num_paths_total, 5_000);
         assert_eq!(ds1.paths.len(), 500);
         assert_eq!(ds1.paths.len(), ds2.paths.len());
@@ -1478,24 +1533,28 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
             est.stderr.expect("standard error").to_bits(),
             r2.estimate.stderr.expect("standard error").to_bits()
         );
-        assert_eq!(med.to_bits(), r2.estimate.median.expect("med2").to_bits());
+        assert_eq!(
+            med.to_bits(),
+            ds2.distribution
+                .as_ref()
+                .expect("capture and distribution requested")
+                .median
+                .to_bits()
+        );
 
         b.iter(|| {
             black_box(
                 engine
-                    .price_with_capture(
-                        McPricingInputs {
-                            rng: &rng,
-                            process: black_box(&process),
-                            disc: &disc,
-                            initial_state: black_box(&[SPOT]),
-                            payoff: &payoff,
-                            currency: Currency::USD,
-                            discount_factor: df,
-                        },
-                        process_params.clone(),
-                    )
-                    .expect("bench: price_with_capture"),
+                    .price(McPricingInputs {
+                        rng: &rng,
+                        process: black_box(&process),
+                        disc: &disc,
+                        initial_state: black_box(&[SPOT]),
+                        payoff: &payoff,
+                        currency: Currency::USD,
+                        discount_factor: df,
+                    })
+                    .expect("bench: price"),
             )
         });
     });

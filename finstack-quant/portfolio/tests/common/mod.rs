@@ -3,23 +3,18 @@
 //! This module provides shared testing infrastructure including helper functions
 //! for creating market contexts, discount curves, and FX providers used across
 //! multiple test files.
-//!
-//! Note: Functions are marked `#[allow(dead_code)]` because each integration test
-//! file compiles this module separately, and not all tests use all helpers.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider, SimpleFxProvider};
 use std::sync::Arc;
-use time::macros::date;
-
-/// Standard base date used across portfolio integration tests.
-pub fn base_date() -> Date {
-    date!(2024 - 01 - 01)
-}
+mod markets;
+pub use markets::{
+    base_date, build_test_market_at, market_with_usd, sensitivity_market, sensitivity_spot_market,
+};
 
 /// Simulate an isolated metric failure after a test instrument has admitted PV.
 pub(crate) fn failed_metric_batch(
@@ -47,18 +42,6 @@ pub(crate) fn failed_metric_batch(
 
 // Discount Curves
 
-/// Build a flat USD discount curve (DF=1.0 at all tenors).
-fn usd_curve() -> DiscountCurve {
-    DiscountCurve::builder("USD")
-        .base_date(base_date())
-        .knots(vec![(0.0, 1.0), (1.0, 1.0), (5.0, 1.0)])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat USD curve should build")
-}
-
 /// Build a flat EUR discount curve (DF=1.0 at all tenors).
 fn eur_curve() -> DiscountCurve {
     DiscountCurve::builder("EUR")
@@ -74,7 +57,6 @@ fn eur_curve() -> DiscountCurve {
 /// Create a USD discount curve with a flat rate in basis points.
 ///
 /// DF(t) = exp(-rate * t) where rate = bp / 10000
-#[allow(dead_code)]
 pub fn usd_curve_at_rate(rate_bp: f64) -> DiscountCurve {
     let rate = rate_bp / 10000.0;
     DiscountCurve::builder("USD")
@@ -93,16 +75,7 @@ pub fn usd_curve_at_rate(rate_bp: f64) -> DiscountCurve {
 
 // Market Contexts
 
-/// Create a market context with a flat USD discount curve.
-#[allow(dead_code)]
-pub fn market_with_usd() -> MarketContext {
-    MarketContext::new()
-        .insert(usd_curve())
-        .expect("insert market curve")
-}
-
 /// Create a market context with USD curve at a specific rate level (in basis points).
-#[allow(dead_code)]
 pub fn market_with_usd_at_rate(rate_bp: f64) -> MarketContext {
     MarketContext::new()
         .insert(usd_curve_at_rate(rate_bp))
@@ -110,7 +83,6 @@ pub fn market_with_usd_at_rate(rate_bp: f64) -> MarketContext {
 }
 
 /// Create a market context with a flat EUR discount curve.
-#[allow(dead_code)]
 pub fn market_with_eur() -> MarketContext {
     MarketContext::new()
         .insert(eur_curve())
@@ -118,7 +90,6 @@ pub fn market_with_eur() -> MarketContext {
 }
 
 /// Create a market context with EUR curve and an FX matrix at the given rate.
-#[allow(dead_code)]
 pub fn market_with_eur_and_fx(rate: f64) -> MarketContext {
     market_with_eur().insert_fx(fx_matrix(rate))
 }
@@ -149,7 +120,31 @@ fn fx_matrix(rate: f64) -> FxMatrix {
 }
 
 /// Create a market context with a flat USD curve and an FX matrix at the given rate.
-#[allow(dead_code)]
 pub fn market_with_usd_and_fx(rate: f64) -> MarketContext {
     market_with_usd().insert_fx(fx_matrix(rate))
+}
+
+/// Attach an independent USD curve for selective sensitivity repricing.
+pub fn with_other_curve(
+    market: MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<MarketContext> {
+    let other_curve = DiscountCurve::builder("USD-OTHER")
+        .base_date(as_of)
+        .interp(InterpStyle::MonotoneConvex)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.75), (10.0, 0.55)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()?;
+    market.insert(other_curve)
+}
+
+/// A triangulated EUR/USD/JPY market for cross-rate sensitivity tests.
+pub fn test_fx_market() -> finstack_quant_core::Result<MarketContext> {
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider.set_quotes(&[
+        (Currency::EUR, Currency::USD, 1.10),
+        (Currency::USD, Currency::JPY, 150.0),
+    ])?;
+    Ok(MarketContext::new().insert_fx(FxMatrix::new(provider, Some(Currency::USD))))
 }

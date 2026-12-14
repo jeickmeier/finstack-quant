@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .._closed_form import HestonParams, OptionContractParams
-from finstack_quant.models.monte_carlo._results import MoneyEstimate, PathSummary
+from finstack_quant.models.monte_carlo._results import MonteCarloResult, PathSummary
 from finstack_quant._wire.models import HestonMcSettings, PathSimulationSpec
 
 def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
@@ -169,7 +169,7 @@ def price_heston(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
     settings: HestonMcSettings,
-) -> MoneyEstimate:
+) -> MonteCarloResult:
     """Price a European Heston option using quadratic-exponential Monte Carlo.
 
     Parameters
@@ -185,11 +185,12 @@ def price_heston(
         grid with positive ``num_steps`` or explicit increasing ``times``.
         Optional independent estimator count ``num_paths`` from 2 to 10,000,000,
         decimal string Philox ``seed`` and ISO ``currency`` use registry defaults.
+        Optional ``capture`` selects physical paths, for example ``{"mode": "all"}``.
 
     Returns
     -------
-    MoneyEstimate
-        Discounted option price and sampling uncertainty.
+    MonteCarloResult
+        Discounted estimate, uncertainty, run metadata and optional path observations.
 
     Raises
     ------
@@ -209,10 +210,10 @@ def price_heston(
     ... )
     >>> heston = HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7)
     >>> grid = {"type": "uniform", "expiry": 1.0, "num_steps": 52}
-    >>> estimate = price_heston(contract, heston, {"time_grid": grid, "num_paths": 5000})
-    >>> estimate.num_paths
+    >>> result = price_heston(contract, heston, {"time_grid": grid, "num_paths": 5000})
+    >>> result.estimate.num_paths
     5000
-    >>> estimate.mean.amount > 0
+    >>> result.estimate.mean.amount > 0
     True
     """
     ...

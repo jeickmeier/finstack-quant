@@ -109,7 +109,7 @@ Unrecognized struct- or field-level keys inside `#[builder(...)]` are rejected a
 
 ### Companion test
 
-[`valuations/tests/default_attribute_consistency.rs`](../tests/default_attribute_consistency.rs)
+[`valuations/tests/valuations/default_attribute_consistency.rs`](../tests/valuations/default_attribute_consistency.rs)
 holds two source-scanning tests over every `src/instruments/**/types.rs`:
 
 - `builder_default_requires_serde_default_in_instrument_types` fails when a

@@ -132,7 +132,7 @@ terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 counts = [1_000, 5_000, 10_000, 50_000, 100_000]
 print("paths | mean | standard error | realized absolute error | SE * sqrt(N)")
 for n in counts:
-    est = EuropeanPricer(num_paths=n, seed=123).price_gbm(call, terminal_grid)
+    est = EuropeanPricer(num_paths=n, seed=123).price_gbm(call, terminal_grid).estimate
     print(
         f"{n:6d} | {est.mean.amount:.8f} | {est.stderr:.8f} | "
         f"{abs(est.mean.amount - analytical):.8f} | {est.stderr * math.sqrt(n):.8f}"
@@ -145,6 +145,8 @@ for n in counts:
 The last column should be roughly stable because it estimates payoff standard deviation. The realized-error column can look unusually good for one seed: the 100,000-path result is much closer than its SE alone would predict. That is luck within the sampling distribution, not evidence that future cases will achieve the same error.
 
 ### 2. Inspect paths and test the risk-neutral mean
+
+The call price below comes from `price_gbm(...).estimate`. The subsequent `simulate_paths` call runs a separate process experiment. To inspect trajectories from the valuation itself, request `capture` when pricing and read `result.capture.paths`. The estimate always uses the full run, even when you retain a small sample for display.
 
 The captured path includes the initial state, so twelve steps produce thirteen entries. The terminal-mean tolerance below is four empirical standard errors, not an exact identity. With `"antithetic": True` the path API stores each random stream followed by its mirrored partner, so `num_simulated_paths` is twice `num_paths`; the pairing is tested visibly rather than assumed.
 
@@ -174,7 +176,7 @@ call = {
     "option_type": "call",
 }
 terminal_grid = {"type": "times", "times": [0.0, 1.0]}
-mc_call = EuropeanPricer(num_paths=25_000, seed=42).price_gbm(call, terminal_grid)
+mc_call = EuropeanPricer(num_paths=25_000, seed=42).price_gbm(call, terminal_grid).estimate
 bs = bs_price(call)
 print(f"EuropeanPricer ATM call: {mc_call.mean.amount:.6f} (stderr={mc_call.stderr:.6f})")
 print(f"Black–Scholes call:      {bs:.6f}")
@@ -256,7 +258,9 @@ call = {
 terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 # The same seed run serially, in parallel and serially again.
 estimates = [
-    EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel).price_gbm(call, terminal_grid)
+    EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel)
+    .price_gbm(call, terminal_grid)
+    .estimate
     for parallel in (False, True, False)
 ]
 signatures = [
@@ -396,7 +400,7 @@ h = d_est.up_width
 pricer = EuropeanPricer(num_paths=kw["num_paths"], seed=int(kw["seed"]))
 terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 se_up, se_mid, se_dn = (
-    pricer.price_gbm({**call, "spot": s}, terminal_grid).stderr
+    pricer.price_gbm({**call, "spot": s}, terminal_grid).estimate.stderr
     for s in (d_est.up_spot, d_est.initial_spot, d_est.down_spot)
 )
 d_bound = (se_up**2 + se_dn**2) ** 0.5 / (2 * h)
@@ -424,8 +428,8 @@ market = dict(spot=100.0, strike=100.0, rate=0.05, dividend_yield=0.0, time_to_e
 grid = {"type": "uniform", "expiry": 1.0, "num_steps": 252}
 settings = {"time_grid": grid, "num_paths": 20_000, "seed": "42"}
 
-hc = price_heston(OptionContractParams(**market, option_type="call"), heston, settings)
-hp = price_heston(OptionContractParams(**market, option_type="put"), heston, settings)
+hc = price_heston(OptionContractParams(**market, option_type="call"), heston, settings).estimate
+hp = price_heston(OptionContractParams(**market, option_type="put"), heston, settings).estimate
 
 print(f"Heston call: {hc.mean} (stderr={hc.stderr:.4f})")
 print(f"Heston put:  {hp.mean} (stderr={hp.stderr:.4f})")
@@ -465,9 +469,9 @@ terminal_grid = {"type": "times", "times": [0.0, 1.0]}
 scaling = []
 for count in (1024, 4096):
     runs = [
-        EuropeanPricer(num_paths=count, seed=seed, use_parallel=False).price_gbm(
-            call, terminal_grid
-        )
+        EuropeanPricer(num_paths=count, seed=seed, use_parallel=False)
+        .price_gbm(call, terminal_grid)
+        .estimate
         for seed in range(16)
     ]
     average_se = statistics.mean(run.stderr for run in runs)
@@ -514,7 +518,7 @@ outside_feller = price_heston(
         "num_paths": 8192,
         "seed": "17",
     },
-)
+).estimate
 
 print(f"2*kappa*theta={2 * kappa * theta:.3f}; xi^2={xi**2:.3f}; Euler update={euler_variance:.3f}")
 print(f"Native Heston QE call={outside_feller.mean.amount:.6f}; SE={outside_feller.stderr:.6f}")

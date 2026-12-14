@@ -37,8 +37,8 @@ Alternatives include rejecting nonfinite input, preserving its cause, or partiti
 ## Evidence
 
 - Owning [parameter/missing/output helpers](../../../../finstack-quant/features/src/types.rs): `reject_unknown_params`, scalar parsers, `window_params`, `finite`, `validate_output`; enum and dispatch controls in [time-series](../../../../finstack-quant/features/src/timeseries.rs), [cross-sectional](../../../../finstack-quant/features/src/cross_sectional.rs) and [multi-input](../../../../finstack-quant/features/src/multi.rs).
-- Inspected `invalid_parameters_fail_before_any_window_is_ready`, `signed_zero_never_creates_a_rank_signal`, `finite_results_survive_json_and_overflow_is_an_error` in [audit regressions](../../../../finstack-quant/features/tests/audit_regressions.rs). The last covers an overflowing rolling sum, not every internal intermediate.
-- Inspected `transform_cross_sectional_supports_weight_and_missing_ops`, typed dispatch and removed-alias cases in [transform tests](../../../../finstack-quant/features/tests/transforms.rs).
+- Inspected `invalid_parameters_fail_before_any_window_is_ready`, `signed_zero_never_creates_a_rank_signal`, `finite_results_survive_json_and_overflow_is_an_error` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs). The last covers an overflowing rolling sum, not every internal intermediate.
+- Inspected `transform_cross_sectional_supports_weight_and_missing_ops`, typed dispatch and removed-alias cases in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs).
 
 Evidence inspected here does not establish every host error mapping.
 

@@ -65,12 +65,539 @@ use crate::market::conventions::ids::CdsDocClause;
 use crate::metrics::finite_difference::sensitivity_central_diff;
 use crate::metrics::sensitivities::bump_config;
 use crate::metrics::{MetricContext, MetricId};
-use crate::recalibration::{DealCdsQuoteOverride, QuoteBump};
+use crate::recalibration::{
+    DealCdsQuoteOverride, HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
+    RecalibrationProvider,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::types::CurveId;
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::VecDeque;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{
+    Condvar, Mutex, OnceLock,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod parallel_pool {
+    use super::*;
+
+    pub(super) struct BatchCommon {
+        pub(super) provider: Arc<dyn RecalibrationProvider>,
+        pub(super) hazard: Arc<HazardCurve>,
+        pub(super) source_market: Arc<MarketContext>,
+        pub(super) target_market: Arc<MarketContext>,
+        pub(super) discount_curve_id: CurveId,
+        pub(super) doc_clause: Option<CdsDocClause>,
+        pub(super) cds_valuation_convention: Option<CdsValuationConvention>,
+        pub(super) deal_quote_override: Option<DealCdsQuoteOverride>,
+    }
+
+    pub(super) enum TaskAction {
+        Parallel(f64),
+        ExactQuote { quote_index: usize, bump_bp: f64 },
+    }
+
+    struct Cs01Batch {
+        common: BatchCommon,
+        actions: Vec<TaskAction>,
+        parallel_count: usize,
+        next_idx: AtomicUsize,
+        parallel_remaining: AtomicUsize,
+        remaining: AtomicUsize,
+        results: Vec<Mutex<Option<finstack_quant_core::Result<Arc<HazardCurve>>>>>,
+        done_lock: Mutex<bool>,
+        done_cv: Condvar,
+    }
+
+    impl Cs01Batch {
+        fn new(common: BatchCommon, actions: Vec<TaskAction>, parallel_count: usize) -> Arc<Self> {
+            let len = actions.len();
+            let mut results = Vec::with_capacity(len);
+            for _ in 0..len {
+                results.push(Mutex::new(None));
+            }
+            Arc::new(Self {
+                common,
+                actions,
+                parallel_count,
+                next_idx: AtomicUsize::new(0),
+                parallel_remaining: AtomicUsize::new(parallel_count),
+                remaining: AtomicUsize::new(len),
+                results,
+                done_lock: Mutex::new(false),
+                done_cv: Condvar::new(),
+            })
+        }
+
+        fn claim_next(&self) -> Option<usize> {
+            let idx = self.next_idx.fetch_add(1, Ordering::Relaxed);
+            (idx < self.actions.len()).then_some(idx)
+        }
+
+        fn execute_task(&self, idx: usize) {
+            let action = match &self.actions[idx] {
+                TaskAction::Parallel(bp) => {
+                    HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(*bp))
+                }
+                TaskAction::ExactQuote {
+                    quote_index,
+                    bump_bp,
+                } => HazardRecalibrationAction::ExactQuoteIndexBump {
+                    quote_index: *quote_index,
+                    bump_bp: *bump_bp,
+                },
+            };
+            let req = HazardRecalibrationRequest {
+                hazard: Arc::clone(&self.common.hazard),
+                source_market: Arc::clone(&self.common.source_market),
+                target_market: Arc::clone(&self.common.target_market),
+                discount_curve_id: self.common.discount_curve_id.clone(),
+                doc_clause: self.common.doc_clause,
+                cds_valuation_convention: self.common.cds_valuation_convention,
+                deal_quote_override: self.common.deal_quote_override,
+                action,
+            };
+            let res = self.common.provider.rebuild_hazard_curve(&req);
+            {
+                let mut slot = self.results[idx]
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *slot = Some(res);
+            }
+            let parallel_done_now = idx < self.parallel_count
+                && self.parallel_remaining.fetch_sub(1, Ordering::AcqRel) == 1;
+            let all_done_now = self.remaining.fetch_sub(1, Ordering::AcqRel) == 1;
+            if all_done_now || parallel_done_now {
+                let mut done = self
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if all_done_now {
+                    *done = true;
+                }
+                self.done_cv.notify_all();
+            }
+        }
+
+        fn wait_parallel(&self) {
+            while self.parallel_remaining.load(Ordering::Acquire) > 0 {
+                let Some(idx) = self.claim_next() else {
+                    break;
+                };
+                self.execute_task(idx);
+            }
+            if self.parallel_remaining.load(Ordering::Acquire) > 0 {
+                let mut done = self
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                while self.parallel_remaining.load(Ordering::Acquire) > 0 {
+                    done = self
+                        .done_cv
+                        .wait(done)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                }
+            }
+        }
+
+        fn wait_all(&self) {
+            while let Some(idx) = self.claim_next() {
+                self.execute_task(idx);
+            }
+            if self.remaining.load(Ordering::Acquire) > 0 {
+                let mut done = self
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                while !*done && self.remaining.load(Ordering::Acquire) > 0 {
+                    done = self
+                        .done_cv
+                        .wait(done)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                }
+            }
+        }
+
+        fn take_range(
+            &self,
+            start: usize,
+            end: usize,
+        ) -> Vec<finstack_quant_core::Result<Arc<HazardCurve>>> {
+            self.results[start..end]
+                .iter()
+                .map(|slot| {
+                    slot.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                        .unwrap_or_else(|| {
+                            Err(finstack_quant_core::Error::Calibration {
+                                message: "missing CS01 task result".to_string(),
+                                category: "cs01_rebootstrap".to_string(),
+                            })
+                        })
+                })
+                .collect()
+        }
+    }
+
+    pub(crate) struct PrefetchedCs01Batch {
+        batch: Arc<Cs01Batch>,
+        bump_bp_bits: u64,
+        parallel_count: usize,
+        quote_indices: Vec<usize>,
+        parallel_consumed: AtomicBool,
+        bucketed_consumed: AtomicBool,
+    }
+
+    impl PrefetchedCs01Batch {
+        fn matches(
+            &self,
+            hazard: &Arc<HazardCurve>,
+            curves: &Arc<MarketContext>,
+            request: &Cs01Request,
+        ) -> bool {
+            Arc::ptr_eq(&self.batch.common.hazard, hazard)
+                && Arc::ptr_eq(&self.batch.common.source_market, curves)
+                && self.batch.common.discount_curve_id == request.discount_curve_id
+                && self.bump_bp_bits == request.bump_bp.to_bits()
+                && self.batch.common.doc_clause == request.doc_clause
+                && self.batch.common.cds_valuation_convention == request.cds_valuation_convention
+                && self.batch.common.deal_quote_override == request.deal_quote_override
+        }
+
+        pub(super) fn take_parallel(
+            &self,
+            hazard: &Arc<HazardCurve>,
+            curves: &Arc<MarketContext>,
+            request: &Cs01Request,
+        ) -> Option<Vec<finstack_quant_core::Result<Arc<HazardCurve>>>> {
+            if self.parallel_count != 2 || !self.matches(hazard, curves, request) {
+                return None;
+            }
+            if self.parallel_consumed.swap(true, Ordering::AcqRel) {
+                return None;
+            }
+            self.batch.wait_parallel();
+            Some(self.batch.take_range(0, 2))
+        }
+
+        pub(super) fn take_bucketed(
+            &self,
+            hazard: &Arc<HazardCurve>,
+            curves: &Arc<MarketContext>,
+            request: &Cs01Request,
+            buckets: &[crate::recalibration::HazardSpreadRiskBucket],
+        ) -> Option<Vec<finstack_quant_core::Result<Arc<HazardCurve>>>> {
+            if self.quote_indices.is_empty()
+                || self.quote_indices.len() != buckets.len()
+                || !self
+                    .quote_indices
+                    .iter()
+                    .zip(buckets.iter())
+                    .all(|(&qi, b)| qi == b.quote_index)
+                || !self.matches(hazard, curves, request)
+            {
+                return None;
+            }
+            if self.bucketed_consumed.swap(true, Ordering::AcqRel) {
+                return None;
+            }
+            self.batch.wait_all();
+            let start = self.parallel_count;
+            let end = start + 2 * self.quote_indices.len();
+            Some(self.batch.take_range(start, end))
+        }
+
+        pub(crate) fn wait_until_finished(&self) {
+            self.batch.wait_all();
+        }
+    }
+
+    pub(super) fn submit_prefetch(
+        common: BatchCommon,
+        bump_bp: f64,
+        include_parallel: bool,
+        quote_indices: Vec<usize>,
+    ) -> Option<Arc<PrefetchedCs01Batch>> {
+        let parallel_count = if include_parallel { 2 } else { 0 };
+        let total = parallel_count + 2 * quote_indices.len();
+        if total <= 1 {
+            return None;
+        }
+        let mut actions = Vec::with_capacity(total);
+        if include_parallel {
+            actions.push(TaskAction::Parallel(bump_bp));
+            actions.push(TaskAction::Parallel(-bump_bp));
+        }
+        for &quote_index in &quote_indices {
+            actions.push(TaskAction::ExactQuote {
+                quote_index,
+                bump_bp,
+            });
+            actions.push(TaskAction::ExactQuote {
+                quote_index,
+                bump_bp: -bump_bp,
+            });
+        }
+        let batch = Cs01Batch::new(common, actions, parallel_count);
+        let p = pool();
+        {
+            let mut guard = p
+                .queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.push_back(Arc::clone(&batch));
+            p.cv.notify_all();
+        }
+        Some(Arc::new(PrefetchedCs01Batch {
+            batch,
+            bump_bp_bits: bump_bp.to_bits(),
+            parallel_count,
+            quote_indices,
+            parallel_consumed: AtomicBool::new(false),
+            bucketed_consumed: AtomicBool::new(false),
+        }))
+    }
+
+    struct Cs01Pool {
+        queue: Mutex<VecDeque<Arc<Cs01Batch>>>,
+        cv: Condvar,
+    }
+
+    static CS01_POOL: OnceLock<Cs01Pool> = OnceLock::new();
+
+    fn pool() -> &'static Cs01Pool {
+        CS01_POOL.get_or_init(|| {
+            let num_threads = std::thread::available_parallelism()
+                .map_or(4, std::num::NonZeroUsize::get)
+                .clamp(2, 12)
+                .saturating_sub(1);
+            let p = Cs01Pool {
+                queue: Mutex::new(VecDeque::new()),
+                cv: Condvar::new(),
+            };
+            for worker_id in 0..num_threads {
+                let _ = std::thread::Builder::new()
+                    .name(format!("finstack-cs01-{worker_id}"))
+                    .spawn(|| {
+                        let pool = pool();
+                        loop {
+                            let batch = {
+                                let mut guard = pool
+                                    .queue
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                loop {
+                                    while let Some(front) = guard.front() {
+                                        if front.next_idx.load(Ordering::Relaxed)
+                                            >= front.actions.len()
+                                        {
+                                            guard.pop_front();
+                                        } else {
+                                            break;
+                                        }
+                                    }
+                                    if let Some(front) = guard.front() {
+                                        break Arc::clone(front);
+                                    }
+                                    guard = pool
+                                        .cv
+                                        .wait(guard)
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                }
+                            };
+                            while let Some(idx) = batch.claim_next() {
+                                batch.execute_task(idx);
+                            }
+                        }
+                    });
+            }
+            p
+        })
+    }
+
+    pub(super) fn run_batch(
+        common: BatchCommon,
+        actions: Vec<TaskAction>,
+    ) -> Vec<finstack_quant_core::Result<Arc<HazardCurve>>> {
+        let len = actions.len();
+        if len == 0 {
+            return Vec::new();
+        }
+        if len == 1 {
+            let batch = Cs01Batch::new(common, actions, 0);
+            batch.execute_task(0);
+            return batch.take_range(0, 1);
+        }
+        let batch = Cs01Batch::new(common, actions, 0);
+        let p = pool();
+        {
+            let mut guard = p
+                .queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.push_back(Arc::clone(&batch));
+            p.cv.notify_all();
+        }
+        batch.wait_all();
+        batch.take_range(0, len)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use parallel_pool::PrefetchedCs01Batch;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_cs01_prefetch(
+    context: &mut MetricContext,
+    hazard_id: &CurveId,
+    request: &Cs01Request,
+    include_parallel: bool,
+    include_bucketed: bool,
+) {
+    let bump_bp = request.bump_bp;
+    if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
+        return;
+    }
+    let curves = Arc::clone(&context.curves);
+    let Ok(hazard) = curves.get_hazard(hazard_id.as_str()) else {
+        return;
+    };
+    if require_hazard_replay(hazard.as_ref(), "cs01").is_err() {
+        return;
+    }
+    let Ok(provider) = context.recalibration_provider("cs01") else {
+        return;
+    };
+    let quote_indices = if include_bucketed {
+        let Ok(buckets) = context.hazard_spread_risk_buckets(hazard.as_ref()) else {
+            return;
+        };
+        buckets.into_iter().map(|b| b.quote_index).collect()
+    } else {
+        Vec::new()
+    };
+    if !include_parallel && quote_indices.is_empty() {
+        return;
+    }
+    if let Some(batch) = parallel_pool::submit_prefetch(
+        parallel_pool::BatchCommon {
+            provider,
+            hazard,
+            source_market: Arc::clone(&curves),
+            target_market: curves,
+            discount_curve_id: request.discount_curve_id.clone(),
+            doc_clause: request.doc_clause,
+            cds_valuation_convention: request.cds_valuation_convention,
+            deal_quote_override: request.deal_quote_override,
+        },
+        bump_bp,
+        include_parallel,
+        quote_indices,
+    ) {
+        context.prefetched_cs01 = Some(batch);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn try_prefetch_bond_cs01(
+    context: &mut MetricContext,
+    include_parallel: bool,
+    include_bucketed: bool,
+) {
+    if (!include_parallel && !include_bucketed) || context.prefetched_cs01.is_some() {
+        return;
+    }
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    if !matches!(
+        model,
+        crate::pricer::ModelKey::HazardRate | crate::pricer::ModelKey::RatesCredit
+    ) {
+        return;
+    }
+    let Ok(Some((hazard_id, Some(discount_id)))) =
+        resolve_optional_cs01_curves(context.instrument.as_ref(), true, "cs01")
+    else {
+        return;
+    };
+    let Ok(defaults) = bump_config::resolve(context) else {
+        return;
+    };
+    let request = Cs01Request::generic(defaults.credit_spread_bump_bp, discount_id);
+    start_cs01_prefetch(
+        context,
+        &hazard_id,
+        &request,
+        include_parallel,
+        include_bucketed,
+    );
+}
+
+/// Prefetch parallel and/or bucketed hazard curve recalibrations into
+/// `context.prefetched_cs01` when not already active.
+///
+/// # Arguments
+///
+/// * `context` - Active metric evaluation context checked for paired CS01 hints.
+/// * `hazard_id` - Primary hazard curve identifier targeted by the instrument.
+/// * `request` - Canonical CS01 shock and CDS bootstrap convention settings.
+/// * `include_parallel` - Whether to prefetch parallel spread bumps (`+/- bump_bp`).
+/// * `include_bucketed` - Whether to prefetch all per-bucket quote bumps.
+#[doc(hidden)]
+pub fn ensure_cs01_prefetch(
+    context: &mut MetricContext,
+    hazard_id: &CurveId,
+    request: &Cs01Request,
+    include_parallel: bool,
+    include_bucketed: bool,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let (want_p, want_b) = context.requested_cs01;
+        let p = want_p || include_parallel;
+        let b = want_b || include_bucketed;
+        if (p || b) && context.prefetched_cs01.is_none() {
+            start_cs01_prefetch(context, hazard_id, request, p, b);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (
+        context,
+        hazard_id,
+        request,
+        include_parallel,
+        include_bucketed,
+    );
+}
+
+/// Prefetch both parallel and bucketed hazard curve recalibrations when the
+/// active metric batch requests both `Cs01` and `BucketedCs01`.
+///
+/// # Arguments
+///
+/// * `context` - Active metric evaluation context checked for paired CS01 hints.
+/// * `hazard_id` - Primary hazard curve identifier targeted by the instrument.
+/// * `request` - Canonical CS01 shock and CDS bootstrap convention settings.
+#[doc(hidden)]
+pub fn maybe_prefetch_cs01_pair(
+    context: &mut MetricContext,
+    hazard_id: &CurveId,
+    request: &Cs01Request,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if context.requested_cs01 == (true, true) && context.prefetched_cs01.is_none() {
+        start_cs01_prefetch(context, hazard_id, request, true, true);
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (context, hazard_id, request);
+}
 
 /// Minimum bump size threshold (in basis points) to avoid division by near-zero.
 const MIN_BUMP_BP_THRESHOLD: f64 = 1e-10;
@@ -251,6 +778,80 @@ where
     // provider, so an unreplayable curve reports the primary input defect.
     require_hazard_replay(hazard.as_ref(), "quote-space CS01")?;
     let provider = context.recalibration_provider("cs01")?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Cs01Request {
+            bump_bp,
+            discount_curve_id,
+            doc_clause,
+            cds_valuation_convention,
+            deal_quote_override,
+        } = request;
+        let bump_bp = *bump_bp;
+        if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CS01 bump size must be finite and greater than {MIN_BUMP_BP_THRESHOLD} bp, got {bump_bp}"
+            )));
+        }
+        let mut rebuilt = context
+            .prefetched_cs01
+            .as_ref()
+            .and_then(|prefetched| prefetched.take_parallel(&hazard, &curves, request))
+            .unwrap_or_else(|| {
+                parallel_pool::run_batch(
+                    parallel_pool::BatchCommon {
+                        provider,
+                        hazard: Arc::clone(&hazard),
+                        source_market: Arc::clone(&curves),
+                        target_market: curves,
+                        discount_curve_id: discount_curve_id.clone(),
+                        doc_clause: *doc_clause,
+                        cds_valuation_convention: *cds_valuation_convention,
+                        deal_quote_override: *deal_quote_override,
+                    },
+                    vec![
+                        parallel_pool::TaskAction::Parallel(bump_bp),
+                        parallel_pool::TaskAction::Parallel(-bump_bp),
+                    ],
+                )
+            });
+        let mut iter = rebuilt.drain(..);
+        let bumped_up = iter
+            .next()
+            .transpose()
+            .map_err(|error| finstack_quant_core::Error::Calibration {
+                message: format!(
+                    "CS01 up-bumped hazard curve re-calibration failed for '{}': {error}",
+                    hazard.id()
+                ),
+                category: "cs01_rebootstrap".to_string(),
+            })?
+            .ok_or_else(|| finstack_quant_core::Error::Calibration {
+                message: "missing CS01 up-bumped hazard curve".to_string(),
+                category: "cs01_rebootstrap".to_string(),
+            })?;
+        let bumped_down = iter
+            .next()
+            .transpose()
+            .map_err(|error| finstack_quant_core::Error::Calibration {
+                message: format!(
+                    "CS01 down-bumped hazard curve re-calibration failed for '{}': {error}",
+                    hazard.id()
+                ),
+                category: "cs01_rebootstrap".to_string(),
+            })?
+            .ok_or_else(|| finstack_quant_core::Error::Calibration {
+                message: "missing CS01 down-bumped hazard curve".to_string(),
+                category: "cs01_rebootstrap".to_string(),
+            })?;
+        let (pv_up, pv_down) = context.with_market_scratch(|_, scratch| {
+            let pv_up = reprice_with_hazard(scratch, bumped_up, &hazard, &mut revalue_raw)?;
+            let pv_down = reprice_with_hazard(scratch, bumped_down, &hazard, &mut revalue_raw)?;
+            Ok((pv_up, pv_down))
+        })?;
+        sensitivity_central_diff(pv_up, pv_down, bump_bp)
+    }
+    #[cfg(target_arch = "wasm32")]
     compute_parallel_cs01_with_provider_raw(
         provider.as_ref(),
         Arc::clone(&hazard),
@@ -315,43 +916,120 @@ where
     require_hazard_replay(hazard_ref, "quote-space bucketed CS01")?;
     let buckets = context.hazard_spread_risk_buckets(hazard_ref)?;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let prebuilt = if buckets.is_empty() {
+        Vec::new()
+    } else if let Some(prefetched_results) = context
+        .prefetched_cs01
+        .as_ref()
+        .and_then(|prefetched| prefetched.take_bucketed(&hazard, &curves, request, &buckets))
+    {
+        prefetched_results
+    } else {
+        let provider = context.recalibration_provider("bucketed_cs01")?;
+        let mut actions = Vec::with_capacity(buckets.len() * 2);
+        for bucket in &buckets {
+            actions.push(parallel_pool::TaskAction::ExactQuote {
+                quote_index: bucket.quote_index,
+                bump_bp,
+            });
+            actions.push(parallel_pool::TaskAction::ExactQuote {
+                quote_index: bucket.quote_index,
+                bump_bp: -bump_bp,
+            });
+        }
+        parallel_pool::run_batch(
+            parallel_pool::BatchCommon {
+                provider,
+                hazard: Arc::clone(&hazard),
+                source_market: Arc::clone(&curves),
+                target_market: Arc::clone(&curves),
+                discount_curve_id: discount_curve_id.clone(),
+                doc_clause: *doc_clause,
+                cds_valuation_convention: *cds_valuation_convention,
+                deal_quote_override: *deal_quote_override,
+            },
+            actions,
+        )
+    };
+
     let (series, total) = context.with_market_scratch(|context, scratch| {
-        let mut series: Vec<(std::borrow::Cow<'static, str>, f64)> = Vec::new();
+        let mut series: Vec<(std::borrow::Cow<'static, str>, f64)> =
+            Vec::with_capacity(buckets.len());
         let mut total_acc = NeumaierAccumulator::new();
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut prebuilt_iter = prebuilt.into_iter();
 
         for bucket in &buckets {
             let label = std::borrow::Cow::Owned(bucket.get_metric_label(&buckets));
 
-            let rebuild = |bp: f64, direction: &str| {
-                context
-                    .rebuild_hazard_curve(
-                        crate::recalibration::HazardRecalibrationRequest {
-                            hazard: Arc::clone(&hazard),
-                            source_market: Arc::clone(&curves),
-                            target_market: Arc::clone(&curves),
-                            discount_curve_id: discount_curve_id.clone(),
-                            doc_clause: *doc_clause,
-                            cds_valuation_convention: *cds_valuation_convention,
-                            deal_quote_override: *deal_quote_override,
-                            action:
-                                crate::recalibration::HazardRecalibrationAction::ExactQuoteIndexBump {
-                                    quote_index: bucket.quote_index,
-                                    bump_bp: bp,
-                                },
-                        },
-                        "bucketed_cs01",
-                    )
-                    .map_err(|e| finstack_quant_core::Error::Calibration {
+            #[cfg(not(target_arch = "wasm32"))]
+            let (bumped_hazard_up, bumped_hazard_down) = {
+                let up_res = prebuilt_iter.next().ok_or_else(|| {
+                    finstack_quant_core::Error::Calibration {
+                        message: "missing prebuilt CS01 up curve".to_string(),
+                        category: "cs01_rebootstrap".to_string(),
+                    }
+                })?;
+                let down_res = prebuilt_iter.next().ok_or_else(|| {
+                    finstack_quant_core::Error::Calibration {
+                        message: "missing prebuilt CS01 down curve".to_string(),
+                        category: "cs01_rebootstrap".to_string(),
+                    }
+                })?;
+                let bumped_hazard_up =
+                    up_res.map_err(|e| finstack_quant_core::Error::Calibration {
                         message: format!(
-                            "CS01 bucket '{}' {direction}-bump hazard re-calibration failed: {}",
+                            "CS01 bucket '{}' up-bump hazard re-calibration failed: {}",
                             label, e
                         ),
                         category: "cs01_rebootstrap".to_string(),
-                    })
+                    })?;
+                let bumped_hazard_down =
+                    down_res.map_err(|e| finstack_quant_core::Error::Calibration {
+                        message: format!(
+                            "CS01 bucket '{}' down-bump hazard re-calibration failed: {}",
+                            label, e
+                        ),
+                        category: "cs01_rebootstrap".to_string(),
+                    })?;
+                (bumped_hazard_up, bumped_hazard_down)
             };
-            let bumped_hazard_up = rebuild(bump_bp, "up")?;
-            let bumped_hazard_down = rebuild(-bump_bp, "down")?;
 
+            #[cfg(target_arch = "wasm32")]
+            let (bumped_hazard_up, bumped_hazard_down) = {
+                let rebuild = |bp: f64, direction: &str| {
+                    context
+                        .rebuild_hazard_curve(
+                            crate::recalibration::HazardRecalibrationRequest {
+                                hazard: Arc::clone(&hazard),
+                                source_market: Arc::clone(&curves),
+                                target_market: Arc::clone(&curves),
+                                discount_curve_id: discount_curve_id.clone(),
+                                doc_clause: *doc_clause,
+                                cds_valuation_convention: *cds_valuation_convention,
+                                deal_quote_override: *deal_quote_override,
+                                action:
+                                    crate::recalibration::HazardRecalibrationAction::ExactQuoteIndexBump {
+                                        quote_index: bucket.quote_index,
+                                        bump_bp: bp,
+                                    },
+                            },
+                            "bucketed_cs01",
+                        )
+                        .map_err(|e| finstack_quant_core::Error::Calibration {
+                            message: format!(
+                                "CS01 bucket '{}' {direction}-bump hazard re-calibration failed: {}",
+                                label, e
+                            ),
+                            category: "cs01_rebootstrap".to_string(),
+                        })
+                };
+                (rebuild(bump_bp, "up")?, rebuild(-bump_bp, "down")?)
+            };
+
+            let _ = context;
             let pv_bumped_up =
                 reprice_with_hazard(scratch, bumped_hazard_up, &hazard, &mut revalue_raw)?;
             let pv_bumped_down =
@@ -433,8 +1111,26 @@ pub struct GenericBucketedCs01;
 #[derive(Default)]
 pub struct GenericParallelCs01;
 
-impl MetricCalculator for GenericParallelCs01 {
-    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+impl GenericParallelCs01 {
+    /// Compute parallel quote-space CS01 using a caller-supplied repricing callback.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - Metric context carrying the instrument, base market, and valuation date.
+    /// * `reval` - Repricing callback evaluated against each bumped market context.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instrument has no credit/discount curve dependency,
+    /// hazard curve recalibration fails, or `reval` returns an error.
+    pub fn calculate_with_reval<RevalFn>(
+        &self,
+        context: &mut MetricContext,
+        reval: RevalFn,
+    ) -> finstack_quant_core::Result<f64>
+    where
+        RevalFn: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
+    {
         let (hazard_id, discount_id) = resolve_optional_cs01_curves(
             context.instrument.as_ref(),
             false,
@@ -445,8 +1141,6 @@ impl MetricCalculator for GenericParallelCs01 {
         })?;
 
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
-
-        let reval = cs01_reval(context);
 
         let request = Cs01Request::generic(
             bump_bp,
@@ -466,8 +1160,33 @@ impl MetricCalculator for GenericParallelCs01 {
     }
 }
 
-impl MetricCalculator for GenericBucketedCs01 {
+impl MetricCalculator for GenericParallelCs01 {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let reval = cs01_reval(context);
+        self.calculate_with_reval(context, reval)
+    }
+}
+
+impl GenericBucketedCs01 {
+    /// Compute key-rate bucketed quote-space CS01 using a caller-supplied repricing callback.
+    ///
+    /// # Arguments
+    ///
+    /// * `context` - Metric context carrying the instrument, base market, and valuation date.
+    /// * `reval` - Repricing callback evaluated against each bumped market context.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instrument has no credit/discount curve dependency,
+    /// hazard curve recalibration fails, or `reval` returns an error.
+    pub fn calculate_with_reval<RevalFn>(
+        &self,
+        context: &mut MetricContext,
+        reval: RevalFn,
+    ) -> finstack_quant_core::Result<f64>
+    where
+        RevalFn: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
+    {
         let (hazard_id, discount_id) = resolve_optional_cs01_curves(
             context.instrument.as_ref(),
             false,
@@ -479,8 +1198,6 @@ impl MetricCalculator for GenericBucketedCs01 {
 
         let defaults = bump_config::resolve(context)?;
         let bump_bp = defaults.credit_spread_bump_bp;
-
-        let reval = cs01_reval(context);
 
         let series_id = MetricId::composite(&MetricId::BucketedCs01, &[hazard_id.as_str()]);
 
@@ -496,6 +1213,13 @@ impl MetricCalculator for GenericBucketedCs01 {
         )?;
 
         Ok(total)
+    }
+}
+
+impl MetricCalculator for GenericBucketedCs01 {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let reval = cs01_reval(context);
+        self.calculate_with_reval(context, reval)
     }
 }
 

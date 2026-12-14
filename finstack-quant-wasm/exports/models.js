@@ -1,4 +1,5 @@
 import * as wasm from '../pkg/finstack_quant_wasm.js';
+import { capture } from './models/capture.js';
 import { correlation } from './models/correlation.js';
 import { credit } from './models/credit.js';
 import { factor } from './models/factor.js';
@@ -44,6 +45,7 @@ function asianOptionPrice(params) {
  * ```
  */
 export const models = {
+  capture,
   correlation,
   credit,
   factor,

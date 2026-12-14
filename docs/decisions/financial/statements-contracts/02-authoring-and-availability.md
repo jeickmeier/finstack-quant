@@ -4,7 +4,7 @@
 
 **Implementation status:** Reconciled (2026-11-16). Node ids and import rows follow the formula identifier rules. A repeated node id, period or availability date is rejected; an existing node changes through `replace_node`, `remove_node` or the atomic `FinancialModelSpec::apply_edits` batch of named `ModelEdit`s. `where_clause` names its target. `import_observations` needs a set timeline, maps unique period labels in any order, keeps missing cells absent and zeros known, and is atomic. `Evaluator::evaluate_with_market` takes an explicit `ObservationCutoff`; a cutoff date needs a model `source_snapshot` and a publication date on every observation in an actual period. The audited sections below describe revision `7e82fd03ad`.
 
-**Validation status:** Duplicate rejection, named edits, sparse and unordered imports, and the April 25 / May 15 revision replay are qualified in the [model regression tests](../../../../finstack-quant/statements/tests/finance_model_regressions.rs) and [builder tests](../../../../finstack-quant/statements/src/builder/model_builder.rs).
+**Validation status:** Duplicate rejection, named edits, sparse and unordered imports, and the April 25 / May 15 revision replay are qualified in the [model regression tests](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs) and [builder tests](../../../../finstack-quant/statements/src/builder/model_builder.rs).
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Scope inventory](README.md).
 
@@ -42,7 +42,7 @@ The audited last-touched behavior and implicit replacement remain implementation
 
 ## Evidence
 
-[Builder](../../../../finstack-quant/statements/src/builder/model_builder.rs), [node availability](../../../../finstack-quant/statements/src/types/node.rs), [builder regressions](../../../../finstack-quant/statements/tests/senior_review_builder.rs), [model regressions](../../../../finstack-quant/statements/tests/finance_model_regressions.rs) and [temporal regressions](../../../../finstack-quant/statements/tests/finance_temporal_regressions.rs) are the evidence. Inline builder tests pin redefined-node targeting, forecast targeting and preservation of existing nodes when metrics are added. Rejected setter tests inspect preservation of prior state.
+[Builder](../../../../finstack-quant/statements/src/builder/model_builder.rs), [node availability](../../../../finstack-quant/statements/src/types/node.rs), [builder regressions](../../../../finstack-quant/statements/tests/statements/senior_review_builder.rs), [model regressions](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs) and [temporal regressions](../../../../finstack-quant/statements/tests/statements/finance_temporal_regressions.rs) are the evidence. Inline builder tests pin redefined-node targeting, forecast targeting and preservation of existing nodes when metrics are added. Rejected setter tests inspect preservation of prior state.
 
 ## Follow-up tracking
 

@@ -815,6 +815,62 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "DistributionSummary": {
+      "additionalProperties": false,
+      "description": "Five-number summary of one population of discounted monetary values.\n\nQuantiles use linear interpolation at zero-based rank `(count - 1) * p`\n(R7). The range of a captured subset need not contain the full price.",
+      "properties": {
+        "count": {
+          "description": "Number of observations contributing to the quantiles.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Reporting currency for all five statistics."
+        },
+        "max": {
+          "description": "Largest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "median": {
+          "description": "Median discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "description": "Smallest discounted value.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_25": {
+          "description": "Lower quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "percentile_75": {
+          "description": "Upper quartile of discounted values.",
+          "format": "double",
+          "type": "number"
+        },
+        "population": {
+          "description": "Which observations were summarized, such as retained paths or independent estimator groups.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "population",
+        "currency",
+        "count",
+        "min",
+        "percentile_25",
+        "median",
+        "percentile_75",
+        "max"
+      ],
+      "type": "object"
+    },
     "Estimate": {
       "additionalProperties": false,
       "description": "Numeric Monte Carlo estimate for discounted path values.\n\nAll fields are unitless `f64` values in the same numeric unit as the\nsimulated discounted payoff. Pricing APIs usually wrap the mean and\nconfidence interval in [`finstack_quant_core::money::Money`] after choosing a\ncurrency.",
@@ -835,34 +891,10 @@
           ],
           "type": "array"
         },
-        "max": {
-          "description": "Optional maximum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "mean": {
           "description": "Mean of the discounted path values.",
           "format": "double",
           "type": "number"
-        },
-        "median": {
-          "description": "Optional median of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min": {
-          "description": "Optional minimum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         },
         "num_paths": {
           "description": "Number of independent path estimators contributing to the estimate.\n\nWith variance reduction disabled (`antithetic = false`), this equals the\nnumber of simulated sample paths. With antithetic variates enabled each\nestimator is the mean of an antithetic pair, so\n`num_simulated_paths == 2 * num_paths`. The engine records both so\ndownstream consumers can distinguish statistical sample size from\nsimulation work.",
@@ -875,22 +907,6 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "percentile_25": {
-          "description": "Optional 25th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "percentile_75": {
-          "description": "Optional 75th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         },
         "std_dev": {
           "description": "Optional sample standard deviation of independent discounted estimates\n(pair averages when antithetic sampling is enabled).",
@@ -955,33 +971,9 @@
             "null"
           ]
         },
-        "max": {
-          "description": "Optional maximum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "mean": {
           "$ref": "#/$defs/Money",
           "description": "Discounted mean present value."
-        },
-        "median": {
-          "description": "Optional median of captured discounted path values.\n\nThis is populated only when captured-path diagnostics are available.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min": {
-          "description": "Optional minimum of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         },
         "num_paths": {
           "description": "Independent estimator groups, or the number of equally sized Sobol blocks.\n\nSee [`crate::monte_carlo::estimate::Estimate::num_paths`] for the full semantics,\nincluding how antithetic variates split simulated work across\nestimators.",
@@ -994,22 +986,6 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "percentile_25": {
-          "description": "Optional 25th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "percentile_75": {
-          "description": "Optional 75th percentile of captured discounted path values.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         },
         "sampling": {
           "$ref": "#/$defs/Sampling",
@@ -1201,6 +1177,10 @@
       "$ref": "#/$defs/MoneyEstimate",
       "description": "Discounted price estimate in the payoff currency."
     },
+    "price_distribution": {
+      "$ref": "#/$defs/DistributionSummary",
+      "description": "Distribution of all discounted price estimators, with one mean per antithetic pair."
+    },
     "vega": {
       "$ref": "#/$defs/Estimate",
       "description": "Vega: change in price per one volatility point (`0.01` of annualized\nvolatility)."
@@ -1208,6 +1188,7 @@
   },
   "required": [
     "price",
+    "price_distribution",
     "delta",
     "vega"
   ],

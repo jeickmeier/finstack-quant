@@ -202,7 +202,12 @@ impl ReplayTemplate {
         let ReplayBuffers {
             step_cash,
             outstanding_after_events,
+            floating_cash,
         } = buffers;
+        cursor.floating_cash = floating_cash.take();
+        if let Some(payments) = cursor.floating_cash.as_mut() {
+            payments.clear();
+        }
         step_cash.clear();
         step_cash.resize(self.times.len(), 0.0);
         outstanding_after_events.clear();
@@ -254,6 +259,7 @@ impl ReplayTemplate {
             snapshots[decision].a_to_next = a;
             snapshots[decision].b_to_next = b;
         }
+        *floating_cash = cursor.floating_cash;
         Ok(PathRecord { snapshots })
     }
 

@@ -18,32 +18,74 @@
 //! Reference: Glasserman (2003) - "Monte Carlo Methods in Financial Engineering", Chapter 7.
 //!
 
+use crate::capture::DistributionSummary;
 use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::results::MoneyEstimate;
 use finstack_quant_core::math::stats::OnlineStats;
 use serde::{Deserialize, Serialize};
 
-/// Price with likelihood-ratio delta and vega, all estimated from one set of
-/// simulated paths.
-///
-/// Returned by
-/// [`PathDependentPricer::price_with_lrm_greeks_from_payoff`](crate::monte_carlo::pricer::path_dependent::PathDependentPricer::price_with_lrm_greeks_from_payoff).
-/// The Greeks are sample means of `discounted payoff x score`, so each carries
-/// its own standard error and 95% confidence interval; they share the paths of
-/// `price` and are correlated with it.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LrmGreeks {
-    /// Discounted price estimate in the payoff currency.
-    pub price: MoneyEstimate,
-    /// Delta: change in price per unit change in the initial spot.
-    pub delta: Estimate,
-    /// Vega: change in price per one volatility point (`0.01` of annualized
-    /// volatility).
-    pub vega: Estimate,
+finstack_quant_core::wire_fields! {
+    /// Price with likelihood-ratio delta and vega, all estimated from one set of
+    /// simulated paths.
+    ///
+    /// Returned by
+    /// [`PathDependentPricer::price_with_lrm_greeks_from_payoff`](crate::monte_carlo::pricer::path_dependent::PathDependentPricer::price_with_lrm_greeks_from_payoff).
+    /// The Greeks are sample means of `discounted payoff x score`, so each carries
+    /// its own standard error and 95% confidence interval; they share the paths of
+    /// `price` and are correlated with it.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct LrmGreeks {
+        /// Discounted price estimate in the payoff currency.
+        pub price: MoneyEstimate,
+        /// Distribution of all discounted price estimators, with one mean per antithetic pair.
+        pub price_distribution: DistributionSummary,
+        /// Delta: change in price per unit change in the initial spot.
+        pub delta: Estimate,
+        /// Vega: change in price per one volatility point (`0.01` of annualized
+        /// volatility).
+        pub vega: Estimate,
+    }
+
+    #[serde(remote = "LrmGreeks", deny_unknown_fields)]
+    struct LrmGreeksWire;
+}
+
+impl Serialize for LrmGreeks {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.validate_population()
+            .map_err(serde::ser::Error::custom)?;
+        LrmGreeksWire::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for LrmGreeks {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let result = LrmGreeksWire::deserialize(deserializer)?;
+        result
+            .validate_population()
+            .map_err(serde::de::Error::custom)?;
+        Ok(result)
+    }
 }
 
 impl LrmGreeks {
+    fn validate_population(&self) -> finstack_quant_core::Result<()> {
+        if self.price_distribution.currency != self.price.mean.currency()
+            || self.price_distribution.count != self.price.num_paths
+            || self.price_distribution.population != "estimator_groups"
+            || [&self.delta, &self.vega].iter().any(|estimate| {
+                estimate.num_paths != self.price.num_paths
+                    || estimate.num_simulated_paths != self.price.num_simulated_paths
+            })
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "LRM statistics must share the price currency and estimator groups".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Export price, delta, and vega estimates (`metric`, `mean`, `stderr`, `ci_lower`, `ci_upper`) as a table.
     ///
     /// # Errors

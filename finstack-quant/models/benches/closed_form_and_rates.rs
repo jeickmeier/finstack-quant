@@ -1106,11 +1106,13 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         };
 
         let est1 = pricer
-            .price(|| TarnPayoff::new(Arc::clone(&coeffs)))
-            .expect("HW1F MC TARN");
+            .price(|| TarnPayoff::new(Arc::clone(&coeffs)), None)
+            .expect("HW1F MC TARN")
+            .estimate;
         let est2 = pricer
-            .price(|| TarnPayoff::new(Arc::clone(&coeffs)))
-            .expect("HW1F MC TARN repeat");
+            .price(|| TarnPayoff::new(Arc::clone(&coeffs)), None)
+            .expect("HW1F MC TARN repeat")
+            .estimate;
         assert_eq!(est1.num_paths, 1_024);
         assert_eq!(est1.num_simulated_paths, 2_048);
         assert_eq!(est1.mean.currency(), Currency::USD);
@@ -1186,8 +1188,9 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             currency: Currency::USD,
         };
         let det_est = det_pricer
-            .price(|| TarnPayoff::new(Arc::clone(&det_coeffs)))
-            .expect("det HW1F TARN");
+            .price(|| TarnPayoff::new(Arc::clone(&det_coeffs)), None)
+            .expect("det HW1F TARN")
+            .estimate;
         let simple_fwd = (rate * 0.25).exp_m1() / 0.25;
         let cpn = 100.0 * (0.08 - 1.5 * simple_fwd).max(0.0) * 0.25;
         let mut expected_det = 0.0_f64;
@@ -1213,8 +1216,9 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         b.iter(|| {
             black_box(
                 black_box(&pricer)
-                    .price(|| TarnPayoff::new(Arc::clone(black_box(&coeffs))))
-                    .expect("bench: HW1F MC TARN"),
+                    .price(|| TarnPayoff::new(Arc::clone(black_box(&coeffs))), None)
+                    .expect("bench: HW1F MC TARN")
+                    .estimate,
             )
         });
     });
@@ -1263,10 +1267,14 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             currency: Currency::USD,
         };
 
-        let est1 = pricer.price(CallableNotePayoff::new).expect("HW1F LSMC");
+        let est1 = pricer
+            .price(CallableNotePayoff::new, None)
+            .expect("HW1F LSMC")
+            .estimate;
         let est2 = pricer
-            .price(CallableNotePayoff::new)
-            .expect("HW1F LSMC repeat");
+            .price(CallableNotePayoff::new, None)
+            .expect("HW1F LSMC repeat")
+            .estimate;
         assert_eq!(est1.num_paths, 1_024);
         assert_eq!(est1.num_simulated_paths, 2_048);
         assert_eq!(est1.mean.currency(), Currency::USD);
@@ -1317,8 +1325,9 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         b.iter(|| {
             black_box(
                 black_box(&pricer)
-                    .price(CallableNotePayoff::new)
-                    .expect("bench: HW1F LSMC callable"),
+                    .price(CallableNotePayoff::new, None)
+                    .expect("bench: HW1F LSMC callable")
+                    .estimate,
             )
         });
     });

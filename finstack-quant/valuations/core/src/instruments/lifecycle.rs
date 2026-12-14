@@ -195,6 +195,20 @@ pub(crate) fn compute_metrics_dyn(
     metrics: &[crate::metrics::MetricId],
     options: MetricBuildOptions,
 ) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
+    compute_metrics_dyn_with_pricer(
+        instrument, curves, as_of, base_value, metrics, options, None,
+    )
+}
+
+pub(crate) fn compute_metrics_dyn_with_pricer(
+    instrument: Arc<dyn crate::instruments::Instrument>,
+    curves: Arc<MarketContext>,
+    as_of: Date,
+    base_value: Money,
+    metrics: &[crate::metrics::MetricId],
+    options: MetricBuildOptions,
+    pre_resolved_pricer: Option<&dyn crate::pricer::Pricer>,
+) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
     let MetricBuildOptions {
         pricing,
         pricing_dispatch,
@@ -217,18 +231,42 @@ pub(crate) fn compute_metrics_dyn(
     context.set_pricer_dispatch(pricing_dispatch);
     context.set_metric_pricing_overrides(instrument.get_metric_pricing_overrides().cloned());
 
+    compute_metrics_in_context(
+        &mut context,
+        instrument.as_ref(),
+        pricing.metric_registry.as_deref(),
+        metrics,
+        pricer_measures,
+        pricer_seed,
+        pre_resolved_pricer,
+    )
+}
+
+pub(crate) fn compute_metrics_in_context(
+    context: &mut MetricContext,
+    instrument: &dyn crate::instruments::Instrument,
+    pricing_metric_registry: Option<&crate::metrics::MetricRegistry>,
+    metrics: &[crate::metrics::MetricId],
+    pricer_measures: IndexMap<crate::metrics::MetricId, f64>,
+    pricer_seed: Option<Arc<dyn crate::metrics::MetricSeed>>,
+    pre_resolved_pricer: Option<&dyn crate::pricer::Pricer>,
+) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
     if let Some(seed) = pricer_seed {
-        seed.seed(&mut context);
+        seed.seed(context);
     }
     let market_ref: Arc<MarketContext> = Arc::clone(&context.curves);
-    instrument.seed_metric_context(&mut context, market_ref.as_ref(), as_of);
+    instrument.seed_metric_context(context, market_ref.as_ref(), context.as_of);
 
-    if !metrics.is_empty()
-        && let PricingDispatch::Registered { model, registry } = context.clone_pricer_dispatch()
-    {
-        let key = crate::pricer::PricerKey::new(instrument.key(), model);
-        if let Some(pricer) = registry.get_pricer(key) {
-            pricer.seed_metric_context(&mut context, metrics)?;
+    if !metrics.is_empty() {
+        if let Some(pricer) = pre_resolved_pricer {
+            pricer.seed_metric_context(context, metrics)?;
+        } else if let PricingDispatch::Registered { model, registry } =
+            context.clone_pricer_dispatch()
+        {
+            let key = crate::pricer::PricerKey::new(instrument.key(), model);
+            if let Some(pricer) = registry.get_pricer(key) {
+                pricer.seed_metric_context(context, metrics)?;
+            }
         }
     }
 
@@ -238,36 +276,42 @@ pub(crate) fn compute_metrics_dyn(
         }
     }
 
-    let registry = match pricing.metric_registry.as_deref() {
+    let registry = match pricing_metric_registry {
         Some(registry) => registry,
         None => instrument.family().metrics(),
     };
-    let metric_measures = registry.compute(metrics, &mut context)?;
+    let mut measures: IndexMap<MetricId, f64> = IndexMap::new();
+    registry.compute_into(metrics, context, &mut measures)?;
 
-    let mut measures: IndexMap<MetricId, f64> = IndexMap::with_capacity(metrics.len() + 4);
-    for metric_id in metrics {
-        if let Some(value) = metric_measures.get(metric_id) {
-            measures.insert(metric_id.clone(), *value);
-        }
-    }
-
-    let mut extras: Vec<(&crate::metrics::MetricId, f64)> = context
-        .computed
-        .iter()
-        .filter_map(|(metric_id, value)| {
-            if (metric_id.is_custom() || MetricId::SIDE_OUTPUT_METRICS.contains(metric_id))
-                && !measures.contains_key(metric_id)
+    if !context.computed.is_empty() {
+        let mut single_extra: Option<(crate::metrics::MetricId, f64)> = None;
+        let mut extras: Vec<(crate::metrics::MetricId, f64)> = Vec::new();
+        for (metric_id, value) in context.computed.drain() {
+            if (metric_id.is_custom() || MetricId::SIDE_OUTPUT_METRICS.contains(&metric_id))
+                && !measures.contains_key(&metric_id)
             {
-                Some((metric_id, *value))
-            } else {
-                None
+                if let Some(first) = single_extra.take() {
+                    extras.push(first);
+                    extras.push((metric_id, value));
+                } else if extras.is_empty() {
+                    single_extra = Some((metric_id, value));
+                } else {
+                    extras.push((metric_id, value));
+                }
             }
-        })
-        .collect();
-    extras.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-    for (metric_id, value) in extras {
-        crate::metrics::registry::validate_measure(metric_id, value)?;
-        measures.insert(metric_id.clone(), value);
+        }
+        if let Some((metric_id, value)) = single_extra {
+            crate::metrics::registry::validate_measure(&metric_id, value)?;
+            measures.reserve(1);
+            measures.insert(metric_id, value);
+        } else if !extras.is_empty() {
+            extras.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+            measures.reserve(extras.len());
+            for (metric_id, value) in extras {
+                crate::metrics::registry::validate_measure(&metric_id, value)?;
+                measures.insert(metric_id, value);
+            }
+        }
     }
 
     Ok(measures)

@@ -34,6 +34,7 @@ fn required_fixing(fixing: Option<f64>) -> finstack_quant_core::Result<f64> {
 /// `S_T` is the spot stored in [`PathState`] at the configured maturity step.
 #[derive(Debug, Clone)]
 pub struct European {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Call or put payoff
     pub option_type: OptionType,
     /// Strike price
@@ -47,6 +48,8 @@ pub struct European {
 }
 
 impl European {
+    observation_calendar!();
+
     /// Create a new European payoff.
     ///
     /// # Arguments
@@ -61,6 +64,7 @@ impl European {
     /// A payoff that records the spot when `state.step == maturity_step`.
     pub fn new(option_type: OptionType, strike: f64, notional: f64, maturity_step: usize) -> Self {
         Self {
+            calendar: None,
             option_type,
             strike,
             notional,
@@ -75,6 +79,45 @@ impl European {
 }
 
 impl Payoff for European {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "option")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if state.step == self.maturity_step {
+            let spot = required_fixing(self.terminal_spot)?;
+            super::record_event(
+                path,
+                state,
+                if self.option_type.intrinsic(spot, self.strike) > 0.0 {
+                    "exercise"
+                } else {
+                    "expire"
+                },
+                spot,
+            )?;
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.maturity_step > 0
     }
@@ -142,6 +185,7 @@ impl Payoff for European {
 /// - Put: pays if `S_T < K`
 #[derive(Debug, Clone)]
 pub struct Digital {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Strike price
     pub strike: f64,
     /// Payout amount (if condition met)
@@ -155,9 +199,12 @@ pub struct Digital {
 }
 
 impl Digital {
+    observation_calendar!();
+
     /// Create a digital call that pays `payout` when `S_T > strike`.
     pub fn call(strike: f64, payout: f64, maturity_step: usize) -> Self {
         Self {
+            calendar: None,
             strike,
             payout,
             maturity_step,
@@ -169,6 +216,7 @@ impl Digital {
     /// Create a digital put that pays `payout` when `S_T < strike`.
     pub fn put(strike: f64, payout: f64, maturity_step: usize) -> Self {
         Self {
+            calendar: None,
             strike,
             payout,
             maturity_step,
@@ -177,17 +225,59 @@ impl Digital {
         }
     }
 
-    fn payoff_at(&self, spot: f64) -> f64 {
-        let hit = if self.is_call {
+    fn is_hit(&self, spot: f64) -> bool {
+        if self.is_call {
             spot > self.strike
         } else {
             spot < self.strike
-        };
-        if hit { self.payout } else { 0.0 }
+        }
+    }
+
+    fn payoff_at(&self, spot: f64) -> f64 {
+        if self.is_hit(spot) { self.payout } else { 0.0 }
     }
 }
 
 impl Payoff for Digital {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "digital")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if state.step == self.maturity_step {
+            let spot = required_fixing(self.terminal_spot)?;
+            super::record_event(
+                path,
+                state,
+                if self.is_hit(spot) {
+                    "digital_hit"
+                } else {
+                    "digital_miss"
+                },
+                spot,
+            )?;
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.maturity_step > 0
     }
@@ -252,6 +342,7 @@ impl Payoff for Digital {
 /// Unlike an option payoff, this amount can be negative.
 #[derive(Debug, Clone)]
 pub struct Forward {
+    calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Forward price
     pub forward_price: f64,
     /// Notional amount
@@ -265,9 +356,12 @@ pub struct Forward {
 }
 
 impl Forward {
+    observation_calendar!();
+
     /// Create a long forward position.
     pub fn long(forward_price: f64, notional: f64, maturity_step: usize) -> Self {
         Self {
+            calendar: None,
             forward_price,
             notional,
             maturity_step,
@@ -279,6 +373,7 @@ impl Forward {
     /// Create a short forward position.
     pub fn short(forward_price: f64, notional: f64, maturity_step: usize) -> Self {
         Self {
+            calendar: None,
             forward_price,
             notional,
             maturity_step,
@@ -294,6 +389,36 @@ impl Forward {
 }
 
 impl Payoff for Forward {
+    fn observation_dates(&self) -> &[Option<time::Date>] {
+        self.calendar.as_deref().unwrap_or_default()
+    }
+
+    fn capture_settlement(
+        &self,
+        step: usize,
+        time: f64,
+        amount: Money,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        super::record_settlement(path, step, time, None, amount, "forward")
+    }
+
+    fn capture(
+        &self,
+        state: &PathState,
+        _currency: Currency,
+        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+    ) -> finstack_quant_core::Result<()> {
+        if !path.request().events {
+            return Ok(());
+        }
+        if state.step == self.maturity_step {
+            let spot = required_fixing(self.terminal_spot)?;
+            super::record_event(path, state, "forward_fixing", spot)?;
+        }
+        Ok(())
+    }
+
     fn supports_lrm_greeks(&self) -> bool {
         self.maturity_step > 0
     }

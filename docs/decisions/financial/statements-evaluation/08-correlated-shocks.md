@@ -33,7 +33,7 @@ The current correlated generator uses the same node seed mixer and PCG64 path ge
 
 ## Evidence
 
-[Correlated generator](../../../../finstack-quant/statements/src/forecast/statistical.rs), [forecast caller](../../../../finstack-quant/statements/src/evaluator/forecast_eval.rs), [graph construction](../../../../finstack-quant/statements/src/evaluator/dag.rs). Inspected [forecast regressions](../../../../finstack-quant/statements/tests/finance_forecast_regressions.rs): rounded peer levels, three-node shock chains, clipping/explicit replacements and serial-versus-parallel wire outputs test latent-stream preservation. They are replay/consistency checks, not independent population correlation confidence tests. No tests were executed, and the cited replay evidence does not bound sampling error or qualify the wider correlation domain.
+[Correlated generator](../../../../finstack-quant/statements/src/forecast/statistical.rs), [forecast caller](../../../../finstack-quant/statements/src/evaluator/forecast_eval.rs), [graph construction](../../../../finstack-quant/statements/src/evaluator/dag.rs). Inspected [forecast regressions](../../../../finstack-quant/statements/tests/statements/finance_forecast_regressions.rs): rounded peer levels, three-node shock chains, clipping/explicit replacements and serial-versus-parallel wire outputs test latent-stream preservation. They are replay/consistency checks, not independent population correlation confidence tests. No tests were executed, and the cited replay evidence does not bound sampling error or qualify the wider correlation domain.
 
 ## Follow-up tracking
 

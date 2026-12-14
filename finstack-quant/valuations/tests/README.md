@@ -4,13 +4,12 @@ Integration tests for `finstack-quant-valuations`: cross-family instrument
 pricing, cashflow generation, risk metrics, external-reference golden vectors,
 and the registry, schema, and serde contracts that keep the wire format stable.
 
-`finstack-quant-valuations` sets `autotests = false` in `Cargo.toml` and
-compiles a single integration target, `[[test]] name = "valuations"` rooted at
-[`tests/main.rs`](main.rs). Every module under `tests/` is pulled into `main.rs`
-via `#[path = "..."]` so the crate links once instead of once per file.
-[`tests/instruments.rs`](instruments.rs) is the product-tree module under
-`valuations`. Unit tests for internal implementation details stay in
-`#[cfg(test)]` modules under `src/`.
+Cargo discovers [tests/valuations/main.rs](valuations/main.rs) as the
+single integration target named `valuations`. Modules in the same directory
+share that binary with the suites in sibling directories.
+[tests/instruments/mod.rs](instruments/mod.rs) declares the product tests.
+Tests that need private implementation details stay in test-gated modules
+under `src/`.
 
 ## Crate ownership
 
@@ -32,15 +31,15 @@ a cycle, and helper-closure analysis shows every test file in `cds_index/`,
 (`test_utils.rs`, `common.rs`, or `helpers.rs`), leaving zero self-contained
 calibration-free files.
 
-## Modules in `tests/main.rs`
+## Modules in `tests/valuations/main.rs`
 
 Multi-file module trees:
 
 | Module | Covers |
 |--------|--------|
-| `instruments` | Product tests (`tests/instruments.rs`), wire-key contracts, dependency completeness, and registry/serde/fixture contract tests. See [`instruments/README.md`](instruments/README.md). |
-| `core_framework` | Framework behaviour (`tests/core.rs`): generic pricer, registry, enrichment, breakeven, DV01, FD Greeks, theta, VaR/HVaR, cross-factor, and cashflow export over built-in instruments. |
-| `metrics` | Greeks and sensitivities (`tests/metrics.rs`): analytical-vs-FD convergence, determinism, sign conventions, invariants (proptest), cross-family edge cases, vanna-volga. |
+| `instruments` | Product tests (`tests/instruments/mod.rs`), wire-key contracts, dependency completeness, and registry/serde/fixture contract tests. See [`instruments/README.md`](instruments/README.md). |
+| `core_framework` | Framework behaviour (`tests/core/mod.rs`): generic pricer, registry, enrichment, breakeven, DV01, FD Greeks, theta, VaR/HVaR, cross-factor, and cashflow export over built-in instruments. |
+| `metrics` | Greeks and sensitivities (`tests/metrics/mod.rs`): analytical-vs-FD convergence, determinism, sign conventions, invariants (proptest), cross-family edge cases, vanna-volga. |
 | `cashflows` | `CashflowProvider` contract compliance and the instrument-to-`finstack_quant_cashflows` bridge. |
 | `integration` | End-to-end workflows, metrics strict mode, JSON round-trips, schema parity, TypeScript export. |
 | `golden` | External-reference parity against Bloomberg, QuantLib, and closed-form values. See [`golden/README.md`](golden/README.md). |
@@ -66,8 +65,7 @@ Single-file modules:
 
 ```
 tests/
-├── main.rs                 # single [[test]] target (`valuations`); wires modules with #[path]
-├── <module>.rs             # top-level modules pulled into main.rs
+├── valuations/             # main.rs and the single-file suites
 │
 ├── common/                 # Equity-option builders for the metrics module
 │   └── builders.rs         # TestOptionBuilder, simple_call_option, simple_put_option
@@ -76,7 +74,7 @@ tests/
 │   ├── mod.rs              # re-exports local helpers plus path-included family/calibration helpers
 │   └── credit.rs           # CDS builders and calibrated hazard curves (needs calibration)
 │
-├── core/                   # framework-behaviour tests (wired by core.rs)
+├── core/                   # framework-behaviour tests (wired by core/mod.rs)
 ├── instruments/            # product directories + contract tests + generated fixtures
 ├── metrics/
 ├── cashflows/
@@ -117,7 +115,7 @@ they build instruments across families or need `finstack-quant-calibration`
 (`credit.rs`). `support/mod.rs` also path-includes shared helpers owned by
 family crates (for example `../../rates/tests/support/rates.rs`) and
 calibration (`../../../calibration/tests/support/calibration.rs`). Modules pull
-them through `crate::instruments::test_support::*` or re-exports in `metrics.rs`
+them through `crate::instruments::test_support::*` or re-exports in `metrics/mod.rs`
 (`credit_support`, `option_support`).
 
 ## Tolerance policy
@@ -197,11 +195,10 @@ rebuilding the umbrella crate.
 **New instrument** — follow [`ADDING_AN_INSTRUMENT.md`](../ADDING_AN_INSTRUMENT.md)
 (steps 7–9 are the tests, the persistence manifest and the regenerated fixture).
 
-**New module in an existing umbrella tree (`metrics`, `cashflows`, `core`, `integration`, `sanity_invariants`)** — add the file to the directory and declare it in that directory's `mod.rs` (or `tests/<tree>.rs`).
-
-**New top-level umbrella module** — add the `.rs` file under `tests/` and wire
-it into [`tests/main.rs`](main.rs) with `#[path = "..."] mod ...;` (`autotests`
-is disabled).
+For an existing domain, declare the new file with `mod name;` in its
+`mod.rs`. For a new umbrella module, add `tests/valuations/name.rs` and
+declare it in [tests/valuations/main.rs](valuations/main.rs). A top-level
+`tests/name.rs` creates a separate integration binary.
 
 **New golden fixture** — add JSON under
 `golden/data/pricing/<golden-type>/<instrument>/`
