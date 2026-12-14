@@ -1333,6 +1333,145 @@ mod unit_tests {
         solve_lower_triangular_transpose(&l, &[11.0, 6.0], &mut x).expect("backward half");
         assert_eq!(x, [2.0, 3.0]);
     }
+    /// A symmetric positive-definite matrix of dimension `n`: a kernel of
+    /// decaying off-diagonal entries with an uneven, dominant diagonal.
+    fn decaying_matrix(n: usize) -> Vec<f64> {
+        let mut a = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                let gap = i.abs_diff(j) as f64;
+                a[i * n + j] = 1.0 / (1.0 + gap * gap);
+            }
+            a[i * n + i] += 1.0 + 0.25 * (i % 5) as f64;
+        }
+        a
+    }
+
+    #[test]
+    fn cholesky_solve_many_agrees_with_one_solve_per_column() {
+        for (n, m) in [
+            (1_usize, 1_usize),
+            (2, 3),
+            (3, 3),
+            (7, 2),
+            (24, 24),
+            (24, 5),
+        ] {
+            let a = decaying_matrix(n);
+            let l = cholesky_decomposition(&a, n).expect("positive definite");
+            // Right-hand sides of mixed sign and size, as columns.
+            let b: Vec<f64> = (0..n * m)
+                .map(|index| {
+                    let (i, j) = (index / m, index % m);
+                    (1.0 + i as f64) / (2.0 + j as f64) - 0.3 * ((i * j) % 4) as f64
+                })
+                .collect();
+            let x = cholesky_solve_many(&l, n, &b).expect("solve");
+            assert_eq!(x.len(), n * m);
+            let mut column = vec![0.0; n];
+            let mut solved = vec![0.0; n];
+            for j in 0..m {
+                for (i, value) in column.iter_mut().enumerate() {
+                    *value = b[i * m + j];
+                }
+                cholesky_solve(&l, &column, &mut solved).expect("solve");
+                for i in 0..n {
+                    let (ours, theirs) = (x[i * m + j], solved[i]);
+                    assert!(
+                        (ours - theirs).abs() <= 1e-13 * theirs.abs().max(1.0),
+                        "n {n}, entry ({i}, {j}): {ours} against {theirs}"
+                    );
+                }
+                // A times the solution is the right-hand side.
+                for i in 0..n {
+                    let product: f64 = (0..n).map(|k| a[i * n + k] * x[k * m + j]).sum();
+                    assert!(
+                        (product - column[i]).abs() <= 1e-12 * column[i].abs().max(1.0),
+                        "n {n}, residual ({i}, {j})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cholesky_solve_many_solves_a_matrix_of_separate_blocks() {
+        // Two blocks that share nothing and a last variable tied to both:
+        // the factor holds exact zeros between the blocks.
+        let n = 7;
+        let mut a = vec![0.0; n * n];
+        for (block, range) in [(0_usize, 0..3_usize), (1, 3..6)] {
+            for i in range.clone() {
+                for j in range.clone() {
+                    a[i * n + j] = if i == j {
+                        2.0 + block as f64
+                    } else {
+                        0.5 / (1.0 + i.abs_diff(j) as f64)
+                    };
+                }
+            }
+        }
+        for i in 0..6 {
+            a[i * n + 6] = 0.1 * (1.0 + i as f64);
+            a[6 * n + i] = a[i * n + 6];
+        }
+        a[6 * n + 6] = 3.0;
+        let l = cholesky_decomposition(&a, n).expect("positive definite");
+        assert!((3..6).all(|i| (0..3).all(|k| l[i * n + k] == 0.0)));
+        let x = cholesky_solve_many(&l, n, &a).expect("solve");
+        // A solved against its own columns is the identity.
+        for i in 0..n {
+            for j in 0..n {
+                let expected = if i == j { 1.0 } else { 0.0 };
+                assert!((x[i * n + j] - expected).abs() < 1e-14, "({i}, {j})");
+            }
+        }
+    }
+
+    #[test]
+    fn cholesky_solve_many_reads_right_hand_sides_as_columns() {
+        // L = [[2, 0], [1, 1]], so A = [[4, 2], [2, 2]]; the columns (8, 6)
+        // and (4, 2) solve to (1, 2) and (1, 0).
+        let l = [2.0, 0.0, 1.0, 1.0];
+        let x = cholesky_solve_many(&l, 2, &[8.0, 4.0, 6.0, 2.0]).expect("solve");
+        assert_eq!(x, [1.0, 1.0, 2.0, 0.0]);
+        // One column is the single solve's vector.
+        assert_eq!(
+            cholesky_solve_many(&l, 2, &[8.0, 6.0]).expect("solve"),
+            [1.0, 2.0]
+        );
+    }
+
+    #[test]
+    fn cholesky_solve_many_of_nothing_is_empty() {
+        assert!(cholesky_solve_many(&[], 0, &[]).expect("empty").is_empty());
+        assert!(
+            cholesky_solve_many(&[1.0, 0.0, 0.0, 1.0], 2, &[])
+                .expect("no right-hand side")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn cholesky_solve_many_ignores_the_upper_triangle() {
+        let x = cholesky_solve_many(&[2.0, f64::NAN, 1.0, 1.0], 2, &[8.0, 6.0]).expect("solve");
+        assert_eq!(x, [1.0, 2.0]);
+    }
+
+    #[test]
+    fn cholesky_solve_many_rejects_bad_shapes_singular_diagonals_and_non_finite_input() {
+        let identity = [1.0, 0.0, 0.0, 1.0];
+        assert!(cholesky_solve_many(&identity, 3, &[1.0; 3]).is_err());
+        assert!(cholesky_solve_many(&identity, 2, &[1.0; 3]).is_err());
+        assert!(cholesky_solve_many(&[], 0, &[1.0]).is_err());
+        assert!(cholesky_solve_many(&[1.0, 0.0, 0.0, 0.0], 2, &[1.0; 2]).is_err());
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(cholesky_solve_many(&identity, 2, &[1.0, bad]).is_err());
+            assert!(cholesky_solve_many(&[1.0, 0.0, bad, 1.0], 2, &[1.0; 2]).is_err());
+        }
+        // An overflow from finite inputs is an error, not an infinity.
+        assert!(cholesky_solve_many(&[1.0e-160], 1, &[1.0e160]).is_err());
+    }
     #[test]
     fn apply_lower_triangular_reproduces_target_covariance() {
         // L L^T must equal the input matrix, i.e. applying L to each unit

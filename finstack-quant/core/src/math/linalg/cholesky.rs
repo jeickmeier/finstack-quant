@@ -635,6 +635,129 @@ pub fn solve_lower_triangular_transpose(l: &[f64], b: &[f64], x: &mut [f64]) -> 
     backward_substitute(l, x)
 }
 
+/// Solve `A X = B` for several right-hand sides from the Cholesky factor of `A`.
+///
+/// This is [`cholesky_solve`] for every column of `B` at once: the factor is
+/// checked once and each substitution step updates a whole row of `X`, so `m`
+/// right-hand sides cost `m n²` multiplications over contiguous memory. Use
+/// it when every column is needed, such as for the diagonal of `A⁻¹ B`.
+///
+/// A column of the result is not bit-for-bit the vector [`cholesky_solve`]
+/// returns for that column: a forward step here subtracts one product at a
+/// time, where the single solve subtracts their sum. The order of every
+/// operation is fixed, so equal input gives equal bits on every platform.
+///
+/// A step whose entry of the factor is zero is skipped, as the reference
+/// triangular solves do, so the factor of a matrix made of separate blocks
+/// costs its non-zero entries and not `n²`.
+///
+/// # Arguments
+///
+/// * `chol` - Lower-triangular Cholesky factor `L` of `A = L Lᵀ` (n x n,
+///   row-major), such as [`cholesky_decomposition`] returns. The upper
+///   triangle is ignored.
+/// * `n` - Dimension of the factor, which is the number of rows of `b`.
+/// * `b` - Right-hand sides as the columns of an `n x m` matrix, row-major:
+///   entry `i` of right-hand side `j` is `b[i * m + j]`, with
+///   `m = b.len() / n`. Every entry must be finite. An empty `b` is no
+///   right-hand side and gives an empty result.
+///
+/// # Returns
+///
+/// `X`, `n x m` and row-major as `b` is: column `j` solves `A x = ` column
+/// `j` of `b`.
+///
+/// # Errors
+///
+/// Returns an error if `chol.len() != n²`, `b.len()` is not a multiple of
+/// `n`, or a diagonal factor is too close to zero relative to the largest
+/// diagonal magnitude. Rejects non-finite entries in the consumed lower
+/// triangle and the right-hand sides, and a non-finite result.
+///
+/// # Example
+///
+/// ```
+/// use finstack_quant_core::math::linalg::cholesky_solve_many;
+///
+/// // L = [[2, 0], [1, 1]], so A = L Lᵀ = [[4, 2], [2, 2]]. The right-hand
+/// // sides are the columns (8, 6) and (4, 2).
+/// let x = cholesky_solve_many(&[2.0, 0.0, 1.0, 1.0], 2, &[8.0, 4.0, 6.0, 2.0]).expect("solve");
+/// assert_eq!(x, [1.0, 1.0, 2.0, 0.0]);
+/// ```
+pub fn cholesky_solve_many(chol: &[f64], n: usize, b: &[f64]) -> Result<Vec<f64>> {
+    validate_lower_factor(chol, n)?;
+    if b.is_empty() {
+        // No right-hand side, whatever the dimension.
+        return Ok(Vec::new());
+    }
+    if n == 0 || !b.len().is_multiple_of(n) {
+        return Err(crate::Error::Validation(format!(
+            "right-hand sides have {} entries, which is not a whole number of rows of a {n}x{n} system",
+            b.len()
+        )));
+    }
+    let non_finite = |value: f64| -> crate::Error {
+        crate::InputError::NonFiniteValue {
+            kind: crate::NonFiniteKind::classify(value),
+        }
+        .into()
+    };
+    if let Some(&value) = b.iter().find(|value| !value.is_finite()) {
+        return Err(non_finite(value));
+    }
+    let diagonal_scale = (0..n)
+        .map(|i| chol[i * n + i].abs())
+        .fold(0.0_f64, f64::max);
+    let singular_threshold = SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE);
+    if (0..n).any(|i| chol[i * n + i].abs() < singular_threshold) {
+        return Err(singular_factor());
+    }
+
+    let m = b.len() / n;
+    let mut x = b.to_vec();
+    // Forward substitution, `L Y = B`: row i of Y from the rows above it.
+    for i in 0..n {
+        let (above, rest) = x.split_at_mut(i * m);
+        let row = &mut rest[..m];
+        for (k, solved) in above.chunks_exact(m).enumerate() {
+            let l_ik = chol[i * n + k];
+            if l_ik == 0.0 {
+                continue;
+            }
+            for (out, &value) in row.iter_mut().zip(solved) {
+                *out -= l_ik * value;
+            }
+        }
+        let diagonal = chol[i * n + i];
+        for out in row.iter_mut() {
+            *out /= diagonal;
+        }
+    }
+    // Backward substitution, `Lᵀ X = Y`: row i of X, then its share of
+    // every row above it.
+    for i in (0..n).rev() {
+        let (above, rest) = x.split_at_mut(i * m);
+        let row = &mut rest[..m];
+        let diagonal = chol[i * n + i];
+        for out in row.iter_mut() {
+            *out /= diagonal;
+        }
+        for (k, pending) in above.chunks_exact_mut(m).enumerate() {
+            let l_ik = chol[i * n + k];
+            if l_ik == 0.0 {
+                continue;
+            }
+            for (out, &value) in pending.iter_mut().zip(&*row) {
+                *out -= l_ik * value;
+            }
+        }
+    }
+    if let Some(&value) = x.iter().find(|value| !value.is_finite()) {
+        return Err(non_finite(value));
+    }
+    Ok(x)
+}
+
 /// Check a lower-triangular system before any substitution and return the
 /// magnitude below which a diagonal entry of the factor is singular.
 ///
