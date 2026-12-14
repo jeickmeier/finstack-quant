@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **665 review items across 32 source scopes with open items**
+This backlog consolidates **664 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,7 +19,7 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (36): a static implementation, contract, dispatch or
+- **Observed** (35): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 18 |
+| [Curve fit](#curve-fit) | 17 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1516,8 +1516,6 @@ The owner accepted every record of the scope on 2026-12-13. That closed the entr
 - **Evidence — Serving has one independent reference, on one synthetic fit.** The served values are compared with base R's natural spline interpolation of an R fit, for one pooled cohort of five knots under the identity transform. The merge-tolerance table is one synthetic fit of four knots. Neither covers a transform other than identity, which the crate does not yet have, or knots far outside a cohort's data on real cohorts. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
 
 - **Observed — Core's table has no typed column reader.** `TableEnvelope::column` finds a column by name. The curve-fit crate's `data.rs` reads a numeric or a text column, nullable or not, and reports a missing column, a wrong type, a null and a non-finite value by column and row. The statements crate reads its Monte Carlo path table in two places and the analytics crate checks its summary table in `validate_summary`; each matches on the column type itself, for one fixed layout. A typed reader in core would serve all three. Their error types and messages differ, so none was written in the reuse audit of 2026-12-13.
-
-- **Observed — Five steps of a fit cost more than they need to (measured 2026-12-13).** Timers placed around each step of the benchmark's fits, and removed again, gave the split in the [bench notes](../../../finstack-quant/curve_fit/benches/README.md). (1) `System::new` assembles the whole matrix to read its diagonal for the scaling: half of the assembly of a squared-loss fit, a quarter to nearly half of the fit. Summing the diagonal alone is the same products in the same order and took a tenth of the time. (2) Since joint fits the assembly places each product through its block's column map; summing each block densely and placing it once took between 0.2 and 0.6 of the time. With (1) and (2) applied the golden's fits of independent cohorts kept every bit; its joint fit with a shared term moved by `2e-13` relative and its constrained joint fit by `1e-10`, because an entry between shared coefficients is then added block by block. (3) The degrees of freedom are one solve per coefficient, 12.5 ms at 323 coefficients against 1.2 ms for the factorization; the same diagonal taken from the inverse of the factor took 2.3 ms. Its values were not compared digit by digit; the crate's tests passed with it, among them the R references that hold the degrees of freedom to `1e-8`. (4) The scale sorts the residuals twice a call, 39 percent of a Huber fit of 16,000 rows. Sorting pairs in place of indices changed nothing measurable; a weighted selection in linear time was not built and would change the computation steps of [004](curve-fit/04-huber-scale-threshold-and-reweighting.md). (5) Reading a table finds each row's cohort by walking the declared list, 14 ns a row at 5 cohorts and 64 ns at 40. A build with the changes tried in (1) to (4), timed in turn against the current one, took the unconstrained fits of the benchmark to between 0.19 and 0.79 of their time. None of the five was changed. Two costs are recorded choices and are not in this entry: a constrained solve is nine tenths the library's time and is started from nothing at each reweighting ([008](curve-fit/08-constrained-minimum-and-solver-choice.md)), and `value` rebuilds the cohort's basis on every read ([006](curve-fit/06-tabulation-node-merge-and-serving.md)).
 
 - **Observed — The scale's consistency factor is not the features crate's.** The Huber scale multiplies the weighted median absolute deviation by `1.4826`, the factor of the accepted rule and of R's `mad`. The features crate's robust z-score and Hampel filter multiply an unweighted, interpolated median absolute deviation by `1 / Phi^-1(0.75) = 1.482602218505602`. The factors differ by 1.5 parts in a million and the medians by definition, so neither crate uses the other's code and core holds neither. One shared factor would move every robust fit and its R fixture, or every robust feature. Record: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
 

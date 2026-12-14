@@ -18,9 +18,10 @@ What comes from core, so that it is not written twice:
 
 - **Linear algebra** (`math::linalg`): the pivoted Cholesky factor of the
   normal equations with its elimination order and pivots, the solve
-  against it, the factor and solve of the spline's banded system, and the
-  two triangular solves that take a constraint row to whitened coordinates
-  and a step back. The pivoted factor is the elimination core already had
+  against it, the solve for several right-hand sides at once that gives
+  the degrees of freedom, the factor and solve of the spline's banded
+  system, and the two triangular solves that take a constraint row to
+  whitened coordinates and a step back. The pivoted factor is the elimination core already had
   for correlation matrices, which now also returns its work in elimination
   order.
 - **The spline's knot check** (`math::interp::validate_knots`): the basis
@@ -44,8 +45,9 @@ What stays here, because core and the `features` crate have no equivalent:
   a pivot below the threshold, or an elimination that ends early, means
   for a cohort.
 - The weighted median and the scale from it, the Kish effective sample
-  size, the Huber reweighting, and the constrained program. Core's median
-  is unweighted and interpolates; `features` computes an unweighted median
+  size, the Huber reweighting, and the constrained program. The median is
+  found by selection, with the standard library's `select_nth_unstable_by`
+  for the split. Core's median is unweighted and interpolates; `features` computes an unweighted median
   absolute deviation with the exact factor `1.482602...`, where the scale
   here uses `1.4826` by its accepted rule.
 - The typed readers of table columns. Core's table finds a column by name
@@ -261,9 +263,9 @@ Huber loss; the mode exists for the terms the cohorts share.
   curve. That field is absent unless the fit is joint and converged, and
   zero when no term is shared.
 - **Cost.** A joint fit solves one dense system over every coefficient, and
-  its time grew about fourfold when the coefficients doubled: about 13 ms
-  for 20 cohorts and 163 coefficients under the Huber loss, and 49 ms for
-  40 cohorts and 323, against 7 ms and 15 ms for the independent fits
+  its time grew three- to fourfold when the coefficients doubled: about
+  9 ms for 20 cohorts and 163 coefficients under the Huber loss, and 25 ms
+  for 40 cohorts and 323, against 4 ms and 7 ms for the independent fits
   ([`benches/README.md`](benches/README.md)).
 - **The pivot threshold** was calibrated on single cohorts. It carries over
   to a joint fit with no shared term and has not been calibrated for one
@@ -407,8 +409,8 @@ Limits, measured:
   design under binding rows met `tolerance` `1e-6` in 46 reweighted solves
   and `1e-8` in 79, and needed 7,745 for `1e-10`. A well-conditioned design
   took 19, 26, 33 and 40 for `1e-6` to `1e-12`.
-- **Cost.** One constrained solve took about 3.7 ms at 43 coefficients and
-  112 rows and about 98 ms at 163 coefficients and 532 rows; under the Huber
+- **Cost.** One constrained solve took about 3.6 ms at 43 coefficients and
+  112 rows and about 99 ms at 163 coefficients and 532 rows; under the Huber
   loss there is one for each reweighting after the unconstrained fit
   ([`benches/README.md`](benches/README.md)).
 - **A published curve carries the spec, and so its constraints,** and for
