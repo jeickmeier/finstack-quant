@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **664 review items across 32 source scopes with open items**
+This backlog consolidates **665 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -24,7 +24,7 @@ The labels distinguish the work required:
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (8): a financial convention, supported domain, approximation,
+- **Decision** (9): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 25 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
-| [Curve fit](#curve-fit) | 17 |
+| [Curve fit](#curve-fit) | 18 |
 | [Arrow interchange](#arrow-interchange) | 5 |
 
 ## Core conventions
@@ -1504,6 +1504,8 @@ The owner accepted every record of the scope on 2026-12-13. That closed the entr
 - **Decision — Decide whether an existing implementation is a parity target.** Open decision D8 of the specification has two parts. The owner confirmed the first: the reference fixtures come from R (`mgcv`, base R and `mgcv::pcls`). The second is open: whether fits of an implementation that exists outside this repository are to be reproduced, on what data and to what tolerance. No such comparison was made, and every fixture is synthetic. Records: [README](curve-fit/README.md).
 
 - **Decision — Review two solver rules written after the acceptance, and the cost of the raised threshold.** The owner decided on 2026-12-13 that nearly repeated equalities be refused by a rule and named, by raising the dependence threshold. Building it showed that the rule in force, equalities taken in the order given, refused equality constraints a curve meets: a curve held equal to a constant on a stepped grid denser than the spline was reported as contradictory at a feasibility tolerance of `1e-9`. Two rules were written to fix that and were not put to the owner: equalities are chosen by the largest share of their normal left, the pivoted reduction the specification names, in place of the order given; and a certificate of infeasibility that rests on equalities names the equality chosen last, where before only an inequality was named. Review both. Review also the cost of the threshold of one part in `1e5`: two equalities closer than that are read as one, so two pins to the same value `1e-5` apart in `x` or less are refused on the test design although a curve meets both, where the lower threshold handed such a pair to the library. The alternatives are a lower threshold with the library's unstable verdict on pairs whose values differ, or a second attempt through the library for pairs the rule refuses. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
+
+- **Decision — Review how the weighted median settles a tie, changed after the acceptance.** On 2026-12-13 the owner had the two sorts of each scale call removed. The weighted median is now found by selection and adds its weights in row order, where it had added them in ascending order of value. When the weights are multiples of one number, half their total can be a sum some rows reach exactly; the two sides of a value then tie to rounding, and the order of the sums decides which of two neighbouring residuals is the median. Along the recorded fits the two orders differ in 14 of 552 median calls, and exact arithmetic sides with the new order in 8 of them and with the old in 6. The scale of one cohort of the cross-host golden moved by half a percent and its predicted values by up to `8.0e-5` relative; a benchmark cohort of twelve rows with three outliers went from a scale of 51 to 36 and from 17 solves to 34. Under the new order the median of distinct values also depends on the order of the rows at such a tie, which it did not before. Choose between the rule as it stands; the sort, which the commit that made the change restores when reverted on its own, at about 1.45 times the time for a Huber fit of 16,000 rows; and a rule that does not depend on the order of the sums, by an allowance for rounding in the comparison with half the total or by sums carried exactly. Neither of the last two is built. Record: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
 
 - **Decision — Decide whether the specification is brought in line with the accepted records.** The [toolkit specification](../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) was not edited: it still lists D3 to D9 and the notes as open, shows fixed knots in its example, asks for the largest violation on a finer grid for every constraint, names a computation error for a failed constrained solve, and does not list the published curve's knots, comparison outcomes and shared degrees of freedom, the outcome `solve_failed`, or the fields `binding_rows` and `knots` of a cohort's summary. The records and the crate's documentation state what is built. Decide whether the specification is updated, retired to an archive, or left as the proposal it was.
 

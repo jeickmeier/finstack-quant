@@ -228,7 +228,7 @@ convergence, run with a budget large enough not to bind.
 | 8 | 8 | 2 | 84 |
 | 12 | 4 | 0 | 6 |
 | 12 | 4 | 1 | 8 |
-| 12 | 4 | 3 | 17 |
+| 12 | 4 | 3 | 34 |
 | 12 | 8 | 0 | 9 |
 | 12 | 8 | 1 | 14 |
 | 12 | 8 | 3 | 9 |
@@ -253,6 +253,16 @@ convergence, run with a budget large enough not to bind.
 
 The largest count is 169, for eight rows of which two are outliers. The
 crate README's example sets `max_iterations` to 400, more than twice that.
+
+Twelve rows on four knots with three outliers took 17 solves until
+2026-12-13. The weights of these cohorts are 1, 2 and 3 in turn, which on
+twelve rows puts half the weight on six of them exactly, and the weighted
+median of the scale decides such a tie by the rounding of its sums. On
+that day the sums changed their order: the scale of this cohort went from
+51.4 to 36.1 and its count from 17 to 34. Three more of the six cohorts of
+twelve rows changed their scale and kept their count; the other 26 are as
+they were. See
+[CURVE-FIT-004](../../../docs/decisions/financial/curve-fit/04-huber-scale-threshold-and-reweighting.md).
 
 The loop converges linearly, so the count grows with the logarithm of the
 tolerance. The slowest case needs 65 solves at a tolerance of 1e-4, 117 at

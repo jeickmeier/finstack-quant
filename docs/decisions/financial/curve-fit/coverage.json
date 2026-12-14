@@ -216,7 +216,7 @@
         "CURVE-FIT-004"
       ],
       "reason": "Lower weighted median and the weighted median-absolute-deviation residual scale.",
-      "sha256": "be00485e76719974060ddd69ccea90242501e705291612dc232351ec564f44bf"
+      "sha256": "09ac2b660dc682211a1e17702686436a0e829e46cc53afa6d0b8987d51256822"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/system.rs",

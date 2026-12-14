@@ -1,18 +1,18 @@
 # CURVE-FIT-004: Huber loss by iterative reweighting, with a weighted-MAD scale frozen after a burn-in
 
-**Decision status:** Accepted 2026-12-13 — the Huber loss by iterative reweighting, its weighted-MAD scale and the freeze after a burn-in. The owner confirmed notes N3 and N4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. The values a production spec sets (`multiple`, `floor`, `burn_in`, `max_iterations`) are not chosen: the crate has no default for any of them, and the measurements below remain the input to that choice. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — the Huber loss by iterative reweighting, its weighted-MAD scale and the freeze after a burn-in. The owner confirmed notes N3 and N4 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. The values a production spec sets (`multiple`, `floor`, `burn_in`, `max_iterations`) are not chosen: the crate has no default for any of them, and the measurements below remain the input to that choice. Acceptance is of the rule as built; the evidence is synthetic and its limits are below. On 2026-12-13, after the acceptance, the owner had the measured costs of a fit removed, the two sorts of each scale call among them. The weighted median of item 3 is now found by selection, and its weights are added in row order where they had been added in ascending order of value. Where the weight on the two sides of a value is equal to rounding, the order of the sums decides the median. That is a change to item 3 and not only to its cost: it moved the scale of fits whose weights tie, in one case from 51 to 36. Item 3 as it now stands has not been put to the owner; the measurements are under "The median by selection".
 
 **Implementation status:** Observed under `Loss::Huber`. In a joint fit the loop runs once over every fitted cohort, with one scale and threshold per cohort and one stop test; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Constrained robust fits (note N13) are not implemented.
 
-**Validation status:** Checks executed on 2026-12-12: the crate's unit and robust-loss tests and the reference fixture pass. The reference loop is a second implementation of this procedure; only its minimizer is independent. See Evidence.
+**Validation status:** Checks executed on 2026-12-12, and again on 2026-12-13 after the median moved to selection: the crate's unit and robust-loss tests and the reference fixture pass. The reference loop is a second implementation of this procedure; only its minimizer is independent. See Evidence.
 
-**Audit date / revision:** 2026-12-12, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
 ## Accepted decision for the Huber loss by iterative reweighting
 
 1. Under `Loss::Huber` a cohort is fitted by penalized iteratively reweighted least squares, started from its squared-loss fit.
 2. The residual scale is 1.4826 times the weighted median of `|r - m|`, with `m` the weighted median of the residuals. Both medians use the cohort's observation weights, never the robustness weights.
-3. The weighted median is the smallest value at which the cumulative weight, in ascending order of value with ties in row order, reaches half the total weight.
+3. The weighted median is the smallest value at which the weight of the rows at or below it reaches half the total weight. The total, and the weight at or below a value, are each summed over their rows in row order. Until 2026-12-13 the weights were added in ascending order of value, ties in row order.
 4. The threshold is `max(floor, multiple * scale)`, on the fitting scale. The spec supplies `multiple` and `floor`; neither has a default.
 5. The scale is re-estimated after each of the first `burn_in` reweighted solves and frozen from then on. The stop test runs only after the freeze.
 6. The loop stops when the largest absolute coefficient change is at most `tolerance` times the largest absolute coefficient of the new solution, in original units. A cohort that reaches `max_iterations` without passing is reported as `not_converged`, with no coefficients.
@@ -71,18 +71,50 @@ The starting scale comes from the squared-loss residuals, which gross outliers i
 
 **The loop converges linearly, and slowly on a small contaminated cohort.** The crate's [bench report](../../../../finstack-quant/curve_fit/benches/README.md) counts the reweighted solves of thirty small synthetic cohorts at `burn_in` 5 and tolerance 1e-8. Twenty-eight take between 6 and 46. Eight rows with two outliers take 84 on eight knots and 169 on four. For the slowest the count is 65 at a tolerance of 1e-4, 117 at 1e-6, 221 at 1e-10 and 273 at 1e-12, about 26 solves for each two decades. For that cohort the count also depends on the burn-in: 9 solves at `burn_in` 0 (at a scale of 40.4, still contaminated), 417 at 1, 306 at 3, 169 at 5, 111 at 10, 78 at 20.
 
+## The median by selection (2026-12-13)
+
+The scale is called once before the loop and once after each solve of the burn-in, and each call took two weighted medians by sorting the cohort's rows: 18 to 39 percent of a Huber fit in the crate's [bench notes](../../../../finstack-quant/curve_fit/benches/README.md). The median is now found by selection. A copy of the rows is split around its middle value until one value is left; one pass over the rows, in row order, sums the weight below that value and the weight at or below it, and either confirms it or steps to the neighbour; after three passes the distinct values are sorted and searched by bisection, so the worst case is the sort the rule used to make. Timed in turn against the build before, a Huber fit of 16,000 rows takes seven tenths of the time it took (5.3 ms to 3.6 ms) and one of 250 rows nine tenths.
+
+**The sums changed their order, and a tie is decided by the order.** A sum in ascending order of value needs the sort. The weight at or below a value is now summed in row order. The two orders give the same median unless the weight at or below a value equals half the total to rounding. That is not rare when the weights are whole multiples of one number: twelve rows with weights 1, 2 and 3 in turn have a total of 24, and six of them can hold exactly 12. The effective-sample-size rescaling multiplies each weight by one factor, the sums then round, and the rounding decides whether the value that holds half the weight is the median or the next one is. A cohort whose total is odd in units of its smallest weight cannot tie, and neither can weights with no common unit.
+
+Every median call was recorded along three sets of fits as they ran before the change. A tie is a call in which some value's weight at or below it, in exact arithmetic on the stored weights, is within `1e-12` of half the total.
+
+| Fits | Median calls | With a tie | Where the two orders differ | Exact arithmetic gives the row-order value | Exact arithmetic gives the sorted value |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The bench report's thirty small cohorts, weights 1, 2, 3 in turn | 360 | 36 | 9 | 8 | 1 |
+| The six fits of the cross-host golden | 120 | 18 | 4 | 0 | 4 |
+| The joint Huber fit with a shared level of the joint-fit tests | 72 | 6 | 1 | 0 | 1 |
+
+All 36 ties of the first row are in its six cohorts of twelve rows, half of their calls; its cohorts of 8, 20, 40 and 80 rows have an odd total and none. Neither order is the one exact arithmetic sides with: eight calls against six. Either decides a tie by rounding.
+
+**What moved.** The scale moves by the gap between two neighbouring residuals, and the fit with it:
+
+| Fit | Scale before | Scale after | Solves before | Solves after |
+| --- | ---: | ---: | ---: | ---: |
+| 12 rows, 4 knots, 1 outlier | 3.57246 | 3.57040 | 8 | 8 |
+| 12 rows, 4 knots, 3 outliers | 51.37 | 36.08 | 17 | 34 |
+| 12 rows, 8 knots, 1 outlier | 2.90255 | 2.90254 | 14 | 14 |
+| 12 rows, 8 knots, 3 outliers | 33.80 | 33.77 | 9 | 9 |
+| Golden, knots by support, cohort `A`: 48 rows, weights in the ratio 2 : 5 : 8 : 11 | 1.58656 | 1.59490 | 11 | 12 |
+
+In the golden's cohort the predicted values moved by up to `8.0e-5` relative. The joint fit of the third row moved its scale by `5.6e-4` relative and its predicted values by `3.7e-6`. The other 26 small cohorts and the golden's other fits print the same scale to fifteen digits, and the robust-loss tests and both R reference fixtures pass as before. The R loop adds the weights in ascending order of value, as the crate did; the fixtures still agree at `1e-7`, so they hold no tie the two orders decide differently.
+
+**The median of distinct values now depends on the order of the rows at a tie.** In ascending order of value the sums did not depend on how the rows were ordered. In row order they do: of the 60 tying calls above, 46 give two different medians over 200 random orders of their rows (36 of 36, 4 of 18 and 6 of 6). A unit test pins one recorded call of twelve rows, which gives one residual as its median and the next when its first row is moved to the end.
+
+**What was not built.** A rule that does not depend on the order of the sums would compare with half the total less an allowance for rounding (the row count times the rounding unit times the total bounds the error of the two sums), or carry the sums exactly. With that allowance the 552 recorded calls give the row-order value except in seven: the four of the golden, where it gives the value the sort gave, and three of the joint fit. Either is a further change to item 3, with a constant or an exact summation the accepted rule does not have, and is left to the owner ([follow-ups](../FOLLOW_UPS.md#curve-fit)).
+
 ## Limitations and failure behavior
 
 - A cohort that exhausts `max_iterations` is `not_converged` and is not predicted. Its last scale and threshold are reported.
 - `converged` means the stop test passed at the frozen scale. It does not mean the scale had settled; see the first table.
 - When more than half of a cohort's weight fits exactly, the scale is zero and the threshold is the floor. The floor is on the fitting scale and is the caller's statement of the smallest residual worth clipping.
-- The weighted median is the lower one and depends on row order when values tie. The fit is a deterministic function of the rows as given.
+- The weighted median is the lower one where the sums are exact, and depends on row order when values tie. When the weight at or below a value equals half the total to rounding, which needs weights that are multiples of one number, rounding decides between that value and the next, and the order of the rows decides the rounding (see "The median by selection"). The fit is a deterministic function of the rows as given.
 - No acceleration is applied, and no second-order step. The count of solves is a property of the method.
 
 ## Evidence
 
 - Owning [scale](../../../../finstack-quant/curve_fit/src/solve/scale.rs): `weighted_median`, `residual_scale`. Owning [loop](../../../../finstack-quant/curve_fit/src/solve/irls.rs): `solve_problem`, `change`.
-- Unit tests in those files, executed: unit weights give the lower median; the weighted median follows the cumulative weight; row order does not change a median of distinct values; the scale equals a hand-computed weighted MAD; the scale is zero when most of the weight fits exactly; the Huber fixed point solves its estimating equation at the frozen scale; a zero burn-in takes the scale from the squared-loss residuals; the floor bounds the threshold when the fit is exact; a budget that runs out is an outcome without coefficients; the change is relative to the largest coefficient.
+- Unit tests in those files, executed: unit weights give the lower median; the weighted median follows the cumulative weight; row order does not change a median whose sums are exact; row order decides a tie of the weights, on a recorded call of twelve rows; the selection returns the value the rule names on 690 generated inputs, tied values and five kinds of weight among them; it equals the median by sorting on the 552 of them whose sums do not depend on their order; the search ends at the same value from any start, through the sorted search as well; the order of the sums decides a tie to rounding, on four rows; the scale equals a hand-computed weighted MAD; the scale is zero when most of the weight fits exactly; the Huber fixed point solves its estimating equation at the frozen scale; a zero burn-in takes the scale from the squared-loss residuals; the floor bounds the threshold when the fit is exact; a budget that runs out is an outcome without coefficients; the change is relative to the largest coefficient.
 - [Robust-loss tests](../../../../finstack-quant/curve_fit/tests/robust.rs), executed: the scale against a weighted median written in the test; the estimating equation at the fixed point; gross outliers move the robust curve by less than the threshold while the squared-loss curve moves with the outlier; a scale frozen before it settles keeps the contamination (the first table's limitation, pinned); clean data inside the threshold gives the squared-loss fit; moderately contaminated cohorts converge in tens of solves; a small heavily contaminated cohort needs a budget in the hundreds.
 - [Reference fixture](../../../../finstack-quant/curve_fit/tests/data/reference/README.md) `huber_fit.json`, executed: the scale, threshold and knot values equal the same loop written in R at 1e-7 relative, and the fixed point equals a BFGS minimization of the Huber objective at the frozen threshold at 1e-4. The R loop follows this record, so it is not independent evidence for the procedure; the minimizer is independent evidence for the fixed point and not for the scale.
 - [Huber 1964](../../../REFERENCES.md#huber-1964-robust-estimation) and [Huber and Ronchetti 2009](../../../REFERENCES.md#huber-ronchetti-2009-robust-statistics).
