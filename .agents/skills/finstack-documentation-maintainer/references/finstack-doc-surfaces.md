@@ -8,7 +8,6 @@ Use this reference to choose the right verification depth for documentation chan
 - `finstack-quant-py/DOCS_STYLE.md`: Python documentation style and generated-doc expectations.
 - `docs/REFERENCES.md`: canonical academic and market references for formulas and conventions.
 - `finstack-quant-py/parity_contract.toml`: binding parity source of truth.
-- `docs/superpowers/specs/`: design specs and implementation notes; preserve status/history where relevant.
 
 ## Derived Or Mirrored Docs
 
