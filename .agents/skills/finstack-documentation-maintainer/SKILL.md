@@ -89,4 +89,3 @@ Good finstack docs are:
 - `references/api-documentation.md` - API doc coverage standards.
 - `examples/api-documentation.md` - API documentation examples.
 - `references/finstack-doc-surfaces.md` - repo-specific doc surfaces and verification hints.
-- `outputs/documentation-report.md` - example completed documentation report.
