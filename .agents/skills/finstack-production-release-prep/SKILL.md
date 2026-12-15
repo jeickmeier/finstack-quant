@@ -365,7 +365,7 @@ WASM packages and creates the GitHub release with those notes. Do not run
 
 ### 7e. Post-release
 
-- [ ] Save benchmark baseline for the new release: `mise run rust-bench-baseline`
+- [ ] Save benchmark baseline for the new release: `mise run rust-bench-crate -- <package> <bench> --save-baseline <name>`
 - [ ] `changelog/unreleased.md` exists for the next release
 - [ ] Bump version to next dev pre-release if desired
 
