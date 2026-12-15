@@ -183,7 +183,6 @@ Convert core errors via `errors.rs`:
 ## Performance and Safety
 
 - Do not add heavy computation in bindings; delegate to Rust crates.
-- Release the GIL only inside core (already handled in Rust).
 - Avoid unnecessary clones; clone only when semantically needed.
 
 ## Tests and Stubs
