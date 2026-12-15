@@ -97,13 +97,6 @@ mise run wasm-lint
 mise run wasm-test
 ```
 
-### If the slice touches the WASM UI layer
-
-```bash
-mise run lint-ui
-mise run test-ui
-```
-
 ### If the slice is Tier 3 or Tier 4 (any public surface change or invariant-sensitive)
 
 ```bash
