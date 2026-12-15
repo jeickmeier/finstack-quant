@@ -332,7 +332,7 @@ Use `Arc<DiscountCurve>` directly at call-sites, or add `#[derive(Clone)]` to `D
 3. Migrate call-sites.
 4. Delete the losers.
 
-**Watch out for:** `RoundingConfig` vs `RoundingContext` in finstack-quant — they *look* like duplicates, but one is input and the other is output metadata. They are deliberately separate. See `financial-invariants.md`.
+**Watch out for:** `RoundingPolicy` vs `RoundingContext` in finstack-quant — they *look* like duplicates, but one is input and the other is output metadata. They are deliberately separate. See `financial-invariants.md`.
 
 ---
 
