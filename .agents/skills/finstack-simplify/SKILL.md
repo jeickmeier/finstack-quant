@@ -70,7 +70,7 @@ Run the **full finstack verify stack** for the affected layers. These commands a
 
 - Rust touched: `mise run rust-lint && mise run rust-test`
 - WASM touched: `mise run wasm-lint && mise run wasm-test` (and `mise run wasm-build` if you changed WASM bindings)
-- Python touched: `mise run python-lint && mise run python-test` (and `mise run python-build` if you changed Rust code that PyO3 binds — debug builds are too slow for portfolio valuation; AGENTS.md mandates release profile)
+- Python touched: `mise run python-lint && mise run python-test` (and `mise run python-build` if you changed Rust code that PyO3 binds)
 - Parity impact: re-run `finstack-quant-py/tests/parity` and check `parity_contract.toml` is still green.
 
 Prefer the repo `mise run` tasks from `AGENTS.md` for verification. Use focused checks while iterating and broader `mise run all-*` gates only when the slice is broad enough to justify them.
