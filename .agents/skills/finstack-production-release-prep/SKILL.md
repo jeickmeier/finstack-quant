@@ -208,7 +208,7 @@ cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-was
 
 ```bash
 # If a saved baseline exists from the last release
-mise run rust-bench-compare
+mise run rust-bench-crate -- <package> <bench> --baseline <name>
 
 # Or run fresh and inspect absolute numbers
 mise run rust-bench
