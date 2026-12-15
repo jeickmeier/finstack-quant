@@ -84,7 +84,7 @@ Prefer the repo's `mise run` tasks from `AGENTS.md`. Use focused checks while it
 ### If the slice touches Rust that is bound to Python
 
 ```bash
-mise run python-build       # release profile — debug is too slow for portfolio
+mise run python-build
 mise run python-lint
 mise run python-test
 ```
