@@ -200,9 +200,6 @@ cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-was
 # All features
 cargo build --workspace --exclude finstack-quant-py --exclude finstack-quant-wasm --all-features
 
-# Key individual feature flags
-cargo build -p finstack-quant-valuations --features mc
-cargo build -p finstack-quant-valuations --features test-utils
 ```
 
 ## Phase 5: Performance regression check
