@@ -6,7 +6,7 @@ Use this map to connect quant review concerns to source locations.
 
 - Dates, calendars, day counts: `finstack-quant/core/src/dates/`
 - Market data and curves: `finstack-quant/core/src/market_data/`
-- Volatility and implied vol: `finstack-quant/core/src/math/volatility/`
+- Volatility and implied vol: `finstack-quant/models/src/volatility/`, `finstack-quant/models/src/closed_form/implied_vol.rs`
 - Money, currency, FX policy: `finstack-quant/core/src/money/`, `finstack-quant/core/src/currency/`
 
 ## Valuation And Risk
