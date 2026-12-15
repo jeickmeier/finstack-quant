@@ -75,4 +75,3 @@ When the user asks for a bug hunt rather than a specific failing check:
 - `references/TRIAGE.md` - triage decision tree.
 - `references/PATTERNS.md` - common bug patterns.
 - `references/TOOLS.md` - tool-specific notes.
-- `outputs/quality-gate-report.md` - example completed triage report.
