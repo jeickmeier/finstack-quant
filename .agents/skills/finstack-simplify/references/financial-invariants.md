@@ -74,8 +74,6 @@ When in doubt, keep the old behavior and flag the invariant in the audit. **Neve
 
 ## 5. Rounding context metadata
 
-**Invariant:** Every numerical result carries the active `RoundingContext` used to produce it. This is separate from `RoundingConfig` (input) — the `RoundingContext` is stamped into results so downstream consumers can reason about precision.
-
 **How this is broken by refactoring:**
 - Collapsing `RoundingContext` and `RoundingConfig` into one type (tempting, since they look similar — but one is output metadata, the other is input).
 - Dropping the stamp because "no one looks at it."
