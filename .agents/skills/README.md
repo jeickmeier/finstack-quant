@@ -23,17 +23,7 @@ Skills use the shared Agent Skills layout: one directory per skill, each with a
   agents.
 - Project instructions load via `CLAUDE.md` (`@AGENTS.md`).
 
-Three tracked symlinks give the same trees their host-specific spellings:
-
-| Symlink | Target |
-| --- | --- |
-| `.claude/skills` | `.agents/skills` |
-| `.claude/rules` | `.agents/rules` |
-| `.cursor/rules` | `.agents/rules` |
-
-So a rule or skill referenced as `.claude/skills/<name>/...`,
-`.cursor/rules/<name>` or `.agents/skills/<name>/...` is the same file. Edit
-under `.agents/`; never through a symlinked path.
+Edit under `.agents/`; never through a symlinked path.
 
 ## Active skills
 
