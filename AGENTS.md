@@ -128,7 +128,6 @@
   - `rolling_var_forecasts(..., VarMethod)` — canonical, enum-dispatched (exposed)
   - `rolling_var_forecasts_with_fn(..., fn)` — specialized closure variant (Rust-internal)
 - **Descriptive suffixes for specialized variants:** use `_from_<input>` (alternate input shape), `_with_<thing>` (alternate dispatch mechanism), `_unchecked` (invariant-skipping). Suffixes are only for the non-canonical variants; the short base name belongs to the one exposed through bindings.
-- **Accessors still use `get_*`** (see above) — naming-strategy shortening does not override the `get_*` convention.
 - **When renaming, propagate everywhere in one slice:** Rust source + Rust tests + re-exports → PyO3 `#[pyfunction]` + `__all__` + `.pyi` + `__init__.py` → WASM `#[wasm_bindgen(js_name=...)]` + `exports/*.js` (then `mise run gen-write` for `index.d.ts`) → `finstack-quant-py/parity_contract.toml` + benchmarks + notebooks. Verify with `mise run all` at the end of the batch.
 
 ## Workflow Preferences
